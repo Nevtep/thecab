@@ -1,0 +1,34 @@
+import { parseAbi } from "viem";
+
+// Slipstream (Uniswap V3 fork) ABIs. Verified for the legacy Aerodrome family;
+// Aero (new) gauges are unverified until F2-T0, so reads degrade per call.
+export const npmAbi = parseAbi([
+  "function balanceOf(address) view returns (uint256)",
+  "function tokenOfOwnerByIndex(address,uint256) view returns (uint256)",
+  "function factory() view returns (address)",
+  "function positions(uint256) view returns (uint96 nonce,address operator,address token0,address token1,int24 tickSpacing,int24 tickLower,int24 tickUpper,uint128 liquidity,uint256 feeGrowthInside0LastX128,uint256 feeGrowthInside1LastX128,uint128 tokensOwed0,uint128 tokensOwed1)",
+]);
+export const clFactoryAbi = parseAbi(["function getPool(address,address,int24) view returns (address)"]);
+export const clPoolAbi = parseAbi([
+  "function slot0() view returns (uint160 sqrtPriceX96,int24 tick,uint16 observationIndex,uint16 observationCardinality,uint16 observationCardinalityNext,bool unlocked)",
+  "function feeGrowthGlobal0X128() view returns (uint256)",
+  "function feeGrowthGlobal1X128() view returns (uint256)",
+  "function ticks(int24) view returns (uint128 liquidityGross,int128 liquidityNet,int128 stakedLiquidityNet,uint256 feeGrowthOutside0X128,uint256 feeGrowthOutside1X128,uint256 rewardGrowthOutsideX128,int56 tickCumulativeOutside,uint160 secondsPerLiquidityOutsideX128,uint32 secondsOutside,bool initialized)",
+]);
+export const voterAbi = parseAbi([
+  "function length() view returns (uint256)",
+  "function pools(uint256) view returns (address)",
+  "function gauges(address) view returns (address)",
+]);
+export const clGaugeAbi = parseAbi([
+  "function nft() view returns (address)",
+  "function stakedValues(address) view returns (uint256[])",
+  "function earned(address,uint256) view returns (uint256)",
+]);
+export const erc20Abi = parseAbi(["function balanceOf(address) view returns (uint256)", "function decimals() view returns (uint8)"]);
+export const veAbi = parseAbi([
+  "function balanceOf(address) view returns (uint256)",
+  "function tokenOfOwnerByIndex(address,uint256) view returns (uint256)",
+  "function locked(uint256) view returns (int128 amount,uint256 end,bool isPermanent)",
+  "function balanceOfNFT(uint256) view returns (uint256)",
+]);

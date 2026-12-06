@@ -16,8 +16,8 @@ Branch: `aero/fase-1-lectura-en-vivo` (stacked on `claude/the-cab-aero-migration
 
 ## Tasks
 - [x] T1 (F1-T1) Multicall3 helper + bigint Q64.96 liquidity math + vector tests — S1 — inline — commit: see `git log` "feat(live): multicall3 and exact CL math"; RED→GREEN observed with official Uniswap TickMath vectors; `alchemyRpc` gained `cacheTtlMs: 0` to bypass its 5 min cache for live reads
-- [ ] T2 (F1-T2) Exact position enumeration (wallet + staked) — S2 — inline
-- [ ] T3 (F1-T3) Single CL position read: positions/slot0/feeGrowth/ticks/earned — S1,S3 — inline
+- [x] T2 (F1-T2) Exact position enumeration (wallet + staked) — S2 — inline — `live/positions.ts`; verified live: staker `0x216e…1aaf` shows legacy CL #77998442 in gauge `0x4913…b0AD` found only via `stakedValues`
+- [x] T3 (F1-T3) Single CL position read — S1,S3 — inline — amounts/range/earned (81.7 AERO pending on #77998442); unstaked pending fees via contract simulation, see L3
 - [ ] T4 (F1-T4) Valuation by token address — S5 — inline
 - [ ] T5 (F1-T5) Locks and strategies live read — S6 — inline
 - [ ] T6 (F1-T6) `getLiveSnapshot` + Redis cache + dedupe + fallback + Overview/Pools/Deposits/Strategies headers — S4,S7 — inline
@@ -29,3 +29,4 @@ Route: all inline (no Writer trigger: units are sequential and share the reader 
 ## Log
 - L1 (2026-12-06, user): "Siguiendo el plan y toda la documentación que creaste con todo el análisis que hiciste, seguía el plan, desglosá en tareas y usá ODD de Gentle AI para que te quede todo bien armadito y anda haciendo las fases secuencialmente. Fase 1 va antes que fase 2."
 - L2 (2026-12-06, user): "Habíamos dicho que ibas a crear una rama intermedia de implementación, no que ibas a hacer pull request a main … crear la rama, pushear la rama de implementación de la migración y después crear el pull request de fase 0 a la rama de implementación." → integration branch `aero-migration`; one PR per phase into it.
+- L3 (2026-12-06, evidence): Voter `0x1661…80A5` is shared by both families (2013 pools; 837 respond as CL gauges). Legacy `stakedValues`/`earned` verified on a real staked position. No wallet at hand holds a staked Aero (new NPM) position, so Aero gauge reads are structurally in place but **unverified** (F2-T0). The Uniswap V3 `feeGrowthInside` formula disagreed with the chain for 7 of 10 sampled in-range Slipstream positions (NPM `positions()` checkpoints are not usable that way), so it was removed; pending fees of unstaked positions come from simulating `multicall([decreaseLiquidity(1), collect])` from the owner (exact up to a few wei).
