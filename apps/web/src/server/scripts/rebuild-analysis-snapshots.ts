@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, or } from "drizzle-orm";
 
 import { getAnalysisRunById, mergeAnalysisRunMetadata } from "@/server/analysis/analysis-run.repository";
 import { listRunSlices, resolveRunSliceDayWindow } from "@/server/analysis/analysis-slice.repository";
@@ -93,8 +93,11 @@ async function loadFallbackWalletTokens(input: {
     .from(rawProviderRecords)
     .where(
       and(
-        eq(rawProviderRecords.provider, "moralis"),
-        eq(rawProviderRecords.endpoint, "/wallets/:walletAddress/tokens"),
+        // Stored wallet-token snapshots: legacy rows were written by the removed Moralis provider.
+        or(
+          and(eq(rawProviderRecords.provider, "alchemy"), eq(rawProviderRecords.endpoint, "/rpc/wallet-tokens")),
+          and(eq(rawProviderRecords.provider, "moralis"), eq(rawProviderRecords.endpoint, "/wallets/:walletAddress/tokens")),
+        ),
         eq(rawProviderRecords.chainId, input.chainId),
         eq(rawProviderRecords.walletAddress, input.walletAddress.toLowerCase()),
       ),

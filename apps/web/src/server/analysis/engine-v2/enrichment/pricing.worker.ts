@@ -6,7 +6,7 @@ export function toPricePointValues(input: {
   pricedAt?: Date | null;
   blockNumber?: string | null;
   priceUsd?: string | null;
-  sourceProvider: "alchemy" | "moralis";
+  sourceProvider: "alchemy";
   resolution: "historical" | "current";
   status?: "resolved" | "unavailable" | "diverged";
   metadataJson?: Record<string, unknown>;

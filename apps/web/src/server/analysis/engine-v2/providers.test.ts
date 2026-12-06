@@ -16,14 +16,14 @@ test("provider request descriptors keep provider calls analysis-scoped", async (
   assert.equal(ENGINE_V2_PROVIDER_BOUNDARY, "analysis-only");
   assert.deepEqual(
     createProviderRequestDescriptor({
-      provider: "moralis",
-      endpoint: "/api/v2.2/{address}/verbose",
+      provider: "hypersync",
+      endpoint: "/query",
       naturalKey: "8453:wallet:cursor",
       request: { chainId: 8453 },
     }),
     {
-      provider: "moralis",
-      endpoint: "/api/v2.2/{address}/verbose",
+      provider: "hypersync",
+      endpoint: "/query",
       naturalKey: "8453:wallet:cursor",
       request: { chainId: 8453 },
     },

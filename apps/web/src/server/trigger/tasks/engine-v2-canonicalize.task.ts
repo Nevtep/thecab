@@ -20,6 +20,7 @@ type EngineV2Db = ReturnType<typeof getDb>;
 
 type ProviderPageRow = {
   rawJson: unknown;
+  sourceProvider?: string;
 };
 
 export type EngineV2CanonicalizeTaskDeps = {
@@ -86,6 +87,7 @@ export async function runEngineV2CanonicalizeHistory(
     });
   }
 
+  const sourceProvider = pages[0]?.sourceProvider ?? "unknown";
   let canonicalized = 0;
   for (const transaction of normalizedTransactions) {
     const canonical = await upsertCanonical({
@@ -93,6 +95,7 @@ export async function runEngineV2CanonicalizeHistory(
       chainId: payload.chainId,
       walletAddress: payload.walletAddress,
       transaction,
+      sourceProvider,
       sourceEndpoint: `/${payload.walletAddress}/verbose`,
       collectionRunId: payload.collectionRunId,
     });

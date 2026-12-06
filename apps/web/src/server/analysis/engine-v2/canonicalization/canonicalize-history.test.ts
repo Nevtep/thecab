@@ -11,6 +11,7 @@ test("toCanonicalTransactionValues preserves raw transaction evidence", () => {
   const values = toCanonicalTransactionValues({
     chainId: 8453,
     walletAddress: "0x0000000000000000000000000000000000000001",
+    sourceProvider: "hypersync",
     sourceEndpoint: "/verbose",
     transaction: {
       hash: "0xABC",

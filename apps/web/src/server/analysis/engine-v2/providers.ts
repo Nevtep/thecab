@@ -1,4 +1,4 @@
-export type EngineV2ProviderKind = "moralis" | "alchemy" | "explorer" | "sourcify" | "rpc" | "lpsugar";
+export type EngineV2ProviderKind = "hypersync" | "alchemy" | "explorer" | "sourcify" | "rpc" | "lpsugar";
 
 export type EngineV2ProviderRequestDescriptor = {
   provider: EngineV2ProviderKind;

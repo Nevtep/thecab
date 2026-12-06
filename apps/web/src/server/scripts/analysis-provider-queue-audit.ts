@@ -34,12 +34,12 @@ async function measureRetrySuccess() {
   let attempts = 0;
   const startedAt = performance.now();
   const result = await withProviderRetry({
-    provider: "moralis",
+    provider: "hypersync",
     endpoint: "wallet-history",
     run: async (attempt) => {
       attempts = attempt;
       if (attempt < 3) {
-        throw new Error("MORALIS_REQUEST_FAILED:429:rate_limited");
+        throw new Error("HYPERSYNC_REQUEST_FAILED:429:rate_limited");
       }
 
       return { ok: true };
@@ -83,11 +83,11 @@ async function main() {
   const queueConcurrency = getTriggerQueueConcurrency();
   const queueOptions = createProviderQueueOptions(SUPPORTED_CHAIN_ID);
   const retryableMatrix = {
-    http429: shouldRetryProviderError(new Error("MORALIS_REQUEST_FAILED:429:rate_limited")),
+    http429: shouldRetryProviderError(new Error("HYPERSYNC_REQUEST_FAILED:429:rate_limited")),
     http500: shouldRetryProviderError(new Error("ALCHEMY_PRICES_FAILED:500:server_error")),
     rpcOverloaded: shouldRetryProviderError(new Error("ALCHEMY_RPC_FAILED:-32005:server overloaded")),
     rateGuard: shouldRetryProviderError(new Error("RATE_GUARD_EXCEEDED")),
-    badRequest: shouldRetryProviderError(new Error("MORALIS_REQUEST_FAILED:400:bad_request")),
+    badRequest: shouldRetryProviderError(new Error("HYPERSYNC_REQUEST_FAILED:400:bad_request")),
   };
 
   const retrySuccess = await measureRetrySuccess();

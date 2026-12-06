@@ -32,6 +32,7 @@ export async function createCollectionRun(input: {
   analysisRunId?: string | null;
   chainId: number;
   walletAddress: string;
+  sourceProvider: string;
   sourceEndpoint: string;
   sourceQueryJson?: Record<string, unknown>;
 }) {
@@ -41,6 +42,7 @@ export async function createCollectionRun(input: {
       analysisRunId: input.analysisRunId ?? null,
       chainId: input.chainId,
       walletAddress: input.walletAddress.toLowerCase(),
+      sourceProvider: input.sourceProvider,
       sourceEndpoint: input.sourceEndpoint,
       sourceQueryJson: input.sourceQueryJson ?? {},
       status: "running",

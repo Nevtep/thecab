@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 function ensureTestEnv() {
-  process.env.MORALIS_API_KEY ??= "test-moralis-key";
   process.env.ENVIO_API_TOKEN ??= "test-envio-token";
   process.env.ALCHEMY_API_KEY ??= "test-alchemy-key";
   process.env.ALCHEMY_BASE_RPC_URL ??= "https://example.com";
