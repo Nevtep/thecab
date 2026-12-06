@@ -21,7 +21,7 @@ Branch: `aero/fase-1-lectura-en-vivo` (stacked on `claude/the-cab-aero-migration
 - [x] T4 (F1-T4) Valuation by token address — S5 — inline — `live/valuation.ts`, tests: both/one/no price, unknown decimals
 - [~] T5 (F1-T5) Locks (done) and strategies live read — S6 — inline — `live/locks.ts`; strategies reuse `readMellowStrategyPositions` once wallet tokens come from Alchemy (T8); Mellow is not live in Aero
 - [~] T6 (F1-T6) `getLiveSnapshot` + Redis cache + dedupe + fallback + Overview/Pools/Deposits/Strategies headers — S4,S7 — inline
-- [ ] T7 (F1-T6b) Incremental analysis trigger on login — S8 — inline
+- [x] T7 (F1-T6b) Incremental analysis trigger on login — S8 — inline — `analysis/loginRefresh.ts` (pure rule, tested: 25 h yes, 2 h no, active run no, never-analyzed no) + `LoginRefreshTrigger` mounted in `AppProviders`; threshold 24 h constant (not env yet)
 - [ ] T8 Remove Moralis from Overview, asset-trust, env/queue/schema, scripts — S9 — inline
 
 Route: all inline (no Writer trigger: units are sequential and share the reader types). Gauge ABIs for Aero are unverified until F2-T0; reads use the Slipstream ABI with `allowFailure` and report `unavailable` on revert.
