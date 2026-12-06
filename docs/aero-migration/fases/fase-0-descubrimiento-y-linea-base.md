@@ -33,6 +33,13 @@
 - Para cada posición de las wallets de referencia, en un bloque fijo: `positions`, `slot0`, `earned`, saldos. Para 10–15 tx representativas: resultado contable esperado escrito a mano.
 - **Salida**: `fixtures/truth-set-2026-12/*.json` con bloque, fuente y valor esperado por campo.
 
+### F0-T6 Fuente de historial sin Moralis (adaptador HyperSync)
+- Motivo y evidencia: [`07-spike-fuente-de-historial.md`](../07-spike-fuente-de-historial.md). Moralis Data API ya no es accesible; HyperSync reproduce las 534 tx de referencia sin diferencias.
+- Alcance: interfaz `HistorySource` con adaptador HyperSync (tx, logs, bloque y timestamp), movimientos internos de ETH vía `alchemy_getAssetTransfers` (`internal`), y el normalizador al formato que ya consume el motor (`MoralisDecodedTransaction`, sin cambiar el motor); ABIs desde Sourcify/Blockscout en lugar del endpoint V1 de Basescan.
+- Reglas: ninguna tx puede perderse en silencio (conteo contra la fuente secundaria cuando exista); paginación por `next_block`; límites de uso y reintentos 429/503; token en variable de entorno, nunca en logs.
+- **Tests**: regresión contra el fixture de Moralis (534 tx: mismos hashes, mismos logs en las muestras), caso 429/503, caso sin token.
+- **Hecho cuando**: el análisis completo de la wallet nueva corre sin Moralis.
+
 ## Riesgos
 | Riesgo | Mitigación |
 |---|---|

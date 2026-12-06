@@ -31,3 +31,20 @@ Script reproducible: `apps/web/src/server/scripts/spike-history-sources.ts` (sol
 - **GoldRush (Covalent)**: el gratis hoy es un trial de 14 días con 25.000 créditos; descartado para uso continuo.
 - **Plug (plug.to)**: es una capa de ejecución (transacciones programables y automatización), no una fuente de datos. Sirve a la idea futura de un automático propio de The Cab, no al historial.
 - **Candidatos a probar**: Envio HyperSync (plan gratuito con uso justo, requiere token gratuito, filtra transacciones y logs en Base; trazas en Base sin confirmar) y Blockscout vía clave oficial (acceso desde servidor sin verificar).
+
+## Resultado: Envio HyperSync cubre el descubrimiento (2026-12-06)
+Misma wallet vieja y mismo fixture de 534 tx de Moralis (`spike-hypersync.ts`, `spike-hypersync-logs.ts`, solo lectura, plan gratuito):
+
+| Prueba | Resultado |
+|---|---|
+| Tx de la wallet (`from` o `to`) en la ventana del fixture | **534 de 534, 0 faltantes, 0 extra, comparado hash por hash** |
+| Historial completo de la wallet | 790 tx (coincide con el total de Blockscout), en 2 requests y unos 3,5 s |
+| Logs por tx (`join_mode: JoinAll`) | 468 tx con logs, 2.869 logs; las 4 tx de muestra coinciden con los recibos de Alchemy (1, 8, 1 y 1 logs) |
+| Trazas (internal transactions) en Base | La consulta funciona pero devuelve **0 trazas** aunque la wallet envió cientos de tx en esa ventana: Base no tiene trazas en este endpoint |
+
+**Qué cubre y qué no**
+- Cubre: lista completa de tx (incluidas las sin movimiento de activos), campos de la tx (input, estado, bloque) y logs. El motor ya decodifica inputs y logs con su registro de ABIs.
+- No cubre: transferencias internas de ETH. Se complementan con `alchemy_getAssetTransfers` categoría `internal` (verificada en el spike: funciona en el plan Free), que da movimientos de valor.
+- Sin garantías de servicio: el plan gratuito es "uso justo" y no hay límite numérico publicado; el token de prueba mostró "boosted 30 min".
+
+**Recomendación**: reemplazar Moralis en la colección por HyperSync (+ Alchemy para internas y precios) detrás de una interfaz de "fuente de historial", y migrar los ABIs a Sourcify/Blockscout porque el cliente actual usa el endpoint V1 deprecado. Queda como tarea **F0-T6** en [`fases/fase-0`](fases/fase-0-descubrimiento-y-linea-base.md).
