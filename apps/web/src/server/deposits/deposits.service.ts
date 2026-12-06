@@ -1,3 +1,5 @@
+import { getLiveSnapshot } from "@/server/live/snapshot";
+import { applyLiveDepositValues } from "@/server/live/overlay";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import {
@@ -378,12 +380,17 @@ export async function getDepositsList(input: DepositsListRequest): Promise<Depos
     }),
   ]);
 
+  const liveSnapshot = await getLiveSnapshot({
+    chainId: input.chainId,
+    walletAddress: input.walletAddress,
+  }).catch(() => null);
+
   return buildDepositsListResponse({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
     analysisStatus: access.analysisStatus,
     request: input,
-    rows,
+    rows: liveSnapshot && liveSnapshot.status !== "unavailable" ? applyLiveDepositValues(rows, liveSnapshot.snapshot) : rows,
     hasAutomatedExposure,
   });
 }
