@@ -15,7 +15,7 @@ Branch: `aero/fase-1-lectura-en-vivo` (stacked on `claude/the-cab-aero-migration
 - S10 AGENTS.md rules: no invented heuristics; every identity carries `chainId`; no Playwright/E2E.
 
 ## Tasks
-- [ ] T1 (F1-T1) Multicall3 helper + bigint Q64.96 liquidity math + vector tests — S1 — inline
+- [x] T1 (F1-T1) Multicall3 helper + bigint Q64.96 liquidity math + vector tests — S1 — inline — commit: see `git log` "feat(live): multicall3 and exact CL math"; RED→GREEN observed with official Uniswap TickMath vectors; `alchemyRpc` gained `cacheTtlMs: 0` to bypass its 5 min cache for live reads
 - [ ] T2 (F1-T2) Exact position enumeration (wallet + staked) — S2 — inline
 - [ ] T3 (F1-T3) Single CL position read: positions/slot0/feeGrowth/ticks/earned — S1,S3 — inline
 - [ ] T4 (F1-T4) Valuation by token address — S5 — inline
