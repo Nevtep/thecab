@@ -31,4 +31,5 @@ export const veAbi = parseAbi([
   "function tokenOfOwnerByIndex(address,uint256) view returns (uint256)",
   "function locked(uint256) view returns (int128 amount,uint256 end,bool isPermanent)",
   "function balanceOfNFT(uint256) view returns (uint256)",
+  "function escrowType(uint256) view returns (uint8)",
 ]);

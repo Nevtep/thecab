@@ -24,6 +24,7 @@ async function main() {
   loadLocalEnvFile();
   const { readLatestBlockNumber } = await import("@/server/live/multicall");
   const { readLivePositions } = await import("@/server/live/positions");
+  const { readLiveLocks } = await import("@/server/live/locks");
   const block = await readLatestBlockNumber(8453);
   for (const wallet of process.argv.slice(2)) {
     const result = await readLivePositions({ chainId: 8453, walletAddress: wallet, block });
@@ -32,7 +33,8 @@ async function main() {
       const collectCheck = p.pendingFees ? `fees=${p.pendingFees.amount0}/${p.pendingFees.amount1}` : null;
       rows.push({ version: p.protocolVersion, tokenId: p.tokenId, custody: p.custody, inRange: p.inRange, closed: p.closed, amount0: p.amount0, amount1: p.amount1, pendingEmissionsRaw: p.pendingEmissionsRaw, collectCheck, reasons: p.reasonCodes });
     }
-    console.log(JSON.stringify({ wallet, block: String(block), coverage: result.coverage, reasonCodes: result.reasonCodes, positions: rows }, null, 1));
+    const locks = await readLiveLocks({ chainId: 8453, walletAddress: wallet, block });
+    console.log(JSON.stringify({ wallet, block: String(block), coverage: result.coverage, reasonCodes: result.reasonCodes, positions: rows, locks }, null, 1));
   }
 }
 main().catch((e) => { console.error(String(e).slice(0, 300)); process.exit(1); });
