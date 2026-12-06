@@ -136,7 +136,7 @@ Todas son de la wallet; se listan en orden.
 | Q4 | ¿Los votos y bribes de Aero se hacen en el mismo `Voter`? (no hay `vote` post-migración en esta wallet) | Otra wallet o la UI de Aero |
 | Q5 | ¿Las estrategias Mellow siguen vigentes en Aero? (la wallet las retiró el 2026-10-15) | Docs/UI de Aero |
 | Q6 | Semántica del lock nuevo: `unstakeTime` y `depositType` | ABI del VotingEscrow nuevo |
-| Q7 | ¿Esta wallet es la de las 533 tx de los fixtures? | Comparar con el fixture de Moralis |
+| Q7 | ~~¿Esta wallet es la de las 533 tx de los fixtures?~~ **Resuelta**: el fixture de Moralis (534 tx) es de la wallet **vieja** `0x0eCD…0954`, solo Aerodrome | — |
 
 ## 7. Wallet anterior y cadena de fondos (2026-07-09)
 
