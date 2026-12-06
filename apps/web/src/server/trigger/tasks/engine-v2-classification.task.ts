@@ -5,6 +5,7 @@ import { updateAnalysisRunProgress } from "@/server/analysis/analysis-run.reposi
 import { normalizeAddress } from "@/server/analysis/decoded-history/address";
 import { decodeTransactionInput } from "@/server/analysis/decoded-history";
 import { parseStoredHistoryPage } from "@/server/history-source";
+import { decodeTransactionLogs } from "@/server/history-source/decode-logs";
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization";
 import {
   classifyTransactionsChronologically,
@@ -489,8 +490,11 @@ export async function runEngineV2ClassifyChronological(
       progressPct: 56,
     });
   }
-  const transactions = await (deps.loadTransactions?.(payload) ?? loadTransactionsFromProviderPages(payload));
+  const loadedTransactions = await (deps.loadTransactions?.(payload) ?? loadTransactionsFromProviderPages(payload));
   const registry = await (deps.loadRegistry?.(payload) ?? loadAbiRegistryFromDb(payload));
+  // History normalization only decodes standard Transfer/Approval logs; every
+  // other event is decoded here with the persisted ABI of its emitter.
+  const transactions = loadedTransactions.map((tx) => decodeTransactionLogs(tx, registry));
   taskInfo("engine-v2-classify-chronological", "classifying transactions chronologically", {
     chainId: payload.chainId,
     walletAddress: payload.walletAddress,

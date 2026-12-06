@@ -4,7 +4,7 @@
 **Source of truth for rationale and evidence**: `docs/aero-migration/` (README, 01 report, 02 decisions, 03 master plan, contracts and tx evidence, 06 decisions).
 
 ## Goal
-The Cab understands and displays the Aero protocol on Base (merger of Aerodrome and Velodrome), keeps Aerodrome history, and shows correct values on every screen. Trigger, Moralis and the Postgres (Neon) pipeline stay; accounting is fixed in place.
+The Cab understands and displays the Aero protocol on Base (merger of Aerodrome and Velodrome), keeps Aerodrome history, and shows correct values on every screen. Trigger and the Postgres (Neon) pipeline stay; Moralis is replaced by the neutral `HistorySource` abstraction backed by Envio HyperSync (decision F0-T6); accounting is fixed in place.
 
 ## Requirements
 - **FR-001** Every protocol contract carries a `protocolVersion` (`aerodrome` | `aero` | `shared`) in a versioned registry; unknown contracts are never guessed (`apps/web/src/server/protocols/registry.ts`).
@@ -18,7 +18,7 @@ The Cab understands and displays the Aero protocol on Base (merger of Aerodrome 
 - **FR-009** Pre-migration AERO is priced with the legacy token, post-migration with the new one; they are one economic asset only from `LiquidMigrated`.
 
 ## Out of scope
-Multi-address accounts and fund backtracing; direct NPM/gauge interactions (nice to have, F2-T6); Mellow automatic strategies (not yet in Aero); a Cab-owned automation; replacing Trigger or Moralis.
+Multi-address accounts and fund backtracing; direct NPM/gauge interactions (nice to have, F2-T6); Mellow automatic strategies (not yet in Aero); a Cab-owned automation; replacing Trigger or Postgres (Moralis replacement is in scope via `HistorySource`).
 
 ## Success criteria
 - Three-way reconciliation (DB read models, live reads, on-chain truth set) matches within the tolerances defined in F5 for the reference wallets.

@@ -18,7 +18,7 @@ Cada una trae causa, propuesta (por defecto) y qué bloquea. Si aceptás todas l
 | D13 | Orden de arranque | F1 y F2 pueden ir en paralelo | F0 → F2-T0 y F1 en paralelo → F3 → F4 → F5 | Empezar |
 
 ## Ya decidido (no se reabre)
-- Se mantienen Trigger, Moralis y Postgres; el accounting se arregla en su lugar.
+- Se mantienen Trigger y Postgres; Moralis se reemplaza por `HistorySource` (HyperSync, decisión F0-T6); el accounting se arregla en su lugar.
 - Solo cuenta el AERO recibido por tu wallet en `claimEmissions`; el Splitter (`0x9Beb95…`) no es tuyo.
 - Historial Aerodrome se mantiene (`protocolVersion`).
 - Metarouter y selectores desconocidos: `unresolved`, nunca adivinados.

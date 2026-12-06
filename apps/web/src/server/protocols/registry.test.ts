@@ -18,7 +18,7 @@ test("lookup is case-insensitive and chain-scoped", () => {
 test("legacy and new contracts resolve to their own protocol version", () => {
   assert.equal(resolveProtocolVersion(8453, "0x827922686190790b37229fd06084350e74485b72"), "aerodrome");
   assert.equal(resolveProtocolVersion(8453, "0xBF7977E1521e9a3032bf7243Ee4712f311f13915"), "aero");
-  assert.equal(resolveProtocolVersion(8453, "0x16613524e02ad97edfef371bc883f2f5d6c480a5"), "shared");
+  assert.equal(resolveProtocolVersion(8453, "0x16613524e02ad97edfef371bc883f2f5d6c480a5"), "aerodrome");
 });
 
 test("unknown or malformed addresses are never guessed", () => {

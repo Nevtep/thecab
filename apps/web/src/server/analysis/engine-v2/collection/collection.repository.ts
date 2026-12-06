@@ -87,6 +87,11 @@ export async function upsertProviderPage(input: {
         engineV2ProviderPages.requestHash,
       ],
       set: {
+        // Block-cursor request hashes repeat across full recollections; the page
+        // must follow the latest run or finalization would see an empty run.
+        collectionRunId: input.collectionRunId,
+        pageIndex: input.pageIndex,
+        cursorIn: input.cursorIn ?? null,
         responseHash,
         cursorOut: input.cursorOut ?? null,
         rawJson: input.rawJson,

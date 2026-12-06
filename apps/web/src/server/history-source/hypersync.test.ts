@@ -148,3 +148,25 @@ test("assembleNftTransfers maps topics to from/to and attaches block timestamps"
   assert.equal(transfer.toAddress, WALLET);
   assert.equal(transfer.blockTimestamp, new Date(100 * 1000).toISOString());
 });
+
+test("fetchPage fetches by hash the transactions that only appear as internal transfers and keeps raw chunks", async () => {
+  const OTHER = "0x00000000000000000000000000000000000000f9";
+  const bodies: Array<{ transactions: unknown[] }> = [];
+  const source = createHyperSyncHistorySource({
+    token: "t",
+    loadInternalTransfers: async () => [{ transactionHash: "0xABC", from: OTHER, to: WALLET, value: 7n }],
+    fetchImpl: (async (_url: string, init: { body: string }) => {
+      const body = JSON.parse(init.body);
+      bodies.push(body);
+      const byHash = JSON.stringify(body.transactions).includes("0xabc");
+      return jsonResponse(byHash
+        ? { data: [{ blocks: [{ number: 5, timestamp: "0x64" }], transactions: [{ hash: "0xabc", block_number: 5, transaction_index: 0, from: OTHER, to: OTHER, value: "0x0" }] }], next_block: 11, archive_height: 10 }
+        : { data: [], next_block: 11, archive_height: 10 });
+    }) as unknown as typeof fetch,
+  });
+  const page = await source.fetchPage({ chainId: 8453, walletAddress: WALLET });
+  assert.equal(page.result.length, 1);
+  assert.equal(page.result[0].hash, "0xabc");
+  assert.equal(page.result[0].internal_transactions?.[0]?.value, "7");
+  assert.ok(Array.isArray(page.rawProviderChunks) && page.rawProviderChunks.length > 0);
+});

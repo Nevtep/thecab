@@ -22,6 +22,8 @@ export type HistorySourcePage = {
   /** Opaque cursor for the next page; null/undefined when history is exhausted. */
   cursor: string | null;
   result: MoralisDecodedTransaction[];
+  /** Unmodified provider responses behind `result`, persisted for audit and replay. */
+  rawProviderChunks?: unknown[];
   /** Vendor-specific diagnostics persisted next to the raw page. Never secrets. */
   sourceMeta?: Record<string, unknown>;
 };

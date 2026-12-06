@@ -71,4 +71,4 @@ F1 y F2 corren en paralelo (superficies de archivos distintas: `live/` vs. `engi
 
 ## Qué NO cambia
 
-Branding (`branding/`, `design-system/`, `docs/spec/the-cab-brand-spec.md`), pantallas (Landing, Overview, Pools, Deposits, Strategies, Rewards, Governance, Activity, Settings), autenticación, i18n (en/es), TanStack Query, Tamagui, y el pipeline Moralis/Trigger/Postgres.
+Branding (`branding/`, `design-system/`, `docs/spec/the-cab-brand-spec.md`), pantallas (Landing, Overview, Pools, Deposits, Strategies, Rewards, Governance, Activity, Settings), autenticación, i18n (en/es), TanStack Query, Tamagui, y el pipeline Trigger/Postgres (Moralis se reemplaza por `HistorySource`/HyperSync).

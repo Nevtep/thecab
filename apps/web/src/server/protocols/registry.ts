@@ -140,20 +140,20 @@ export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
   entry({
     address: "0x16613524e02ad97eDfeF371bC883F2F5d6C480A5",
     role: "voter",
-    protocolVersion: "shared",
+    protocolVersion: "aerodrome",
     label: "Voter",
     sourceVerified: true,
     firstObservedBlock: null,
-    evidence: "used before and after the 2026-10-22 migration; Q4 open",
+    evidence: "legacy Aerodrome Voter; reuse by Aero is NOT verified (calls seen are pre-migration preparation); Q4 open",
   }),
   entry({
     address: "0x227f65131A261548b057215bB1D5Ab2997964C7d",
     role: "rewards_distributor",
-    protocolVersion: "shared",
+    protocolVersion: "aerodrome",
     label: "RewardsDistributor",
     sourceVerified: true,
     firstObservedBlock: null,
-    evidence: "claim on 2026-10-22",
+    evidence: "legacy Aerodrome RewardsDistributor; reuse by Aero is NOT verified (the 2026-10-22 claim is legacy preparation); Q4 open",
   }),
 ];
 

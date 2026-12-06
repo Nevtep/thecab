@@ -6,6 +6,7 @@ import type { InternalTransferLoader } from "./hypersync";
 type AssetTransfersResult = {
   transfers: Array<{
     hash?: string;
+    uniqueId?: string;
     from?: string | null;
     to?: string | null;
     rawContract?: { value?: string | null };
@@ -18,7 +19,9 @@ type AssetTransfersResult = {
  * transaction's own fields or logs, and Base traces are unavailable on the
  * free tiers. `alchemy_getAssetTransfers` (category `internal`) is the
  * supported source. Amounts come from `rawContract.value` (exact hex wei),
- * never from the float `value` field.
+ * never from the float `value` field. Transfers are deduplicated by `uniqueId`
+ * (the same transfer is returned by both direction queries); a transfer without
+ * one is rejected instead of guessed.
  */
 export const loadAlchemyInternalTransfers: InternalTransferLoader = async ({
   chainId,
@@ -49,7 +52,12 @@ export const loadAlchemyInternalTransfers: InternalTransferLoader = async ({
       for (const transfer of result.transfers ?? []) {
         const value = parseQuantity(transfer.rawContract?.value);
         if (!transfer.hash || value === null || value === 0n) continue;
-        const key = `${transfer.hash.toLowerCase()}:${transfer.from ?? ""}:${transfer.to ?? ""}:${value}`;
+        // Two distinct internal transfers can share sender, recipient and amount;
+        // only Alchemy's per-transfer identity tells them apart.
+        if (!transfer.uniqueId) {
+          throw new Error(`ALCHEMY_INTERNAL_TRANSFER_MISSING_UNIQUE_ID:${transfer.hash}`);
+        }
+        const key = transfer.uniqueId.toLowerCase();
         if (!collected.has(key)) {
           collected.set(key, { transactionHash: transfer.hash, from: transfer.from ?? null, to: transfer.to ?? null, value });
         }

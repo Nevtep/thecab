@@ -21,6 +21,7 @@ const HYPERSYNC_HOSTS: Record<number, string> = {
 };
 const MAX_REQUESTS_PER_PAGE = 8;
 const MAX_ATTEMPTS = 5;
+const HASH_LOOKUP_BATCH = 100;
 
 type HyperSyncChunk = {
   blocks?: Array<Record<string, unknown>>;
@@ -72,6 +73,16 @@ export function buildHyperSyncQuery(input: { walletAddress: string; fromBlock: b
       ],
       log: ["block_number", "log_index", "transaction_hash", "address", "data", "topic0", "topic1", "topic2", "topic3"],
     },
+  };
+}
+
+/** Fetches specific transactions (and, via JoinAll, all their logs) by hash. */
+export function buildTransactionsByHashQuery(input: { hashes: string[]; fromBlock: bigint; toBlock: bigint }) {
+  const base = buildHyperSyncQuery({ walletAddress: "0x0000000000000000000000000000000000000000", fromBlock: input.fromBlock });
+  return {
+    ...base,
+    to_block: Number(input.toBlock) + 1,
+    transactions: [{ hash: input.hashes.map((hash) => hash.toLowerCase()) }],
   };
 }
 
@@ -304,9 +315,33 @@ export function createHyperSyncHistorySource(options: HyperSyncHistorySourceOpti
         })
         : [];
 
+      // Another address can call a contract that pays this wallet: the transaction
+      // is not matched by the from/to wallet filter, so fetch its evidence by hash
+      // instead of silently dropping the internal transfer.
+      const knownHashes = new Set(
+        chunks.flatMap((chunk) => (chunk.transactions ?? []).map((row) => str(row.hash)?.toLowerCase() ?? "")),
+      );
+      const missingHashes = [...new Set(internalTransfers.map((transfer) => transfer.transactionHash.toLowerCase()))]
+        .filter((hash) => !knownHashes.has(hash));
+      for (let offset = 0; offset < missingHashes.length; offset += HASH_LOOKUP_BATCH) {
+        const hashes = missingHashes.slice(offset, offset + HASH_LOOKUP_BATCH);
+        let lookupBlock = startBlock;
+        for (let i = 0; i < MAX_REQUESTS_PER_PAGE; i += 1) {
+          const response = await post(host, buildTransactionsByHashQuery({ hashes, fromBlock: lookupBlock, toBlock: cursorBlock - 1n }));
+          chunks.push(...(response.data ?? []));
+          const next = BigInt(response.next_block ?? 0);
+          if (next <= lookupBlock) throw new HistorySourceError("HyperSync did not advance next_block; refusing to loop");
+          lookupBlock = next;
+          if (lookupBlock >= cursorBlock) break;
+        }
+      }
+
       return {
         cursor: reachedTip ? null : cursorBlock.toString(),
         result: assembleTransactions({ chunks, internalTransfers }),
+        // The normalized result drops fields (effective gas price, L1 fee, raw logs);
+        // keep the provider chunks so the calculation can be audited or replayed.
+        rawProviderChunks: chunks,
         sourceMeta: {
           provider: HYPERSYNC_SOURCE_ID,
           fromBlock: startBlock.toString(),
