@@ -4,7 +4,7 @@ import { alchemyRpc } from "@/server/providers/alchemy/rpc";
 
 import { listProtocolContracts, type ProtocolVersion } from "@/server/protocols/registry";
 
-import { clFactoryAbi, clGaugeAbi, clPoolAbi, npmAbi, voterAbi } from "./abis";
+import { clFactoryAbi, clGaugeAbi, clPoolAbi, npmAbi, poolGaugeAbi, voterAbi } from "./abis";
 import { getAmountsForLiquidity, isInRange } from "./clMath";
 import { multicall as defaultMulticall, type LiveCallResult } from "./multicall";
 
@@ -98,14 +98,45 @@ export async function simulatePendingFees(input: {
 
 const value = <T,>(result: LiveCallResult | undefined): T | null => (result && result.status === "success" ? (result.value as T) : null);
 
-/** CL gauges of one family: every Voter gauge whose `nft()` is the family's position manager. */
+/**
+ * CL gauges of one family. Primary source is the family's own pool factory
+ * (`allPools(i)` -> `pool.gauge()`), which works for both the legacy and the Aero (new) factory;
+ * the Voter registry is only a fallback when the factory cannot be enumerated.
+ */
 export async function discoverClGauges(input: { chainId: number; family: Family; block: bigint; mc: Multicall; now?: number }) {
   const key = `${input.chainId}:${input.family.npm}`;
   const now = input.now ?? Date.now();
   const cached = gaugeCache.get(key);
   if (cached && cached.expiresAt > now) return cached.gauges;
-  if (!input.family.voter) return null;
 
+  const gauges = (await discoverGaugesFromFactory(input)) ?? (await discoverGaugesFromVoter(input));
+  if (gauges === null) return null;
+  gaugeCache.set(key, { expiresAt: now + GAUGE_CACHE_TTL_MS, gauges });
+  return gauges;
+}
+
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+const FACTORY_BATCH = 900;
+
+async function discoverGaugesFromFactory(input: { chainId: number; family: Family; block: bigint; mc: Multicall }) {
+  const { chainId, block, mc, family } = input;
+  const factory = value<Address>((await mc({ chainId, block, calls: [{ target: family.npm, abi: npmAbi, functionName: "factory" }] }))[0]);
+  if (!factory) return null;
+  const total = value<bigint>((await mc({ chainId, block, calls: [{ target: factory, abi: clFactoryAbi, functionName: "allPoolsLength" }] }))[0]);
+  if (total === null) return null;
+  const pools: Address[] = [];
+  for (let start = 0n; start < total; start += BigInt(FACTORY_BATCH)) {
+    const end = start + BigInt(FACTORY_BATCH) < total ? start + BigInt(FACTORY_BATCH) : total;
+    const results = await mc({ chainId, block, calls: Array.from({ length: Number(end - start) }, (_, i) => ({ target: factory, abi: clFactoryAbi, functionName: "allPools", args: [start + BigInt(i)] })) });
+    for (const r of results) if (r.status === "success") pools.push(r.value as Address);
+  }
+  const gaugeResults = await mc({ chainId, block, calls: pools.map((pool) => ({ target: pool, abi: poolGaugeAbi, functionName: "gauge" })) });
+  const gauges = gaugeResults.flatMap((r) => (r.status === "success" && String(r.value).toLowerCase() !== ZERO_ADDRESS ? [r.value as Address] : []));
+  return [...new Set(gauges)];
+}
+
+async function discoverGaugesFromVoter(input: { chainId: number; family: Family; block: bigint; mc: Multicall }) {
+  if (!input.family.voter) return null;
   const { chainId, block, mc } = input;
   const voter = input.family.voter;
   const length = value<bigint>((await mc({ chainId, block, calls: [{ target: voter, abi: voterAbi, functionName: "length" }] }))[0]);
@@ -115,9 +146,7 @@ export async function discoverClGauges(input: { chainId: number; family: Family;
   const gaugeList = (await mc({ chainId, block, calls: pools.map((pool) => ({ target: voter, abi: voterAbi, functionName: "gauges", args: [pool] })) }))
     .flatMap((r) => (r.status === "success" ? [r.value as Address] : []));
   const nfts = await mc({ chainId, block, calls: gaugeList.map((gauge) => ({ target: gauge, abi: clGaugeAbi, functionName: "nft" })) });
-  const gauges = gaugeList.filter((_, i) => String(value<string>(nfts[i])).toLowerCase() === input.family.npm.toLowerCase());
-  gaugeCache.set(key, { expiresAt: now + GAUGE_CACHE_TTL_MS, gauges });
-  return gauges;
+  return gaugeList.filter((_, i) => String(value<string>(nfts[i])).toLowerCase() === input.family.npm.toLowerCase());
 }
 
 export function clearGaugeCacheForTests() {
@@ -194,13 +223,28 @@ export async function readLivePositions(input: {
 
     // 4. Per-position: ticks (unstaked fees) and earned (staked emissions).
     const earnedCalls: Array<{ key: string; call: Parameters<Multicall>[0]["calls"][number] }> = [];
+    const gaugeLevelCalls = new Map<Address, Parameters<Multicall>[0]["calls"][number]>();
     for (const p of readable) {
       const pool = poolByKey.get(`${p.raw[2]}:${p.raw[3]}:${p.raw[4]}`);
       if (!pool) continue;
-      if (p.gauge) earnedCalls.push({ key: String(p.id), call: { target: p.gauge, abi: clGaugeAbi, functionName: "earned", args: [wallet, p.id] } });
+      if (p.gauge) {
+        earnedCalls.push({ key: String(p.id), call: { target: p.gauge, abi: clGaugeAbi, functionName: "earned", args: [wallet, p.id] } });
+        gaugeLevelCalls.set(p.gauge, { target: p.gauge, abi: clGaugeAbi, functionName: "earned", args: [wallet] });
+      }
     }
     const earnedResults = await mc({ chainId, block, calls: earnedCalls.map((c) => c.call) });
     const earned = new Map(earnedCalls.map((c, i) => [c.key, value<bigint>(earnedResults[i])]));
+    // Aero (new) gauges only answer earned(wallet): the amount covers every position the wallet
+    // has in that gauge. It is attributed to a position only when it is the wallet's sole one there;
+    // otherwise it stays unresolved (no invented split).
+    const gaugeLevelEarned = new Map<Address, bigint | null>();
+    if (earnedCalls.some((_, i) => value<bigint>(earnedResults[i]) === null)) {
+      const gaugeList = [...gaugeLevelCalls.keys()];
+      const gaugeLevelResults = await mc({ chainId, block, calls: gaugeList.map((g) => gaugeLevelCalls.get(g)!) });
+      gaugeList.forEach((g, i) => gaugeLevelEarned.set(g, value<bigint>(gaugeLevelResults[i])));
+    }
+    const positionsPerGauge = new Map<Address, number>();
+    for (const p of readable) if (p.gauge) positionsPerGauge.set(p.gauge, (positionsPerGauge.get(p.gauge) ?? 0) + 1);
 
     for (const p of readable) {
       const [, , token0, token1, tickSpacing, tickLower, tickUpper, liquidity, fgi0Last, fgi1Last, owed0, owed1] = p.raw as [bigint, string, Address, Address, number, number, number, bigint, bigint, bigint, bigint, bigint];
@@ -216,8 +260,12 @@ export async function readLivePositions(input: {
         pendingFees = await simulatePendingFees({ chainId, block, owner: wallet, positionManager: family.npm, tokenId: p.id, tickLower: Number(tickLower), tickUpper: Number(tickUpper), sqrtRatioX96: state?.sqrt ?? null, rpc: input.rpc ?? alchemyRpc });
         if (!pendingFees) codes.push("pending_fees_unavailable");
       }
-      const earnedValue = p.gauge ? earned.get(String(p.id)) ?? null : null;
-      if (p.gauge && earnedValue === null) codes.push("earned_unavailable");
+      let earnedValue = p.gauge ? earned.get(String(p.id)) ?? null : null;
+      if (p.gauge && earnedValue === null) {
+        const gaugeLevel = gaugeLevelEarned.get(p.gauge) ?? null;
+        if (gaugeLevel !== null && positionsPerGauge.get(p.gauge) === 1) earnedValue = gaugeLevel;
+        else codes.push(gaugeLevel !== null ? "earned_shared_across_gauge_positions" : "earned_unavailable");
+      }
 
       positions.push({
         chainId, protocolVersion: family.version, positionManager: family.npm, tokenId: p.id.toString(),

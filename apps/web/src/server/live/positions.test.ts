@@ -17,7 +17,7 @@ const T1 = "0x0000000000000000000000000000000000000d01";
 const ok = (value: unknown): LiveCallResult => ({ status: "success", value });
 const fail: LiveCallResult = { status: "failure", reason: "call_reverted" };
 
-type World = { walletTokens?: bigint[]; staked?: bigint[]; liquidity?: bigint; tick?: number; revertEarned?: boolean };
+type World = { walletTokens?: bigint[]; staked?: bigint[]; liquidity?: bigint; tick?: number; revertEarned?: boolean; walletLevelEarnedOnly?: boolean };
 
 function position(liquidity: bigint) {
   return [0n, "0x0", T0, T1, 100, -1000, 1000, liquidity, 0n, 0n, 0n, 0n];
@@ -34,6 +34,9 @@ function fakeMulticall(world: World) {
       case "length": return ok(1n);
       case "pools": return ok(POOL);
       case "gauges": return ok(GAUGE);
+      case "allPoolsLength": return ok(1n);
+      case "allPools": return ok(POOL);
+      case "gauge": return ok(GAUGE);
       case "nft": return ok(NPM_LEGACY);
       case "stakedValues": return ok(world.staked ?? []);
       case "factory": return ok(FACTORY);
@@ -41,7 +44,10 @@ function fakeMulticall(world: World) {
       case "getPool": return ok(POOL);
       case "slot0": return ok([sqrt, world.tick ?? 0, 0, 1, 1, true]);
       case "feeGrowthGlobal0X128": case "feeGrowthGlobal1X128": return ok(0n);
-      case "earned": return world.revertEarned ? fail : ok(5n * 10n ** 18n);
+      case "earned":
+        if (world.revertEarned) return fail;
+        if (c.args?.length === 1) return ok(7n * 10n ** 18n); // wallet-level (Aero new gauges)
+        return world.walletLevelEarnedOnly ? fail : ok(5n * 10n ** 18n);
       default: throw new Error(`unexpected ${c.functionName} on ${target} ${NPM_NEW}${VOTER}`);
     }
   });
@@ -76,6 +82,27 @@ test("a staked position the wallet never held is found without history, and an e
   assert.equal(p?.custody, "gauge");
   assert.equal(p?.pendingEmissionsRaw, null);
   assert.deepEqual(p?.reasonCodes, ["earned_unavailable"]);
+});
+
+test("gauges are discovered from the pool factory even when the Voter registry is unusable", async () => {
+  clearGaugeCacheForTests();
+  const base = fakeMulticall({ staked: [22n] });
+  const noVoter = (async (args: { calls: LiveCall[] }) => base({ calls: args.calls }).then((rs) => rs.map((r, i) => (["length", "pools", "gauges"].includes(args.calls[i].functionName) ? fail : r)))) as never;
+  const result = await readLivePositions({ chainId: 8453, walletAddress: WALLET, block: 1n, multicall: noVoter, rpc: noFeeRpc });
+  assert.equal(result.positions.find((p) => p.tokenId === "22")?.custody, "gauge");
+});
+
+test("wallet-level earned is used only when the wallet has a single position in that gauge", async () => {
+  clearGaugeCacheForTests();
+  const single = await readLivePositions({ chainId: 8453, walletAddress: WALLET, block: 1n, multicall: fakeMulticall({ staked: [22n], walletLevelEarnedOnly: true }) as never, rpc: noFeeRpc });
+  assert.equal(single.positions.find((p) => p.tokenId === "22")?.pendingEmissionsRaw, (7n * 10n ** 18n).toString());
+  clearGaugeCacheForTests();
+  const shared = await readLivePositions({ chainId: 8453, walletAddress: WALLET, block: 1n, multicall: fakeMulticall({ staked: [22n, 23n], walletLevelEarnedOnly: true }) as never, rpc: noFeeRpc });
+  for (const id of ["22", "23"]) {
+    const p = shared.positions.find((x) => x.tokenId === id);
+    assert.equal(p?.pendingEmissionsRaw, null);
+    assert.deepEqual(p?.reasonCodes, ["earned_shared_across_gauge_positions"]);
+  }
 });
 
 test("zero liquidity is closed and out of range detects both sides", async () => {

@@ -8,7 +8,12 @@ export const npmAbi = parseAbi([
   "function factory() view returns (address)",
   "function positions(uint256) view returns (uint96 nonce,address operator,address token0,address token1,int24 tickSpacing,int24 tickLower,int24 tickUpper,uint128 liquidity,uint256 feeGrowthInside0LastX128,uint256 feeGrowthInside1LastX128,uint128 tokensOwed0,uint128 tokensOwed1)",
 ]);
-export const clFactoryAbi = parseAbi(["function getPool(address,address,int24) view returns (address)"]);
+export const clFactoryAbi = parseAbi([
+  "function getPool(address,address,int24) view returns (address)",
+  "function allPoolsLength() view returns (uint256)",
+  "function allPools(uint256) view returns (address)",
+]);
+export const poolGaugeAbi = parseAbi(["function gauge() view returns (address)"]);
 export const clPoolAbi = parseAbi([
   "function slot0() view returns (uint160 sqrtPriceX96,int24 tick,uint16 observationIndex,uint16 observationCardinality,uint16 observationCardinalityNext,bool unlocked)",
   "function feeGrowthGlobal0X128() view returns (uint256)",
@@ -24,6 +29,8 @@ export const clGaugeAbi = parseAbi([
   "function nft() view returns (address)",
   "function stakedValues(address) view returns (uint256[])",
   "function earned(address,uint256) view returns (uint256)",
+  // Aero (new) gauges only expose the wallet-level form (verified on Base, 2026-12-06).
+  "function earned(address) view returns (uint256)",
 ]);
 export const erc20Abi = parseAbi(["function balanceOf(address) view returns (uint256)", "function decimals() view returns (uint8)"]);
 export const veAbi = parseAbi([
