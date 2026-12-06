@@ -18,7 +18,7 @@ Branch: `aero/fase-1-lectura-en-vivo` (stacked on `claude/the-cab-aero-migration
 - [x] T1 (F1-T1) Multicall3 helper + bigint Q64.96 liquidity math + vector tests — S1 — inline — commit: see `git log` "feat(live): multicall3 and exact CL math"; RED→GREEN observed with official Uniswap TickMath vectors; `alchemyRpc` gained `cacheTtlMs: 0` to bypass its 5 min cache for live reads
 - [x] T2 (F1-T2) Exact position enumeration (wallet + staked) — S2 — inline — `live/positions.ts`; verified live: staker `0x216e…1aaf` shows legacy CL #77998442 in gauge `0x4913…b0AD` found only via `stakedValues`
 - [x] T3 (F1-T3) Single CL position read — S1,S3 — inline — amounts/range/earned (81.7 AERO pending on #77998442); unstaked pending fees via contract simulation, see L3
-- [ ] T4 (F1-T4) Valuation by token address — S5 — inline
+- [x] T4 (F1-T4) Valuation by token address — S5 — inline — `live/valuation.ts`, tests: both/one/no price, unknown decimals
 - [ ] T5 (F1-T5) Locks and strategies live read — S6 — inline
 - [ ] T6 (F1-T6) `getLiveSnapshot` + Redis cache + dedupe + fallback + Overview/Pools/Deposits/Strategies headers — S4,S7 — inline
 - [ ] T7 (F1-T6b) Incremental analysis trigger on login — S8 — inline
