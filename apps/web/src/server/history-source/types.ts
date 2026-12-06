@@ -26,6 +26,20 @@ export type HistorySourcePage = {
   sourceMeta?: Record<string, unknown>;
 };
 
+export type NftTransferRequest = {
+  chainId: number;
+  contractAddress: string;
+  tokenId: string;
+};
+
+export type NftTransfer = {
+  transactionHash: string;
+  blockNumber: string;
+  blockTimestamp: string | null;
+  fromAddress: string;
+  toAddress: string;
+};
+
 export type HistorySource = {
   /** Stable id persisted in `engine_v2_provider_pages.source_provider`. */
   readonly id: string;
@@ -34,6 +48,8 @@ export type HistorySource = {
   /** Deterministic hash that identifies one request (idempotent page upserts). */
   hashRequest(request: HistorySourceRequest): string;
   fetchPage(request: HistorySourceRequest): Promise<HistorySourcePage>;
+  /** Full ERC-721 transfer history of one token id, oldest first (lock origin backfill). */
+  findNftTransfers(request: NftTransferRequest): Promise<NftTransfer[]>;
   /** Re-reads a stored raw page (finalization works from persisted pages only). */
   parsePage(rawPage: unknown): { cursor: string | null; transactions: MoralisDecodedTransaction[]; providerRowCount: number };
 };

@@ -10,7 +10,8 @@ import {
   type RawChainTransaction,
   type RawInternalTransfer,
 } from "./normalize";
-import type { HistorySource, HistorySourcePage, HistorySourceRequest } from "./types";
+import { ERC_TRANSFER_TOPIC0 } from "./normalize";
+import type { HistorySource, HistorySourcePage, HistorySourceRequest, NftTransfer, NftTransferRequest } from "./types";
 
 export const HYPERSYNC_SOURCE_ID = "hypersync";
 export const HISTORY_PAGE_LIMIT = 100;
@@ -72,6 +73,46 @@ export function buildHyperSyncQuery(input: { walletAddress: string; fromBlock: b
       log: ["block_number", "log_index", "transaction_hash", "address", "data", "topic0", "topic1", "topic2", "topic3"],
     },
   };
+}
+
+export function buildNftTransferQuery(input: { contractAddress: string; tokenIdTopic: string; fromBlock: bigint }) {
+  return {
+    from_block: Number(input.fromBlock),
+    logs: [{ address: [input.contractAddress.toLowerCase()], topics: [[ERC_TRANSFER_TOPIC0], [], [], [input.tokenIdTopic]] }],
+    field_selection: {
+      block: ["number", "timestamp"],
+      log: ["block_number", "transaction_hash", "topic1", "topic2"],
+    },
+  };
+}
+
+export function assembleNftTransfers(chunks: HyperSyncChunk[]): NftTransfer[] {
+  const timestamps = new Map<string, bigint | null>();
+  for (const chunk of chunks) {
+    for (const block of chunk.blocks ?? []) {
+      const number = parseQuantity(block.number);
+      if (number !== null) timestamps.set(number.toString(), parseQuantity(block.timestamp));
+    }
+  }
+  const transfers: NftTransfer[] = [];
+  for (const chunk of chunks) {
+    for (const log of chunk.logs ?? []) {
+      const blockNumber = parseQuantity(log.block_number);
+      const transactionHash = str(log.transaction_hash);
+      const topic1 = str(log.topic1);
+      const topic2 = str(log.topic2);
+      if (blockNumber === null || !transactionHash || !topic1 || !topic2) continue;
+      const timestamp = timestamps.get(blockNumber.toString()) ?? null;
+      transfers.push({
+        transactionHash: transactionHash.toLowerCase(),
+        blockNumber: blockNumber.toString(),
+        blockTimestamp: timestamp === null ? null : new Date(Number(timestamp) * 1000).toISOString(),
+        fromAddress: `0x${topic1.slice(-40)}`.toLowerCase(),
+        toAddress: `0x${topic2.slice(-40)}`.toLowerCase(),
+      });
+    }
+  }
+  return transfers;
 }
 
 function str(value: unknown) {
@@ -277,5 +318,26 @@ export function createHyperSyncHistorySource(options: HyperSyncHistorySourceOpti
     },
 
     parsePage: parseStoredHistoryPage,
+
+    async findNftTransfers(request: NftTransferRequest): Promise<NftTransfer[]> {
+      const host = HYPERSYNC_HOSTS[request.chainId];
+      if (!host) throw new HistorySourceError(`HyperSync has no endpoint configured for chain ${request.chainId}`);
+      const tokenIdTopic = `0x${BigInt(request.tokenId).toString(16).padStart(64, "0")}`;
+      const transfers: NftTransfer[] = [];
+      let cursorBlock = 0n;
+      for (let i = 0; i < 200; i += 1) {
+        const response = await post(host, buildNftTransferQuery({
+          contractAddress: request.contractAddress,
+          tokenIdTopic,
+          fromBlock: cursorBlock,
+        }));
+        transfers.push(...assembleNftTransfers(response.data ?? []));
+        const next = BigInt(response.next_block ?? 0);
+        if (next <= cursorBlock) throw new HistorySourceError("HyperSync did not advance next_block; refusing to loop");
+        cursorBlock = next;
+        if (response.archive_height !== undefined && cursorBlock > BigInt(response.archive_height)) break;
+      }
+      return transfers.sort((a, b) => (BigInt(a.blockNumber) < BigInt(b.blockNumber) ? -1 : BigInt(a.blockNumber) > BigInt(b.blockNumber) ? 1 : 0));
+    },
   };
 }

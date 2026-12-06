@@ -15,7 +15,8 @@ import {
 } from "@/server/analysis/engine-v2/enrichment";
 import { engineV2EnrichmentBatchPayloadSchema, engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { getHistoricalTokenPricesByAddress, alchemyRpc } from "@/server/providers/alchemy";
-import { moralisGet } from "@/server/providers/moralis/client";
+import { getAlchemyTokenMetadata } from "@/server/providers/alchemy/getTokenMetadata";
+import { getHistorySource } from "@/server/history-source";
 import { getDb } from "@/server/db/client";
 import {
   canonicalTransactionLogs,
@@ -37,21 +38,6 @@ export type EngineV2EnrichmentDeps = {
   resolveNeed?: (need: EngineV2EnrichmentNeedInput & { id?: string }) => Promise<"resolved" | "unresolved" | "failed">;
   trigger?: (taskId: string, payload: Record<string, unknown>, options: { idempotencyKey: string }) => Promise<unknown>;
 };
-
-type MoralisTokenMetadataRecord = {
-  address?: string;
-  symbol?: string;
-  name?: string;
-  decimals?: number | string;
-  possible_spam?: boolean;
-  possibleSpam?: boolean;
-  verified_contract?: boolean;
-  verifiedContract?: boolean;
-  category?: string;
-  rawJson?: Record<string, unknown>;
-};
-
-type MoralisNftTransferRecord = Record<string, unknown>;
 
 const AERODROME_POOL_ABI = parseAbi([
   "function token0() view returns (address)",
@@ -370,14 +356,8 @@ async function resolveTokenMetadataNeed(need: EngineV2EnrichmentNeedInput & { id
     });
   }
 
-  const payload = await moralisGet<MoralisTokenMetadataRecord[] | { result?: MoralisTokenMetadataRecord[] }>(
-    "/erc20/metadata",
-    need.chainId,
-    { addresses: tokenAddress },
-  );
-  const metadataRows = Array.isArray(payload) ? payload : Array.isArray(payload.result) ? payload.result : [];
-  const matched = metadataRows.find((row) => normalizeAddress(row.address) === tokenAddress) ?? metadataRows[0];
-  if (!matched) {
+  const metadata = await getAlchemyTokenMetadata(tokenAddress, need.chainId);
+  if (!metadata || (metadata.symbol === null && metadata.name === null && metadata.decimals === null)) {
     return markNeedUnresolved(need);
   }
 
@@ -386,18 +366,18 @@ async function resolveTokenMetadataNeed(need: EngineV2EnrichmentNeedInput & { id
     chainId: need.chainId,
     metadata: [{
       tokenAddress,
-      symbol: matched.symbol ?? null,
-      name: matched.name ?? null,
-      decimals: asInteger(matched.decimals),
-      category: matched.category ?? null,
-      verified: matched.verified_contract ?? matched.verifiedContract ?? false,
-      possibleSpam: matched.possible_spam ?? matched.possibleSpam ?? false,
-      rawJson: matched.rawJson ?? matched as Record<string, unknown>,
+      symbol: metadata.symbol ?? null,
+      name: metadata.name ?? null,
+      decimals: asInteger(metadata.decimals),
+      // Alchemy exposes no verification or spam signal; leave them at the
+      // schema default and record that they were not assessed.
+      rawJson: { ...metadata, verifiedSignal: "unavailable", spamSignal: "unavailable" },
+      sourceProvider: "alchemy",
     }],
   });
 
   return markNeedResolved(need, {
-    resolver: "moralis_token_metadata",
+    resolver: "alchemy_token_metadata",
     tokenAddress,
   });
 }
@@ -600,21 +580,21 @@ async function resolveLockIdentityNeed(need: EngineV2EnrichmentNeedInput & { id?
     });
   }
 
-  const transferPayload = await moralisGet<{ result?: MoralisNftTransferRecord[] }>(
-    `/nft/${votingEscrowAddress}/${lockTokenId}/transfers`,
-    need.chainId,
-    { limit: 100 },
-  );
   const walletAddress = need.walletAddress.toLowerCase();
-  const transfers = Array.isArray(transferPayload.result) ? transferPayload.result : [];
+  const transfers = await getHistorySource().findNftTransfers({
+    chainId: need.chainId,
+    contractAddress: votingEscrowAddress,
+    tokenId: lockTokenId,
+  });
+  // The ERC-721 log carries no operator; only from/to feed the known-address match.
   const matchingTransfer = transfers
     .map((transfer) => ({
       transfer,
-      blockTimestamp: asDate(transfer.block_timestamp),
-      toAddress: normalizeAddress(transfer.to_address),
-      fromAddress: normalizeAddress(transfer.from_address),
-      operator: normalizeAddress(transfer.operator),
-      txHash: asString(transfer.transaction_hash)?.toLowerCase() ?? null,
+      blockTimestamp: asDate(transfer.blockTimestamp),
+      toAddress: normalizeAddress(transfer.toAddress),
+      fromAddress: normalizeAddress(transfer.fromAddress),
+      operator: null as string | null,
+      txHash: transfer.transactionHash,
     }))
     .filter((transfer) => transfer.toAddress === walletAddress && transfer.txHash)
     .sort((left, right) => (left.blockTimestamp?.getTime() ?? Number.MAX_SAFE_INTEGER) - (right.blockTimestamp?.getTime() ?? Number.MAX_SAFE_INTEGER))[0];
@@ -652,7 +632,7 @@ async function resolveLockIdentityNeed(need: EngineV2EnrichmentNeedInput & { id?
   ]).onConflictDoNothing();
 
   return markNeedResolved(need, {
-    resolver: "moralis_nft_transfer_history",
+    resolver: "history_source_nft_transfers",
     lockTokenId,
     originTxHash: matchingTransfer.txHash,
     provenance,

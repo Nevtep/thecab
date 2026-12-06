@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { assembleTransactions, createHyperSyncHistorySource, HistorySourceError } from "./hypersync";
+import { assembleNftTransfers, buildNftTransferQuery, assembleTransactions, createHyperSyncHistorySource, HistorySourceError } from "./hypersync";
 import { normalizeLog } from "./normalize";
 
 const WALLET = "0x0ecd939b7fca4dc4a0675d8d28bad12cefae0954";
@@ -129,4 +129,22 @@ test("hashRequest is stable per wallet/cursor and parsePage reads stored pages",
   assert.equal(a, source.hashRequest({ chainId: 8453, walletAddress: WALLET }));
   assert.notEqual(a, source.hashRequest({ chainId: 8453, walletAddress: WALLET, cursor: "5" }));
   assert.equal(source.parsePage({ cursor: "9", result: [{ hash: "0x1" }] }).providerRowCount, 1);
+});
+
+test("NFT transfer query pins contract, Transfer topic0 and the padded token id", () => {
+  const query = buildNftTransferQuery({ contractAddress: "0xABCDEF0000000000000000000000000000000001", tokenIdTopic: "0x" + "0".repeat(63) + "7", fromBlock: 5n });
+  assert.deepEqual(query.logs[0].address, ["0xabcdef0000000000000000000000000000000001"]);
+  assert.deepEqual(query.logs[0].topics, [[TRANSFER], [], [], ["0x" + "0".repeat(63) + "7"]]);
+  assert.equal(query.from_block, 5);
+});
+
+test("assembleNftTransfers maps topics to from/to and attaches block timestamps", () => {
+  const [transfer] = assembleNftTransfers([{
+    blocks: [{ number: 10, timestamp: "0x64" }],
+    logs: [{ block_number: 10, transaction_hash: "0xAA", topic1: pad("0x00000000000000000000000000000000000000f1"), topic2: pad(WALLET) }],
+  }]);
+  assert.equal(transfer.transactionHash, "0xaa");
+  assert.equal(transfer.fromAddress, "0x00000000000000000000000000000000000000f1");
+  assert.equal(transfer.toAddress, WALLET);
+  assert.equal(transfer.blockTimestamp, new Date(100 * 1000).toISOString());
 });
