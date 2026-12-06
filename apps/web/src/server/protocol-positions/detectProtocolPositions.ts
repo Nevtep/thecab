@@ -1,470 +1,106 @@
+import { getAlchemyTokenMetadata } from "@/server/providers/alchemy/getTokenMetadata";
+import { getLiveSnapshot, type LiveSnapshotResult } from "@/server/live/snapshot";
 import {
-  asString,
-  buildMetadataReasonCodes,
-  buildProtocolLabel,
-  buildProtocolMetadataIndex,
-  buildProtocolPositionKey,
-  buildProtocolSurface,
-  collectAddressSignals,
-  collectStringSignals,
-  detectFamilyFromSignals,
-  detectProtocolFromSignals,
-  extractLockEndAt,
-  extractTimestamp,
-  extractTokenId,
-  extractTokenSymbols,
-  extractUsdValue,
-  mergeProtocolCoverageReasonCodes,
-  normalizeAddress,
-  type KnownProtocolContract,
-} from "@/server/protocol-positions/protocolMetadata";
-import {
-  reconstructRecentPositionState,
-} from "@/server/protocol-positions/reconstructRecentPositionState";
-import { readAerodromeManualPositions } from "@/server/protocol-positions/readAerodromeManualPositions";
+  buildLiveProtocolPositions,
+  liveBlockReasonCodes,
+  summarizeLiveProtocolBlock,
+  type LiveManualPositionArtifacts,
+  type LiveTokenMetadata,
+} from "@/server/protocol-positions/buildLiveProtocolPositions";
 import { readMellowStrategyPositions } from "@/server/protocol-positions/readMellowStrategyPositions";
 import type {
   OverviewProtocolPosition,
   OverviewProtocolPositionsBlock,
-  ProtocolPositionCoverageReasonCode,
-  ProtocolPositionCoverageStatus,
-  ProtocolPositionValueStatus,
 } from "@/server/protocol-positions/protocolPositions.types";
 
-type MoralisDefiPositionRecord = Record<string, unknown>;
-type MoralisHistoryRecord = Record<string, unknown>;
+type WalletTokenRecord = Record<string, unknown>;
+type MellowResult = Awaited<ReturnType<typeof readMellowStrategyPositions>>;
 
 export type DetectProtocolPositionsResult = {
   block: OverviewProtocolPositionsBlock;
-  usedRecentReconstruction: boolean;
   providerPartial: boolean;
-  evidenceSummary: {
-    currentHintCount: number;
-    reconstructedCount: number;
-    valuedCount: number;
-  };
+  /** Age of the live read behind the block; `null` when no live data was available. */
+  liveReadAgeSeconds: number | null;
   artifacts: {
-    manualCurrentState: Awaited<ReturnType<typeof readAerodromeManualPositions>>["artifacts"];
-    mellowCurrentState: Awaited<ReturnType<typeof readMellowStrategyPositions>>["artifacts"];
+    manualCurrentState: LiveManualPositionArtifacts | null;
+    mellowCurrentState: MellowResult["artifacts"] | null;
   };
 };
 
-function resolveRowCoverageStatus(input: {
-  family: OverviewProtocolPosition["family"];
-  valueUsd: number | null;
-  reasonCodes: ProtocolPositionCoverageReasonCode[];
-}): ProtocolPositionCoverageStatus {
-  if (input.family === "strategy_exposure") {
-    return "share_level";
-  }
+export type DetectProtocolPositionsDeps = {
+  getSnapshot?: (input: { chainId: number; walletAddress: string }) => Promise<LiveSnapshotResult>;
+  getTokenMetadata?: (address: string, chainId: number) => Promise<{ symbol: string | null; decimals: number | null }>;
+  readMellow?: typeof readMellowStrategyPositions;
+};
 
-  if (input.reasonCodes.includes("positionMetadataIncomplete")) {
-    return "unknown";
-  }
-
-  if (input.valueUsd === null || input.reasonCodes.length > 0) {
-    return "partial";
-  }
-
-  return "full";
-}
-
-function resolveValueStatus(input: {
-  family: OverviewProtocolPosition["family"];
-  valueUsd: number | null;
-}): ProtocolPositionValueStatus {
-  if (input.valueUsd === null) {
-    return "unavailable";
-  }
-
-  if (input.family === "strategy_exposure") {
-    return "estimated";
-  }
-
-  return "current";
-}
-
-function createCurrentPositionRow(input: {
-  walletAddress: string;
-  chainId: number;
-  position: MoralisDefiPositionRecord;
-  protocolContracts: KnownProtocolContract[];
-  source: "wallet_token" | "defi_position";
-}): OverviewProtocolPosition | null {
-  const metadata = buildProtocolMetadataIndex(input.chainId, input.protocolContracts);
-  const signals = collectStringSignals(input.position);
-  const addresses = collectAddressSignals(input.position);
-  const protocol = detectProtocolFromSignals(metadata, signals, addresses);
-  const tokenId = extractTokenId(input.position);
-  const family = detectFamilyFromSignals(protocol, signals, { hasTokenId: Boolean(tokenId) });
-
-  if (!protocol || !family) {
-    return null;
-  }
-
-  const { primaryTokenSymbol, secondaryTokenSymbol } = extractTokenSymbols(input.position);
-  const rawValueUsd = extractUsdValue(input.position);
-  const valueUsd =
-    input.source === "wallet_token" && family === "strategy_exposure" && rawValueUsd === 0
-      ? null
-      : rawValueUsd;
-  const positionContractAddress =
-    addresses.find((address) => metadata.byAddress.has(address)) ??
-    normalizeAddress(asString(input.position.position_address)) ??
-    normalizeAddress(asString(input.position.contract_address)) ??
-    normalizeAddress(asString(input.position.pair_address)) ??
-    addresses[0] ??
-    null;
-  const wrapperAddress =
-    family === "strategy_exposure"
-      ? normalizeAddress(asString(input.position.wrapper_address)) ?? positionContractAddress
-      : null;
-  const strategyLabel =
-    family === "strategy_exposure"
-      ? signals.find((signal) => /strategy|vault|mellow/i.test(signal)) ?? "Mellow strategy exposure"
-      : null;
-  const governanceLabel = family === "governance_lock" ? "veAERO lock" : null;
-  const reasonCodes = buildMetadataReasonCodes({
-    family,
-    valueUsd,
-    positionContractAddress,
-    wrapperAddress,
-    tokenId,
-  });
-  const coverageStatus = resolveRowCoverageStatus({ family, valueUsd, reasonCodes });
-  const label = buildProtocolLabel({
-    family,
-    protocol,
-    primaryTokenSymbol,
-    secondaryTokenSymbol,
-    strategyLabel,
-    governanceLabel,
-  });
-
-  return {
-    positionKey: buildProtocolPositionKey({
-      chainId: input.chainId,
-      protocol,
-      family,
-      walletAddress: input.walletAddress,
-      positionContractAddress,
-      wrapperAddress,
-      tokenId,
-      fallbackReference: addresses[0] ?? null,
-    }),
-    chainId: input.chainId,
-    walletAddress: input.walletAddress.toLowerCase(),
-    family,
-    protocol,
-    label,
-    status: family === "governance_lock" ? "locked" : family === "staked_lp" ? "staked" : "active",
-    coverageStatus,
-    coverageReasonCodes: reasonCodes,
-    valueUsd,
-    valueStatus: resolveValueStatus({ family, valueUsd }),
-    valueUpdatedAt: extractTimestamp(input.position),
-    primaryTokenSymbol,
-    secondaryTokenSymbol,
-    primaryTokenAddress: null,
-    secondaryTokenAddress: null,
-    primaryTokenAmount: null,
-    secondaryTokenAmount: null,
-    poolLabel:
-      primaryTokenSymbol && secondaryTokenSymbol
-        ? `${primaryTokenSymbol} / ${secondaryTokenSymbol}`
-        : null,
-    strategyLabel,
-    governanceLabel,
-    tokenId,
-    metadata: {
-      protocolSurface: buildProtocolSurface(protocol, family),
-      wrapperAddress,
-      positionContractAddress,
-      poolAddress: null,
-      lockEndAt: family === "governance_lock" ? extractLockEndAt(input.position) : null,
-      feeTierLabel: null,
-      rangeLowerTick: null,
-      rangeUpperTick: null,
-      currentTick: null,
-      isInRange: null,
-      rangeLowerPrice: null,
-      rangeUpperPrice: null,
-      rangeQuoteTokenSymbol: null,
-      rangeDisplayFractionDigits: null,
-    },
-  };
-}
-
-function buildProtocolPositionsSummary(rows: OverviewProtocolPosition[], now: Date) {
-  return {
-    totalCount: rows.length,
-    familyCounts: {
-      manualDeposit: rows.filter((row) => row.family === "manual_deposit").length,
-      strategyExposure: rows.filter((row) => row.family === "strategy_exposure").length,
-      governanceLock: rows.filter((row) => row.family === "governance_lock").length,
-      stakedLp: rows.filter((row) => row.family === "staked_lp").length,
-    },
-    hasPartialValuation: rows.some(
-      (row) => row.valueStatus === "estimated" || row.valueStatus === "unavailable",
-    ),
-    hasShareLevelPositions: rows.some((row) => row.coverageStatus === "share_level"),
-    lastRefreshedAt: rows.length > 0 ? now.toISOString() : null,
-  };
-}
-
-function promoteReconstructedStakedRows(input: {
-  reconstructedRows: OverviewProtocolPosition[];
-  manualCurrentRows: OverviewProtocolPosition[];
-}): OverviewProtocolPosition[] {
-  const manualRowsByTokenId = new Map(
-    input.manualCurrentRows
-      .filter(
-        (row) =>
-          row.family === "manual_deposit" &&
-          typeof row.tokenId === "string" &&
-          row.tokenId.length > 0,
-      )
-      .map((row) => [row.tokenId as string, row] as const),
-  );
-
-  return input.reconstructedRows.flatMap((row) => {
-    if (row.family !== "staked_lp" || typeof row.tokenId !== "string" || row.tokenId.length === 0) {
-      return [];
-    }
-
-    const manualRow = manualRowsByTokenId.get(row.tokenId);
-    if (!manualRow) {
-      return [];
-    }
-
-    const primaryTokenSymbol = manualRow.primaryTokenSymbol ?? row.primaryTokenSymbol;
-    const secondaryTokenSymbol = manualRow.secondaryTokenSymbol ?? row.secondaryTokenSymbol;
-    const primaryTokenAddress = manualRow.primaryTokenAddress ?? row.primaryTokenAddress;
-    const secondaryTokenAddress = manualRow.secondaryTokenAddress ?? row.secondaryTokenAddress;
-    const valueUsd = manualRow.valueUsd;
-    const coverageReasonCodes = row.coverageReasonCodes;
-
-    return [{
-      ...row,
-      label: buildProtocolLabel({
-        family: "staked_lp",
-        protocol: row.protocol,
-        primaryTokenSymbol,
-        secondaryTokenSymbol,
-        strategyLabel: null,
-        governanceLabel: null,
-      }),
-      coverageStatus: resolveRowCoverageStatus({
-        family: "staked_lp",
-        valueUsd,
-        reasonCodes: coverageReasonCodes,
-      }),
-      valueUsd,
-      valueStatus: resolveValueStatus({
-        family: "staked_lp",
-        valueUsd,
-      }),
-      valueUpdatedAt: manualRow.valueUpdatedAt,
-      primaryTokenSymbol,
-      secondaryTokenSymbol,
-      primaryTokenAddress,
-      secondaryTokenAddress,
-      primaryTokenAmount: manualRow.primaryTokenAmount,
-      secondaryTokenAmount: manualRow.secondaryTokenAmount,
-      poolLabel:
-        primaryTokenSymbol && secondaryTokenSymbol
-          ? `${primaryTokenSymbol} / ${secondaryTokenSymbol}`
-          : null,
-      metadata: {
-        ...row.metadata,
-        feeTierLabel: manualRow.metadata.feeTierLabel,
-        rangeLowerTick: manualRow.metadata.rangeLowerTick,
-        rangeUpperTick: manualRow.metadata.rangeUpperTick,
-        currentTick: manualRow.metadata.currentTick,
-        isInRange: manualRow.metadata.isInRange,
-        rangeLowerPrice: manualRow.metadata.rangeLowerPrice,
-        rangeUpperPrice: manualRow.metadata.rangeUpperPrice,
-        rangeQuoteTokenSymbol: manualRow.metadata.rangeQuoteTokenSymbol,
-        rangeDisplayFractionDigits: manualRow.metadata.rangeDisplayFractionDigits,
-      },
-    } satisfies OverviewProtocolPosition];
-  });
-}
-
-export function collectAerodromeManualPositionTokenIds(input: {
-  reconstructedRows: Array<Pick<OverviewProtocolPosition, "protocol" | "family" | "tokenId">>;
-  hintedTokenIds?: string[];
-}) {
-  return Array.from(
-    new Set([
-      ...(input.hintedTokenIds ?? []).filter((tokenId) => typeof tokenId === "string" && tokenId.length > 0),
-      ...input.reconstructedRows
-        .filter(
-          (row) =>
-            row.protocol === "aerodrome" &&
-            (row.family === "manual_deposit" || row.family === "staked_lp") &&
-            typeof row.tokenId === "string" &&
-            row.tokenId.length > 0,
-        )
-        .map((row) => row.tokenId as string),
-    ]),
-  );
-}
-
-export async function detectProtocolPositions(input: {
-  walletAddress: string;
-  chainId: number;
-  protocolContracts: KnownProtocolContract[];
-  walletTokens: MoralisDefiPositionRecord[];
-  defiPositions: MoralisDefiPositionRecord[];
-  history: MoralisHistoryRecord[];
-  manualPositionTokenIds?: string[];
-  now?: Date;
-}): Promise<DetectProtocolPositionsResult> {
+/**
+ * Current protocol positions come from live on-chain reads (the shared current-state reader);
+ * no provider history or provider DeFi-position payloads are involved. When the live read is
+ * unavailable the block is an explicit partial fallback with no rows, never a fabricated list.
+ */
+export async function detectProtocolPositions(
+  input: {
+    walletAddress: string;
+    chainId: number;
+    walletTokens: WalletTokenRecord[];
+    now?: Date;
+  },
+  deps: DetectProtocolPositionsDeps = {},
+): Promise<DetectProtocolPositionsResult> {
   const now = input.now ?? new Date();
-  const reconstructed = reconstructRecentPositionState({
-    walletAddress: input.walletAddress,
-    chainId: input.chainId,
-    history: input.history,
-    protocolMetadata: buildProtocolMetadataIndex(input.chainId, input.protocolContracts),
-    now,
-  });
-  const manualTokenIds = collectAerodromeManualPositionTokenIds({
-    reconstructedRows: reconstructed.rows,
-    hintedTokenIds: input.manualPositionTokenIds,
-  });
-  const manualCurrentState = await readAerodromeManualPositions({
-    walletAddress: input.walletAddress,
-    chainId: input.chainId,
-    tokenIds: manualTokenIds,
-    now,
-  });
-  const mellowCurrentState = await readMellowStrategyPositions({
+  const snapshotResult = await (deps.getSnapshot ?? getLiveSnapshot)({ chainId: input.chainId, walletAddress: input.walletAddress });
+
+  const mellow = await (deps.readMellow ?? readMellowStrategyPositions)({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
     walletTokens: input.walletTokens,
     now,
-  });
-  const currentRows = input.defiPositions
-    .map((position) =>
-      createCurrentPositionRow({
-        walletAddress: input.walletAddress,
-        chainId: input.chainId,
-        position,
-        protocolContracts: input.protocolContracts,
-        source: "defi_position",
-      }),
-    )
-    .filter((row): row is OverviewProtocolPosition => Boolean(row));
-  const rpcBackedRows = manualCurrentState.rows;
-  const failedManualTokenIds = new Set(manualCurrentState.failedTokenIds);
-  const promotedStakedRows = promoteReconstructedStakedRows({
-    reconstructedRows: reconstructed.rows,
-    manualCurrentRows: rpcBackedRows,
-  });
-  const filteredReconstructedRows = reconstructed.rows.filter((row) => {
-    if (
-      row.protocol === "aerodrome" &&
-      (row.family === "manual_deposit" || row.family === "staked_lp") &&
-      typeof row.tokenId === "string" &&
-      row.tokenId.length > 0 &&
-      failedManualTokenIds.has(row.tokenId)
-    ) {
-      return false;
-    }
+  }).catch(() => null);
 
-    return true;
-  });
-
-  const rowsByKey = new Map(
-    [...rpcBackedRows, ...mellowCurrentState.rows, ...promotedStakedRows, ...currentRows]
-      .map((row) => [row.positionKey, row] as const),
-  );
-  for (const row of filteredReconstructedRows) {
-    if (!rowsByKey.has(row.positionKey)) {
-      rowsByKey.set(row.positionKey, row);
-    }
+  if (snapshotResult.status === "unavailable") {
+    const rows = mellow?.rows ?? [];
+    return {
+      block: {
+        source: "partial_fallback",
+        coverageStatus: "partial",
+        coverageReasonCodes: null,
+        rows,
+        summary: summarizeLiveProtocolBlock(rows, now),
+      },
+      providerPartial: true,
+      liveReadAgeSeconds: null,
+      artifacts: { manualCurrentState: null, mellowCurrentState: mellow?.artifacts ?? null },
+    };
   }
 
-  const stakedTokenIds = new Set(
-    Array.from(rowsByKey.values())
-      .filter(
-        (row) =>
-          row.protocol === "aerodrome" &&
-          row.family === "staked_lp" &&
-          typeof row.tokenId === "string" &&
-          row.tokenId.length > 0,
-      )
-      .map((row) => row.tokenId as string),
-  );
-  const rows = Array.from(rowsByKey.values())
-    .filter((row) => {
-      if (
-        row.protocol === "aerodrome" &&
-        row.family === "manual_deposit" &&
-        typeof row.tokenId === "string" &&
-        stakedTokenIds.has(row.tokenId)
-      ) {
-        return false;
-      }
+  const snapshot = snapshotResult.snapshot;
+  const addresses = [...new Set(snapshot.positions.flatMap((p) => [p.token0.toLowerCase(), p.token1.toLowerCase()]))];
+  const lookup = deps.getTokenMetadata ?? (async (address: string, chainId: number) => getAlchemyTokenMetadata(address, chainId));
+  const settled = await Promise.allSettled(addresses.map((address) => lookup(address, input.chainId)));
+  const tokenMetadata = new Map<string, LiveTokenMetadata>();
+  settled.forEach((result, i) => {
+    tokenMetadata.set(addresses[i], result.status === "fulfilled" ? { symbol: result.value.symbol ?? null, decimals: result.value.decimals ?? null } : { symbol: null, decimals: null });
+  });
 
-      return true;
-    })
-    .sort((left, right) => {
-    const leftValue = left.valueUsd ?? -1;
-    const rightValue = right.valueUsd ?? -1;
-    if (rightValue !== leftValue) {
-      return rightValue - leftValue;
-    }
-
-    return left.label.localeCompare(right.label);
-    });
-
-  const blockReasonCodes = mergeProtocolCoverageReasonCodes(
-    rows.length > 0 ? ["protocolPositionsPresent"] : null,
-    rows.some((row) => row.coverageReasonCodes.includes("recentProtocolReconstruction"))
-      ? ["recentProtocolReconstruction"]
-      : null,
-    rows.some((row) => row.valueStatus !== "current") ? ["protocolValuationPartial"] : null,
-    rows.some((row) => row.coverageStatus === "share_level") ? ["strategyShareLevelOnly"] : null,
-    rows.some((row) => row.coverageReasonCodes.includes("governanceValueUnavailable"))
-      ? ["governanceValueUnavailable"]
-      : null,
-    rows.some((row) => row.coverageReasonCodes.includes("positionMetadataIncomplete"))
-      ? ["positionMetadataIncomplete"]
-      : null,
-  );
-  const blockCoverageStatus: OverviewProtocolPositionsBlock["coverageStatus"] =
-    rows.length === 0
-      ? "unknown"
-      : rows.every((row) => row.coverageStatus === "full")
-        ? "full"
-        : "partial";
+  const built = buildLiveProtocolPositions({ snapshot, tokenMetadata, now });
+  const rowsByKey = new Map<string, OverviewProtocolPosition>([...built.rows, ...(mellow?.rows ?? [])].map((row) => [row.positionKey, row]));
+  const rows = [...rowsByKey.values()].sort((left, right) => {
+    const l = left.valueUsd ?? -1;
+    const r = right.valueUsd ?? -1;
+    return r !== l ? r - l : left.label.localeCompare(right.label);
+  });
+  const reasonCodes = liveBlockReasonCodes(rows);
 
   return {
     block: {
-      source:
-        rpcBackedRows.length > 0 || mellowCurrentState.rows.length > 0 || currentRows.length > 0
-          ? "recent_provider_data"
-          : filteredReconstructedRows.length > 0
-            ? "partial_fallback"
-            : "partial_fallback",
-      coverageStatus: blockCoverageStatus,
-      coverageReasonCodes: blockReasonCodes.length > 0 ? blockReasonCodes : null,
+      source: "recent_provider_data",
+      coverageStatus: rows.length === 0 ? "unknown" : rows.every((row) => row.coverageStatus === "full") && !built.providerPartial ? "full" : "partial",
+      coverageReasonCodes: reasonCodes.length > 0 ? reasonCodes : null,
       rows,
-      summary: buildProtocolPositionsSummary(rows, now),
+      summary: summarizeLiveProtocolBlock(rows, now),
     },
-    usedRecentReconstruction: reconstructed.usedRecentReconstruction,
-    providerPartial: manualCurrentState.providerPartial || mellowCurrentState.providerPartial,
-    evidenceSummary: {
-      currentHintCount:
-        currentRows.length + mellowCurrentState.rows.length + rpcBackedRows.length + promotedStakedRows.length,
-      reconstructedCount: filteredReconstructedRows.length,
-      valuedCount: rows.filter((row) => row.valueUsd !== null).length,
-    },
-    artifacts: {
-      manualCurrentState: manualCurrentState.artifacts,
-      mellowCurrentState: mellowCurrentState.artifacts,
-    },
+    providerPartial: built.providerPartial || snapshotResult.status === "stale" || Boolean(mellow?.providerPartial),
+    liveReadAgeSeconds: snapshotResult.ageSeconds,
+    artifacts: { manualCurrentState: built.artifacts, mellowCurrentState: mellow?.artifacts ?? null },
   };
 }

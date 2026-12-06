@@ -10,8 +10,6 @@
     "unknown": "Desconocido"
   },
   "reasons": {
-    "moralisPossibleSpam": "Moralis marcó este activo como posible spam.",
-    "moralisVerifiedContract": "Moralis marcó este contrato como verificado.",
     "alchemyMissingPrice": "Alchemy no devolvió un precio confiable para este activo.",
     "missingLogo": "A este activo le falta logo o miniatura.",
     "missingMetadata": "A este activo le faltan metadatos suficientes para clasificarlo con confianza.",

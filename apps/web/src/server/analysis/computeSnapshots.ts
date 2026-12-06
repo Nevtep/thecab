@@ -334,8 +334,6 @@ function buildHistoricalIdleTrustInput(input: {
     balanceFormatted: String(input.balanceFormatted),
     valueUsd: input.valueUsd,
     hasReliableAlchemyPrice: input.valueUsd !== null,
-    moralisPossibleSpam: input.possibleSpam,
-    moralisVerifiedContract: input.verifiedContract,
     hasLogo: true,
     hasMetadata: hasHistoricalTokenMetadata(input.symbol, input.name, input.decimals),
     isKnownProtocolAsset: knownProtocolMatch !== null,

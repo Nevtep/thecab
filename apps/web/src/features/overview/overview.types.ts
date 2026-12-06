@@ -60,8 +60,6 @@ export type TokenTrustStatus =
   | "unknown";
 
 export type TokenTrustReasonCode =
-  | "moralisPossibleSpam"
-  | "moralisVerifiedContract"
   | "alchemyMissingPrice"
   | "missingLogo"
   | "missingMetadata"

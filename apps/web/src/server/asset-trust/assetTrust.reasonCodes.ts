@@ -4,8 +4,6 @@ import type {
 } from "@/server/asset-trust/assetTrust.types";
 
 export const TRUST_REASON_TRANSLATION_KEYS: Record<TokenTrustReasonCode, string> = {
-  moralisPossibleSpam: "trust:reasons.moralisPossibleSpam",
-  moralisVerifiedContract: "trust:reasons.moralisVerifiedContract",
   alchemyMissingPrice: "trust:reasons.alchemyMissingPrice",
   missingLogo: "trust:reasons.missingLogo",
   missingMetadata: "trust:reasons.missingMetadata",
