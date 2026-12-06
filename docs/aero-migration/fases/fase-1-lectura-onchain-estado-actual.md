@@ -1,0 +1,54 @@
+# Fase 1: Lectura on-chain del estado actual
+
+**Objetivo**: que valor, rango, AERO pendiente, fees pendientes, locks y estrategias "ahora" salgan de la cadena y sean correctos.
+**Depende de**: F0 (registro y verdad on-chain). **Resuelve**: B-2, B-3 (parte "actual"), B-6, B-7, B-9, B-15.
+**Ubicación**: `apps/web/src/server/live/` (nuevo). Reemplaza progresivamente `server/protocol-positions/`. Precios: **Alchemy actual**, sin cambios.
+
+## Tareas
+
+### F1-T1 Utilidades mínimas
+- Multicall3 (`aggregate3`, `allowFailure`) por tramos sobre el cliente RPC existente (`providers/alchemy/rpc.ts`); un revert no tumba el lote. Cada lectura recibe `blockNumber | "latest"` explícito.
+- Matemática de liquidez en `bigint` (Q64.96): `getSqrtRatioAtTick` y `getAmountsForLiquidity`, en lugar de `Math.pow(1.0001, tick/2)` y `Number(liquidity)` (`readAerodromeManualPositions.ts` ~239–290). Documentar la diferencia contra la versión de doble precisión; no asumirla.
+- **Tests**: vectores oficiales de Uniswap V3 (ticks mín/máx/0), 20 posiciones del set de verdad, tokens de 6 y 18 decimales.
+
+### F1-T2 Enumeración exacta de posiciones
+- En wallet: `balanceOf` + `tokenOfOwnerByIndex`. Stakeadas: `gauge.stakedValues(wallet)` sobre los gauges del registro (cubre posiciones creadas por zap que nunca pasaron por la wallet).
+- Quitar la dependencia de `promoteReconstructedStakedRows` y el tope `MAX_ENUMERATED_POSITIONS = 50` (o hacerlo configurable con aviso de cobertura).
+- **Tests**: NFT en wallet, stakeado, transferido, wallet vacía, más de 50.
+
+### F1-T3 Lectura de una posición CL
+- Un multicall: `positions`, `slot0`, `feeGrowthGlobal0/1X128`, `ticks(lower/upper)`, `gauge.earned(wallet, tokenId)` si está stakeada.
+- Cantidades exactas; fees pendientes por `feeGrowthInside` + `tokensOwed` (solo no stakeadas; confirmar en F0-T1 que en Aero las stakeadas no cobran fees de trading); `inRange`; `closed = liquidity == 0`.
+- **Tests**: dentro/fuera por arriba y por abajo, liquidez 0, tickSpacing distintos. Validar fees contra un `collect` simulado con `eth_call` desde el dueño en una posición real sin stake.
+
+### F1-T4 Valuación por dirección de token
+- USD = cantidad × precio Alchemy **por dirección** (cierra OVR-1). Falta de precio → valor `unavailable` con `reasonCodes`; nunca 0 ni derivado sin regla escrita.
+- **Tests**: ambos precios, uno, ninguno.
+
+### F1-T5 Locks y estrategias
+- Locks: `locked(tokenId)`, `balanceOfNFT`, estado normal/locked/managed, votos del epoch. Mantener la regla de BUG-EV2-002/004: `depositManaged` no crea un lock.
+- Estrategias (Mellow u otras vigentes): valor actual por shares (no costo depositado) desde `readMellowStrategyPositions.ts` migrado al registro.
+- **Tests**: lock normal/expirado/managed/transferido; shares > 0 y = 0.
+
+### F1-T6 Snapshot, caché y exposición
+- `getLiveSnapshot(wallet, chainId)` devuelve `{blockNumber, blockTimestamp, positions, locks, strategies, coverage, reasonCodes}`. Caché 15–60 s por clave y deduplicación de peticiones concurrentes.
+- Overview y las cabeceras "valor actual" de Pools/Deposits/Strategies leen de aquí; el contrato JSON de las rutas no cambia.
+- **Tests**: mappers, rutas, concurrencia, sección parcial sin romper el resto.
+
+### F1-T6 Análisis incremental automático al login
+- Al establecerse la sesión, consultar `/api/analysis/status`; si el último análisis completo supera 24 h (umbral configurable; hoy `ANALYSIS_STATUS_STALE_DAYS=7`), llamar `POST /api/analysis/start` con `mode: "incremental"`. Ya existen el modo, el endpoint y el estado `stale`; falta el gatillo.
+- Requisitos: idempotente (si ya hay un run activo no crea otro), no bloquea la UI (muestra "actualizando" con la edad de los datos), y corto: incremental parte del último bloque procesado.
+- **Tests**: login con último análisis de 25 h dispara uno; de 2 h no; con un run activo no duplica.
+- **Riesgo**: arranque en frío de Trigger y cuota de Moralis/Alchemy si muchos usuarios entran a la vez; se acota con las colas existentes (`TRIGGER_QUEUE_*`).
+
+## Criterios de aceptación
+- [ ] Cantidades coinciden exactamente con la verdad on-chain; USD con el error de precio explicado.
+- [ ] Posiciones stakeadas aparecen sin depender del historial.
+- [ ] AERO pendiente visible y distinto de cero donde corresponde.
+- [ ] Ningún valor "actual" proviene de un evento histórico.
+
+## Riesgos
+| Riesgo | Mitigación |
+|---|---|
+| ABI de gauge/pool de Aero distinto | Registro de F0 y tests de vectores |
+| Latencia con muchas posiciones | Multicall por tramos, caché corta |
