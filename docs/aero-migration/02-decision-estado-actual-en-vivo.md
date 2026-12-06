@@ -4,7 +4,7 @@ Fecha: 2026-12-06
 
 ## Decisiones
 
-1. **Se mantiene el pipeline actual**: Moralis → canonicalización → clasificación → enriquecimiento → accounting → read models en Postgres, orquestado por Trigger. No se reemplaza nada de eso: el problema no está ahí, está en el accounting y en la falta de lectura del estado actual.
+1. **Se mantiene el pipeline actual** (con la fuente de historial reemplazada: Moralis se elimina por completo, ver [07](07-spike-fuente-de-historial.md)): `HistorySource` (HyperSync) → canonicalización → clasificación → enriquecimiento → accounting → read models en Postgres, orquestado por Trigger. No se reemplaza nada de eso: el problema no está ahí, está en el accounting y en la falta de lectura del estado actual.
 2. **Se arregla el accounting in-place**, bug por bug, con un test que falla antes del fix y pasa después.
 3. **Se agrega lectura en vivo solo para el estado actual**: valor de la posición, rango, AERO pendiente, fees pendientes y estado de locks. Es lo que hoy está mal o falta.
 4. **Los precios siguen con el proveedor actual** (Alchemy). No se introduce un oráculo on-chain.

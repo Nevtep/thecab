@@ -38,7 +38,14 @@
 - Alcance: interfaz `HistorySource` con adaptador HyperSync (tx, logs, bloque y timestamp), movimientos internos de ETH vía `alchemy_getAssetTransfers` (`internal`), y el normalizador al formato que ya consume el motor (`MoralisDecodedTransaction`, sin cambiar el motor); ABIs desde Sourcify/Blockscout en lugar del endpoint V1 de Basescan.
 - Reglas: ninguna tx puede perderse en silencio (conteo contra la fuente secundaria cuando exista); paginación por `next_block`; límites de uso y reintentos 429/503; token en variable de entorno, nunca en logs.
 - **Tests**: regresión contra el fixture de Moralis (534 tx: mismos hashes, mismos logs en las muestras), caso 429/503, caso sin token.
+- **Decisión (2026-12-06)**: Moralis se **reemplaza y elimina por completo**, no se deja como respaldo. Toda operación de datos de proveedor va detrás de una interfaz neutral, de modo que cambiar Envio sea solo escribir otro adaptador.
 - **Hecho cuando**: el análisis completo de la wallet nueva corre sin Moralis.
+
+**Estado de implementación**
+- Hecho: `apps/web/src/server/history-source/` (`types.ts` = contrato `HistorySource`; `hypersync.ts` = adaptador; `normalize.ts` = mapeo puro al formato del motor; `alchemy-internal-transfers.ts`; `index.ts` = único lugar donde se elige el proveedor, `getHistorySource()`). La colección (`engine-v2-collection.task.ts`) y la finalización usan la interfaz; `source_provider` y `source_endpoint` salen del adaptador (`hypersync`). Metadata de tokens ahora vía `alchemy_getTokenMetadata` y el origen de locks (transferencias del NFT) vía `HistorySource.findNftTransfers`.
+- Verificado contra el fixture de 534 tx (`verify-history-source.ts`): 534/534 presentes; estado, timestamp, fee (incluye `l1_fee`), valor y cantidad de logs idénticos. Diferencia conocida: Moralis duplicaba como `internal_transactions` el valor de nivel superior de las tx recibidas; el adaptador solo emite transferencias internas reales (Alchemy), y el valor de nivel superior ya llega en `tx.value`.
+- Pendiente para eliminar Moralis del todo (no se puede borrar antes porque Overview todavía lo usa): `providers/moralis/*` y su uso en `overview/getRecentOverview.ts` (saldos, historial reciente, posiciones DeFi), flags `moralis*` y reason codes de asset-trust (+ i18n), `MORALIS_API_KEY`/`TRIGGER_QUEUE_MORALIS_CONCURRENCY`, cola `moralis`, `moralisChain`, default `"moralis"` de `source_provider` (migración), scripts de smoke. El reemplazo de Overview es la lectura en vivo de la Fase 1 (Alchemy RPC + DB), y el de asset-trust requiere definir qué señal de spam se usa sin Moralis (hoy Alchemy no entrega ninguna; queda "no evaluado", nunca inventado). Se borra todo junto cuando Fase 1 deje Overview sin Moralis.
+- Pendiente: ABIs desde Sourcify/Blockscout (cliente Basescan V1 roto), prueba de punta a punta con la wallet nueva.
 
 ## Riesgos
 | Riesgo | Mitigación |

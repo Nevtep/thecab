@@ -47,4 +47,6 @@ Misma wallet vieja y mismo fixture de 534 tx de Moralis (`spike-hypersync.ts`, `
 - No cubre: transferencias internas de ETH. Se complementan con `alchemy_getAssetTransfers` categoría `internal` (verificada en el spike: funciona en el plan Free), que da movimientos de valor.
 - Sin garantías de servicio: el plan gratuito es "uso justo" y no hay límite numérico publicado; el token de prueba mostró "boosted 30 min".
 
-**Recomendación**: reemplazar Moralis en la colección por HyperSync (+ Alchemy para internas y precios) detrás de una interfaz de "fuente de historial", y migrar los ABIs a Sourcify/Blockscout porque el cliente actual usa el endpoint V1 deprecado. Queda como tarea **F0-T6** en [`fases/fase-0`](fases/fase-0-descubrimiento-y-linea-base.md).
+**Decisión final (2026-12-06)**: Moralis se reemplaza y se **elimina por completo** (no queda como respaldo). HyperSync entra detrás de la interfaz `HistorySource`; si en el futuro hay que cambiar Envio, solo se escribe otro adaptador y se lo elige en `history-source/index.ts`. Implementación y estado en F0-T6.
+
+**Recomendación** (original): reemplazar Moralis en la colección por HyperSync (+ Alchemy para internas y precios) detrás de una interfaz de "fuente de historial", y migrar los ABIs a Sourcify/Blockscout porque el cliente actual usa el endpoint V1 deprecado. Queda como tarea **F0-T6** en [`fases/fase-0`](fases/fase-0-descubrimiento-y-linea-base.md).
