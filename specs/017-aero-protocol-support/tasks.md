@@ -1,0 +1,9 @@
+# Tasks 017
+
+Source of truth for tasks: `docs/aero-migration/fases/fase-0…fase-5`. Status:
+
+- [x] F0-T1 Contracts and tx evidence (`docs/aero-migration/contratos-y-tx-aero.md`)
+- [x] F0-T2 Versioned contract registry (`apps/web/src/server/protocols/registry.ts`, tests)
+- [x] F0-T3 Spec amendment and this spec
+- [ ] F0-T4 Baseline capture of the current app
+- [ ] F0-T5 On-chain truth set

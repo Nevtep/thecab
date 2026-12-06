@@ -172,3 +172,5 @@ Ya cubiertos (legacy, con ABI en el repo): `0xb6b55f25`/`0x2e1a7d4d`/`0x1c4b774b
 2. Para el Metarouter y cualquier contrato sin ABI: leer el código fuente verificado y, si no está verificado, decompilar bytecode (p. ej. Dedaub/Heimdall) **solo para generar la tabla de comandos**; luego validarla contra las tx reales por logs (cada comando debe explicar los `Transfer`/`Deposit`/`Collect` observados).
 3. Repositorios públicos de Aero (contratos Slipstream/Metarouter) como fuente primaria de la tabla de comandos y de los eventos.
 4. Salida: tabla `(contrato, selector|comando) → clase de evento`, con la tx de evidencia, y test por fila. Lo que no se pueda explicar queda `unresolved`.
+
+Hallazgo F0-T2 (Blockscout `is_verified`): Metarouter, NPM nuevo, VotingEscrow nuevo, AERO nuevo, AerodromeMigration y LpMigrator tienen **código verificado**. Los cuatro CLGauge nuevos (`0x14018f5A…57c91`, `0x4262b2d1…8539`, `0x46a9dCa7…89fB`, `0x74a30B33…cb3F`), el V2Gauge `0xd424BA8c…5cD1` y `0x5b14d6D1…f8B5` **no están verificados**: requieren Heimdall en F2-T0 y quedan fuera del registro hasta probar su rol.
