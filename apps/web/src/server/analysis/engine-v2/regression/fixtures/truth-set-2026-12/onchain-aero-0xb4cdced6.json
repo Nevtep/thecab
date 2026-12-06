@@ -1,0 +1,292 @@
+{
+  "wallet": "0xb4cdced602d0cf229996dd2055147e145e0f7a10",
+  "capturedAtBlock": "67034614",
+  "blockTimestamp": "2026-12-06T22:48:18.000Z",
+  "source": "Base RPC (Alchemy) eth_call/receipts at the fixed block",
+  "caveats": [
+    "NFTs staked in gauges are held by the gauge contract, so wallet balanceOf does not include them; gauge stakes need gauge ABIs (unverified, F2-T0).",
+    "slot0/earned are not captured: new CLGauges are unverified contracts.",
+    "ve_new position detail is not read: ABI unverified."
+  ],
+  "balances": {
+    "ETH": "8377425779363905",
+    "AERO_new": "0",
+    "AERO_legacy": "0",
+    "USDC": "13",
+    "WETH": "356",
+    "cbBTC": "0"
+  },
+  "nfts": {
+    "npm_legacy": {
+      "address": "0x827922686190790b37229fd06084350E74485b72",
+      "version": "aerodrome",
+      "walletBalance": "0",
+      "items": []
+    },
+    "npm_new": {
+      "address": "0x4857DB576eE0e45F10525eC59527BfD10beeC60b",
+      "version": "aero",
+      "walletBalance": "0",
+      "items": []
+    },
+    "ve_legacy": {
+      "address": "0xeBf418Fe2512e7E6bd9b87a8F0f294aCDC67e6B4",
+      "version": "aerodrome",
+      "walletBalance": "0",
+      "items": []
+    },
+    "ve_new": {
+      "address": "0xBF7977E1521e9a3032bf7243Ee4712f311f13915",
+      "version": "aero",
+      "walletBalance": "1",
+      "items": [
+        {
+          "tokenId": "10137",
+          "detail": "detail_abi_unverified"
+        }
+      ]
+    }
+  },
+  "transactions": [
+    {
+      "hash": "0x1a581ddcd11971b25c9801822891cd162eb8747ac2c08cefdaae8d46d5afca5f",
+      "blockNumber": "48460239",
+      "selector": "0x4422a8dd",
+      "to": "0x55f54b1f63125fce3c90f30856ce9d928ff47c26",
+      "status": "success",
+      "gasUsed": "1358961",
+      "erc20NetDeltaRaw": {
+        "0x55f54b1f63125fce3c90f30856ce9d928ff47c26": "-288253246150",
+        "0x60a3e35cc302bfa44cb288bc5a4f316fdb1adb42": "5719780681",
+        "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": "7937255413",
+        "0x940181a94a35a4569e4529a3cdfb74e38fd98631": "3313845077244126707"
+      },
+      "nftMoves": [],
+      "note": "Receipt-derived (node, not engine, not HyperSync); native ETH value moved by the tx excluded."
+    },
+    {
+      "hash": "0x70dcbba65bf7702c4dccd2689bfcacb53fa0fa85a49354116ce10d1d669f0719",
+      "blockNumber": "48640351",
+      "selector": "0xfed9fbb0",
+      "to": "0xcd975e6a5f55137755487f0918b8ca74acce7925",
+      "status": "success",
+      "gasUsed": "939205",
+      "erc20NetDeltaRaw": {
+        "0x4200000000000000000000000000000000000006": "-224871140663010205",
+        "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": "-14462128201",
+        "0xcd975e6a5f55137755487f0918b8ca74acce7925": "8949986837379711"
+      },
+      "nftMoves": [],
+      "note": "Receipt-derived (node, not engine, not HyperSync); native ETH value moved by the tx excluded."
+    },
+    {
+      "hash": "0xaafb0daedb9518bec104117f7e901471a192e04ba3edca8a0399e4e1f3dac35e",
+      "blockNumber": "52653935",
+      "selector": "0x7715ee75",
+      "to": "0x16613524e02ad97edfef371bc883f2f5d6c480a5",
+      "status": "success",
+      "gasUsed": "4067643",
+      "erc20NetDeltaRaw": {
+        "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": "83111850",
+        "0x940181a94a35a4569e4529a3cdfb74e38fd98631": "13042521043830275523",
+        "0xb1a03eda10342529bbf8eb700a06c60441fef25d": "5731600574476727",
+        "0xfe9ede4478ad200a2186175a81f9ce9f0e679270": "3794084112057",
+        "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf": "65896",
+        "0x4200000000000000000000000000000000000006": "39500434337479012"
+      },
+      "nftMoves": [],
+      "note": "Receipt-derived (node, not engine, not HyperSync); native ETH value moved by the tx excluded."
+    },
+    {
+      "hash": "0x4f9f08ec3c1273b74f50152e4472d25f73cc41f623fb9045aa20c44a8a7c0d17",
+      "blockNumber": "52950129",
+      "selector": "0x0553db0c",
+      "to": "0x293ba185d875b5c562b552082cfef630dab57bad",
+      "status": "success",
+      "gasUsed": "725781",
+      "erc20NetDeltaRaw": {
+        "0x4200000000000000000000000000000000000006": "162371132923393669",
+        "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": "547360685"
+      },
+      "nftMoves": [
+        {
+          "contract": "0x827922686190790b37229fd06084350e74485b72",
+          "tokenId": "78321973",
+          "direction": "out"
+        },
+        {
+          "contract": "0x4857db576ee0e45f10525ec59527bfd10beec60b",
+          "tokenId": "62671",
+          "direction": "in"
+        }
+      ],
+      "note": "Receipt-derived (node, not engine, not HyperSync); native ETH value moved by the tx excluded."
+    },
+    {
+      "hash": "0xac13a4ff0b18260551253ea75d31ff55fc1847f617b5815c6cf14a1623f184df",
+      "blockNumber": "53215842",
+      "selector": "0x09902477",
+      "to": "0x14018f5afaeca44bb49d5036267d836723b57c91",
+      "status": "success",
+      "gasUsed": "463932",
+      "erc20NetDeltaRaw": {
+        "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee": "1134393401314898728926"
+      },
+      "nftMoves": [],
+      "note": "Receipt-derived (node, not engine, not HyperSync); native ETH value moved by the tx excluded."
+    },
+    {
+      "hash": "0x289d2075e77ea3f6ac05989a456ce6543a420d7859ad1e2e4cfcfb4e5b1fc578",
+      "blockNumber": "48841583",
+      "selector": "0x7ac09bf7",
+      "to": "0x16613524e02ad97edfef371bc883f2f5d6c480a5",
+      "status": "success",
+      "gasUsed": "1121361",
+      "erc20NetDeltaRaw": {},
+      "nftMoves": [],
+      "note": "Receipt-derived (node, not engine, not HyperSync); native ETH value moved by the tx excluded."
+    },
+    {
+      "hash": "0x43c2febeca32accce1d119b6e7c2c42247a1b1bec1ee67c52b62bfa87c636a46",
+      "blockNumber": "52949735",
+      "selector": "0x310bd74b",
+      "to": "0x16613524e02ad97edfef371bc883f2f5d6c480a5",
+      "status": "success",
+      "gasUsed": "596404",
+      "erc20NetDeltaRaw": {},
+      "nftMoves": [],
+      "note": "Receipt-derived (node, not engine, not HyperSync); native ETH value moved by the tx excluded."
+    },
+    {
+      "hash": "0x2642033804c3dc437def24c1545b99085f9a9410bb07858d10fe61da46205c83",
+      "blockNumber": "53034356",
+      "selector": "0x8ed86282",
+      "to": "0xd424ba8ca9d4e278753de76651a0095451e65cd1",
+      "status": "success",
+      "gasUsed": "380274",
+      "erc20NetDeltaRaw": {
+        "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee": "74298351849838836662"
+      },
+      "nftMoves": [],
+      "note": "Receipt-derived (node, not engine, not HyperSync); native ETH value moved by the tx excluded."
+    },
+    {
+      "hash": "0xa6664b6dd74302705e64a94e089336e836669905d77cc14aae27231e3ad74faa",
+      "blockNumber": "52949817",
+      "selector": "0xc0ddab40",
+      "to": "0x22a2f7340a3fb4c7c389d91ee954766b12476721",
+      "status": "success",
+      "gasUsed": "1071565",
+      "erc20NetDeltaRaw": {},
+      "nftMoves": [
+        {
+          "contract": "0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4",
+          "tokenId": "110971",
+          "direction": "out"
+        },
+        {
+          "contract": "0xbf7977e1521e9a3032bf7243ee4712f311f13915",
+          "tokenId": "10137",
+          "direction": "in"
+        }
+      ],
+      "note": "Receipt-derived (node, not engine, not HyperSync); native ETH value moved by the tx excluded."
+    },
+    {
+      "hash": "0x6ac5c6035b961fd054cf51827a8ac60bb13902e526ef9c5bc2e9b0c7c8711576",
+      "blockNumber": "52949848",
+      "selector": "0x781ba9b8",
+      "to": "0x22a2f7340a3fb4c7c389d91ee954766b12476721",
+      "status": "success",
+      "gasUsed": "325687",
+      "erc20NetDeltaRaw": {
+        "0x940181a94a35a4569e4529a3cdfb74e38fd98631": "-41172556742237245929197",
+        "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee": "41172556742237245929197"
+      },
+      "nftMoves": [],
+      "note": "Receipt-derived (node, not engine, not HyperSync); native ETH value moved by the tx excluded."
+    },
+    {
+      "hash": "0x61197dbf033d45c178ee04a3c0929a92eabdc78a8cd06df8fbb569072e69f925",
+      "blockNumber": "48640305",
+      "selector": "0x2e1a7d4d",
+      "to": "0xf33a96b5932d9e9b9a0eda447abd8c9d48d2e0c8",
+      "status": "success",
+      "gasUsed": "333857",
+      "erc20NetDeltaRaw": {
+        "0x940181a94a35a4569e4529a3cdfb74e38fd98631": "440976281739717920252"
+      },
+      "nftMoves": [
+        {
+          "contract": "0x827922686190790b37229fd06084350e74485b72",
+          "tokenId": "72975921",
+          "direction": "in"
+        }
+      ],
+      "note": "Receipt-derived (node, not engine, not HyperSync); native ETH value moved by the tx excluded."
+    },
+    {
+      "hash": "0x2d12701fda7b26403ddcab9d5f44b9d5c853a3374457a28275ae00dc993400f1",
+      "blockNumber": "48640322",
+      "selector": "0xac9650d8",
+      "to": "0x827922686190790b37229fd06084350e74485b72",
+      "status": "success",
+      "gasUsed": "216427",
+      "erc20NetDeltaRaw": {
+        "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": "14556442442"
+      },
+      "nftMoves": [
+        {
+          "contract": "0x827922686190790b37229fd06084350e74485b72",
+          "tokenId": "72975921",
+          "direction": "out"
+        }
+      ],
+      "note": "Receipt-derived (node, not engine, not HyperSync); native ETH value moved by the tx excluded."
+    },
+    {
+      "hash": "0x9792aa80a5113c828673f6003d43cc6f4ac3da437b772fab2057c04340ad4a00",
+      "blockNumber": "48460271",
+      "selector": "0x3593564c",
+      "to": "0xcaf22ce31298cf2bf1d152862f80216478ad7c67",
+      "status": "success",
+      "gasUsed": "398759",
+      "erc20NetDeltaRaw": {
+        "0x60a3e35cc302bfa44cb288bc5a4f316fdb1adb42": "-5821632267",
+        "0x4200000000000000000000000000000000000006": "3725092559989437703"
+      },
+      "nftMoves": [],
+      "note": "Receipt-derived (node, not engine, not HyperSync); native ETH value moved by the tx excluded."
+    },
+    {
+      "hash": "0xde16718faa96cfadb5f951c448ab2af5087bfe885614ec0edc023f5b3f5ab4a4",
+      "blockNumber": "52653881",
+      "selector": "0x0dede6c4",
+      "to": "0xcf77a3ba9a5ca399b7c97c74d54e5b1beb874e43",
+      "status": "success",
+      "gasUsed": "191391",
+      "erc20NetDeltaRaw": {
+        "0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d": "-538028853855394",
+        "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": "28290854984",
+        "0x940181a94a35a4569e4529a3cdfb74e38fd98631": "31122306392975333424513"
+      },
+      "nftMoves": [],
+      "note": "Receipt-derived (node, not engine, not HyperSync); native ETH value moved by the tx excluded."
+    },
+    {
+      "hash": "0x1c8d7f18dd4202745d5915d3a524d0cb76311aaa9f6c7a844cdd80494d5c2686",
+      "blockNumber": "50235755",
+      "selector": "0x5a47ddc3",
+      "to": "0xcf77a3ba9a5ca399b7c97c74d54e5b1beb874e43",
+      "status": "success",
+      "gasUsed": "196712",
+      "erc20NetDeltaRaw": {
+        "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": "-7530000000",
+        "0x940181a94a35a4569e4529a3cdfb74e38fd98631": "-15768092353267338165501",
+        "0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d": "197651211462858"
+      },
+      "nftMoves": [],
+      "note": "Receipt-derived (node, not engine, not HyperSync); native ETH value moved by the tx excluded."
+    }
+  ]
+}
