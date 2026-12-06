@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { clearLiveSnapshotMemoryForTests, getLiveSnapshot, type LiveSnapshotDeps, type SnapshotStore } from "./snapshot";
+
+const WALLET = "0x00000000000000000000000000000000000000AA";
+
+function store(): SnapshotStore & { entries: Map<string, unknown> } {
+  const entries = new Map<string, unknown>();
+  return { entries, get: async (k) => (entries.get(k) as never) ?? null, set: async (k, v) => { entries.set(k, v); } };
+}
+
+function deps(over: Partial<LiveSnapshotDeps> & { calls?: { block: number } } = {}): LiveSnapshotDeps {
+  const calls = over.calls ?? { block: 0 };
+  let clock = 1_000_000;
+  return {
+    now: () => clock,
+    cache: store(), lastGood: store(),
+    readBlock: async () => { calls.block += 1; clock += 10; return { number: 100n, timestamp: new Date("2026-12-06T00:00:00Z") }; },
+    readPositions: async () => ({ positions: [], coverage: "full", reasonCodes: [] }),
+    readLocks: async () => ({ locks: [], coverage: "full", reasonCodes: [] }),
+    loadInfo: async () => new Map(),
+    ...over,
+  };
+}
+
+test("fresh snapshot is cached and concurrent callers share one computation", async () => {
+  clearLiveSnapshotMemoryForTests();
+  const calls = { block: 0 };
+  const d = deps({ calls });
+  const [a, b] = await Promise.all([getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d), getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d)]);
+  assert.equal(calls.block, 1);
+  assert.equal(a.status, "ok");
+  assert.equal(b.status, "ok");
+  const again = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d);
+  assert.equal(again.status === "ok" && again.source, "cache");
+  assert.equal(calls.block, 1);
+});
+
+test("RPC failure returns the last good snapshot flagged stale with its age; none means unavailable", async () => {
+  clearLiveSnapshotMemoryForTests();
+  let fail = false;
+  let clock = 1_000_000;
+  const shared = { cache: store(), lastGood: store() };
+  const d = deps({ ...shared, now: () => clock, readBlock: async () => { if (fail) throw new Error("rpc down"); return { number: 5n, timestamp: null }; } });
+  const first = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d);
+  assert.equal(first.status, "ok");
+  fail = true; clock += 120_000;
+  const stale = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d);
+  assert.equal(stale.status, "stale");
+  assert.equal(stale.status === "stale" && stale.ageSeconds, 120);
+
+  clearLiveSnapshotMemoryForTests();
+  const none = await getLiveSnapshot({ chainId: 8453, walletAddress: "0x00000000000000000000000000000000000000BB" }, deps({ readBlock: async () => { throw new Error("rpc down"); } }));
+  assert.equal(none.status, "unavailable");
+});
+
+test("a partial section does not break the rest and its reason codes are surfaced", async () => {
+  clearLiveSnapshotMemoryForTests();
+  const r = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, deps({
+    readLocks: async () => ({ locks: [], coverage: "partial", reasonCodes: ["locked_unavailable:aero"] }),
+  }));
+  assert.equal(r.status, "ok");
+  if (r.status === "ok") {
+    assert.equal(r.snapshot.coverage, "partial");
+    assert.deepEqual(r.snapshot.reasonCodes, ["locked_unavailable:aero"]);
+    assert.equal(r.snapshot.walletAddress, WALLET.toLowerCase());
+  }
+});
+
+test("a dead Redis never fails a read (default store is best effort)", async () => {
+  clearLiveSnapshotMemoryForTests();
+  const r = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, { ...deps(), cache: undefined, lastGood: undefined });
+  assert.equal(r.status, "ok");
+});

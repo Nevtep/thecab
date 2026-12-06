@@ -20,7 +20,7 @@ Branch: `aero/fase-1-lectura-en-vivo` (stacked on `claude/the-cab-aero-migration
 - [x] T3 (F1-T3) Single CL position read — S1,S3 — inline — amounts/range/earned (81.7 AERO pending on #77998442); unstaked pending fees via contract simulation, see L3
 - [x] T4 (F1-T4) Valuation by token address — S5 — inline — `live/valuation.ts`, tests: both/one/no price, unknown decimals
 - [~] T5 (F1-T5) Locks (done) and strategies live read — S6 — inline — `live/locks.ts`; strategies reuse `readMellowStrategyPositions` once wallet tokens come from Alchemy (T8); Mellow is not live in Aero
-- [ ] T6 (F1-T6) `getLiveSnapshot` + Redis cache + dedupe + fallback + Overview/Pools/Deposits/Strategies headers — S4,S7 — inline
+- [~] T6 (F1-T6) `getLiveSnapshot` + Redis cache + dedupe + fallback + Overview/Pools/Deposits/Strategies headers — S4,S7 — inline
 - [ ] T7 (F1-T6b) Incremental analysis trigger on login — S8 — inline
 - [ ] T8 Remove Moralis from Overview, asset-trust, env/queue/schema, scripts — S9 — inline
 
