@@ -12,7 +12,7 @@ import { approvalLogs, transferLogs } from "@/server/analysis/decoded-history";
 import type { AbiRegistryEntry, Address, ContractSeed, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { ERC20_APPROVAL_TOPIC, ERC20_TRANSFER_TOPIC } from "@/server/analysis/decoded-history/constants";
 import { normalizeAddress } from "@/server/analysis/decoded-history/address";
-import { parseMoralisDecodedHistoryPage } from "@/server/analysis/engine-v2/collection";
+import { parseStoredHistoryPage } from "@/server/history-source";
 import { engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { getDb } from "@/server/db/client";
 import { canonicalCalls, canonicalTransactions, contractAbis } from "@/server/db/schema";
@@ -48,7 +48,7 @@ async function loadTransactionsFromProviderPages(input: {
     where: (table, { eq }) => eq(table.collectionRunId, input.collectionRunId as string),
     orderBy: (table, { asc }) => [asc(table.pageIndex)],
   });
-  return pages.flatMap((page) => parseMoralisDecodedHistoryPage(page.rawJson).transactions);
+  return pages.flatMap((page) => parseStoredHistoryPage(page.rawJson).transactions);
 }
 
 async function loadAbiRegistryFromDb(input: { chainId: number }): Promise<Map<Address, AbiRegistryEntry>> {

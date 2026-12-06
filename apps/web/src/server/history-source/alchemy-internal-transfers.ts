@@ -1,0 +1,61 @@
+import { alchemyRpc } from "@/server/providers/alchemy/rpc";
+
+import { parseQuantity, type RawInternalTransfer } from "./normalize";
+import type { InternalTransferLoader } from "./hypersync";
+
+type AssetTransfersResult = {
+  transfers: Array<{
+    hash?: string;
+    from?: string | null;
+    to?: string | null;
+    rawContract?: { value?: string | null };
+  }>;
+  pageKey?: string;
+};
+
+/**
+ * Native ETH moved by contract calls (internal transfers) is not part of a
+ * transaction's own fields or logs, and Base traces are unavailable on the
+ * free tiers. `alchemy_getAssetTransfers` (category `internal`) is the
+ * supported source. Amounts come from `rawContract.value` (exact hex wei),
+ * never from the float `value` field.
+ */
+export const loadAlchemyInternalTransfers: InternalTransferLoader = async ({
+  chainId,
+  walletAddress,
+  fromBlock,
+  toBlock,
+}) => {
+  const wallet = walletAddress.toLowerCase();
+  const collected = new Map<string, RawInternalTransfer>();
+
+  for (const direction of ["fromAddress", "toAddress"] as const) {
+    let pageKey: string | undefined;
+    do {
+      const result: AssetTransfersResult = await alchemyRpc<AssetTransfersResult>(
+        "alchemy_getAssetTransfers",
+        [{
+          fromBlock: `0x${fromBlock.toString(16)}`,
+          toBlock: `0x${toBlock.toString(16)}`,
+          [direction]: wallet,
+          category: ["internal"],
+          excludeZeroValue: true,
+          withMetadata: false,
+          maxCount: "0x3e8",
+          ...(pageKey ? { pageKey } : {}),
+        }],
+        { chainId },
+      );
+      for (const transfer of result.transfers ?? []) {
+        const value = parseQuantity(transfer.rawContract?.value);
+        if (!transfer.hash || value === null || value === 0n) continue;
+        const key = `${transfer.hash.toLowerCase()}:${transfer.from ?? ""}:${transfer.to ?? ""}:${value}`;
+        if (!collected.has(key)) {
+          collected.set(key, { transactionHash: transfer.hash, from: transfer.from ?? null, to: transfer.to ?? null, value });
+        }
+      }
+      pageKey = result.pageKey;
+    } while (pageKey);
+  }
+  return [...collected.values()];
+};

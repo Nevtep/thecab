@@ -4,13 +4,11 @@ import { updateAnalysisRunProgress } from "@/server/analysis/analysis-run.reposi
 import {
   dedupeDecodedTransactions,
   createCollectionRun,
-  fetchMoralisDecodedHistoryPage,
   findLatestCanonicalTransactionBoundary,
-  hashMoralisDecodedHistoryRequest,
   markCollectionRunComplete,
-  parseMoralisDecodedHistoryPage,
   upsertProviderPage,
 } from "@/server/analysis/engine-v2/collection";
+import { getHistorySource, parseStoredHistoryPage, type HistorySource } from "@/server/history-source";
 import { summarizeCanonicalTransactions } from "@/server/analysis/engine-v2/canonicalization";
 import { engineV2CollectionPagePayloadSchema, engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { getDb } from "@/server/db/client";
@@ -35,7 +33,7 @@ export type EngineV2CollectionTaskDeps = {
   findLatestCanonicalBoundary?: (
     input: Parameters<typeof findLatestCanonicalTransactionBoundary>[0]
   ) => Promise<Awaited<ReturnType<typeof findLatestCanonicalTransactionBoundary>>>;
-  fetchMoralisDecodedHistoryPage?: typeof fetchMoralisDecodedHistoryPage;
+  historySource?: HistorySource;
   upsertProviderPage?: (input: Parameters<typeof upsertProviderPage>[0]) => Promise<unknown>;
   markCollectionRunComplete?: (input: Parameters<typeof markCollectionRunComplete>[0]) => Promise<unknown>;
   loadProviderPages?: (input: { db: EngineV2Db; collectionRunId: string }) => Promise<ProviderPageRow[]>;
@@ -73,11 +71,11 @@ export async function runEngineV2CollectDecodedHistoryPage(
   });
   const db = deps.db ?? getDb();
   const createRun = deps.createCollectionRun ?? createCollectionRun;
-  const fetchPage = deps.fetchMoralisDecodedHistoryPage ?? fetchMoralisDecodedHistoryPage;
+  const historySource = deps.historySource ?? getHistorySource();
   const upsertPage = deps.upsertProviderPage ?? upsertProviderPage;
   const updateRun = deps.updateRunProgress ?? updateAnalysisRunProgress;
   const triggerTask = deps.trigger ?? ((taskId, taskPayload, options) => tasks.trigger(taskId, taskPayload, options));
-  const sourceEndpoint = `/${payload.walletAddress}/verbose`;
+  const sourceEndpoint = historySource.describeEndpoint(payload);
   if (payload.analysisRunId) {
     await updateRun(payload.analysisRunId, {
       status: "running",
@@ -95,8 +93,7 @@ export async function runEngineV2CollectDecodedHistoryPage(
       sourceEndpoint,
       sourceQueryJson: {
         mode: payload.mode,
-        order: "ASC",
-        include: "internal_transactions",
+        source: historySource.id,
         ...(payload.fromBlock ? { from_block: payload.fromBlock } : {}),
       },
     });
@@ -105,9 +102,9 @@ export async function runEngineV2CollectDecodedHistoryPage(
     pageIndex: payload.pageIndex,
   });
 
-  const response = await fetchPage(payload);
-  const parsed = parseMoralisDecodedHistoryPage(response);
-  const requestHash = hashMoralisDecodedHistoryRequest(payload);
+  const response = await historySource.fetchPage(payload);
+  const parsed = historySource.parsePage(response);
+  const requestHash = historySource.hashRequest(payload);
   taskInfo("engine-v2-collect-decoded-history-page", "provider page fetched", {
     collectionRunId: collectionRun.id,
     pageIndex: payload.pageIndex,
@@ -119,7 +116,7 @@ export async function runEngineV2CollectDecodedHistoryPage(
     collectionRunId: collectionRun.id,
     chainId: payload.chainId,
     walletAddress: payload.walletAddress,
-    sourceProvider: "moralis",
+    sourceProvider: historySource.id,
     sourceEndpoint,
     requestHash,
     cursorIn: payload.cursor ?? null,
@@ -201,7 +198,7 @@ export async function runEngineV2FinalizeCollection(
       collectionRunId: payload.collectionRunId,
     });
   }
-  const transactions = pages.flatMap((page) => parseMoralisDecodedHistoryPage(page.rawJson).transactions);
+  const transactions = pages.flatMap((page) => parseStoredHistoryPage(page.rawJson).transactions);
   const dedupedTransactions = dedupeDecodedTransactions(transactions);
   const summary = {
     providerRowCount: transactions.length,

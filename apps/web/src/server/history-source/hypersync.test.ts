@@ -1,0 +1,132 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { assembleTransactions, createHyperSyncHistorySource, HistorySourceError } from "./hypersync";
+import { normalizeLog } from "./normalize";
+
+const WALLET = "0x0ecd939b7fca4dc4a0675d8d28bad12cefae0954";
+const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+const pad = (address: string) => `0x${"0".repeat(24)}${address.slice(2)}`;
+
+const chunk = {
+  blocks: [{ number: 36078307, hash: "0xblock", timestamp: "0x68d75aa9" }],
+  transactions: [{
+    block_number: 36078307, transaction_index: 228, hash: "0xABC", from: WALLET,
+    to: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", value: "0x0", gas: "0x10860",
+    gas_price: "0x38e2f1", effective_gas_price: "0x38e2f1", gas_used: "0xd88d", nonce: "0x0",
+    input: "0x095ea7b3", status: "0x1", l1_fee: "0x1d4c",
+  }],
+  logs: [{
+    block_number: 36078307, log_index: 1179, transaction_hash: "0xabc",
+    address: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", data: `0x${"0".repeat(56)}1bf08eb00`,
+    topic0: "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925",
+    topic1: pad(WALLET), topic2: pad("0x01d40099fcd87c018969b0e8d4ab1633fb34763c"), topic3: null,
+  }],
+};
+
+test("assembleTransactions produces the engine transaction shape with exact quantities", () => {
+  const [tx] = assembleTransactions({
+    chunks: [chunk],
+    internalTransfers: [{ transactionHash: "0xAbC", from: "0xAA", to: WALLET, value: 19000000000000000n }],
+  });
+  assert.equal(tx.hash, "0xabc");
+  assert.equal(tx.block_number, "36078307");
+  assert.equal(tx.transaction_index, "228");
+  assert.equal(tx.receipt_status, "1");
+  assert.equal(tx.value, "0");
+  assert.equal(tx.block_hash, "0xblock");
+  assert.equal(tx.block_timestamp, new Date(0x68d75aa9 * 1000).toISOString());
+  assert.equal(tx.internal_transactions?.[0]?.value, "19000000000000000");
+  assert.equal(tx.logs?.[0]?.decoded_event?.label, "Approval");
+  assert.equal(tx.decoded_call, null);
+  // fee = gas_used * effective_gas_price + l1_fee, exact wei rendered as ETH
+  assert.equal(tx.transaction_fee, "0.000000206739263805".replace("206739263805", String(0xd88dn * 0x38e2f1n + 0x1d4cn).padStart(12, "0")));
+});
+
+test("transfer hints cover ERC-20 (amount) and ERC-721 (tokenId) and nothing else", () => {
+  const erc20 = normalizeLog({
+    transactionHash: "0x1", logIndex: 1n, address: "0xtoken", data: "0x" + "0".repeat(63) + "5",
+    topics: [TRANSFER, pad(WALLET), pad("0x01d40099fcd87c018969b0e8d4ab1633fb34763c"), null],
+  });
+  assert.deepEqual(erc20.decoded_event?.params?.map((p) => [p.name, p.value]).slice(2), [["amount", "5"]]);
+  const erc721 = normalizeLog({
+    transactionHash: "0x1", logIndex: 2n, address: "0xnft", data: "0x",
+    topics: [TRANSFER, pad(WALLET), pad("0x01d40099fcd87c018969b0e8d4ab1633fb34763c"), "0x" + "0".repeat(63) + "7"],
+  });
+  assert.equal(erc721.decoded_event?.params?.[2]?.name, "tokenId");
+  assert.equal(erc721.decoded_event?.params?.[2]?.value, "7");
+  const unknown = normalizeLog({ transactionHash: "0x1", logIndex: 3n, address: "0xpool", data: "0x", topics: ["0xdead", null, null, null] });
+  assert.equal(unknown.decoded_event, null);
+});
+
+function jsonResponse(body: unknown, init: { status?: number; headers?: Record<string, string> } = {}) {
+  return new Response(JSON.stringify(body), { status: init.status ?? 200, headers: init.headers });
+}
+
+test("fetchPage follows next_block, stops at the chain tip and returns a null cursor", async () => {
+  const requests: Array<{ from_block: number }> = [];
+  const source = createHyperSyncHistorySource({
+    token: "test-token",
+    fetchImpl: (async (_url: unknown, init: RequestInit) => {
+      requests.push(JSON.parse(String(init.body)));
+      return requests.length === 1
+        ? jsonResponse({ data: [chunk], next_block: 36100000, archive_height: 40000000 })
+        : jsonResponse({ data: [], next_block: 40000001, archive_height: 40000000 });
+    }) as typeof fetch,
+  });
+  const page = await source.fetchPage({ chainId: 8453, walletAddress: WALLET, limit: 100 });
+  assert.deepEqual(requests.map((r) => r.from_block), [0, 36100000]);
+  assert.equal(page.cursor, null);
+  assert.equal(page.result.length, 1);
+});
+
+test("fetchPage returns a cursor when the page limit is reached before the tip", async () => {
+  const source = createHyperSyncHistorySource({
+    token: "test-token",
+    fetchImpl: (async () => jsonResponse({ data: [chunk], next_block: 36100000, archive_height: 40000000 })) as typeof fetch,
+  });
+  const page = await source.fetchPage({ chainId: 8453, walletAddress: WALLET, limit: 1 });
+  assert.equal(page.cursor, "36100000");
+});
+
+test("fetchPage retries 429 using the rate-limit reset and never leaks the token in errors", async () => {
+  const waits: number[] = [];
+  let calls = 0;
+  const source = createHyperSyncHistorySource({
+    token: "secret-token",
+    sleep: async (ms) => { waits.push(ms); },
+    fetchImpl: (async () => {
+      calls += 1;
+      if (calls === 1) return jsonResponse({}, { status: 429, headers: { "x-ratelimit-reset": "2" } });
+      return jsonResponse({ data: [], next_block: 10, archive_height: 5 });
+    }) as typeof fetch,
+  });
+  await source.fetchPage({ chainId: 8453, walletAddress: WALLET });
+  assert.deepEqual(waits, [2000]);
+
+  const failing = createHyperSyncHistorySource({
+    token: "secret-token",
+    fetchImpl: (async () => jsonResponse({ error: "bad secret-token" }, { status: 401 })) as typeof fetch,
+  });
+  await assert.rejects(() => failing.fetchPage({ chainId: 8453, walletAddress: WALLET }), (error: unknown) => {
+    assert.ok(error instanceof HistorySourceError);
+    assert.doesNotMatch(error.message, /secret-token/);
+    return true;
+  });
+});
+
+test("fetchPage refuses to loop when next_block does not advance", async () => {
+  const source = createHyperSyncHistorySource({
+    token: "t",
+    fetchImpl: (async () => jsonResponse({ data: [], next_block: 0, archive_height: 100 })) as typeof fetch,
+  });
+  await assert.rejects(() => source.fetchPage({ chainId: 8453, walletAddress: WALLET }), /did not advance/);
+});
+
+test("hashRequest is stable per wallet/cursor and parsePage reads stored pages", () => {
+  const source = createHyperSyncHistorySource({ token: "t" });
+  const a = source.hashRequest({ chainId: 8453, walletAddress: WALLET.toUpperCase().replace("0X", "0x") });
+  assert.equal(a, source.hashRequest({ chainId: 8453, walletAddress: WALLET }));
+  assert.notEqual(a, source.hashRequest({ chainId: 8453, walletAddress: WALLET, cursor: "5" }));
+  assert.equal(source.parsePage({ cursor: "9", result: [{ hash: "0x1" }] }).providerRowCount, 1);
+});

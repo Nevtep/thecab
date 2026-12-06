@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import { buildRegistryMap, type ContractAbiRecord } from "@/server/analysis/decoded-history";
 import { classifyTransactionsChronologically } from "@/server/analysis/engine-v2/classification";
-import { parseMoralisDecodedHistoryPage } from "@/server/analysis/engine-v2/collection";
+import { parseStoredHistoryPage } from "@/server/history-source";
 
 import { loadMoralisDecodedHistoryFixtures } from "./fixtures";
 
@@ -31,7 +31,7 @@ export function runClassificationRegression(input: {
     throw new Error("ENGINE_V2_CLASSIFICATION_FIXTURES_NOT_FOUND");
   }
 
-  const transactions = pages.flatMap((page) => parseMoralisDecodedHistoryPage(page.payload).transactions);
+  const transactions = pages.flatMap((page) => parseStoredHistoryPage(page.payload).transactions);
   const walletAddress = input.walletAddress ?? inferMostObservedWalletAddress(transactions);
   if (!walletAddress) {
     throw new Error("ENGINE_V2_CLASSIFICATION_WALLET_NOT_RESOLVED");

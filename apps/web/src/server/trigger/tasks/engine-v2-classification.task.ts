@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { updateAnalysisRunProgress } from "@/server/analysis/analysis-run.repository";
 import { normalizeAddress } from "@/server/analysis/decoded-history/address";
 import { decodeTransactionInput } from "@/server/analysis/decoded-history";
-import { parseMoralisDecodedHistoryPage } from "@/server/analysis/engine-v2/collection";
+import { parseStoredHistoryPage } from "@/server/history-source";
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization";
 import {
   classifyTransactionsChronologically,
@@ -38,7 +38,7 @@ async function loadTransactionsFromProviderPages(input: { collectionRunId?: stri
     where: (table, { eq }) => eq(table.collectionRunId, input.collectionRunId as string),
     orderBy: (table, { asc }) => [asc(table.pageIndex)],
   });
-  return pages.flatMap((page) => parseMoralisDecodedHistoryPage(page.rawJson).transactions);
+  return pages.flatMap((page) => parseStoredHistoryPage(page.rawJson).transactions);
 }
 
 async function loadAbiRegistryFromDb(input: { chainId: number }) {

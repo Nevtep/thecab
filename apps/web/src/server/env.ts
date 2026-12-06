@@ -7,6 +7,7 @@ const envSchema = z.object({
   NEXT_PUBLIC_DEBUG_WALLET_ADDRESS: z.string().regex(/^0x[a-fA-F0-9]{40}$/).optional(),
   NEXT_PUBLIC_SUPPORTED_CHAIN_ID: z.coerce.number().default(8453),
   MORALIS_API_KEY: z.string().min(1),
+  ENVIO_API_TOKEN: z.string().min(1),
   ALCHEMY_API_KEY: z.string().min(1),
   ALCHEMY_BASE_RPC_URL: z.string().url(),
   BASESCAN_API_KEY: z.string().min(1).optional(),

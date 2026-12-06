@@ -1,5 +1,5 @@
+import { parseStoredHistoryPage } from "@/server/history-source";
 import {
-  parseMoralisDecodedHistoryPage,
   sortDecodedTransactionsChronologically,
 } from "@/server/analysis/engine-v2/collection";
 import { summarizeCanonicalTransactions } from "@/server/analysis/engine-v2/canonicalization";
@@ -25,7 +25,7 @@ export function runCanonicalHistoryRegression(fixtureDirectory?: string): Canoni
     throw new Error("ENGINE_V2_CANONICAL_HISTORY_FIXTURES_NOT_FOUND");
   }
 
-  const transactions = pages.flatMap((page) => parseMoralisDecodedHistoryPage(page.payload).transactions);
+  const transactions = pages.flatMap((page) => parseStoredHistoryPage(page.payload).transactions);
   const summary = summarizeCanonicalTransactions(transactions);
   const sorted = sortDecodedTransactionsChronologically(transactions);
   const chronological = sorted.every((transaction, index) => {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { parseStoredHistoryPage, type HistorySource } from "@/server/history-source";
 import {
   runEngineV2CollectDecodedHistoryPage,
   runEngineV2FinalizeCollection,
@@ -10,6 +11,16 @@ import {
 
 const walletAddress = "0x0000000000000000000000000000000000000001";
 const collectionRunId = "00000000-0000-4000-8000-000000000001";
+
+function fakeHistorySource(page: { cursor: string | null; result: Array<{ hash: string }> }): HistorySource {
+  return {
+    id: "fake-source",
+    describeEndpoint: () => "fake://history",
+    hashRequest: () => "fake-hash",
+    fetchPage: async () => page as Awaited<ReturnType<HistorySource["fetchPage"]>>,
+    parsePage: parseStoredHistoryPage,
+  };
+}
 
 function createDeps(overrides: Partial<EngineV2CollectionTaskDeps> = {}) {
   const triggered: Array<{
@@ -24,10 +35,7 @@ function createDeps(overrides: Partial<EngineV2CollectionTaskDeps> = {}) {
     db: {} as NonNullable<EngineV2CollectionTaskDeps["db"]>,
     createCollectionRun: async () => ({ id: collectionRunId }),
     findLatestCanonicalBoundary: async () => null,
-    fetchMoralisDecodedHistoryPage: async () => ({
-      cursor: null,
-      result: [{ hash: "0xaaa" }],
-    }),
+    historySource: fakeHistorySource({ cursor: null, result: [{ hash: "0xaaa" }] }),
     upsertProviderPage: async (input) => {
       upsertedPages.push(input);
     },
@@ -135,10 +143,7 @@ test("runEngineV2StartCollection requires a collection run id for reanalysis", a
 
 test("runEngineV2CollectDecodedHistoryPage persists a page and queues the next cursor once", async () => {
   const { deps, triggered, upsertedPages } = createDeps({
-    fetchMoralisDecodedHistoryPage: async () => ({
-      cursor: "cursor-2",
-      result: [{ hash: "0xaaa" }, { hash: "0xbbb" }],
-    }),
+    historySource: fakeHistorySource({ cursor: "cursor-2", result: [{ hash: "0xaaa" }, { hash: "0xbbb" }] }),
   });
 
   const result = await runEngineV2CollectDecodedHistoryPage({
@@ -200,8 +205,7 @@ test("runEngineV2CollectDecodedHistoryPage persists incremental query metadata o
 
   assert.deepEqual(createdRuns[0], {
     mode: "incremental",
-    order: "ASC",
-    include: "internal_transactions",
+    source: "fake-source",
     from_block: "46571258",
   });
   assert.equal(upsertedPages[0]?.cursorIn, null);
