@@ -1,0 +1,331 @@
+{
+  "chainId": 8453,
+  "address": "0x9beb95cced809c0667bbb6577ee4066ac5cc1156",
+  "label": "Splitter",
+  "protocol": "aero",
+  "expectedKind": "splitter",
+  "fetchedAt": "2026-12-07T07:08:51Z",
+  "sources": {
+    "sourcify": "https://sourcify.dev/server/v2/contract/8453/0x9Beb95ccED809C0667bbb6577EE4066aC5cC1156"
+  },
+  "source": {
+    "contractName": "Splitter",
+    "compilerVersion": "0.8.36+commit.8a079791",
+    "optimizationUsed": "1",
+    "runs": "10000",
+    "constructorArguments": null,
+    "evmVersion": "prague",
+    "library": null,
+    "licenseType": "LicenseRef-Dromos-Restricted-Use-1.0",
+    "proxy": false,
+    "implementation": null,
+    "swarmSource": null,
+    "verifiedAt": "2026-10-16T15:48:45Z",
+    "match": "match"
+  },
+  "abi": [
+    {
+      "type": "constructor",
+      "inputs": [
+        {
+          "name": "_token",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "_voter",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "_initialRecipients",
+          "type": "address[]",
+          "internalType": "address[]"
+        },
+        {
+          "name": "_initialShares",
+          "type": "uint256[]",
+          "internalType": "uint256[]"
+        }
+      ],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "DuplicateRecipient",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "EmptyRecipients",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "InvalidRecipient",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "InvalidShareSum",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "LengthMismatch",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "SafeERC20FailedOperation",
+      "type": "error",
+      "inputs": [
+        {
+          "name": "token",
+          "type": "address",
+          "internalType": "address"
+        }
+      ]
+    },
+    {
+      "name": "TooManyRecipients",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "UnauthorizedCaller",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "ZeroAddress",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "ZeroShare",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "Claimed",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "_recipient",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "_amount",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "RecipientsSet",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "_recipients",
+          "type": "address[]",
+          "indexed": false,
+          "internalType": "address[]"
+        },
+        {
+          "name": "_shares",
+          "type": "uint256[]",
+          "indexed": false,
+          "internalType": "uint256[]"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "MAX_RECIPIENTS",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "TOKEN",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "VOTER",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "accountedBalance",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "allRecipients",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "_recipientList",
+          "type": "address[]",
+          "internalType": "address[]"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "claim",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_recipient",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "_amount",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "earned",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_recipient",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "_earned",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "globalAccrualIndex",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "recipientState",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_recipient",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "sharePips",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "lastSettledIndex",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "claimable",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "recipients",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "setRecipients",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_newRecipients",
+          "type": "address[]",
+          "internalType": "address[]"
+        },
+        {
+          "name": "_newShares",
+          "type": "uint256[]",
+          "internalType": "uint256[]"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    }
+  ],
+  "warnings": []
+}

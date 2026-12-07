@@ -1,0 +1,235 @@
+{
+  "generatedAt": "2026-12-07T07:08:52Z",
+  "chainId": 8453,
+  "sourcePolicy": {
+    "primary": "Sourcify verified contract data for the exact Base address",
+    "verificationRule": "Only verified ABIs are stored. Unverified contracts keep observed selectors and event topics, without an ABI.",
+    "blockRange": "validFromBlock and validToBlock stay null without evidence. firstObservedBlock is the first block seen in the evidence transactions, not the deployment block."
+  },
+  "entries": [
+    {
+      "chainId": 8453,
+      "address": "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee",
+      "label": "AERO (new)",
+      "protocol": "aero",
+      "protocolVersion": "aero",
+      "role": "aero_token",
+      "expectedKind": "token",
+      "source": "sourcify",
+      "validFromBlock": null,
+      "validToBlock": null,
+      "firstObservedBlock": 52949817,
+      "evidence": "tx 0xa6664b6d depositVeNFT emits Transfer",
+      "fetchedAt": "2026-12-07T07:08:49Z",
+      "sources": {
+        "sourcify": "https://sourcify.dev/server/v2/contract/8453/0x3f5bF3EdAc59d650D8fDf9657a71F2f904A3a4Ee"
+      },
+      "artifact": "docs/api-research/abis/base-8453/0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee.json",
+      "abiEntryCount": 32
+    },
+    {
+      "chainId": 8453,
+      "address": "0x6cdda0e730744dc6ff67654b35350adad05ecee7",
+      "label": "xAERO (emissions receipt token)",
+      "protocol": "aero",
+      "protocolVersion": "aero",
+      "role": "emissions_receipt_token",
+      "expectedKind": "token",
+      "source": "sourcify",
+      "validFromBlock": null,
+      "validToBlock": null,
+      "firstObservedBlock": 53034356,
+      "evidence": "tx 0x26420338 claimEmissions mint and burn",
+      "fetchedAt": "2026-12-07T07:08:52Z",
+      "sources": {
+        "sourcify": "https://sourcify.dev/server/v2/contract/8453/0x6CdDa0E730744DC6fF67654B35350Adad05EceE7"
+      },
+      "artifact": "docs/api-research/abis/base-8453/0x6cdda0e730744dc6ff67654b35350adad05ecee7.json",
+      "abiEntryCount": 28
+    },
+    {
+      "chainId": 8453,
+      "address": "0xbf7977e1521e9a3032bf7243ee4712f311f13915",
+      "label": "VotingEscrow (sAERO)",
+      "protocol": "aero",
+      "protocolVersion": "aero",
+      "role": "voting_escrow",
+      "expectedKind": "voting-escrow",
+      "source": "sourcify",
+      "validFromBlock": null,
+      "validToBlock": null,
+      "firstObservedBlock": 52949817,
+      "evidence": "tx 0xa6664b6d depositVeNFT",
+      "fetchedAt": "2026-12-07T07:08:48Z",
+      "sources": {
+        "sourcify": "https://sourcify.dev/server/v2/contract/8453/0xBF7977E1521e9a3032bf7243Ee4712f311f13915"
+      },
+      "artifact": "docs/api-research/abis/base-8453/0xbf7977e1521e9a3032bf7243ee4712f311f13915.json",
+      "abiEntryCount": 137
+    },
+    {
+      "chainId": 8453,
+      "address": "0x4857db576ee0e45f10525ec59527bfd10beec60b",
+      "label": "NonfungiblePositionManager (Aero)",
+      "protocol": "aero",
+      "protocolVersion": "aero",
+      "role": "position_manager",
+      "expectedKind": "position-manager",
+      "source": "sourcify",
+      "validFromBlock": null,
+      "validToBlock": null,
+      "firstObservedBlock": 52950129,
+      "evidence": "tx 0x4f9f08ec migrateSlipstreamToSlipstream",
+      "fetchedAt": "2026-12-07T07:08:47Z",
+      "sources": {
+        "sourcify": "https://sourcify.dev/server/v2/contract/8453/0x4857DB576eE0e45F10525eC59527BfD10beeC60b"
+      },
+      "artifact": "docs/api-research/abis/base-8453/0x4857db576ee0e45f10525ec59527bfd10beec60b.json",
+      "abiEntryCount": 53
+    },
+    {
+      "chainId": 8453,
+      "address": "0x0fef9e88a7b76bcdbf451780c6774fe32965ee98",
+      "label": "Metarouter",
+      "protocol": "aero",
+      "protocolVersion": "aero",
+      "role": "metarouter",
+      "expectedKind": "router",
+      "source": "sourcify",
+      "validFromBlock": null,
+      "validToBlock": null,
+      "firstObservedBlock": null,
+      "evidence": "contratos-y-tx-aero.md section 4; no full transaction hash recorded",
+      "fetchedAt": "2026-12-07T07:08:47Z",
+      "sources": {
+        "sourcify": "https://sourcify.dev/server/v2/contract/8453/0x0fEf9e88A7b76BCDBF451780C6774FE32965Ee98"
+      },
+      "artifact": "docs/api-research/abis/base-8453/0x0fef9e88a7b76bcdbf451780c6774fe32965ee98.json",
+      "abiEntryCount": 88
+    },
+    {
+      "chainId": 8453,
+      "address": "0x22a2f7340a3fb4c7c389d91ee954766b12476721",
+      "label": "AerodromeMigration",
+      "protocol": "aero",
+      "protocolVersion": "aero",
+      "role": "migration_lock",
+      "expectedKind": "migration",
+      "source": "sourcify",
+      "validFromBlock": null,
+      "validToBlock": null,
+      "firstObservedBlock": 52949817,
+      "evidence": "tx 0xa6664b6d depositVeNFT",
+      "fetchedAt": "2026-12-07T07:08:50Z",
+      "sources": {
+        "sourcify": "https://sourcify.dev/server/v2/contract/8453/0x22a2F7340a3fB4C7C389D91eE954766B12476721"
+      },
+      "artifact": "docs/api-research/abis/base-8453/0x22a2f7340a3fb4c7c389d91ee954766b12476721.json",
+      "abiEntryCount": 66
+    },
+    {
+      "chainId": 8453,
+      "address": "0x293ba185d875b5c562b552082cfef630dab57bad",
+      "label": "LpMigrator",
+      "protocol": "aero",
+      "protocolVersion": "aero",
+      "role": "migration_lp",
+      "expectedKind": "migration",
+      "source": "sourcify",
+      "validFromBlock": null,
+      "validToBlock": null,
+      "firstObservedBlock": 52950129,
+      "evidence": "tx 0x4f9f08ec migrateSlipstreamToSlipstream",
+      "fetchedAt": "2026-12-07T07:08:50Z",
+      "sources": {
+        "sourcify": "https://sourcify.dev/server/v2/contract/8453/0x293Ba185d875B5c562B552082cfef630dab57baD"
+      },
+      "artifact": "docs/api-research/abis/base-8453/0x293ba185d875b5c562b552082cfef630dab57bad.json",
+      "abiEntryCount": 4
+    },
+    {
+      "chainId": 8453,
+      "address": "0x9beb95cced809c0667bbb6577ee4066ac5cc1156",
+      "label": "Splitter",
+      "protocol": "aero",
+      "protocolVersion": "aero",
+      "role": "emissions_splitter",
+      "expectedKind": "splitter",
+      "source": "sourcify",
+      "validFromBlock": null,
+      "validToBlock": null,
+      "firstObservedBlock": 53034356,
+      "evidence": "tx 0x26420338 receives new AERO",
+      "fetchedAt": "2026-12-07T07:08:51Z",
+      "sources": {
+        "sourcify": "https://sourcify.dev/server/v2/contract/8453/0x9Beb95ccED809C0667bbb6577EE4066aC5cC1156"
+      },
+      "artifact": "docs/api-research/abis/base-8453/0x9beb95cced809c0667bbb6577ee4066ac5cc1156.json",
+      "abiEntryCount": 24
+    }
+  ],
+  "unverifiedContracts": [
+    {
+      "chainId": 8453,
+      "address": "0x14018f5afaeca44bb49d5036267d836723b57c91",
+      "observedAs": "CLGauge (explorer label)",
+      "verified": false,
+      "observedSelectors": [
+        "0x09902477",
+        "0xa22cb465"
+      ],
+      "observedEventTopics": [
+        "0xd14a5bd00daa2f3d53854ba105be35afa78eb389d08398e4bdc0fb5620d02fce",
+        "0x7b6bd720815adbeaaaed4fc759e1a535705901f33709fbb33e62ee9a89427bb1"
+      ],
+      "evidence": "tx 0xac13a4ff; contratos-y-tx-aero.md section 8"
+    },
+    {
+      "chainId": 8453,
+      "address": "0x4262b2d1415345b98e656a56c2f12cdbb1118539",
+      "observedAs": "CLGauge (explorer label)",
+      "verified": false,
+      "observedSelectors": [
+        "0x09902477",
+        "0xa22cb465"
+      ],
+      "observedEventTopics": [],
+      "evidence": "contratos-y-tx-aero.md section 8"
+    },
+    {
+      "chainId": 8453,
+      "address": "0x46a9dca72d78366571be583aa69c1dc16e6889fb",
+      "observedAs": "CLGauge (explorer label)",
+      "verified": false,
+      "observedSelectors": [
+        "0xa22cb465"
+      ],
+      "observedEventTopics": [],
+      "evidence": "contratos-y-tx-aero.md section 8"
+    },
+    {
+      "chainId": 8453,
+      "address": "0x74a30b3357121a822adb91a539f4b11b5fb7cb3f",
+      "observedAs": "CLGauge (explorer label)",
+      "verified": false,
+      "observedSelectors": [
+        "0xa22cb465"
+      ],
+      "observedEventTopics": [],
+      "evidence": "contratos-y-tx-aero.md section 8"
+    },
+    {
+      "chainId": 8453,
+      "address": "0xd424ba8ca9d4e278753de76651a0095451e65cd1",
+      "observedAs": "V2Gauge (explorer label)",
+      "verified": false,
+      "observedSelectors": [
+        "0x8ed86282"
+      ],
+      "observedEventTopics": [
+        "0x41a8f9b73fc5b26eed668484bc6e1ca460c33a1be2aaf9cc8d6ae0f6dd67a968"
+      ],
+      "evidence": "tx 0x26420338"
+    }
+  ]
+}

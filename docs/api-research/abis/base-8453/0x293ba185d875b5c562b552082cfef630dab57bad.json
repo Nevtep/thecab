@@ -1,0 +1,220 @@
+{
+  "chainId": 8453,
+  "address": "0x293ba185d875b5c562b552082cfef630dab57bad",
+  "label": "LpMigrator",
+  "protocol": "aero",
+  "expectedKind": "migration",
+  "fetchedAt": "2026-12-07T07:08:50Z",
+  "sources": {
+    "sourcify": "https://sourcify.dev/server/v2/contract/8453/0x293Ba185d875B5c562B552082cfef630dab57baD"
+  },
+  "source": {
+    "contractName": "LpMigrator",
+    "compilerVersion": "0.7.6+commit.7338295f",
+    "optimizationUsed": "1",
+    "runs": "200",
+    "constructorArguments": null,
+    "evmVersion": "istanbul",
+    "library": null,
+    "licenseType": "GPL-2.0-or-later",
+    "proxy": false,
+    "implementation": null,
+    "swarmSource": null,
+    "verifiedAt": "2026-10-21T03:19:27Z",
+    "match": "match"
+  },
+  "abi": [
+    {
+      "name": "MigratedSlipstreamToSliptream",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "sender",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "fromTokenId",
+          "type": "uint256",
+          "indexed": true,
+          "internalType": "uint256"
+        },
+        {
+          "name": "toTokenId",
+          "type": "uint256",
+          "indexed": true,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "migrateSlipstreamToSlipstream",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "fromParams",
+          "type": "tuple",
+          "components": [
+            {
+              "name": "nft",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "tokenId",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "amount0Min",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "amount1Min",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "amount0Extra",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "amount1Extra",
+              "type": "uint256",
+              "internalType": "uint256"
+            }
+          ],
+          "internalType": "struct ILpMigrator.FromParams"
+        },
+        {
+          "name": "toParams",
+          "type": "tuple",
+          "components": [
+            {
+              "name": "nft",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "tickSpacing",
+              "type": "int24",
+              "internalType": "int24"
+            },
+            {
+              "name": "tickLower",
+              "type": "int24",
+              "internalType": "int24"
+            },
+            {
+              "name": "tickUpper",
+              "type": "int24",
+              "internalType": "int24"
+            },
+            {
+              "name": "amount0Desired",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "amount1Desired",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "amount0Min",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "amount1Min",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "recipient",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "deadline",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "pool",
+              "type": "address",
+              "internalType": "address"
+            }
+          ],
+          "internalType": "struct ILpMigrator.ToParams"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "tokenId",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "liquidity",
+          "type": "uint128",
+          "internalType": "uint128"
+        },
+        {
+          "name": "amount0",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "amount1",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "onERC721Received",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "",
+          "type": "bytes",
+          "internalType": "bytes"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "",
+          "type": "bytes4",
+          "internalType": "bytes4"
+        }
+      ],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "type": "receive",
+      "stateMutability": "payable"
+    }
+  ],
+  "warnings": []
+}
