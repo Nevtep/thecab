@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { backfillDailyPrices } from "@/server/analysis/backfill-daily-prices";
+
+test("backfillDailyPrices requests only the missing span and stores only the missing days", async () => {
+  const requests: Array<{ address: string; startTime: string; endTime: string }> = [];
+  const stored: string[] = [];
+
+  const result = await backfillDailyPrices({
+    tokenAddresses: ["0xAAA"],
+    startDayUtc: "2026-07-01",
+    endDayUtc: "2026-07-05",
+    readPricedDays: async () => new Map([["0xaaa", new Set(["2026-07-01", "2026-07-03", "2026-07-05"])]]),
+    fetchDailyPrices: async (request) => {
+      requests.push(request);
+      return ["2026-07-02", "2026-07-03", "2026-07-04"].map((day) => ({ timestamp: `${day}T00:00:00Z`, value: "10" }));
+    },
+    storePrice: async (row) => {
+      stored.push(row.pricedAt.toISOString().slice(0, 10));
+    },
+  });
+
+  assert.deepEqual(requests, [{ address: "0xaaa", startTime: "2026-07-02T00:00:00.000Z", endTime: "2026-07-04T23:59:59.999Z" }]);
+  assert.deepEqual(stored, ["2026-07-02", "2026-07-04"]);
+  assert.deepEqual(result, { storedCount: 2, failedTokenAddresses: [] });
+});
+
+test("backfillDailyPrices splits long spans and reports a failing token without stopping the others", async () => {
+  const spans: string[] = [];
+
+  const result = await backfillDailyPrices({
+    tokenAddresses: ["0xbad", "0xgood"],
+    startDayUtc: "2025-01-01",
+    endDayUtc: "2026-06-30",
+    readPricedDays: async () => new Map(),
+    fetchDailyPrices: async (request) => {
+      if (request.address === "0xbad") throw new Error("provider down");
+      spans.push(`${request.startTime.slice(0, 10)}..${request.endTime.slice(0, 10)}`);
+      return [];
+    },
+    storePrice: async () => {},
+  });
+
+  assert.deepEqual(spans, ["2025-01-01..2025-12-26", "2025-12-27..2026-06-30"]);
+  assert.deepEqual(result.failedTokenAddresses, ["0xbad"]);
+});

@@ -2,6 +2,7 @@ import { task, tasks } from "@trigger.dev/sdk/v3";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { decodeFunctionResult, encodeFunctionData, parseAbi } from "viem";
 
+import { backfillWalletDailyPrices } from "@/server/analysis/backfill-wallet-daily-prices";
 import { finalizeAnalysisRun, updateAnalysisRunProgress, type AnalysisRunCoverage } from "@/server/analysis/analysis-run.repository";
 import { strategyStateSnapshot } from "@/server/analysis/engine-v2/enrichment";
 import { materializeDepositReadModels } from "@/server/analysis/deposit-read-models";
@@ -37,6 +38,7 @@ import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
 import { taskInfo, taskWarn } from "@/server/trigger/tasks/task-logging";
 
 export type EngineV2MaterializationDeps = {
+  backfillPrices?: typeof backfillWalletDailyPrices;
   loadAccountingInput?: (input: { chainId: number; walletAddress: string }) => Promise<EngineV2AccountingInput>;
   loadMaterializationContext?: typeof loadMaterializationContext;
   loadMaterializedRowStats?: typeof loadMaterializedRowStatsFromDb;
@@ -967,6 +969,21 @@ export async function runEngineV2AccountChronological(rawPayload: unknown, deps:
     await deps.persistRows({ db: undefined as never, rows, recomputed });
   } else {
     await persistReadModelRows({ db: getDb(), rows, recomputed });
+  }
+  // History only: a provider failure leaves days unpriced and never fails the run.
+  const backfillPrices = deps.backfillPrices ?? (deps.persistRows ? null : backfillWalletDailyPrices);
+  try {
+    const backfill = await backfillPrices?.({ chainId: payload.chainId, walletAddress: payload.walletAddress });
+    if (backfill) {
+      taskInfo("engine-v2-account-chronological", "backfilled daily prices", {
+        storedCount: backfill.storedCount,
+        failedTokenCount: backfill.failedTokenAddresses.length,
+      });
+    }
+  } catch (error) {
+    taskWarn("engine-v2-account-chronological", "daily price backfill failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
   taskInfo("engine-v2-account-chronological", "persisted read model rows and queueing final materialization step", {
     rowCount: rows.length,
