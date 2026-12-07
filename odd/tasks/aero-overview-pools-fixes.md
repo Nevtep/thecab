@@ -24,8 +24,8 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - [x] T5 S5 range rewards (inline): RED 51084 expected 1985.32; GREEN; suite 999 pass, tsc and i18n clean, lint at base; commit 28ea157
 - [x] T6 S8 price backfill (inline): 2 tests GREEN (written with the code, no RED)
 - [x] T7 S9 idle history (inline): RED then GREEN; RED 0 expected 40 for tokens without a chart series; suite 1003 pass
-- [ ] T8 S10 migrated quantities (inline); needs reclassification
-- [ ] T9 S11 transferred shares (inline)
+- [x] T8 S10 migrated quantities (inline); RED then GREEN; commit 485d506; needs reclassification (purge + full analysis)
+- [x] T9 S11 transferred shares (inline); RED then GREEN for history and materializer, resolver tests written with its code; commit 485d506
 
 ## Log
 - L1 2026-12-07 Request in S7. Diagnosis from read-only queries of the local development database.
@@ -33,3 +33,4 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - L3 Observed, not part of this change: strategy state snapshots are keyed by wrapper, not by wallet.
 - L4 (2026-12-07): all tasks pushed to PR #4. Review assessment from 4e3911c: medium, under budget, no review due. Read models are recomputed and replaced on a new analysis (strategies, rewards, APR); not yet verified against the real wallet.
 - L5 (2026-12-07): user asked to verify chart jumps; replayed the series on read-only dev data. Probe: previewMint at blocks 48391698 and 48391706 returns both share positions.
+- L6 (2026-12-07): T8/T9 done. Checks: 1008 unit tests pass, tsc clean, i18n parity passed, lint 3 errors/18 warnings (same as base). Not verified against a real analysis run. Next: push, update PR #4, user purges and re-analyzes.
