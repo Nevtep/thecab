@@ -100,3 +100,15 @@ test("reading the latest run reports an abandoned run as cancelled without writi
   assert.equal(run?.status, "cancelled");
   assert.equal(writes.length, 0);
 });
+
+test("finalizing a live run still supersedes same-day complete runs", async () => {
+  const { finalizeAnalysisRun } = await import("@/server/analysis/analysis-run.repository");
+  writes.length = 0;
+  storedRun = { id: "run-2", status: "running", walletAddress: "0xabc", chainId: 8453, utcDayBucket: "2026-06-01" };
+
+  await finalizeAnalysisRun({ runId: "run-2", coverage: "full", coverageReasonsJson: [] });
+
+  assert.deepEqual(writes.map((write) => write.set.status), ["cancelled", "complete"]);
+  assert.equal(writes[0]?.set.cancelledReason, "superseded_by_newer_complete_run");
+  assert.deepEqual(toQuery(writes[0]!.where).params, ["0xabc", 8453, "2026-06-01", "complete", "run-2"]);
+});
