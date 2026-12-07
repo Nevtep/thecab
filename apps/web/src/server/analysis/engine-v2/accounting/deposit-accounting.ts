@@ -1,4 +1,5 @@
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
+import { AMBIGUOUS_TOKEN_ID_REASON, eventPositionManager, parseNftDepositId } from "./deposit-identity";
 
 export type EngineV2DepositProjection = {
   depositId: string;
@@ -111,22 +112,60 @@ function depositIdentity(event: EngineV2DomainEventLike, links: EngineV2EntityLi
   };
 }
 
+function isDepositEvent(event: EngineV2DomainEventLike) {
+  return event.eventFamily === "deposit" || event.eventType.startsWith("manual_");
+}
+
+/** Position managers seen for each `chainId:tokenId`, collected up front so event order does not matter. */
+function positionManagersByTokenKey(events: EngineV2DomainEventLike[], links: EngineV2EntityLinkLike[]) {
+  const managers = new Map<string, Set<string>>();
+  for (const event of events) {
+    if (!isDepositEvent(event)) continue;
+    const { tokenId } = depositIdentity(event, links);
+    if (!tokenId) continue;
+    const positionManager = eventPositionManager({ event, links, tokenId });
+    if (!positionManager) continue;
+    const tokenKey = `${event.chainId}:${tokenId}`;
+    managers.set(tokenKey, (managers.get(tokenKey) ?? new Set()).add(positionManager));
+  }
+  return managers;
+}
+
 export function accountManualDeposits(input: {
   events: EngineV2DomainEventLike[];
   links?: EngineV2EntityLinkLike[];
 }) {
   const links = input.links ?? [];
   const deposits = new Map<string, EngineV2DepositProjection>();
-  const knownDepositByTokenId = new Map<string, string>();
+  // Keyed by `chainId:positionManager:tokenId`, or `chainId:tokenId` when no position manager is known.
+  const knownDepositByIdentity = new Map<string, string>();
+  const managersByTokenKey = positionManagersByTokenKey(input.events, links);
+  const ambiguousTokenKeys = new Set<string>();
   const activeBasicDepositByBaseId = new Map<string, string>();
   const nextBasicDepositEpisodeByBaseId = new Map<string, number>();
 
   for (const event of input.events) {
-    if (event.eventFamily !== "deposit" && !event.eventType.startsWith("manual_")) continue;
+    if (!isDepositEvent(event)) continue;
     const identity = depositIdentity(event, links);
     const metadata = asRecord(event.metadataJson);
-    const knownDepositId = identity.tokenId ? knownDepositByTokenId.get(identity.tokenId) : null;
-    let depositId = knownDepositId ?? identity.depositId;
+    let identityKey: string | null = null;
+    let depositId = identity.depositId;
+    if (identity.tokenId) {
+      const tokenKey = `${event.chainId}:${identity.tokenId}`;
+      const managers = managersByTokenKey.get(tokenKey);
+      let positionManager = eventPositionManager({ event, links, tokenId: identity.tokenId });
+      if (!positionManager && managers && managers.size > 1) {
+        ambiguousTokenKeys.add(tokenKey);
+        continue;
+      }
+      positionManager ??= managers ? [...managers][0]! : null;
+      identityKey = positionManager ? `${event.chainId}:${positionManager}:${identity.tokenId}` : tokenKey;
+      const namedManager = parseNftDepositId(depositId)?.positionManagerAddress;
+      if (positionManager && (!depositId || (namedManager && namedManager !== positionManager))) {
+        depositId = identityKey;
+      }
+      depositId = knownDepositByIdentity.get(identityKey) ?? depositId;
+    }
     const basicAmm = isBasicAmmDeposit(metadata, identity.tokenId);
     if (basicAmm && identity.depositId) {
       const activeDepositId = activeBasicDepositByBaseId.get(identity.depositId) ?? null;
@@ -140,8 +179,8 @@ export function accountManualDeposits(input: {
       }
     }
     if (!depositId) continue;
-    if (identity.tokenId) {
-      knownDepositByTokenId.set(identity.tokenId, depositId);
+    if (identityKey) {
+      knownDepositByIdentity.set(identityKey, depositId);
     }
 
     const valueUsd = asNumberString(metadata.valueUsd) ?? asNumberString(metadata.valueUsdAtEvent);
@@ -198,6 +237,17 @@ export function accountManualDeposits(input: {
 
     if (basicAmm && identity.depositId && (event.eventType.includes("close") || event.eventType.includes("withdraw"))) {
       activeBasicDepositByBaseId.delete(identity.depositId);
+    }
+  }
+
+  // The skipped event belongs to one of these deposits; flag them all instead of guessing which.
+  for (const tokenKey of ambiguousTokenKeys) {
+    const [chainId, tokenId] = tokenKey.split(":");
+    for (const positionManager of managersByTokenKey.get(tokenKey) ?? []) {
+      const deposit = deposits.get(knownDepositByIdentity.get(`${chainId}:${positionManager}:${tokenId}`) ?? "");
+      if (!deposit) continue;
+      if (deposit.coverageStatus === "full") deposit.coverageStatus = "partial";
+      deposit.reasonCodes = [...new Set([...deposit.reasonCodes, AMBIGUOUS_TOKEN_ID_REASON])];
     }
   }
 

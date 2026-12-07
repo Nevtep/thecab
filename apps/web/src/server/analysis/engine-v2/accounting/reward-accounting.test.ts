@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { accountRewards } from "./index";
+import { accountManualDeposits, accountRewards } from "./index";
 import type { EngineV2DepositProjection } from "./deposit-accounting";
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./index";
 
@@ -405,4 +405,79 @@ test("accountRewards resolves manual position fee claims from explicit tokenId",
   assert.equal(rows[0]?.linkedEntityId, "8453:0x827922686190790b37229fd06084350e74485b72:56109602");
   assert.equal(rows[0]?.rewardType, "fee_claim");
   assert.equal(rows[0]?.poolContribution, "contributes");
+});
+
+const collisionLegacyManager = "0x827922686190790b37229fd06084350e74485b72";
+const collisionAeroManager = "0x4857db576ee0e45f10525ec59527bfd10beec60b";
+
+function collisionClaim(metadataJson: Record<string, unknown>) {
+  return {
+    id: "collision-claim",
+    chainId: 8453,
+    walletAddress: "0x0000000000000000000000000000000000000001",
+    eventType: "manual_gauge_reward_claim",
+    eventFamily: "deposit",
+    occurredAt: new Date("2026-01-02T00:00:00.000Z"),
+    txHash: "0xclaim",
+    sequenceIndex: 1,
+    coverageStatus: "full",
+    confidence: "high",
+    reasonCodes: [],
+    metadataJson,
+  };
+}
+
+function collisionDeposits(...positionManagers: string[]) {
+  return accountManualDeposits({
+    events: positionManagers.map((positionManagerAddress, index) => ({
+      ...collisionClaim({ positionManagerAddress, tokenId: "123", poolId: `8453:pool-${index}` }),
+      id: `open-${index}`,
+      eventType: "manual_position_created",
+      occurredAt: new Date("2026-01-01T00:00:00.000Z"),
+      sequenceIndex: index,
+    })),
+  });
+}
+
+test("accountRewards resolves a colliding tokenId through the event position manager", () => {
+  const deposits = collisionDeposits(collisionLegacyManager, collisionAeroManager);
+  const rows = accountRewards({
+    deposits,
+    events: [collisionClaim({ positionManagerAddress: collisionLegacyManager, tokenId: "123" })],
+  });
+
+  assert.equal(rows[0]?.linkedEntityId, `8453:${collisionLegacyManager}:123`);
+});
+
+test("accountRewards leaves an ambiguous tokenId unresolved without a pool fallback", () => {
+  const deposits = collisionDeposits(collisionLegacyManager, collisionAeroManager);
+  const rows = accountRewards({
+    deposits,
+    events: [collisionClaim({ tokenId: "123", poolId: deposits[0]?.poolId })],
+  });
+
+  assert.equal(rows[0]?.ownerStatus, "unresolved");
+  assert.equal(rows[0]?.linkedEntityId, null);
+  assert.ok(rows[0]?.reasonCodes.includes("ambiguous_position_manager_token_id"));
+});
+
+test("accountRewards does not give a reward to the other position manager's deposit", () => {
+  const deposits = collisionDeposits(collisionLegacyManager);
+  const rows = accountRewards({
+    deposits,
+    events: [collisionClaim({ positionManagerAddress: collisionAeroManager, tokenId: "123", poolId: deposits[0]?.poolId })],
+  });
+
+  assert.equal(rows[0]?.ownerStatus, "unresolved");
+  assert.equal(rows[0]?.linkedEntityId, null);
+  assert.ok(rows[0]?.reasonCodes.includes("unknown_deposit_for_position_manager"));
+});
+
+test("accountRewards does not resolve a tokenId from another chain", () => {
+  const rows = accountRewards({
+    deposits: collisionDeposits(collisionLegacyManager),
+    events: [{ ...collisionClaim({ tokenId: "123" }), chainId: 10 }],
+  });
+
+  assert.equal(rows[0]?.linkedEntityId, null);
 });

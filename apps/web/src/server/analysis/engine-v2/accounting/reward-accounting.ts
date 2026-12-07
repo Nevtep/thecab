@@ -1,5 +1,12 @@
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
 import type { EngineV2DepositProjection } from "./deposit-accounting";
+import {
+  AMBIGUOUS_TOKEN_ID_REASON,
+  UNKNOWN_DEPOSIT_FOR_MANAGER_REASON,
+  eventPositionManager,
+  knownPositionManager,
+  parseNftDepositId,
+} from "./deposit-identity";
 
 export type EngineV2RewardProjection = {
   rewardId: string;
@@ -210,6 +217,36 @@ function rewardItemsForEvent(input: {
   }));
 }
 
+function resolveDepositByTokenId(input: {
+  deposits: EngineV2DepositProjection[];
+  event: EngineV2DomainEventLike;
+  links: EngineV2EntityLinkLike[];
+  tokenId: string;
+}) {
+  const { chainId } = input.event;
+  const matches = input.deposits.filter((deposit) => (
+    deposit.tokenId === input.tokenId
+    && (parseNftDepositId(deposit.depositId)?.chainId ?? chainId) === chainId
+  ));
+  if (matches.length === 0) return { depositId: null, reasonCode: null };
+
+  const positionManager = eventPositionManager({ event: input.event, links: input.links, tokenId: input.tokenId });
+  if (!positionManager) {
+    return matches.length === 1
+      ? { depositId: matches[0]!.depositId, reasonCode: null }
+      : { depositId: null, reasonCode: AMBIGUOUS_TOKEN_ID_REASON };
+  }
+
+  const managerOf = (deposit: EngineV2DepositProjection) => (
+    knownPositionManager(chainId, parseNftDepositId(deposit.depositId)?.positionManagerAddress)
+  );
+  const owned = matches.find((deposit) => managerOf(deposit) === positionManager)
+    ?? (matches.length === 1 && !managerOf(matches[0]!) ? matches[0] : undefined);
+  return owned
+    ? { depositId: owned.depositId, reasonCode: null }
+    : { depositId: null, reasonCode: UNKNOWN_DEPOSIT_FOR_MANAGER_REASON };
+}
+
 export function accountRewards(input: {
   events: EngineV2DomainEventLike[];
   links?: EngineV2EntityLinkLike[];
@@ -218,11 +255,6 @@ export function accountRewards(input: {
 }) {
   const links = input.links ?? [];
   const depositsById = new Map((input.deposits ?? []).map((deposit) => [deposit.depositId, deposit] as const));
-  const depositIdByTokenId = new Map(
-    (input.deposits ?? [])
-      .filter((deposit) => typeof deposit.tokenId === "string" && deposit.tokenId.length > 0)
-      .map((deposit) => [deposit.tokenId, deposit.depositId] as const),
-  );
   const depositsByPoolId = new Map<string, EngineV2DepositProjection[]>();
   for (const deposit of input.deposits ?? []) {
     if (!deposit.poolId) continue;
@@ -257,7 +289,12 @@ export function accountRewards(input: {
       ? `${event.chainId}:${gaugeAddress}`
       : null;
     const explicitPoolId = poolLink?.entityId ?? asString(metadata.poolId) ?? poolContractPoolId ?? gaugePoolId ?? null;
-    const basicDepositResolution = (
+    const explicitDepositId = depositLink?.entityId ?? metadataDepositId;
+    const tokenResolution = !explicitDepositId && metadataTokenId
+      ? resolveDepositByTokenId({ deposits: input.deposits ?? [], event, links, tokenId: metadataTokenId })
+      : { depositId: null, reasonCode: null };
+    // A tokenId that cannot be resolved must not be re-attributed by pool and time.
+    const basicDepositResolution = !tokenResolution.reasonCode && (
       event.eventType === "manual_gauge_reward_claim" || event.eventType === "manual_pool_fee_claim"
     )
       ? resolveBasicDepositAtEventTime({
@@ -266,9 +303,8 @@ export function accountRewards(input: {
         occurredAt: event.occurredAt,
       })
       : { depositId: null, deposit: null, ambiguityReasonCode: null, activeMatchCount: 0 };
-    const resolvedDepositId = depositLink?.entityId
-      ?? metadataDepositId
-      ?? (metadataTokenId ? depositIdByTokenId.get(metadataTokenId) ?? null : null)
+    const resolvedDepositId = explicitDepositId
+      ?? tokenResolution.depositId
       ?? basicDepositResolution.depositId;
     const resolvedDeposit = resolvedDepositId
       ? depositsById.get(resolvedDepositId) ?? basicDepositResolution.deposit ?? null
@@ -301,6 +337,7 @@ export function accountRewards(input: {
       "unresolved";
     const reasonCodes = [...new Set([
       ...event.reasonCodes,
+      ...(tokenResolution.reasonCode ? [tokenResolution.reasonCode] : []),
       ...(basicDepositResolution.ambiguityReasonCode ? [basicDepositResolution.ambiguityReasonCode] : []),
       ...(ownerStatus === "unresolved" ? ["missing_explicit_owner"] : []),
       ...(poolContribution === "unresolved" && event.eventFamily === "governance" ? ["missing_distributor_pool_link"] : []),

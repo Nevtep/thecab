@@ -185,3 +185,81 @@ test("accountManualDeposits creates a new basic amm episode when the same pool r
   assert.equal(rows[1]?.depositId, `${depositBaseId}:2`);
   assert.equal(rows[1]?.status, "open");
 });
+
+const legacyPositionManager = "0x827922686190790b37229fd06084350e74485b72";
+const aeroPositionManager = "0x4857db576ee0e45f10525ec59527bfd10beec60b";
+const gaugeAddress = "0x00000000000000000000000000000000000000cc";
+
+function positionEvent(id: string, positionManagerAddress: string, overrides: Partial<EngineV2DomainEventLike> = {}) {
+  return depositEvent({
+    id,
+    eventType: "manual_position_created",
+    metadataJson: { positionManagerAddress, tokenId: "123", valueUsd: "100" },
+    ...overrides,
+  });
+}
+
+test("accountManualDeposits keeps the same tokenId on two position managers as two deposits", () => {
+  const rows = accountManualDeposits({
+    events: [
+      positionEvent("legacy-open", legacyPositionManager),
+      positionEvent("aero-open", aeroPositionManager, { sequenceIndex: 1 }),
+    ],
+  });
+
+  assert.deepEqual(rows.map((row) => row.depositId), [
+    `8453:${legacyPositionManager}:123`,
+    `8453:${aeroPositionManager}:123`,
+  ]);
+  assert.deepEqual(rows.map((row) => row.capitalInUsd), ["100", "100"]);
+});
+
+test("accountManualDeposits never joins the same tokenId across chains", () => {
+  const rows = accountManualDeposits({
+    events: [
+      positionEvent("base-open", legacyPositionManager),
+      positionEvent("other-chain-open", legacyPositionManager, { chainId: 10, sequenceIndex: 1 }),
+    ],
+  });
+
+  assert.deepEqual(rows.map((row) => row.depositId), [
+    `8453:${legacyPositionManager}:123`,
+    `10:${legacyPositionManager}:123`,
+  ]);
+});
+
+test("accountManualDeposits joins an unknown position manager to the only known deposit regardless of order", () => {
+  const rows = accountManualDeposits({
+    events: [
+      positionEvent("claim", gaugeAddress, { eventType: "manual_gauge_reward_claim", metadataJson: { positionManagerAddress: gaugeAddress, tokenId: "123" } }),
+      positionEvent("open", legacyPositionManager, { sequenceIndex: 1 }),
+    ],
+  });
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.depositId, `8453:${legacyPositionManager}:123`);
+  assert.equal(rows[0]?.lifecycle.length, 2);
+});
+
+test("accountManualDeposits leaves an unknown position manager unresolved when the tokenId is ambiguous", () => {
+  const rows = accountManualDeposits({
+    events: [
+      positionEvent("legacy-open", legacyPositionManager),
+      positionEvent("aero-open", aeroPositionManager, { sequenceIndex: 1 }),
+      positionEvent("close", gaugeAddress, {
+        sequenceIndex: 2,
+        eventType: "manual_close",
+        metadataJson: { tokenId: "123", valueUsd: "80" },
+      }),
+    ],
+  });
+
+  assert.equal(rows.length, 2);
+  for (const row of rows) {
+    assert.equal(row.status, "open");
+    assert.equal(row.capitalOutUsd, "0");
+    assert.equal(row.lifecycle.length, 1);
+    assert.equal(row.coverageStatus, "partial");
+    assert.deepEqual(row.reasonCodes, ["ambiguous_position_manager_token_id"]);
+  }
+});
