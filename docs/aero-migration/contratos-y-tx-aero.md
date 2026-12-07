@@ -105,14 +105,14 @@ Todas son de la wallet; se listan en orden.
 - Patrón en **todas** las tx observadas (`0xac13a4ff…`, `0x71531d24…`, `0x0ab498d1…`, `0x1dfbaf99…`, `0x26420338…`):
   1. `xAERO` minteado a `0x8C37F3…` y quemado en la misma tx (paso intermedio);
   2. `AERO` nuevo minteado **a la wallet** por el mismo monto;
-  3. `AERO` nuevo minteado a `0x9Beb95…` por **otro** monto (la razón varía por tx: 0,5× y 5× del de la wallet);
+  3. `AERO` nuevo minteado a `0x9Beb95…` por **otro** monto (en los dos claims reales guardados como fixture es exactamente 1/20 del de la wallet);
   4. eventos `EmissionsClaimed`, `Minter:Minted`, `LeafVoter:Redeemed`, `LeafVoter:EmissionsMinted`.
-- **Regla contable propuesta (a validar contigo)**: el reward de la wallet es el **AERO recibido por la wallet**; el xAERO se ignora como paso intermedio; lo recibido por `0x9Beb95…` **no** es de la wallet y no se contabiliza. Hoy no hay evidencia de qué es `0x9Beb95…`.
+- **Regla contable propuesta (a validar contigo)**: el reward de la wallet es el **AERO recibido por la wallet**; el xAERO se ignora como paso intermedio; lo recibido por `0x9Beb95…` **no** es de la wallet y no se contabiliza. `0x9Beb95…` es el contrato verificado *Splitter* (Q3).
 - El AERO se emite al reclamar (`Minter:Minted`): el valor pendiente (`earned`) sigue siendo la fuente para "AERO sin cobrar" (F1).
 
 ### 4.3 Aprobaciones y custodia
 - `setApprovalForAll` a gauges CL y al VotingEscrow nuevo: neutral. Es la autorización del NFT para stake/gestión; **no** es el stake.
-- `0x09902477` en gauges `0x14018f…` y `0x4262b2…` (3 tx: 2026-10-28, 2026-11-03 ×2): **función no decodificada**. Es candidata a stake/unstake o a `deposit(tokenId)`; **sin evidencia**: hay que decodificar con el ABI verificado antes de clasificar.
+- `0x09902477` en gauges `0x14018f…` y `0x4262b2…` (3 tx: 2026-10-28, 2026-11-03 ×2): **resuelto en F2**: es el selector de `claimEmissions(address,address,uint256[])`; no es stake ni unstake.
 
 ---
 
@@ -130,8 +130,8 @@ Todas son de la wallet; se listan en orden.
 
 | # | Pregunta | Cómo se cierra |
 |---|---|---|
-| Q1 | ¿Qué es `0x09902477` en los gauges CL nuevos? | ABI verificado del gauge en Basescan |
-| Q2 | Tabla de comandos del Metarouter (`0x00`, `0x24`, …) | Código verificado del Metarouter |
+| Q1 | ~~¿Qué es `0x09902477` en los gauges CL nuevos?~~ **Resuelta**: `claimEmissions(address,address,uint256[])` | — |
+| Q2 | ~~Tabla de comandos del Metarouter~~ **Resuelta**: tomada del código verificado (`protocols/aero/metarouterCommands.ts`). Falta contrastarla con logs reales de mint y swap | — |
 | Q3 | ~~Rol de `0x9Beb95…`~~ **Resuelta**: contrato verificado *Splitter* (parte del equipo de las emisiones). Se confirma la regla: solo cuenta el AERO recibido por la wallet del usuario | — |
 | Q4 | ¿Los votos y bribes de Aero se hacen en el mismo `Voter`? (no hay `vote` post-migración en esta wallet) | Otra wallet o la UI de Aero |
 | Q5 | ¿Las estrategias Mellow siguen vigentes en Aero? (la wallet las retiró el 2026-10-15) | Docs/UI de Aero |
@@ -174,3 +174,5 @@ Ya cubiertos (legacy, con ABI en el repo): `0xb6b55f25`/`0x2e1a7d4d`/`0x1c4b774b
 4. Salida: tabla `(contrato, selector|comando) → clase de evento`, con la tx de evidencia, y test por fila. Lo que no se pueda explicar queda `unresolved`.
 
 Hallazgo F0-T2 (Blockscout `is_verified`): Metarouter, NPM nuevo, VotingEscrow nuevo, AERO nuevo, AerodromeMigration y LpMigrator tienen **código verificado**. Los cuatro CLGauge nuevos (`0x14018f5A…57c91`, `0x4262b2d1…8539`, `0x46a9dCa7…89fB`, `0x74a30B33…cb3F`), el V2Gauge `0xd424BA8c…5cD1` y `0x5b14d6D1…f8B5` **no están verificados**: requieren Heimdall en F2-T0 y quedan fuera del registro hasta probar su rol.
+
+Actualización F2 (2026-12-07): los ABIs verificados se obtuvieron de Sourcify. Los gauges con un `claimEmissions` observado (`0x14018f5A…`, `0x4262b2d1…`, `0xd424BA8c…`) entraron al registro con rol `gauge`, sin ABI y marcados como no verificados. `0x46a9dCa7…`, `0x74a30B33…` y `0x5b14d6D1…` (solo `setApprovalForAll`) siguen fuera.
