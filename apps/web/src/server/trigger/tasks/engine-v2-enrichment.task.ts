@@ -463,7 +463,6 @@ async function aeroBasicPoolType(chainId: number, poolAddress: string) {
     pools: [poolAddress],
     ethCall: (callChainId, to, data) => alchemyRpc<`0x${string}`>("eth_call", [{ to, data }, "latest"], { chainId: callChainId }),
   });
-  if (facts.unavailable.has(poolAddress)) throw new Error("BASIC_POOL_VERIFICATION_UNAVAILABLE");
   return facts.pools.get(poolAddress) ?? null;
 }
 

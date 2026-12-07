@@ -571,6 +571,7 @@ export async function runEngineV2ClassifyChronological(
   const candidates = transactions.map((tx) => aeroBasicCandidates({
     tx, walletAddress: payload.walletAddress as Address, chainId: payload.chainId,
   }));
+  // A failed read throws here, before anything is persisted, so the task is retried.
   const basicFacts = ethCall
     ? await resolveAeroBasicFacts({
       chainId: payload.chainId,
@@ -579,12 +580,6 @@ export async function runEngineV2ClassifyChronological(
       ethCall,
     })
     : undefined;
-  if (basicFacts?.unavailable.size) {
-    taskInfo("engine-v2-classify-chronological", "basic pool verification unavailable", {
-      chainId: payload.chainId,
-      addresses: [...basicFacts.unavailable],
-    });
-  }
   const classified = classifyTransactionsChronologically({
     basicFacts,
     historyTransactions: history.map((tx) => decodeTransactionLogs(tx, registry)),
@@ -633,6 +628,8 @@ export async function runEngineV2ClassifyChronological(
 
 export const engineV2ClassifyChronologicalTask = task({
   id: "engine-v2-classify-chronological",
+  // Verification reads can fail for a while; nothing is persisted until all of them succeed.
+  retry: { maxAttempts: 5, minTimeoutInMs: 5_000, maxTimeoutInMs: 60_000, factor: 2 },
   run: async (payload: unknown) => withPipelineTask(
     "engine-v2-classify-chronological",
     payload,

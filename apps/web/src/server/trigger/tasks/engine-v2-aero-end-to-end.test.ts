@@ -457,6 +457,10 @@ test("the real basic pool adds, gauge claim and pool fee claim give one open dep
     ethCall: basicPoolChain().ethCall,
   });
   assert.ok(classification.events.every((event) => event.coverageStatus === "full"));
+  assert.deepEqual(
+    classification.events.filter((event) => event.eventType === "manual_pool_deposit_router").map((event) => event.metadataJson!.poolShareAmountRaw),
+    [0x3fff1dfd67cbb7n, 0x086c9c1ca7d473n].map(String),
+  );
   const accounting = await accounted(classification, BASIC_PRICES);
   const claimed = Number(0x39cefed119cd76e850n) / 1e18;
   const feesAero = 22.087002664144216206;
@@ -605,28 +609,46 @@ test("a contract that only claims a stakingToken is not recognized as a gauge", 
   assert.ok(accounting.rewards.every((reward) => reward.ownerStatus !== "manual_deposit"));
 });
 
-test("when verification cannot be read, nothing is concluded and the events say why", async () => {
-  const classification = await classified({
-    transactions: [stableAdd(), stableStake(), stableClaim(), stableFees()],
-    ethCall: basicPoolChain({ down: true }).ethCall,
-  });
-  const later = classification.events.filter((event) => event.txHash !== "0xa1");
+const persisted = () => [...written.values()].flat();
 
-  assert.deepEqual(later.map((event) => [event.eventType, event.coverageStatus]), Array(3).fill(["protocol_contract_call_unmapped", "unresolved"]));
-  assert.ok(later.every((event) => event.reasonCodes.includes("basic_pool_verification_unavailable")
-    && (event.evidenceJson!.movements as unknown[]).length === 0));
+test("a failed verification read fails the task before anything is persisted", async () => {
+  await assert.rejects(
+    classified({ transactions: [stableAdd(), stableStake(), stableClaim()], ethCall: basicPoolChain({ down: true }).ethCall }),
+    /RPC_UNAVAILABLE/,
+  );
+  assert.deepEqual(persisted(), []);
+
+  // One read of one candidate is enough: the stake of the same run is verified, the claim of fees is not.
+  const chain = basicPoolChain({ pools: [STABLE_POOL] });
+  await assert.rejects(classified({
+    transactions: [stableStake(), stableFees()],
+    ethCall: async (chainId, to, data) => {
+      if (to.toLowerCase() === STABLE_FACTORY) throw new Error("RPC_TIMEOUT");
+      return chain.ethCall(chainId, to, data);
+    },
+  }), /RPC_TIMEOUT/);
+  assert.deepEqual(persisted(), []);
 });
 
-test("an unread registered gauge keeps its claim, partial and without an owner", async () => {
-  const classification = await classified({
-    transactions: [metarouterTx("basic-add-and-stake"), directTx("claim-emissions-v2-gauge-b")],
-    wallet: METAROUTER_FIXTURE_WALLET,
-    ethCall: basicPoolChain({ down: true }).ethCall,
-  });
-  const claim = classification.events.at(-1)!;
+test("contracts the registry does not record keep the classification they had without it", async () => {
+  const weth = "0x4200000000000000000000000000000000000006";
+  const vault = "0x9c9c000000000000000000000000000000000006";
+  const legacyGauge = "0x519bbd1dd8c6a94c46080e24f316c14ee758c025";
+  const call = (hash: string, to: string, functionName: "deposit" | "withdraw", logs: Parameters<typeof buildTx>[0]["logs"]) =>
+    at(hash, { to, data: encodeFunctionData({ abi: GAUGE_ABI, functionName, args: [5n] }), logs });
+  const transactions = [
+    call("0xb1", weth, "withdraw", [burnErc20(weth, WALLET, 5n)]),
+    call("0xb2", vault, "deposit", [erc20(TOKEN_A, WALLET, vault, 5n), mintErc20(vault, WALLET, 5n)]),
+    call("0xb3", vault, "withdraw", [burnErc20(vault, WALLET, 5n), erc20(TOKEN_A, vault, WALLET, 5n)]),
+    call("0xb4", legacyGauge, "deposit", [erc20(TOKEN_B, WALLET, legacyGauge, 5n)]),
+    call("0xb5", legacyGauge, "withdraw", [erc20(TOKEN_B, legacyGauge, WALLET, 5n)]),
+  ];
+  const chain = basicPoolChain({ pools: [STABLE_POOL] });
+  const before = await classified({ transactions });
+  const after = await classified({ transactions, ethCall: chain.ethCall });
 
-  assert.deepEqual([claim.eventType, claim.coverageStatus, claim.metadataJson!.depositId], ["manual_gauge_reward_claim", "partial", undefined]);
-  assert.ok(claim.reasonCodes.includes("basic_pool_verification_unavailable"));
+  assert.ok(chain.reads.length > 0);
+  assert.deepEqual(after, before);
 });
 
 test("transactions older than the Aero factory registry are never read", async () => {
@@ -682,4 +704,94 @@ test("emissions of a router claim or a direct unstake belong to the deposit only
   assert.deepEqual(await owners(routerClaim), [STABLE_DEPOSIT]);
   assert.deepEqual(await owners(paying), [STABLE_DEPOSIT]);
   assert.deepEqual(await owners(() => routerClaim({ byte: 0x2a, input: commandInput(0x2a, { gauge: THIRD_PARTY }) })), [null]);
+});
+
+const removeShares = (hash: string, shares: bigint) => at(hash, {
+  data: executeData([{ byte: 0x23, input: commandInput(0x23, { pool: STABLE_POOL.address, recipient: WALLET }) }]),
+  logs: [
+    erc20(STABLE_POOL.address, WALLET, STABLE_POOL.address, shares), burnErc20(STABLE_POOL.address, STABLE_POOL.address, shares),
+    erc20(TOKEN_A, STABLE_POOL.address, WALLET, shares), erc20(TOKEN_B, STABLE_POOL.address, WALLET, shares),
+  ],
+});
+const addToGauge = () => at("0xc0", {
+  data: executeData([
+    { byte: 0x22, input: commandInput(0x22, { tokenA: TOKEN_A, tokenB: TOKEN_B, recipient: ROUTER }) },
+    { byte: 0x29, input: commandInput(0x29, { gauge: STABLE_GAUGE }) },
+  ]),
+  logs: [
+    erc20(TOKEN_A, WALLET, STABLE_POOL.address, 100n), erc20(TOKEN_B, WALLET, STABLE_POOL.address, 50n),
+    mintErc20(STABLE_POOL.address, ROUTER, 70n), erc20(STABLE_POOL.address, ROUTER, STABLE_GAUGE, 70n),
+  ],
+});
+const renamed = (tx: MoralisDecodedTransaction, hash: string) => ({ ...tx, hash });
+const stableRun = async (...build: Array<() => MoralisDecodedTransaction>) =>
+  classified({ transactions: build.map((item) => item()), ethCall: stableChain() });
+const states = (accounting: Awaited<ReturnType<typeof accounted>>) =>
+  accounting.deposits.map((deposit) => [deposit.depositId, deposit.status, deposit.coverageStatus]);
+
+test("a partial removal keeps the basic deposit open, so a later restake and claim stay its own", async () => {
+  const accounting = await accounted(
+    await stableRun(stableAdd, stableStake, stableUnstake, () => removeShares("0xc1", 10n), () => renamed(stableStake(), "0xc2"), stableClaim),
+    STABLE_PRICES,
+  );
+
+  assert.deepEqual(states(accounting), [[STABLE_DEPOSIT, "open", "full"]]);
+  assert.equal(accounting.deposits[0]!.closedAt, null);
+  assert.deepEqual(accounting.deposits[0]!.lifecycle.map((entry) => entry.txHash), ["0xa1", "0xa2", "0xa4", "0xc1", "0xc2", "0xa3"]);
+  assert.deepEqual(accounting.rewards.map((reward) => [reward.ownerStatus, reward.linkedEntityId]), [["manual_deposit", STABLE_DEPOSIT]]);
+  const rows = await materialized(accounting, poolContext(STABLE_POOL, ["AAA", "BBB"]));
+  assert.deepEqual(rows.deposits.map((row) => row.status), ["open_active"]);
+});
+
+test("the deposit closes when the removed shares reach the added ones, also for adds staked at once", async () => {
+  const closed = await accounted(
+    await stableRun(addToGauge, () => removeShares("0xc1", 10n), () => removeShares("0xc3", 60n), stableClaim),
+    STABLE_PRICES,
+  );
+  assert.deepEqual(states(closed), [[STABLE_DEPOSIT, "closed", "full"]]);
+  assert.deepEqual(closed.rewards.map((reward) => reward.ownerStatus), ["unresolved"]);
+
+  const reopened = await accounted(
+    await stableRun(addToGauge, () => removeShares("0xc3", 70n), stableReAdd, () => removeShares("0xc4", 30n), stableClaim),
+    STABLE_PRICES,
+  );
+  assert.deepEqual(states(reopened), [[STABLE_DEPOSIT, "closed", "full"], [`${STABLE_DEPOSIT}:2`, "open", "full"]]);
+  assert.deepEqual(reopened.rewards.map((reward) => reward.linkedEntityId), [`${STABLE_DEPOSIT}:2`]);
+});
+
+test("removing more shares than the history added claims no closure", async () => {
+  for (const build of [[stableAdd, () => removeShares("0xc1", 80n)], [() => removeShares("0xc1", 10n)]]) {
+    const accounting = await accounted(await stableRun(...build), STABLE_PRICES);
+
+    assert.deepEqual(states(accounting), [[STABLE_DEPOSIT, "unknown", "partial"]]);
+    assert.equal(accounting.deposits[0]!.closedAt, null);
+    assert.ok(accounting.deposits[0]!.reasonCodes.includes("position_remaining_liquidity_unknown"));
+  }
+});
+
+test("without the share quantity of an add, closure is unknown", async () => {
+  const { events, links } = await stableRun(stableAdd, () => removeShares("0xc1", 70n));
+  const [add, remove] = events;
+  const accounting = await accounted(
+    { events: [{ ...add!, metadataJson: { ...add!.metadataJson, poolShareAmountRaw: undefined } }, remove!], links },
+    STABLE_PRICES,
+  );
+
+  assert.deepEqual(states(accounting), [[STABLE_DEPOSIT, "unknown", "partial"]]);
+});
+
+test("share quantities add up across incremental classification runs", async () => {
+  const runs = [await stableRun(stableAdd), await stableRun(() => removeShares("0xc1", 10n)), await stableRun(stableClaim)];
+  const joined = { events: runs.flatMap((run) => run.events), links: runs.flatMap((run) => run.links) };
+  const accounting = await accounted(joined, STABLE_PRICES);
+
+  assert.deepEqual(states(accounting), [[STABLE_DEPOSIT, "open", "full"]]);
+  assert.deepEqual(accounting.rewards.map((reward) => reward.linkedEntityId), [STABLE_DEPOSIT]);
+});
+
+test("an Aerodrome basic withdrawal still closes its deposit", async () => {
+  const { events, links } = await stableRun(stableAdd, () => removeShares("0xc1", 10n));
+  const legacy = events.map((event) => ({ ...event, metadataJson: { ...event.metadataJson, protocolVersion: "aerodrome" } }));
+
+  assert.deepEqual(states(await accounted({ events: legacy, links }, STABLE_PRICES)), [[STABLE_DEPOSIT, "closed", "full"]]);
 });

@@ -7,6 +7,9 @@
  * a pool (`targetToFactory`) and only the GaugeManager can record a gauge
  * (`gaugeToTarget`). A pool must also be one of the verified basic factories'
  * (`isPool`), and a gauge must stake that same pool (`stakingToken`).
+ *
+ * A contract is left out only when the chain says it is not one. A read that
+ * fails is thrown: the caller must not treat it as an answer.
  */
 import { decodeFunctionResult, encodeFunctionData, hexToString, parseAbi, type Hex } from "viem";
 
@@ -28,11 +31,9 @@ export type AeroBasicFacts = {
   pools: ReadonlyMap<string, BasicPoolType>;
   /** Verified basic gauges and the pool each one stakes. */
   gauges: ReadonlyMap<string, string>;
-  /** Candidates that could not be read: nothing is concluded about them. */
-  unavailable: ReadonlySet<string>;
 };
 
-export const NO_AERO_BASIC_FACTS: AeroBasicFacts = { pools: new Map(), gauges: new Map(), unavailable: new Set() };
+export const NO_AERO_BASIC_FACTS: AeroBasicFacts = { pools: new Map(), gauges: new Map() };
 
 export type EthCall = (chainId: number, to: string, data: Hex) => Promise<Hex>;
 
@@ -50,8 +51,7 @@ export async function resolveAeroBasicFacts(input: {
   const registry = aeroFactoryRegistry(input.chainId);
   const pools = new Map<string, BasicPoolType>();
   const gauges = new Map<string, string>();
-  const unavailable = new Set<string>();
-  if (!registry) return { pools, gauges, unavailable };
+  if (!registry) return { pools, gauges };
   const basicFactories = new Set(
     listProtocolContracts({ chainId: input.chainId, role: "basic_pool_factory" }).map((item) => item.address),
   );
@@ -79,24 +79,16 @@ export async function resolveAeroBasicFacts(input: {
   const lowered = (addresses: Iterable<string> | undefined) => new Set([...addresses ?? []].map((item) => item.toLowerCase()));
 
   for (const pool of lowered(input.pools)) {
-    try {
-      const type = await verifyPool(pool);
-      if (type) pools.set(pool, type);
-    } catch {
-      unavailable.add(pool);
-    }
+    const type = await verifyPool(pool);
+    if (type) pools.set(pool, type);
   }
   for (const gauge of lowered(input.gauges)) {
-    try {
-      const pool = await readAddress(registry.address, "gaugeToTarget", gauge);
-      if (/^0x0{40}$/.test(pool)) continue;
-      const type = await verifyPool(pool);
-      if (!type || await readAddress(gauge, "stakingToken") !== pool) continue;
-      pools.set(pool, type);
-      gauges.set(gauge, pool);
-    } catch {
-      unavailable.add(gauge);
-    }
+    const pool = await readAddress(registry.address, "gaugeToTarget", gauge);
+    if (/^0x0{40}$/.test(pool)) continue;
+    const type = await verifyPool(pool);
+    if (!type || await readAddress(gauge, "stakingToken") !== pool) continue;
+    pools.set(pool, type);
+    gauges.set(gauge, pool);
   }
-  return { pools, gauges, unavailable };
+  return { pools, gauges };
 }

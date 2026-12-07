@@ -71,7 +71,11 @@ export function v2LiquidityDrafts(input: {
         ...(separable ? tokens.filter((item) => item.amount > 0n).map((item) => quantity(item.direction, item.token, item.amount)) : []),
         ...shares.filter(walletSide).map(toEventMovement),
       ],
-      metadata: { sourceSurface: "deposit", ...(foreign ? {} : basicAmmIdentity(input.chainId, pool, null)) },
+      metadata: {
+        sourceSurface: "deposit",
+        // The shares this operation minted or burned: what deposit accounting counts to close the deposit.
+        ...(foreign ? {} : { ...basicAmmIdentity(input.chainId, pool, null), poolShareAmountRaw: shares[0]!.amountRaw }),
+      },
     });
   };
 

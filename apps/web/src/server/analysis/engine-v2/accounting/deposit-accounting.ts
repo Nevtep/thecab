@@ -99,6 +99,18 @@ function basicAmmEpisodeId(baseDepositId: string, episodeIndex: number) {
   return episodeIndex <= 1 ? baseDepositId : `${baseDepositId}:${episodeIndex}`;
 }
 
+/**
+ * Whether an Aero basic deposit still holds pool shares after a removal, read
+ * from the shares its adds minted and its removals burned. Same answers as the
+ * closure of a CL position; without both quantities, or when more left than the
+ * history shows, nothing is claimed.
+ */
+function basicClosure(held: bigint | null, removed: string | null) {
+  const left = held === null || !removed ? null : held - BigInt(removed);
+  if (left === null || left < 0n) return { closure: "unknown", held: null };
+  return { closure: left === 0n ? "emptied" : "remaining", held: left };
+}
+
 function addDecimal(left: string, right: string | null) {
   if (!right) return left;
   const total = Number(left) + Number(right);
@@ -248,6 +260,8 @@ export function accountManualDeposits(input: {
   const ambiguousTokenKeys = new Set<string>();
   const activeBasicDepositByBaseId = new Map<string, string>();
   const nextBasicDepositEpisodeByBaseId = new Map<string, number>();
+  // Pool shares of the open Aero basic episode; null once the history cannot give them.
+  const basicSharesByBaseId = new Map<string, bigint | null>();
   // Closed by withdrawing everything without a burn: the same position can be funded again.
   const emptiedDeposits = new Set<string>();
 
@@ -286,6 +300,7 @@ export function accountManualDeposits(input: {
         nextBasicDepositEpisodeByBaseId.set(identity.depositId, nextEpisode);
         depositId = basicAmmEpisodeId(identity.depositId, nextEpisode);
         activeBasicDepositByBaseId.set(identity.depositId, depositId);
+        basicSharesByBaseId.set(identity.depositId, 0n);
       }
     }
     if (!depositId) continue;
@@ -309,6 +324,12 @@ export function accountManualDeposits(input: {
       continue;
     }
 
+    const shares = aeroBasic ? asString(metadata.poolShareAmountRaw) : null;
+    const held = aeroBasic && identity.depositId ? basicSharesByBaseId.get(identity.depositId) ?? null : null;
+    if (aeroBasic && identity.depositId && event.eventType === "manual_pool_deposit_router") {
+      basicSharesByBaseId.set(identity.depositId, held === null || !shares ? null : held + BigInt(shares));
+    }
+
     if (event.eventType.includes("open") || event.eventType.includes("created") || event.eventType.includes("mint") || event.eventType.includes("deposit") || event.eventType.includes("increase") || event.eventType.includes("stake")) {
       if (event.eventType.includes("increase") && emptiedDeposits.delete(depositId)) {
         existing.status = "open";
@@ -325,8 +346,13 @@ export function accountManualDeposits(input: {
       existing.capitalOutUsd = addDecimal(existing.capitalOutUsd, valueUsd);
       existing.currentOrCloseValueUsd = valueUsd ?? existing.currentOrCloseValueUsd;
       if (event.eventType.includes("close") || event.eventType.includes("withdraw")) {
-        // Set by the Aero position classifier only; other withdrawals close as before.
-        const closure = asString(metadata.positionClosure);
+        // Set for Aero positions only; other withdrawals close as before.
+        let closure = asString(metadata.positionClosure);
+        if (aeroBasic && identity.depositId) {
+          const removal = basicClosure(held, shares);
+          basicSharesByBaseId.set(identity.depositId, removal.held);
+          closure = removal.closure;
+        }
         if (closure === "remaining") {
           existing.status = "open";
         } else if (closure === "unknown") {
@@ -346,7 +372,9 @@ export function accountManualDeposits(input: {
     existing.lifecycle.push(lifecycleEntry(event, valueUsd));
     deposits.set(depositId, existing);
 
-    if (basicAmm && identity.depositId && (event.eventType.includes("close") || event.eventType.includes("withdraw"))) {
+    // An Aero basic episode lasts until its shares are known to be gone.
+    if (basicAmm && identity.depositId && (event.eventType.includes("close") || event.eventType.includes("withdraw"))
+      && (!aeroBasic || existing.status === "closed")) {
       activeBasicDepositByBaseId.delete(identity.depositId);
     }
   }

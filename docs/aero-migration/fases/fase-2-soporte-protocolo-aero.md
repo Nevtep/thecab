@@ -81,10 +81,11 @@ Pools básicos verificados on-chain (2026-12-07, S13):
 - Stake, unstake, claim del gauge V2 y `claimFees` pertenecen al episodio abierto del depósito básico de la wallet; sin episodio abierto quedan sin dueño (`basic_deposit_not_open`).
 - Con tx real: dos adds, claim del gauge y `claimFees` del pool AERO/USDC. Stake y unstake directos, pools estables y el resto de los pools: sintético.
 - Límites:
-  - Un retiro parcial cierra el episodio básico (comportamiento previo de la contabilidad), así que los rewards posteriores quedan sin dueño hasta el próximo add.
+  - Un depósito básico Aero se cierra solo cuando las shares quemadas alcanzan a las minteadas. Si se retira más de lo que muestra el historial o falta una cantidad, queda `unknown` (cobertura parcial, `position_remaining_liquidity_unknown`; las filas lo muestran como abierto). Los eventos guardados sin `poolShareAmountRaw` requieren reclasificación.
+  - Las shares que entran o salen de la wallet por transferencia, o un add que no se pudo clasificar, no se cuentan: el saldo puede no reflejar la tenencia real.
   - Un unstake por Metarouter que paga emisiones sin comando de claim queda `gauge_claim_source_unresolved`.
   - Un contrato que el registro no reconoce se lee como cualquier contrato desconocido (enviarle shares figura como salida).
-  - Si falla el RPC, la llamada directa queda `unresolved` con `basic_pool_verification_unavailable` (incluye llamadas posteriores al bloque 52688310 a gauges no registrados, aunque sean de Aerodrome) y no se reintenta sin reanalizar.
+  - Si falla una lectura de verificación, la clasificación falla sin guardar nada y Trigger reintenta (5 intentos). Si todos fallan, la corrida no avanza; como en cualquier fallo de clasificación, una corrida incremental posterior no vuelve a leer esas páginas (sin probar contra un worker).
   - Los needs de definición de pool ya marcados sin resolver no se reintentan solos (sin probar contra una base).
   - El estado en vivo de posiciones básicas queda para F5-T7.
 

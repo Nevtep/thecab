@@ -6,7 +6,7 @@ import { NO_AERO_BASIC_FACTS, type AeroBasicFacts } from "@/server/protocols/aer
 import { lookupProtocolContract, resolveTransactionProtocolVersions, type ProtocolVersion } from "@/server/protocols/registry";
 import { dedupeDecodedTransactions, sortDecodedTransactionsChronologically } from "@/server/analysis/engine-v2/collection";
 
-import { aeroBasicCandidates, lookupAeroContract } from "./aero-basic-contracts";
+import { lookupAeroContract } from "./aero-basic-contracts";
 import { classifyAeroTransaction } from "./aero-classifier";
 import { classifyAeroDirectTransaction } from "./aero-direct-classifier";
 import { toEventMovement } from "./aero-draft";
@@ -205,36 +205,6 @@ function protocolVersionsOf(chainId: number, tx: MoralisDecodedTransaction, fact
   return verified && !versions.includes("aero") ? [...versions, "aero" as const].sort() : versions;
 }
 
-const UNVERIFIED_REASON = "basic_pool_verification_unavailable";
-
-/** What was classified without a verification that could not be read is not complete. */
-function withUnverifiedReason(classification: EngineV2Classification): EngineV2Classification {
-  return {
-    ...classification,
-    coverageStatus: classification.coverageStatus === "full" ? "partial" : classification.coverageStatus,
-    confidence: classification.confidence === "high" ? "medium" : classification.confidence,
-    reasonCodes: [...new Set([...classification.reasonCodes, UNVERIFIED_REASON])],
-  };
-}
-
-/** A protocol call that stays unresolved: nothing is booked and what moved is evidence only. */
-function asUnresolvedCall(
-  classification: EngineV2Classification,
-  input: { tx: MoralisDecodedTransaction; walletAddress: Address },
-): EngineV2Classification {
-  const walletMovements = extractCanonicalMovements({ walletAddress: input.walletAddress, transaction: input.tx })
-    .filter((movement) => (movement.direction === "in" || movement.direction === "out")
-      && movement.movementKind !== "failed_internal_transfer")
-    .map(toEventMovement);
-  return {
-    ...classification,
-    coverageStatus: "unresolved",
-    confidence: "none",
-    movements: [],
-    metadataJson: { ...(classification.metadataJson ?? {}), walletMovements },
-  };
-}
-
 /**
  * Records the protocol version evidenced by the transaction on the event. It is
  * null without registry evidence, and also when both generations take part, in
@@ -265,7 +235,17 @@ function unresolvedAeroCall(
 ): EngineV2Classification {
   if (classification.eventType !== "protocol_contract_call_unmapped"
     || lookupAeroContract(input.chainId, input.tx.to_address, input.basicFacts)?.protocolVersion !== "aero") return classification;
-  return asUnresolvedCall(classification, input);
+  const walletMovements = extractCanonicalMovements({ walletAddress: input.walletAddress, transaction: input.tx })
+    .filter((movement) => (movement.direction === "in" || movement.direction === "out")
+      && movement.movementKind !== "failed_internal_transfer")
+    .map(toEventMovement);
+  return {
+    ...classification,
+    coverageStatus: "unresolved",
+    confidence: "none",
+    movements: [],
+    metadataJson: { ...(classification.metadataJson ?? {}), walletMovements },
+  };
 }
 
 export function classifyTransactionsChronologically(input: {
@@ -295,23 +275,12 @@ export function classifyTransactionsChronologically(input: {
     const aero = {
       tx, walletAddress: input.walletAddress, chainId: input.chainId, positionsBefore: positionsBefore(tx.hash), basicFacts,
     };
-    const candidates = basicFacts.unavailable.size > 0 ? aeroBasicCandidates(aero) : null;
-    const unverified = [...candidates?.pools ?? [], ...candidates?.gauges ?? []]
-      .some((address) => basicFacts.unavailable.has(address));
-    const classified = classifyAeroDirectTransaction(aero) ?? classifyAeroTransaction(aero);
-    if (classified) return unverified ? classified.map(withUnverifiedReason) : classified;
-    const fallback = unresolvedAeroCall(
+    return classifyAeroDirectTransaction(aero) ?? classifyAeroTransaction(aero) ?? [unresolvedAeroCall(
       classifyManualDepositTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyStrategyTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyGovernanceTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyBaseTransaction({ tx, walletAddress: input.walletAddress, registry, chainId: input.chainId }),
       { tx, walletAddress: input.walletAddress, chainId: input.chainId, basicFacts },
-    );
-    if (!unverified) return [fallback];
-    // The called contract may be the protocol's: no other reading of the call is a safe answer, and
-    // it is never turned into capital in or out (S3).
-    return [withUnverifiedReason(
-      asUnresolvedCall({ ...fallback, eventType: "protocol_contract_call_unmapped", eventFamily: "activity" }, aero),
     )];
   };
   return sortDecodedTransactionsChronologically(dedupeDecodedTransactions(input.transactions)).map((tx, index): EngineV2ClassifiedTransaction => {
