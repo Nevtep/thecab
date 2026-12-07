@@ -28,10 +28,12 @@ Decisiones y su justificación: [02-decision-estado-actual-en-vivo.md](02-decisi
 | [F3](fases/fase-3-contabilidad-correcta.md) | Contabilidad correcta | Fixes B-1…B-16 in-place con test RED→GREEN | F1, F2 |
 | [F4](fases/fase-4-pantallas-y-marca.md) | Pantallas y marca | Todas las pantallas coherentes; bugs de UI; copy Aero | F3 (parcial desde F1) |
 | [F5](fases/fase-5-verificacion-y-cierre.md) | Verificación y cierre | Conciliación en tres vías, firma manual | F3, F4 |
+| [F6](fases/fase-6-multichain.md) | Multichain | Posiciones y locks de todas las cadenas de Aero; bridges como traspaso interno | F5 |
+| [F7](fases/fase-7-bugs-conocidos.md) | Bugs conocidos | Pools básicos y locks en Overview; transacciones fuera de Aero | F6 |
 
 ```text
 F0 ─┬─▶ F1 ─┐
-    └─▶ F2 ─┴─▶ F3 ─▶ F4 ─▶ F5
+    └─▶ F2 ─┴─▶ F3 ─▶ F4 ─▶ F5 ─▶ F6 ─▶ F7
 ```
 
 F1 y F2 corren en paralelo (superficies de archivos distintas: `live/` vs. `engine-v2/classification` + registro).
@@ -44,6 +46,7 @@ F1 y F2 corren en paralelo (superficies de archivos distintas: `live/` vs. `engi
 | Migración de posiciones/locks como mecánica a investigar | **Aclarada**: ya la hiciste; se trata de **reconocer el protocolo nuevo** y enlazar historia con evidencia | Malentendido mío |
 | B-4 (`includes("stake")`) como bug | **Hipótesis**: se reproduce con test antes de tocar | No encontré dónde se escribe `valueUsd` en eventos de stake |
 | 8 fases | **6 fases** | Simplificación |
+| Alcance solo Base | **F6 multichain y F7 bugs conocidos** (2026-12-07) | Aero es multichain; el plan no lo contemplaba |
 
 ## Hitos
 
@@ -53,6 +56,8 @@ F1 y F2 corren en paralelo (superficies de archivos distintas: `live/` vs. `engi
 | M1 | F1 + F2 | Overview/Pools muestran valor actual y AERO pendiente correctos; tx de Aero clasificadas |
 | M2 | F3 | Todos los totales concilian; bugs B-* cerrados con test |
 | M3 | F4 + F5 | Todas las pantallas firmadas manualmente |
+| M4 | F6 | Wallet completa en todas las cadenas; bridges conciliados |
+| M5 | F7 | Bugs conocidos cerrados |
 
 ## Estrategia de entrega
 

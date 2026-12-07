@@ -36,8 +36,8 @@ Pasa si las cantidades coinciden exactamente y el USD coincide dentro del error 
 ### F5-T6 Documentación
 - Actualizar `AGENTS.md` (plan activo → spec 017), docs de contratos de Aero y el `quickstart`; cerrar los ítems del informe de bugs con su commit.
 
-### F5-T7 Pools básicos en la lectura en vivo (faltó en F1)
-- Mostrar las posiciones de pools básicos/volátiles de Aero (en la wallet o en su gauge) en la lectura de estado actual, incluidas en los totales de Overview.
+### F5-T7 Pools básicos en la lectura en vivo
+- Movida a [F7-T1](fase-7-bugs-conocidos.md).
 
 ## Criterios finales
 - [ ] Tres vías concilian en las wallets de referencia.

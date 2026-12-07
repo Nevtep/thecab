@@ -103,7 +103,7 @@ Catálogo de pools y gauges Aero (2026-12-07, S13):
   - Un contrato que el catálogo no tiene se lee como cualquier contrato desconocido (enviarle shares figura como salida).
   - Si falla el sync o una lectura de `POOL_TYPE()`, la clasificación falla sin guardar nada y Trigger reintenta (5 intentos). Si todos fallan, la corrida no avanza; como en cualquier fallo de clasificación, una corrida incremental posterior no vuelve a leer esas páginas (sin probar contra un worker).
   - Los needs de definición de pool ya marcados sin resolver no se reintentan solos (sin probar contra una base).
-  - El estado en vivo de posiciones básicas queda para F5-T7.
+  - El estado en vivo de posiciones básicas queda para F7-T1.
 
 Datos y verificación (al cierre del PR):
 - Las filas ya guardadas no se limpian solas: los eventos Aero previos requieren reclasificación y las tablas contables `engine_v2_*` solo agregan filas.
