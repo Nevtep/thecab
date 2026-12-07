@@ -3,7 +3,8 @@
  * position; a later `Collect` pays it out together with the fees. So the split of
  * a collect depends on the history of the same `manager:tokenId`, and on nothing
  * else. Without the position's opening in that history, an amount above the known
- * principal cannot be told apart from principal decreased before it.
+ * principal cannot be told apart from principal decreased before it, so only the
+ * verified LP migration path reads it as fees, and stays partial when it does.
  */
 import type { MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization/canonical-movements";
@@ -45,7 +46,7 @@ export function splitCollect(position: Position, before: PositionState) {
     fees,
     owedAfter: owed,
     openingKnown,
-    // A decrease in the same transaction keeps the verified `Collect - Decrease` rule.
+    // LP migration only: a decrease in the same transaction keeps its verified `Collect - Decrease` rule.
     feesKnown: openingKnown || position.decrease !== null,
   };
 }

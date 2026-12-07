@@ -21,6 +21,9 @@ export type Draft = {
   unresolved?: boolean;
 };
 
+/** One `IncreaseLiquidity` or `Collect` log of a position. */
+export type PositionEvent = { amounts: Amounts; order: number };
+
 export type Position = {
   manager: string;
   tokenId: string;
@@ -29,6 +32,9 @@ export type Position = {
   collect: Amounts | null;
   /** Decreases and collects in log order: what is owed changes between them. */
   steps: Array<{ kind: "decrease" | "collect"; amounts: Amounts }>;
+  /** Increases and collects one by one: each has its own token transfers. */
+  increases: PositionEvent[];
+  collects: PositionEvent[];
   /** Recipients named by the `Collect` logs. */
   collectRecipients: string[];
   increaseOrder: number;
@@ -87,7 +93,7 @@ export function readPositions(input: { tx: MoralisDecodedTransaction; chainId: n
   const positionOf = (manager: string, tokenId: string) => {
     const key = `${manager}:${tokenId}`;
     const position = positions.get(key) ?? {
-      manager, tokenId, increase: null, decrease: null, collect: null, steps: [], collectRecipients: [],
+      manager, tokenId, increase: null, decrease: null, collect: null, steps: [], increases: [], collects: [], collectRecipients: [],
       increaseOrder: 0, decreaseOrder: 0, collectOrder: 0, minted: null, burned: null, owner: null,
     };
     positions.set(key, position);
@@ -111,7 +117,9 @@ export function readPositions(input: { tx: MoralisDecodedTransaction; chainId: n
     const previous = position[field] ?? [0n, 0n];
     position[field] = [previous[0] + BigInt(amount0), previous[1] + BigInt(amount1)];
     position[`${field}Order`] = Number(log.log_index ?? index);
-    if (field !== "increase") position.steps.push({ kind: field, amounts: [BigInt(amount0), BigInt(amount1)] });
+    const event: PositionEvent = { amounts: [BigInt(amount0), BigInt(amount1)], order: Number(log.log_index ?? index) };
+    if (field !== "increase") position.steps.push({ kind: field, amounts: event.amounts });
+    if (field !== "decrease") position[`${field}s`].push(event);
     const recipient = params.get("recipient");
     if (field === "collect" && recipient) position.collectRecipients.push(String(recipient).toLowerCase());
   }
@@ -125,29 +133,53 @@ export function readPositions(input: { tx: MoralisDecodedTransaction; chainId: n
   return [...positions.values()];
 }
 
-/** The token that moved exactly `amount` in this transaction; null unless only one did. */
-export function tokenMoving(movements: Movement[], amount: bigint) {
-  const tokens = new Set(movements
-    .filter((movement) => movement.assetType === "erc20" && movement.amountRaw === amount.toString())
-    .map((movement) => movement.tokenAddress ?? null));
-  return tokens.size === 1 ? [...tokens][0]! : null;
+export type PositionFlow = {
+  /** Token of `amount0` and of `amount1`; null when the logs do not identify it. */
+  tokens: [string | null, string | null];
+  /** The contract on the other side of those transfers. */
+  pool: string | null;
+  transfers: Movement[];
+};
+
+/**
+ * The transfers of one position event. The manager emits `IncreaseLiquidity` and
+ * `Collect` right after the pool call that moved the tokens, so they are the last
+ * ERC-20 transfers before it, one per non-zero amount, all with the same pool.
+ * A pool's `token0` is the lower address. Anything else identifies nothing: a
+ * transfer is never picked only because its amount matches.
+ */
+function eventTransfers(movements: Movement[], event: PositionEvent, side: "fromAddress" | "toAddress", excluded: string[]) {
+  const amounts = event.amounts.filter((amount) => amount > 0n);
+  const transfers = movements
+    .filter((movement) => movement.assetType === "erc20" && movement.tokenAddress && logIndexOf(movement) < event.order)
+    .sort((left, right) => logIndexOf(left) - logIndexOf(right))
+    .slice(-amounts.length);
+  const pool = transfers[0]?.[side] ?? null;
+  if (transfers.length !== amounts.length || !pool || pool === ZERO_ADDRESS || excluded.includes(pool)
+    || transfers.some((movement) => movement[side] !== pool)) return null;
+  const ordered = [...transfers].sort((left, right) => (left.tokenAddress! < right.tokenAddress! ? -1 : 1));
+  if (ordered.length === 2 && ordered[0]!.tokenAddress === ordered[1]!.tokenAddress) return null;
+  const byIndex = event.amounts.map((amount) => (amount > 0n ? ordered.shift()! : null));
+  if (byIndex.some((movement, index) => movement && movement.amountRaw !== event.amounts[index]!.toString())) return null;
+  return { pool, tokens: byIndex.map((movement) => movement?.tokenAddress ?? null), transfers };
 }
 
-/** The single contract on the other side of those transfers (the pool), if the logs name only one. */
-export function poolOf(input: {
+/** Tokens and pool of all the events of one kind of a position, each read from its own transfers. */
+export function positionFlow(input: {
   movements: Movement[];
-  tokens: Array<string | null>;
-  amounts: Amounts;
+  events: PositionEvent[];
   side: "fromAddress" | "toAddress";
   excluded: string[];
-}) {
-  const candidates = new Set<string>();
-  input.amounts.forEach((amount, index) => {
-    for (const movement of input.movements) {
-      if (movement.tokenAddress !== input.tokens[index] || movement.amountRaw !== amount.toString()) continue;
-      const address = movement[input.side];
-      if (address && address !== ZERO_ADDRESS && !input.excluded.includes(address)) candidates.add(address);
-    }
-  });
-  return candidates.size === 1 ? [...candidates][0]! : null;
+}): PositionFlow {
+  const found = input.events
+    .filter((event) => event.amounts.some((amount) => amount > 0n))
+    .map((event) => ({ event, flow: eventTransfers(input.movements, event, input.side, input.excluded) }));
+  const pools = new Set(found.map(({ flow }) => flow?.pool ?? null));
+  const pool = pools.size === 1 ? [...pools][0]! : null;
+  const tokenAt = (index: 0 | 1) => {
+    // One event without evidence, or a second pool, leaves the total of that side unidentified.
+    const tokens = new Set(found.filter(({ event }) => event.amounts[index] > 0n).map(({ flow }) => flow?.tokens[index] ?? null));
+    return tokens.size === 1 && pools.size <= 1 ? [...tokens][0]! : null;
+  };
+  return { tokens: [tokenAt(0), tokenAt(1)], pool, transfers: found.flatMap(({ flow }) => flow?.transfers ?? []) };
 }

@@ -19,3 +19,15 @@ export function migratedFromEntityId(links: EngineV2EntityLinkLike[], event: Eng
     link.domainEventId === event.id && link.entityType === entityType && link.linkKind === "migrated_from"
   ))?.entityId ?? null;
 }
+
+const COVERAGE_RANK: Record<string, number> = { full: 0, partial: 1 };
+const CONFIDENCE_RANK: Record<string, number> = { high: 0, medium: 2, low: 3, none: 4 };
+
+/** A transfer never strengthens a record: it keeps the weaker of both coverages and confidences. */
+export function weakerCoverage(left: string, right: string) {
+  return (COVERAGE_RANK[right] ?? 2) > (COVERAGE_RANK[left] ?? 2) ? right : left;
+}
+
+export function weakerConfidence(left: string, right: string) {
+  return (CONFIDENCE_RANK[right] ?? 1) > (CONFIDENCE_RANK[left] ?? 1) ? right : left;
+}

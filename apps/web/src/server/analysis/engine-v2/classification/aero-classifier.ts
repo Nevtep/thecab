@@ -4,7 +4,8 @@
  * The Metarouter command table says what a batch asked for; the receipt logs say
  * what happened. One batch yields one domain event per evidenced operation, and
  * each event carries only its own quantities:
- * - positions: NonfungiblePositionManager events (fees are Collect minus Decrease);
+ * - positions: NonfungiblePositionManager events and the pool transfers right
+ *   before them (fees are Collect minus Decrease, once the opening is known);
  * - claims: new AERO that reached the wallet (xAERO is an intermediate step and
  *   the Splitter share is not the wallet's);
  * - swaps: what is left of the wallet's net flows after the other operations.
@@ -28,13 +29,11 @@ import { listProtocolContracts, lookupProtocolContract } from "@/server/protocol
 
 import {
   logIndexOf,
-  poolOf,
+  positionFlow,
   quantity,
   readPositions,
   toClassification,
   toEventMovement,
-  tokenMoving,
-  type Amounts,
   type Draft,
   type Movement,
   type Position,
@@ -138,19 +137,18 @@ function positionDrafts(input: {
       .filter((movement): movement is Movement => movement?.direction === "in" || movement?.direction === "out");
 
     if (position.increase) {
+      const flow = positionFlow({ movements: input.movements, events: position.increases, side: "toAddress", excluded });
       const params = position.minted && mintedCount === 1 && input.mintOperations.length === 1
         ? input.mintOperations[0]!.args?.params as { token0: string; token1: string } | undefined
         : undefined;
-      const tokens = position.increase.map((amount, index) => (params
-        ? (index === 0 ? params.token0 : params.token1).toLowerCase()
-        : tokenMoving(input.movements, amount)));
+      const tokens = params ? [params.token0.toLowerCase(), params.token1.toLowerCase()] : flow.tokens;
       const reasons = position.increase.some((amount, index) => amount > 0n && !tokens[index])
         ? ["position_token_unresolved"]
         : [];
       // A position minted to somebody else is not a deposit of this wallet.
       const foreign = Boolean(position.minted) && position.owner !== null && position.owner !== input.wallet
         && position.owner !== ZERO_ADDRESS && !input.stakeGauges.has(position.owner);
-      const pool = poolOf({ movements: input.movements, tokens, amounts: position.increase, side: "toAddress", excluded });
+      const pool = flow.tokens.every((token, index) => !token || token === tokens[index]) ? flow.pool : null;
       drafts.push({
         eventType: position.minted ? "manual_position_created" : "manual_position_increase",
         eventFamily: "deposit",
@@ -165,19 +163,16 @@ function positionDrafts(input: {
     }
 
     const collected = position.collect ?? [0n, 0n];
-    const tokens = collected.map((amount) => (amount > 0n ? tokenMoving(input.movements, amount) : null));
-    const pool = poolOf({ movements: input.movements, tokens, amounts: collected as Amounts, side: "fromAddress", excluded });
+    const flow = positionFlow({ movements: input.movements, events: position.collects, side: "fromAddress", excluded });
+    const { tokens, pool } = flow;
     const split = splitCollect(position, input.positionsBefore(`${position.manager}:${position.tokenId}`));
-    const delivered = !input.sentOutside || collected.every((amount, index) => amount === 0n || input.movements.some((movement) => (
-      movement.direction === "in" && movement.tokenAddress === tokens[index] && movement.amountRaw === amount.toString()
-    )));
+    const delivered = !input.sentOutside || (collected.every((amount, index) => amount === 0n || tokens[index])
+      && flow.transfers.every((movement) => movement.direction === "in"));
     const principal: bigint[] = delivered ? split.principal : [0n, 0n];
-    const fees: bigint[] = delivered && split.feesKnown ? split.fees : [0n, 0n];
-    const unsplit: bigint[] = delivered && !split.feesKnown ? split.fees : [0n, 0n];
-    // Without the opening, principal decreased earlier could be hiding inside the fees.
-    const splitUnverified = unsplit.some((amount) => amount > 0n)
-      || (!split.openingKnown && fees.some((amount) => amount > 0n));
-    const unsplitReasons = splitUnverified ? ["position_collect_split_unresolved"] : [];
+    // Without the opening, principal decreased earlier could be hiding in the excess.
+    const fees: bigint[] = delivered && split.openingKnown ? split.fees : [0n, 0n];
+    const unsplit: bigint[] = delivered && !split.openingKnown ? split.fees : [0n, 0n];
+    const unsplitReasons = unsplit.some((amount) => amount > 0n) ? ["position_collect_split_unresolved"] : [];
     const unresolvedToken = delivered && collected.some((amount, index) => amount > 0n && !tokens[index]);
     const asQuantities = (amounts: bigint[]) =>
       amounts.flatMap((amount, index) => (amount > 0n && tokens[index] ? [quantity("in", tokens[index]!, amount)] : []));
@@ -194,7 +189,11 @@ function positionDrafts(input: {
         ],
         movements: [...asQuantities(principal), ...nftMovements.filter((movement) => movement === position.burned).map(toEventMovement)],
         unbooked: asQuantities(unsplit),
-        metadata: { ...withPool(pool), positionBurned: Boolean(position.burned) },
+        metadata: {
+          ...withPool(pool),
+          positionBurned: Boolean(position.burned),
+          ...(unsplitReasons.length ? { unresolvedMovements: asQuantities(unsplit) } : {}),
+        },
       });
     } else if (unsplit.some((amount) => amount > 0n)) {
       // Neither principal nor reward can be claimed: the amounts stay as evidence only.
@@ -218,7 +217,7 @@ function positionDrafts(input: {
         eventType: "manual_position_fee_claim",
         eventFamily: "deposit",
         order: position.collectOrder,
-        reasons: [...(unresolvedToken ? ["position_token_unresolved"] : []), ...unsplitReasons],
+        reasons: unresolvedToken ? ["position_token_unresolved"] : [],
         movements: asQuantities(fees),
         metadata: { ...withPool(pool), rewardType: "fee_claim", rewardItems },
       });
@@ -421,11 +420,11 @@ function classifyMetarouterExecute(input: {
   // minus what the other operations moved, which only holds for a complete batch.
   const net = netByAsset(walletMovements);
   // Migration fees go to the migrator, so only what really moved for the wallet is netted for them.
-  for (const [asset, amount] of netByAsset([...drafts.flatMap((draft) => [...draft.movements, ...(draft.unbooked ?? [])]), ...migration.walletMovements, ...relay.walletMovements])) {
+  for (const [asset, amount] of netByAsset([...drafts.flatMap((draft) => [...draft.movements, ...(draft.unbooked ?? [])]), ...migration.walletMovements])) {
     net.set(asset, (net.get(asset) ?? 0n) - amount);
   }
   const residual = [...net].filter(([, amount]) => amount !== 0n);
-  const trusted = complete && unexplained.length === 0
+  const trusted = complete && unexplained.length === 0 && !relay.sharesUnidentified
     && !drafts.some((draft) => draft.reasons.includes("position_token_unresolved"));
   const swaps = decodedOperations.filter((operation) => operation.operationClass === "swap");
   const swapRequired = swaps.some((operation) => !operation.mayHaveReverted);

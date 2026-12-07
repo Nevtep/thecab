@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
-import { executeData } from "@/server/protocols/aero/syntheticMetarouterTx";
+import { decodeTransactionLogs } from "@/server/history-source/decode-logs";
+import { buildTx, executeData, nftMint, npmEvent } from "@/server/protocols/aero/syntheticMetarouterTx";
 import { METAROUTER_ADDRESS } from "@/server/protocols/aero/metarouterCommands";
 import { MIGRATION_WALLET, migrationRegistry, migrationTx } from "@/server/protocols/aero/migrationFixtureTx";
 
@@ -50,7 +51,6 @@ function assertLpEvents(events: ReturnType<typeof classify>) {
   assert.equal(leftover!.metadataJson!.depositId, OLD_DEPOSIT);
   assert.deepEqual(flows(leftover!.movements), [`in:${WETH}:7883139247387422`, `in:${USDC}:184033558`]);
   assert.equal(migrated!.eventFamily, "deposit");
-  assert.equal(migrated!.coverageStatus, "full");
   assert.equal(migrated!.metadataJson!.depositId, NEW_DEPOSIT);
   assert.equal(migrated!.metadataJson!.migratedFromDepositId, OLD_DEPOSIT);
   assert.equal(migrated!.metadataJson!.poolId, "8453:0x2a430bebd2082d8e05d56d64dede8944279bbc24");
@@ -137,4 +137,51 @@ test("a router batch that mints a lock without migrator evidence is not read as 
   }));
 
   assert.equal(events.some((event) => event.eventType === "lock_migrated"), false);
+});
+
+/** SYNTHETIC earlier transaction of the legacy position: its NFT mint and, optionally, an uncollected decrease. */
+function legacyHistory(options: { opening: boolean; decreased?: [bigint, bigint] }) {
+  const logs = [
+    ...(options.opening ? [{ ...nftMint(MIGRATION_WALLET, 78321973n), address: LEGACY_NPM }] : []),
+    ...(options.decreased ? [{ ...npmEvent("DecreaseLiquidity", 78321973n, ...options.decreased), address: LEGACY_NPM }] : []),
+  ];
+  // Decoded as the task decodes history: with the registry that holds the legacy ABIs.
+  return decodeTransactionLogs({
+    ...buildTx({ hash: "0xea41", from: MIGRATION_WALLET, to: LEGACY_NPM, data: "0x12345678", logs }),
+    block_timestamp: "2026-09-01T00:00:00.000Z",
+    block_number: "1",
+  }, migrationRegistry());
+}
+
+function classifyWithHistory(history: MoralisDecodedTransaction) {
+  const tx = migrationTx("migration-slipstream-lp");
+  const [item] = classifyTransactionsChronologically({
+    transactions: [tx], historyTransactions: [history],
+    walletAddress: MIGRATION_WALLET as Address, chainId: 8453, registry: migrationRegistry(),
+  });
+  return [item!.classification, ...(item!.additionalClassifications ?? [])];
+}
+
+test("a legacy NPM opening in history makes the migration source fully known", () => {
+  const events = classifyWithHistory(legacyHistory({ opening: true }));
+
+  assertLpEvents(events);
+  assert.ok(events.every((event) => event.coverageStatus === "full"));
+});
+
+test("without the source opening the migration keeps its amounts as partial", () => {
+  const events = classify(migrationTx("migration-slipstream-lp"));
+
+  assertLpEvents(events);
+  for (const event of events) {
+    assert.equal(event.coverageStatus, "partial");
+    assert.deepEqual(event.reasonCodes, ["position_collect_split_unresolved"]);
+  }
+});
+
+test("principal left uncollected by an earlier transaction is not a migration fee", () => {
+  const events = classifyWithHistory(legacyHistory({ opening: true, decreased: [1000n, 7n] }));
+  const fees = events.find((event) => event.eventType === "manual_position_fee_claim")!;
+
+  assert.deepEqual(flows(fees.movements), [`in:${WETH}:${154487993676006247n - 1000n}`, `in:${USDC}:${363327127n - 7n}`]);
 });

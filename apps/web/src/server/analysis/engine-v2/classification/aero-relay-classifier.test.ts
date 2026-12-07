@@ -7,8 +7,8 @@ import test from "node:test";
 
 import type { Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import {
-  RELAY, SAERO, THIRD_PARTY, WALLET,
-  buildTx, commandInput, executeData, registry, relayEvent, stakeRebalance,
+  AERO, GAUGE, RELAY, SAERO, SWAP_POOL, THIRD_PARTY, TOKEN_A, TOKEN_B, WALLET,
+  buildTx, commandInput, erc20, executeData, mintErc20, registry, relayEvent, stakeRebalance,
 } from "@/server/protocols/aero/syntheticMetarouterTx";
 
 import { classifyTransactionsChronologically } from "./chronological-classifier";
@@ -102,4 +102,27 @@ test("a Relay-shaped log from an unregistered contract is not trusted", () => {
   const log = { ...requested(), address: "0x00000000000000000000000000000000000000f1" };
   const events = classify(buildTx({ to: log.address, data: "0x12345678", logs: [log] }));
   assert.ok(events.every((event) => !event.eventType.startsWith("governance_relay")));
+});
+
+test("a reward mint of the same amount is never taken for the Relay shares", () => {
+  const SHARE = "0x00000000000000000000000000000000000000f5";
+  const events = classify(buildTx({
+    data: executeData([
+      { byte: 0x2d, input: commandInput(0x2d, { gauge: GAUGE, recipient: WALLET }) },
+      { byte: 0x32, input: commandInput(0x32, { tokenId: 11n, amount: 500n, relay: RELAY, recipient: WALLET }) },
+      { byte: 0x00 },
+    ]),
+    logs: [
+      mintErc20(AERO, WALLET, 100n),
+      movedToRelay, requested(),
+      relayEvent("DepositProcessed", { tokenId: 11n, recipient: WALLET, amount: 500n, sharesMinted: 100n }),
+      mintErc20(SHARE, WALLET, 100n),
+      erc20(TOKEN_A, WALLET, SWAP_POOL, 40n), erc20(TOKEN_B, SWAP_POOL, WALLET, 7n),
+    ],
+  }));
+  const swap = events.find((event) => event.eventType === "swap")!;
+
+  // The Relay does not name its share token here, so the swap cannot be netted.
+  assert.deepEqual(swap.movements, []);
+  assert.ok(swap.reasonCodes.includes("swap_quantities_unresolved"));
 });

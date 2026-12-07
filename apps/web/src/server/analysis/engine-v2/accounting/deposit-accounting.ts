@@ -1,6 +1,8 @@
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
 import { AMBIGUOUS_TOKEN_ID_REASON, eventPositionManager, parseNftDepositId } from "./deposit-identity";
-import { MIGRATION_SOURCE_HISTORY_MISSING_REASON, migratedFromEntityId, ownLinks } from "./migration-links";
+import {
+  MIGRATION_SOURCE_HISTORY_MISSING_REASON, migratedFromEntityId, ownLinks, weakerConfidence, weakerCoverage,
+} from "./migration-links";
 
 export type EngineV2DepositProjection = {
   depositId: string;
@@ -207,8 +209,8 @@ function applyMigration(input: {
     deposit.capitalInUsd = addDecimal(deposit.capitalInUsd, source.capitalInUsd);
     deposit.capitalOutUsd = addDecimal(deposit.capitalOutUsd, source.capitalOutUsd);
     deposit.rewardsUsd = addDecimal(deposit.rewardsUsd, source.rewardsUsd);
-    if (source.coverageStatus !== "full") deposit.coverageStatus = source.coverageStatus;
-    if (source.confidence !== "high") deposit.confidence = source.confidence;
+    deposit.coverageStatus = weakerCoverage(deposit.coverageStatus, source.coverageStatus);
+    deposit.confidence = weakerConfidence(deposit.confidence, source.confidence);
     deposit.reasonCodes = [...new Set([...deposit.reasonCodes, ...source.reasonCodes])];
     entry.basisDeltaUsd = basisUsd;
 

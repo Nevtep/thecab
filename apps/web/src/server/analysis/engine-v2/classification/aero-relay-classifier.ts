@@ -7,12 +7,13 @@
  * stake between sAERO ids: it is a protocol operation, never the user
  * rebalancing procedure, so no event type here says "rebalance". Completions a
  * keeper runs later are not the wallet's transactions and are not inferred.
+ * No log of a wallet transaction names a Relay's share token, so share transfers
+ * are never matched by amount: they stay unexplained.
  */
 import type { MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { listProtocolContracts, lookupProtocolContract } from "@/server/protocols/registry";
 
 import { logIndexOf, toEventMovement, type Draft, type Movement } from "./aero-draft";
-import type { EngineV2EventMovement } from "./base-classifiers";
 
 type StakeDelta = { tokenId: string; amountRaw: string; recipient?: string };
 
@@ -50,7 +51,7 @@ function stakeDeltas(json: string | undefined): StakeDelta[] {
   }
 }
 
-export function relayDrafts(input: RelayInput): { drafts: Draft[]; walletMovements: EngineV2EventMovement[] } {
+export function relayDrafts(input: RelayInput): { drafts: Draft[]; sharesUnidentified: boolean } {
   const logs = decodedLogs(input.tx);
   const escrow = listProtocolContracts({ chainId: input.chainId, role: "voting_escrow", protocolVersion: "aero" })[0]?.address ?? null;
   const rebalances = logs.filter((log) => log.address === escrow && log.label === "Rebalance").map((log) => ({
@@ -61,16 +62,10 @@ export function relayDrafts(input: RelayInput): { drafts: Draft[]; walletMovemen
   const relayLogs: RelayLog[] = logs
     .filter((log) => lookupProtocolContract(input.chainId, log.address)?.role === "relay")
     .map((log) => ({ relay: log.address, order: log.order, label: log.label, params: log.params }));
-  const walletMovements: EngineV2EventMovement[] = [];
+  /** The wallet minted or burned shares that no transfer of this batch can be tied to. */
+  let sharesUnidentified = false;
   const escrowNfts = input.movements
     .filter((movement) => movement.assetType === "erc721" && movement.tokenAddress === escrow && walletSide(movement));
-
-  /** Relay share tokens the wallet received or gave up: not a swap of the wallet. */
-  const explainShares = (shares: string | undefined, kind: "mint" | "burn") => {
-    const match = input.movements.find((movement) => movement.assetType === "erc20" && movement.movementKind === kind
-      && movement.amountRaw === shares && walletSide(movement));
-    if (match) walletMovements.push(toEventMovement(match));
-  };
 
   const draft = (
     eventType: "governance_relay_join" | "governance_relay_exit",
@@ -112,7 +107,7 @@ export function relayDrafts(input: RelayInput): { drafts: Draft[]; walletMovemen
       const processed = ofRelay(log.relay, "DepositProcessed")
         .find((item) => item.params.get("recipient") === input.wallet && item.params.get("tokenId") === tokenId);
       const shares = processed?.params.get("sharesMinted");
-      if (shares) explainShares(shares, "mint");
+      if (shares) sharesUnidentified = true;
       drafts.push(draft("governance_relay_join", log, {
         tokenId,
         side: "sources",
@@ -129,7 +124,7 @@ export function relayDrafts(input: RelayInput): { drafts: Draft[]; walletMovemen
     if (params.get("holder") !== input.wallet) continue;
     if (log.label === "WithdrawProcessed") {
       const tokenId = params.get("destinationTokenId");
-      explainShares(params.get("sharesBurnt"), "burn");
+      sharesUnidentified = true;
       drafts.push(draft("governance_relay_exit", log, {
         tokenId,
         side: "destinations",
@@ -168,5 +163,5 @@ export function relayDrafts(input: RelayInput): { drafts: Draft[]; walletMovemen
       });
     }
   }
-  return { drafts, walletMovements };
+  return { drafts, sharesUnidentified };
 }

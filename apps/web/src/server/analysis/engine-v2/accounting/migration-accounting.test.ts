@@ -283,3 +283,48 @@ test("activity shows migrations as transfers", () => {
   const shown = normalizeEngineV2ActivityRow(migrated.rowJson as never);
   assert.deepEqual([shown.action, shown.surface], ["transfer", "deposits"]);
 });
+
+test("migrating a withdrawal lot leaves a separate legacy cash balance untouched", () => {
+  const events = [
+    event("cash_in_token_transfer", "cashflow", {}, { evidenceJson: { movements: [movement("in", LEGACY_AERO, "100", "80")] } }),
+    event("manual_position_withdraw", "deposit", deposit(OLD, OLD_POOL), {
+      evidenceJson: { movements: [movement("in", LEGACY_AERO, "50", "40")] },
+    }),
+    event("liquid_migrated", "activity", { fromTokenAddress: LEGACY_AERO, toTokenAddress: AERO }, {
+      evidenceJson: { movements: [movement("out", LEGACY_AERO, "50", "45"), movement("in", AERO, "50", "45")] },
+    }),
+    cashOut("50"),
+  ].map((item, index) => ({ ...item, occurredAt: new Date(Date.UTC(2026, 9, index + 1)) }));
+
+  assert.deepEqual(
+    runChronologicalAccounting({ events }).residualInventory.map((item) => [item.tokenAddress, item.amountRaw]),
+    [[LEGACY_AERO, "100"]],
+  );
+});
+
+test("a migrated lock keeps the weaker coverage, confidence and reasons of its source", () => {
+  const events = [
+    event("governance_lock_create", "governance", { lockTokenId: "1", tokenId: "1", votingEscrowAddress: LEGACY_ESCROW }, {
+      coverageStatus: "partial", confidence: "low", reasonCodes: ["missing_lock_amount"],
+    }),
+    event("lock_migrated", "governance", { lockTokenId: "2", tokenId: "2", votingEscrowAddress: ESCROW }),
+  ];
+  const accounting = runChronologicalAccounting({ events, links: [migratedFrom(events[1]!.id!, "governance_lock", OLD_LOCK)] });
+  const destination = accounting.governance.locks.find((item) => item.lockKey === NEW_LOCK)!;
+
+  assert.deepEqual(
+    [destination.coverageStatus, destination.confidence, destination.reasonCodes],
+    ["partial", "low", ["missing_lock_amount"]],
+  );
+});
+
+test("a migrated position is never stronger than itself or its source", () => {
+  const events = [
+    event("manual_position_created", "deposit", deposit(OLD, OLD_POOL), { coverageStatus: "partial", confidence: "medium" }),
+    event("lp_migrated", "deposit", deposit(NEW, NEW_POOL), { coverageStatus: "unresolved", confidence: "none" }),
+  ];
+  const accounting = runChronologicalAccounting({ events, links: [migratedFrom(events[1]!.id!, "deposit", OLD)] });
+  const destination = accounting.deposits.find((item) => item.depositId === NEW)!;
+
+  assert.deepEqual([destination.coverageStatus, destination.confidence], ["unresolved", "none"]);
+});

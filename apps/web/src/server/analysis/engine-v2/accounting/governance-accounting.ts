@@ -1,6 +1,8 @@
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
 import { matchLockByEscrow, votingEscrowFromLockKey } from "./governance-lock-identity";
-import { MIGRATION_SOURCE_HISTORY_MISSING_REASON, migratedFromEntityId, ownLinks } from "./migration-links";
+import {
+  MIGRATION_SOURCE_HISTORY_MISSING_REASON, migratedFromEntityId, ownLinks, weakerConfidence, weakerCoverage,
+} from "./migration-links";
 
 export type EngineV2GovernanceProjection = {
   locks: EngineV2GovernanceLockProjection[];
@@ -173,11 +175,14 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
       if (event.eventType === "lock_migrated") {
         const fromKey = migratedFromEntityId(allLinks, event, "governance_lock");
         const source = fromKey ? locks.get(fromKey) ?? null : null;
-        if (event.coverageStatus !== "full") current.coverageStatus = event.coverageStatus;
+        current.coverageStatus = weakerCoverage(current.coverageStatus, event.coverageStatus);
+        current.confidence = weakerConfidence(current.confidence, event.confidence);
         if (!fromKey && metadata.migrationSide === "source") current.status = "withdrawn";
         if (fromKey) current.migratedFromLockKey = fromKey;
         if (source) {
           source.status = "withdrawn";
+          current.coverageStatus = weakerCoverage(current.coverageStatus, source.coverageStatus);
+          current.confidence = weakerConfidence(current.confidence, source.confidence);
           current.originKind = source.originKind;
           current.reasonCodes = [...new Set([...source.reasonCodes, ...current.reasonCodes])];
         } else if (fromKey) {

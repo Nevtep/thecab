@@ -228,7 +228,9 @@ test("the real LP migration gives the wallet exactly what the migrator returned,
   assert.deepEqual(walletNet([fees!]), FEES);
   assert.equal(principal!.eventType, "manual_position_withdraw");
   assert.deepEqual(walletNet([principal!]), { [WETH]: RETURNED[WETH] - FEES[WETH], [USDC]: RETURNED[USDC] - FEES[USDC] });
-  assert.ok(classification.events.every((event) => event.coverageStatus === "full"));
+  // The opening of the old position is not in this history.
+  assert.ok(classification.events.every((event) => event.coverageStatus === "partial"
+    && event.reasonCodes.includes("position_collect_split_unresolved")));
 });
 
 /** The real receipt with the migrator's USDC amounts changed: more USDC deposited, less returned. */
@@ -304,12 +306,11 @@ const decreaseAndCollect = () => at("0x06", {
   ],
 });
 
-test("without the opening, a same-transaction decrease keeps its amounts but is not full", async () => {
+test("without the opening, a same-transaction decrease books only its principal and leaves the excess unresolved", async () => {
   const { events } = await classified({ transactions: [decreaseAndCollect()] });
 
   assert.deepEqual(events.map((event) => [event.eventType, event.coverageStatus, event.reasonCodes, walletNet([event])]), [
     ["manual_position_withdraw", "partial", ["position_collect_split_unresolved"], { [TOKEN_A]: 50n, [TOKEN_B]: 40n }],
-    ["manual_position_fee_claim", "partial", ["position_collect_split_unresolved"], { [TOKEN_A]: 3n, [TOKEN_B]: 2n }],
   ]);
 });
 

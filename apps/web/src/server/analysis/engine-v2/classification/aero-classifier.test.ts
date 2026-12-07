@@ -20,9 +20,9 @@ import { classifyTransactionsChronologically } from "./chronological-classifier"
 
 const DEPOSIT = (tokenId: bigint) => `8453:${NPM}:${tokenId}`;
 
-function classify(tx: MoralisDecodedTransaction, walletAddress = WALLET) {
+function classify(tx: MoralisDecodedTransaction, walletAddress = WALLET, historyTransactions: MoralisDecodedTransaction[] = []) {
   const [item] = classifyTransactionsChronologically({
-    transactions: [tx], walletAddress: walletAddress as Address, chainId: 8453, registry: registry(),
+    transactions: [tx], historyTransactions, walletAddress: walletAddress as Address, chainId: 8453, registry: registry(),
   });
   return [item!.classification, ...(item!.additionalClassifications ?? [])];
 }
@@ -67,6 +67,13 @@ test("a swap batch is one swap with the wallet's net quantities", () => {
   assert.deepEqual(flows(events[0]!.movements), [`in:${TOKEN_B}:7`, `out:${TOKEN_A}:100`]);
 });
 
+/** The earlier transaction that minted a position: its opening in history. */
+const openingOf = (tokenId: bigint) => ({
+  ...buildTx({ hash: "0x0911", data: executeData([mintCommand]), logs: [nftMint(WALLET, tokenId)] }),
+  block_number: "1",
+  block_timestamp: "2026-10-23T00:00:00.000Z",
+});
+
 test("a batch keeps every operation, fees are Collect minus Decrease and no rebalance event exists", () => {
   const events = classify(buildTx({
     data: executeData([
@@ -90,7 +97,7 @@ test("a batch keeps every operation, fees are Collect minus Decrease and no reba
       npmEvent("IncreaseLiquidity", 6n, 80n, 20n),
       erc20(TOKEN_A, ROUTER, WALLET, 3n),
     ],
-  }));
+  }), WALLET, [openingOf(5n)]);
 
   assert.deepEqual(events.map((event) => event.eventType), [
     "manual_position_withdraw", "manual_position_fee_claim", "swap", "manual_position_created",
@@ -328,4 +335,67 @@ test("a failed Metarouter transaction has no operations", () => {
   const events = classify({ ...buildTx({ data: executeData([mintCommand]), logs: [] }), receipt_status: "0" });
 
   assert.deepEqual(events.map((event) => event.eventType), ["failed_transaction"]);
+});
+
+const TOKEN_C = "0x00000000000000000000000000000000000000c3";
+const increaseCommand = (tokenId: bigint) => ({ byte: 0x25, input: commandInput(0x25, { tokenId }) });
+
+test("token pairs come from the transfers of each position event, never from a matching amount", () => {
+  const [event] = classify(buildTx({
+    data: executeData([increaseCommand(8n), increaseCommand(8n)]),
+    logs: [
+      erc20(TOKEN_C, WALLET, THIRD_PARTY, 100n),
+      erc20(TOKEN_A, WALLET, POOL, 30n), erc20(TOKEN_B, WALLET, POOL, 10n), npmEvent("IncreaseLiquidity", 8n, 30n, 10n),
+      erc20(TOKEN_A, WALLET, POOL, 70n), erc20(TOKEN_B, WALLET, POOL, 20n), npmEvent("IncreaseLiquidity", 8n, 70n, 20n),
+    ],
+  }));
+
+  assert.deepEqual(flows(event!.movements), [`out:${TOKEN_A}:100`, `out:${TOKEN_B}:30`]);
+  assert.equal(event!.metadataJson!.poolId, `8453:${POOL}`);
+});
+
+test("a position event without its own pool transfers keeps its tokens unresolved", () => {
+  const [event] = classify(buildTx({
+    data: executeData([increaseCommand(8n)]),
+    logs: [
+      erc20(TOKEN_A, WALLET, THIRD_PARTY, 30n), erc20(TOKEN_B, WALLET, SWAP_POOL, 10n),
+      npmEvent("IncreaseLiquidity", 8n, 30n, 10n),
+    ],
+  }));
+
+  assert.deepEqual(flows(event!.movements), []);
+  assert.ok(event!.reasonCodes.includes("position_token_unresolved"));
+  assert.equal(event!.metadataJson!.poolId, undefined);
+});
+
+test("an incoming transfer of the same amount does not prove a collect reached the wallet", () => {
+  const events = classify(buildTx({
+    data: executeData([
+      { byte: 0x27, input: commandInput(0x27, { tokenId: 5n, recipient: THIRD_PARTY }) },
+      { byte: 0x00 },
+    ]),
+    logs: [
+      erc20(TOKEN_A, POOL, THIRD_PARTY, 50n), npmEvent("Collect", 5n, 50n, 0n),
+      erc20(TOKEN_B, WALLET, SWAP_POOL, 10n), erc20(TOKEN_A, SWAP_POOL, WALLET, 50n),
+    ],
+  }));
+
+  // What the third party collected explains none of the wallet's swap receipt.
+  const swap = events.find((event) => event.eventType === "swap")!;
+  assert.deepEqual(flows(swap.movements), [`in:${TOKEN_A}:50`, `out:${TOKEN_B}:10`]);
+});
+
+test("without the position's opening, a same-tx decrease books only the visible principal", () => {
+  const events = classify(buildTx({
+    data: executeData([
+      { byte: 0x26, input: commandInput(0x26, { tokenId: 5n }) },
+      { byte: 0x27, input: commandInput(0x27, { tokenId: 5n, recipient: WALLET }) },
+    ]),
+    logs: [npmEvent("DecreaseLiquidity", 5n, 10n, 0n), erc20(TOKEN_A, POOL, WALLET, 110n), npmEvent("Collect", 5n, 110n, 0n)],
+  }));
+
+  assert.deepEqual(events.map((event) => event.eventType), ["manual_position_withdraw"]);
+  assert.deepEqual(flows(events[0]!.movements), [`in:${TOKEN_A}:10`]);
+  assert.ok(events[0]!.reasonCodes.includes("position_collect_split_unresolved"));
+  assert.equal((events[0]!.metadataJson!.unresolvedMovements as Array<{ amountRaw: string }>)[0]!.amountRaw, "100");
 });

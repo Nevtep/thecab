@@ -127,3 +127,60 @@ test("a swap against the same pool leaves the liquidity amounts unseparated", ()
   assert.ok(deposit.reasonCodes.includes("v2_liquidity_amounts_not_separable"));
   assert.ok(flows(deposit.movements).every((flow) => flow.includes(POOL)));
 });
+
+const addLogs = (a: bigint, b: bigint, shares: bigint, recipient = WALLET) =>
+  [erc20(TOKEN_A, WALLET, POOL, a), erc20(TOKEN_B, WALLET, POOL, b), mintErc20(POOL, recipient, shares)];
+
+test("add, remove and add again keep three operations with their own quantities", () => {
+  const events = classify(buildTx({
+    data: executeData([add(WALLET), remove, add(WALLET)]),
+    logs: [
+      ...addLogs(100n, 50n, 70n),
+      erc20(POOL, WALLET, POOL, 70n), burnErc20(POOL, POOL, 70n), erc20(TOKEN_A, POOL, WALLET, 101n), erc20(TOKEN_B, POOL, WALLET, 49n),
+      ...addLogs(30n, 20n, 25n),
+    ],
+  }));
+
+  assert.deepEqual(events.map((event) => [event.eventType, flows(event.movements)]), [
+    ["manual_pool_deposit_router", [`in:${POOL}:70`, `out:${TOKEN_A}:100`, `out:${TOKEN_B}:50`]],
+    ["manual_pool_withdraw_router", [`in:${TOKEN_A}:101`, `in:${TOKEN_B}:49`, `out:${POOL}:70`]],
+    ["manual_pool_deposit_router", [`in:${POOL}:25`, `out:${TOKEN_A}:30`, `out:${TOKEN_B}:20`]],
+  ]);
+});
+
+test("another recipient's capital is not added to the wallet's deposit", () => {
+  const events = classify(buildTx({
+    data: executeData([add(WALLET), add(THIRD_PARTY)]),
+    logs: [...addLogs(100n, 50n, 70n), ...addLogs(30n, 20n, 25n, THIRD_PARTY)],
+  }));
+
+  assert.deepEqual(events.map((event) => [event.metadataJson!.depositId, flows(event.movements)]), [
+    [identity.depositId, [`in:${POOL}:70`, `out:${TOKEN_A}:100`, `out:${TOKEN_B}:50`]],
+    [undefined, [`out:${TOKEN_A}:30`, `out:${TOKEN_B}:20`]],
+  ]);
+});
+
+test("two adds that the logs show as one mint are not booked to a deposit", () => {
+  const events = classify(buildTx({
+    data: executeData([add(WALLET), add(WALLET)]),
+    logs: addLogs(130n, 70n, 95n),
+  }));
+
+  assert.ok(events.every((event) => event.metadataJson!.depositId === undefined));
+  assert.ok(events.some((event) => event.coverageStatus === "unresolved" && event.reasonCodes.includes("metarouter_operation_without_evidence")));
+});
+
+for (const [label, onward] of [
+  ["moved on to somebody else", [erc20(POOL, ROUTER, THIRD_PARTY, 70n)]],
+  ["left in the router", []],
+] as const) {
+  test(`shares minted to the router and ${label} are not a wallet deposit`, () => {
+    const events = classify(buildTx({
+      data: executeData([add(ROUTER)]),
+      logs: [...addLogs(100n, 50n, 70n, ROUTER), ...onward],
+    }));
+
+    assert.equal(events[0]!.metadataJson!.depositId, undefined);
+    assert.ok(events[0]!.reasonCodes.includes("metarouter_recipient_outside_wallet"));
+  });
+}

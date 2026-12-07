@@ -13,7 +13,8 @@
  *   returned to the wallet. F is income; P - N is principal returned when
  *   positive and capital added to the new position (reinvested fees) when
  *   negative, so the wallet gets exactly L. A token that does not reconcile
- *   moves nothing.
+ *   moves nothing. Without the old position's opening in history the amounts stay
+ *   as `Collect - Decrease` says, and the migration is partial.
  */
 import { ZERO_ADDRESS, type MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization/canonical-movements";
@@ -21,12 +22,11 @@ import { listProtocolContracts, lookupProtocolContract, type ProtocolContractRol
 
 import {
   logIndexOf,
-  poolOf,
+  positionFlow,
   quantity,
   readPositions,
   toClassification,
   toEventMovement,
-  tokenMoving,
   type Amounts,
   type Draft,
   type Movement,
@@ -205,20 +205,14 @@ function lpDrafts(input: MigrationInput): MigrationDrafts {
     ...(pool ? { poolAddress: pool, poolId: `${input.chainId}:${pool}`, primaryPoolId: `${input.chainId}:${pool}` } : {}),
   });
 
-  const targetPool = (target: Position) => {
-    const amounts = target.increase!;
-    const tokens = amounts.map((amount) => tokenMoving(input.movements, amount));
-    return poolOf({ movements: input.movements, tokens, amounts, side: "toAddress", excluded });
-  };
+  const targetFlow = (target: Position) =>
+    positionFlow({ movements: input.movements, events: target.increases, side: "toAddress", excluded });
+  const targetPool = (target: Position) => targetFlow(target).pool;
+  const sourceFlow = (source: Position) =>
+    positionFlow({ movements: input.movements, events: source.collects, side: "fromAddress", excluded });
   const drafts: Draft[] = [];
   const sourcePools = new Map<string, string | null>();
-  const tokensOf = (amounts: Amounts) => amounts.map((amount) => (amount > 0n ? tokenMoving(input.movements, amount) : null));
-  for (const source of sources) {
-    const collected = source.collect ?? [0n, 0n];
-    sourcePools.set(keyOf(source), poolOf({
-      movements: input.movements, tokens: tokensOf(collected), amounts: collected as Amounts, side: "fromAddress", excluded,
-    }));
-  }
+  for (const source of sources) sourcePools.set(keyOf(source), sourceFlow(source).pool);
   const leftoverMovements = leftovers.map(toEventMovement);
 
   // The identity needs one old position and, if a new one arrived, the link to it.
@@ -231,7 +225,8 @@ function lpDrafts(input: MigrationInput): MigrationDrafts {
 
   if (source && separable) {
     const split = splitCollect(source, input.positionsBefore(keyOf(source)));
-    const collected = source.collect ?? [0n, 0n];
+    const collectedTokens = sourceFlow(source).tokens;
+    const depositedTokens = target ? targetFlow(target).tokens : [null, null];
     const deposited = target?.increase ?? [0n, 0n];
     const amountsByToken = new Map<string, { fees: bigint; principal: bigint; deposited: bigint; returned: bigint }>();
     const of = (token: string) => {
@@ -240,7 +235,7 @@ function lpDrafts(input: MigrationInput): MigrationDrafts {
       return amounts;
     };
     const add = (amounts: Amounts, field: "fees" | "principal" | "deposited") => {
-      const tokens = tokensOf(field === "deposited" ? deposited as Amounts : collected as Amounts);
+      const tokens = field === "deposited" ? depositedTokens : collectedTokens;
       amounts.forEach((amount, index) => {
         if (amount === 0n) return;
         if (tokens[index]) of(tokens[index]!)[field] += amount;
@@ -352,6 +347,9 @@ function lpDrafts(input: MigrationInput): MigrationDrafts {
 
   if (unreconciled) {
     for (const draft of drafts) draft.reasons.push("migration_amounts_unreconciled");
+  }
+  if (sources.some((position) => !splitCollect(position, input.positionsBefore(keyOf(position))).openingKnown)) {
+    for (const draft of drafts) draft.reasons.push("position_collect_split_unresolved");
   }
   return { drafts, positionKeys, walletMovements: leftoverMovements };
 }
