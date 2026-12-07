@@ -17,10 +17,10 @@ Branch: `aero/fase-2-protocolo-aero` (PR → `aero-migration`, never `main`). De
 - Out of scope: F2-T6 direct NPM/gauge interactions (user decision 2026-12-06: nice to have, outside the plan).
 
 ## Tasks
-- [ ] T1 Per-transaction classification snapshot of the Aerodrome fixture, taken before any change — S6 — delegated (context backstop)
-- [ ] T2 Verified Aero ABIs, Metarouter command table and real decodable tx fixtures — S1 — delegated
-- [ ] T3 ABI loading with `protocolVersion`, no runtime download for registry contracts — S1 — delegated
-- [ ] T4 Deposit identity includes the position manager everywhere — S8 — delegated
+- [x] T1 Per-transaction classification snapshot of the Aerodrome fixture, taken before any change — S6 — delegated (context backstop) — commit ebb17fc
+- [ ] T2 Verified Aero ABIs, Metarouter command table and real decodable tx fixtures — S1 — delegated — commit 29e53db; pending: real Metarouter log fixtures
+- [x] T3 ABI loading with `protocolVersion`, no runtime download for registry contracts — S1 — delegated — commit f035d6f
+- [x] T4 Deposit identity includes the position manager everywhere — S8 — delegated — commits 2f63961, d3fc93d
 - [ ] T5 Versioned dispatch and `protocolVersion` on events; two VotingEscrows resolved by address — S2 — delegated
 - [ ] T6 Metarouter and `claimEmissions` classification, several events per tx — S3, S4 — delegated
 - [ ] T7 Migration events and `migrated_from` links — S5 — delegated
@@ -33,3 +33,5 @@ Branch: `aero/fase-2-protocolo-aero` (PR → `aero-migration`, never `main`). De
 - L2 (2026-12-07): F3-T6 aligned with the product spec and pushed to `aero-migration` (1ed73cd).
 - L3 (2026-12-07, evidence): Blockscout answers automated clients with a Cloudflare challenge; verified sources come from Sourcify (public, contract addresses only). Verified: Metarouter, NPM, VotingEscrow, AERO, AerodromeMigration, LpMigrator, Splitter, xAERO. Not verified: the 4 CLGauges and the V2Gauge. Metarouter `Commands.sol` gives the full command table.
 - L4 (2026-12-07, evidence, mapping): ABIs are fetched at runtime and nothing seeds the repo JSON into the DB; one domain event per tx today although `txEventIndex` exists; `votingEscrowAddressFromRegistry` takes the first escrow; deposit identity keyed by tokenId alone in deposit, reward and materialization code; the 534-tx regression checks totals only. The "queued run never expires" pending item is already fixed by PR #3.
+- L5 (2026-12-07, evidence): T1 snapshot covers 534 transactions. T2: 19 tests; real fixtures exist for claimEmissions and migrations, none for Metarouter mint/swap because `https://mainnet.base.org` answered `eth_getLogs` with HTTP 429, so "decoder matches real logs" is not met yet. T3: 704 tests pass, tsc clean; Trigger bundle build not run. T4/T4b: Risk items 1, 3, 6; independent verification pending.
+- L6 (2026-12-07, for T5-T10): `votingEscrowAddressFromRegistry` still takes the first escrow; governance lock lookups keyed by tokenId alone (`load-materialization-context.ts`, `dataview-materializers.ts`, `accounting.repository.ts`); new deposit reason codes have no i18n labels; `resolveBasicDepositAtEventTime` attributes by pool and time (S11); docs to fix in T10: Splitter share is 1/20 of the wallet mint in real claims, `0x09902477` is `claimEmissions(address,address,uint256[])`, unverified gauges with observed claims are now registered.
