@@ -54,9 +54,19 @@ El primer bridge se hizo por error. Así se deshizo:
 
 ### Lo que implica
 
-- Un MetaSwap entre cadenas puede pasar por una dirección intermedia: el `BRIDGE_TOKEN` del paso 3 lleva destinatario cero y los fondos llegan a un contrato intermedio antes de volver a la wallet. Por la forma de la secuencia parece la cuenta interchain de la wallet; hay que verificarlo en el protocolo (Hyperlane) antes de tratar sus movimientos como propios.
+- Un MetaSwap entre cadenas puede pasar por una dirección intermedia: el `BRIDGE_TOKEN` del paso 3 lleva destinatario cero y los fondos llegan a un contrato intermedio antes de volver a la wallet. Es una cuenta interchain de Hyperlane: en la tx 3, `RemoteCallDispatched` muestra como `owner` al Metarouter y como `salt` la dirección de la wallet.
 - Las entradas (pasos 2 y 5) llegan en transacciones que la wallet no firmó. No deben contar como capital nuevo.
 - Los extremos se enlazan por el mensaje entre cadenas, no por monto ni horario.
+
+### Cómo se enlazan (verificado)
+
+La tx 3 emite tres mensajes de Hyperlane hacia Base, cada uno con su `messageId` (`DispatchId` en origen, `ProcessId` en destino).
+
+| `messageId` | Entregado en | Contenido |
+|---|---|---|
+| `0x9f7c8301…1968` | tx 4 | El USDC, con destinatario la cuenta interchain (`SentTransferRemote`) |
+| `0x91c02de7…3308` | tx 5 | La llamada que hace el swap; la cuenta interchain emite el mismo compromiso `0x2b8fbe8e…a73b` enviado en la tx 3 |
+| `0x8251e711…a6b3` | no buscada | Pendiente de identificar |
 
 ## Criterios de salida
 - [ ] Lista de cadenas y contratos con evidencia.
