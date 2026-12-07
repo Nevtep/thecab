@@ -31,6 +31,7 @@ export const SUPPORTED_CHAINS: Record<SupportedChainKey, SupportedChain> = {
       "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf": "cbBTC",
       "0x60a3e35cc302bfa44cb288bc5a4f316fdb1adb42": "EURC",
       "0x940181a94a35a4569e4529a3cdfb74e38fd98631": "AERO",
+      "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee": "AERO",
     },
   },
 } as const;
