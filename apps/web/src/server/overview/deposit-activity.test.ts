@@ -328,3 +328,10 @@ test("governance events are never read as pool deposits or withdrawals", () => {
   assert.equal(mapEngineV2ActionToActivityClassification("governance_rebase_claim"), "claim");
   assert.equal(mapEngineV2ActionToActivityClassification("manual_position_created"), "deposit");
 });
+
+test("LP and liquid AERO migrations are known neutral transfers, not unclassified activity", () => {
+  assert.equal(mapEngineV2ActionToActivityClassification("lp_migrated"), "migration");
+  assert.equal(mapEngineV2ActionToActivityClassification("liquid_migrated"), "migration");
+  // A lock migration was already shown as governance.
+  assert.equal(mapEngineV2ActionToActivityClassification("lock_migrated"), "governance");
+});

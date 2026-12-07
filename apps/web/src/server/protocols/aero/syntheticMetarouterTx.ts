@@ -22,6 +22,9 @@ export const GAUGE = "0x14018f5afaeca44bb49d5036267d836723b57c91";
 export const NPM = "0x4857db576ee0e45f10525ec59527bfd10beec60b";
 export const AERO = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
 export const ROUTER = METAROUTER_ADDRESS;
+export const SAERO = "0xbf7977e1521e9a3032bf7243ee4712f311f13915";
+/** First Relay returned by the Autopilot RelayFactory. */
+export const RELAY = "0xf588f86577c472d83e5f84403951aa0b92fc1dd6";
 const ZERO = "0x0000000000000000000000000000000000000000";
 
 export const registry = () => withBundledAbis(8453, new Map<Address, AbiRegistryEntry>());
@@ -41,6 +44,31 @@ export function nft(from: string, to: string, tokenId: bigint): SyntheticLog {
 export const nftMint = (to: string, tokenId: bigint) => nft(ZERO, to, tokenId);
 export const nftBurn = (from: string, tokenId: bigint) => nft(from, ZERO, tokenId);
 export const mintErc20 = (token: string, to: string, amount: bigint) => erc20(token, ZERO, to, amount);
+export const burnErc20 = (token: string, from: string, amount: bigint) => erc20(token, from, ZERO, amount);
+
+/** MaxiRelay implementation: Relays are clones of it and share its events. */
+const RELAY_IMPLEMENTATION = "0x3909f8b833a8beba57cef8c6e713e885b6c359ce";
+
+function abiEvent(address: string, abiAddress: string, eventName: string, args: Record<string, unknown>): SyntheticLog {
+  const abi = getBundledAbi(8453, abiAddress)!.abi as Abi;
+  const event = abi.find((item) => item.type === "event" && item.name === eventName) as Extract<Abi[number], { type: "event" }>;
+  const data = event.inputs.filter((input) => !input.indexed);
+  return {
+    address,
+    topics: encodeEventTopics({ abi, eventName, args: args as never }) as string[],
+    data: encodeAbiParameters(data, data.map((input) => args[input.name as string])),
+  };
+}
+
+export const relayEvent = (
+  eventName: "DepositRequested" | "DepositProcessed" | "WithdrawRegistered" | "WithdrawProcessed",
+  args: Record<string, unknown>,
+) => abiEvent(RELAY, RELAY_IMPLEMENTATION, eventName, args);
+
+export const stakeRebalance = (
+  sources: Array<{ tokenId: bigint; amount: bigint }>,
+  destinations: Array<{ tokenId: bigint; amount: bigint; recipient: string }>,
+) => abiEvent(SAERO, SAERO, "Rebalance", { sources, destinations });
 
 export function npmEvent(
   eventName: "IncreaseLiquidity" | "DecreaseLiquidity" | "Collect",

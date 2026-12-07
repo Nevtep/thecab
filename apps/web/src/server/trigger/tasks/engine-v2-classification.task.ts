@@ -17,6 +17,7 @@ import {
   toDomainEventValues,
   type EngineV2Classification,
 } from "@/server/analysis/engine-v2/classification";
+import { basicAmmIdentity } from "@/server/analysis/engine-v2/classification/basic-amm-identity";
 import type { AbiRegistryEntry, Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { getDb } from "@/server/db/client";
@@ -281,12 +282,6 @@ function findProtocolPoolAddress(tx: MoralisDecodedTransaction, positionManagerA
   return null;
 }
 
-function poolTypeFromStableFlag(stable: boolean | null) {
-  if (stable === true) return "stable";
-  if (stable === false) return "volatile";
-  return null;
-}
-
 function basicPoolMetadata(input: {
   chainId: number;
   eventType: string;
@@ -324,18 +319,7 @@ function basicPoolMetadata(input: {
   const stable = input.decodedFunction === "addLiquidity" || input.decodedFunction === "removeLiquidity"
     ? asBoolean(input.decodedArgs[2])
     : null;
-  const poolId = `${input.chainId}:${poolAddress}`;
-
-  return {
-    depositKind: "basic_amm",
-    depositId: `${input.chainId}:basic_amm:${poolAddress}`,
-    poolAddress,
-    poolId,
-    primaryPoolId: poolId,
-    poolType: poolTypeFromStableFlag(stable),
-    stable,
-    shareTokenAddress: poolAddress,
-  } satisfies Record<string, unknown>;
+  return basicAmmIdentity(input.chainId, poolAddress, stable);
 }
 
 function linksFromMetadata(input: {

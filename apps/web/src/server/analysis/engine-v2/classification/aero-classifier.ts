@@ -9,6 +9,8 @@
  *   the Splitter share is not the wallet's);
  * - swaps: what is left of the wallet's net flows after the other operations.
  * - migrations (here or by calling a migrator): see aero-migration-classifier.ts.
+ * - basic pool liquidity: see aero-v2-liquidity.ts;
+ * - Autopilot Relays and the sAERO `Rebalance` event: see aero-relay-classifier.ts.
  * Anything without that evidence stays partial or unresolved. A rebalance is a
  * user procedure over several operations, so it is never an event here.
  */
@@ -37,6 +39,9 @@ import {
   type Movement,
   type Position,
 } from "./aero-draft";
+import { relayDrafts } from "./aero-relay-classifier";
+import { v2LiquidityDrafts } from "./aero-v2-liquidity";
+import { basicAmmIdentity } from "./basic-amm-identity";
 import type { EngineV2Classification } from "./base-classifiers";
 import { MIGRATION_SELECTORS, classifyMigrationTransaction, migrationDrafts } from "./aero-migration-classifier";
 
@@ -45,7 +50,7 @@ const CLAIM_EMISSIONS_ABI = parseAbi(["function claimEmissions(address, address,
 /** `claimEmissions(address,address,uint256[])` (CL gauges) and `claimEmissions(address,address)` (V2). */
 const CL_CLAIM_SELECTOR = "0x09902477";
 const CLAIM_SELECTORS = new Set([CL_CLAIM_SELECTOR, "0x8ed86282"]);
-const SUPPORTED_CLASSES = new Set(["swap", "payment", "assertion", "sub_plan", "cl_position", "gauge_stake", "claim"]);
+const SUPPORTED_CLASSES = new Set(["swap", "payment", "assertion", "sub_plan", "cl_position", "gauge_stake", "claim", "v2_liquidity", "relay"]);
 
 const newAeroAddress = (chainId: number) =>
   listProtocolContracts({ chainId, role: "aero_token", protocolVersion: "aero" })[0]?.address ?? null;
@@ -197,7 +202,7 @@ function positionDrafts(input: {
   return drafts;
 }
 
-function gaugeDrafts(input: { chainId: number; movements: Movement[]; operations: MetarouterOperation[] }) {
+function gaugeDrafts(input: { chainId: number; movements: Movement[]; operations: MetarouterOperation[]; basicPools: Set<string> }) {
   const drafts: Draft[] = [];
   const unexplained: MetarouterOperation[] = [];
   const seen = new Set<string>();
@@ -233,11 +238,14 @@ function gaugeDrafts(input: { chainId: number; movements: Movement[]; operations
     // A gauge holding liquidity tokens instead of a position NFT: which deposit they are is not evidenced.
     const tokens = nfts.length === 0 ? moved.filter((movement) => movement.assetType === "erc20") : [];
     if (tokens.length > 0) {
+      // Shares this same batch added or removed are the basic deposit of that pool.
+      const shared = new Set(tokens.map((movement) => movement.tokenAddress!));
+      const pool = shared.size === 1 && input.basicPools.has([...shared][0]!) ? [...shared][0]! : null;
       add(gauge, {
         order: logIndexOf(tokens[0]!),
-        reasons: ["v2_gauge_position_unresolved"],
+        reasons: pool ? [] : ["v2_gauge_position_unresolved"],
         movements: tokens.filter((movement) => movement.direction === "in" || movement.direction === "out").map(toEventMovement),
-        metadata: base,
+        metadata: pool ? { ...base, ...basicAmmIdentity(input.chainId, pool, null) } : base,
       });
     }
     if (nfts.length === 0 && tokens.length === 0 && !operation.mayHaveReverted) unexplained.push(operation);
@@ -308,7 +316,11 @@ function classifyMetarouterExecute(input: {
 
   const stakeGauges = new Set(named("STAKE_GAUGE").map((operation) => String(operation.args!.gauge).toLowerCase()));
   const positions = readPositions({ tx: input.tx, chainId: input.chainId, movements });
-  const gauges = gaugeDrafts({ chainId: input.chainId, movements, operations: decodedOperations });
+  const basic = v2LiquidityDrafts({
+    chainId: input.chainId, wallet: input.wallet, movements, operations: decodedOperations, stakeGauges,
+  });
+  const gauges = gaugeDrafts({ chainId: input.chainId, movements, operations: decodedOperations, basicPools: basic.pools });
+  const relay = relayDrafts({ tx: input.tx, wallet: input.wallet, chainId: input.chainId, movements });
   const migration = migrationDrafts({ tx: input.tx, wallet: input.wallet, chainId: input.chainId, movements, positions });
   const drafts: Draft[] = [
     ...positionDrafts({
@@ -320,6 +332,8 @@ function classifyMetarouterExecute(input: {
       stakeGauges,
     }),
     ...gauges.drafts,
+    ...basic.drafts,
+    ...relay.drafts,
   ];
 
   const claims = named("CLAIM_GAUGE_REWARDS");
@@ -355,9 +369,11 @@ function classifyMetarouterExecute(input: {
     DECREASE_CL_LIQUIDITY: positions.some((position) => position.decrease),
     COLLECT_CL_FEES: positions.some((position) => position.collect),
     BURN_CL_POSITION: positions.some((position) => position.burned),
+    DEPOSIT_RELAY: relay.drafts.some((draft) => draft.eventType === "governance_relay_join"),
   };
   const unexplained = [
     ...gauges.unexplained,
+    ...basic.unexplained,
     ...Object.entries(evidenced).flatMap(([name, found]) => (found ? [] : required(name))),
   ];
 
@@ -365,7 +381,7 @@ function classifyMetarouterExecute(input: {
   // minus what the other operations moved, which only holds for a complete batch.
   const net = netByAsset(walletMovements);
   // Migration fees go to the migrator, so only what really moved for the wallet is netted for them.
-  for (const [asset, amount] of netByAsset([...drafts.flatMap((draft) => draft.movements), ...migration.walletMovements])) {
+  for (const [asset, amount] of netByAsset([...drafts.flatMap((draft) => draft.movements), ...migration.walletMovements, ...relay.walletMovements])) {
     net.set(asset, (net.get(asset) ?? 0n) - amount);
   }
   const residual = [...net].filter(([, amount]) => amount !== 0n);
@@ -382,7 +398,7 @@ function classifyMetarouterExecute(input: {
       : [];
     const twoSided = swapMovements.some((movement) => movement.direction === "in")
       && swapMovements.some((movement) => movement.direction === "out");
-    const firstDeployment = drafts.filter((draft) => ["manual_position_created", "manual_position_increase", "manual_gauge_stake"].includes(draft.eventType));
+    const firstDeployment = drafts.filter((draft) => ["manual_position_created", "manual_position_increase", "manual_pool_deposit_router", "manual_gauge_stake"].includes(draft.eventType));
     drafts.push({
       eventType: "swap",
       eventFamily: "swap",
@@ -431,8 +447,8 @@ export function classifyAeroTransaction(input: {
   const wallet = input.walletAddress.toLowerCase();
   if (input.tx.receipt_status !== "1" || input.tx.from_address?.toLowerCase() !== wallet) return null;
   const target = lookupProtocolContract(input.chainId, input.tx.to_address);
-  if (target?.protocolVersion !== "aero") return null;
   const selector = (input.tx.input ?? "0x").slice(0, 10).toLowerCase();
+  if (target?.protocolVersion !== "aero") return classifyRelayTransaction({ ...input, wallet, selector });
   if ((target.role === "migration_lock" || target.role === "migration_lp") && MIGRATION_SELECTORS.has(selector)) {
     return classifyMigrationTransaction({ tx: input.tx, wallet, chainId: input.chainId, selector });
   }
@@ -442,5 +458,20 @@ export function classifyAeroTransaction(input: {
   if (target.role === "gauge" && CLAIM_SELECTORS.has(selector)) {
     return classifyClaimEmissions({ tx: input.tx, wallet, chainId: input.chainId, gauge: target.address });
   }
-  return null;
+  return classifyRelayTransaction({ ...input, wallet, selector });
+}
+
+/** Relay or sAERO `Rebalance` logs of any other call; null when there are none. */
+function classifyRelayTransaction(input: {
+  tx: MoralisDecodedTransaction;
+  wallet: string;
+  chainId: number;
+  selector: string;
+}) {
+  const movements = extractCanonicalMovements({ walletAddress: input.wallet, transaction: input.tx })
+    .filter((movement) => movement.movementKind !== "failed_internal_transfer");
+  const { drafts } = relayDrafts({ ...input, movements });
+  if (drafts.length === 0) return null;
+  const evidence = { sourceClassifier: "aero-relay", selector: input.selector };
+  return drafts.sort((left, right) => left.order - right.order).map((draft) => toClassification(draft, evidence));
 }

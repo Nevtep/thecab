@@ -3,7 +3,7 @@ import type { Address } from "viem";
 import { getRedisClient } from "@/server/cache/redis";
 import { listProtocolContracts } from "@/server/protocols/registry";
 
-import { readLiveLocks, type LiveLock, type LiveLocksResult } from "./locks";
+import { readLiveLocks, type LiveLock, type LiveLocksResult, type LiveRelayReward } from "./locks";
 import { readBlockTimestamp, readLatestBlockNumber } from "./multicall";
 import { createDurableLastGoodStore } from "./persistedStore";
 import { readLivePositions, type LiveGaugeEmissions, type LivePosition, type LivePositionsResult } from "./positions";
@@ -24,6 +24,8 @@ export type LiveSnapshot = {
   positions: Array<LivePosition & { valuation: PositionValuation }>;
   locks: LiveLock[];
   gaugeEmissions?: LiveGaugeEmissions[];
+  /** Claimable Autopilot Relay rewards. */
+  relayRewards?: LiveRelayReward[];
   /** Tokens needed to value pending amounts, keyed by lowercase address. */
   tokenInfo?: Record<string, TokenInfo>;
   strategies: LiveStrategy[];
@@ -129,13 +131,18 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
       .filter((entry) => entry.role === "aero_token" && locks.locks.some((lock) => lock.protocolVersion === entry.protocolVersion))
       .map((entry) => [entry.protocolVersion as string, entry.address as Address]),
   );
-  const rewardTokens = positions.positions.flatMap((p) => (p.rewardToken ? [p.rewardToken] : []));
+  const relayRewards = locks.relayRewards ?? [];
+  const rewardTokens = [
+    ...positions.positions.flatMap((p) => (p.rewardToken ? [p.rewardToken] : [])),
+    ...relayRewards.map((reward) => reward.token),
+  ];
   const tokens = [...new Set([...positions.positions.flatMap((p) => [p.token0, p.token1]), ...rewardTokens, ...lockTokens.values()])];
   const info = await (deps.loadInfo ?? loadTokenInfo)({ chainId: input.chainId, tokens, block });
   const valuations = valuePositions(positions.positions, info);
   const rewards = [
     ...positions.positions.flatMap((p) => (p.rewardToken && p.pendingEmissionsRaw !== null ? [{ token: p.rewardToken, amountRaw: p.pendingEmissionsRaw }] : [])),
     ...(positions.gaugeEmissions ?? []).flatMap((e) => (e.rewardToken ? [{ token: e.rewardToken, amountRaw: e.amountRaw }] : [])),
+    ...relayRewards,
   ];
   const valuationCodes = [
     ...valuations.flatMap((v) => v.reasonCodes),
@@ -152,6 +159,7 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
     positions: positions.positions.map((p, i) => ({ ...p, valuation: valuations[i] })),
     locks: locks.locks,
     gaugeEmissions: positions.gaugeEmissions ?? [],
+    relayRewards,
     tokenInfo: Object.fromEntries(info),
     strategies: strategies.strategies,
     coverage: positions.coverage === "full" && locks.coverage === "full" && strategies.reasonCodes.length === 0 && valuationCodes.length === 0 ? "full" : "partial",

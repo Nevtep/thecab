@@ -213,6 +213,7 @@
       "unstake": "Unstake",
       "claim": "Claim",
       "governance": "Gobernanza",
+      "migration": "Migración",
       "other": "Otro"
     }
   },

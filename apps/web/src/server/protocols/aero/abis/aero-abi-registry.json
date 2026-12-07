@@ -166,6 +166,46 @@
       },
       "artifact": "docs/api-research/abis/base-8453/0x9beb95cced809c0667bbb6577ee4066ac5cc1156.json",
       "abiEntryCount": 24
+    },
+    {
+      "chainId": 8453,
+      "address": "0x3909f8b833a8beba57cef8c6e713e885b6c359ce",
+      "label": "MaxiRelay implementation",
+      "protocol": "aero",
+      "protocolVersion": "aero",
+      "role": "relay_implementation",
+      "expectedKind": "relay",
+      "source": "sourcify",
+      "validFromBlock": null,
+      "validToBlock": null,
+      "firstObservedBlock": null,
+      "evidence": "MAXI_IMPLEMENTATION() of the RelayFactory 0xA528...4B78, read 2026-12-07",
+      "fetchedAt": "2026-12-07T08:34:07Z",
+      "sources": {
+        "sourcify": "https://sourcify.dev/server/v2/contract/8453/0x3909f8b833A8Beba57CEf8c6E713E885b6c359cE"
+      },
+      "artifact": "docs/api-research/abis/base-8453/0x3909f8b833a8beba57cef8c6e713e885b6c359ce.json",
+      "abiEntryCount": 225
+    },
+    {
+      "chainId": 8453,
+      "address": "0xd5e7843396308aeb6c6d790200923a18aeeb1fa0",
+      "label": "ProtocolRelay implementation",
+      "protocol": "aero",
+      "protocolVersion": "aero",
+      "role": "relay_implementation",
+      "expectedKind": "relay",
+      "source": "sourcify",
+      "validFromBlock": null,
+      "validToBlock": null,
+      "firstObservedBlock": null,
+      "evidence": "PROTOCOL_IMPLEMENTATION() of the RelayFactory 0xA528...4B78, read 2026-12-07",
+      "fetchedAt": "2026-12-07T08:34:07Z",
+      "sources": {
+        "sourcify": "https://sourcify.dev/server/v2/contract/8453/0xD5e7843396308aeB6C6D790200923a18AeEb1fA0"
+      },
+      "artifact": "docs/api-research/abis/base-8453/0xd5e7843396308aeb6c6d790200923a18aeeb1fa0.json",
+      "abiEntryCount": 237
     }
   ],
   "unverifiedContracts": [

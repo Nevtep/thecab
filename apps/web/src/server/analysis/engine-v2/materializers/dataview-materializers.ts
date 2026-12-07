@@ -960,7 +960,7 @@ function normalizeGovernanceEventType(value: string) {
   if (value === "lock_migrated") return "lock_created";
   if (value.includes("reset")) return "vote_reset";
   if (value.includes("vote") || value.includes("poke")) return "vote_cast";
-  if (value.includes("deposit_managed")) return "relay_joined";
+  if (value.includes("deposit_managed") || value.includes("relay_join")) return "relay_joined";
   if (value.includes("relay_exit")) return "relay_exited";
   if (value.includes("withdraw") && value.includes("lock")) return "lock_withdrawn";
   if (value.includes("extend")) return "lock_extended";

@@ -1,0 +1,105 @@
+/**
+ * Autopilot Relay movements and the sAERO escrow `Rebalance` event (S9).
+ * Inputs are SYNTHETIC logs encoded with the verified ABIs.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
+import {
+  RELAY, SAERO, THIRD_PARTY, WALLET,
+  buildTx, commandInput, executeData, registry, relayEvent, stakeRebalance,
+} from "@/server/protocols/aero/syntheticMetarouterTx";
+
+import { classifyTransactionsChronologically } from "./chronological-classifier";
+
+function classify(tx: MoralisDecodedTransaction) {
+  const [item] = classifyTransactionsChronologically({
+    transactions: [tx], walletAddress: WALLET as Address, chainId: 8453, registry: registry(),
+  });
+  return [item!.classification, ...(item!.additionalClassifications ?? [])];
+}
+
+const requested = (recipient = WALLET) => relayEvent("DepositRequested", { tokenId: 11n, recipient, amount: 500n, id: 3n });
+const movedToRelay = stakeRebalance([{ tokenId: 11n, amount: 500n }], [{ tokenId: 20366n, amount: 500n, recipient: RELAY }]);
+const directCall = { to: RELAY, data: "0x12345678" as const };
+
+test("a Relay deposit request is a governance join of the source stake", () => {
+  const events = classify(buildTx({ ...directCall, logs: [movedToRelay, requested()] }));
+
+  assert.deepEqual(events.map((event) => event.eventType), ["governance_relay_join"]);
+  const [join] = events;
+  assert.equal(join!.eventFamily, "governance");
+  assert.equal(join!.coverageStatus, "full");
+  assert.equal(join!.metadataJson!.relayAddress, RELAY);
+  assert.equal(join!.metadataJson!.lockTokenId, "11");
+  assert.equal(join!.metadataJson!.votingEscrowAddress, SAERO);
+  assert.equal(join!.metadataJson!.relayAmountRaw, "500");
+  assert.equal(join!.metadataJson!.protocolVersion, "aero");
+});
+
+test("without the escrow naming the stake, the join does not claim a lock", () => {
+  const [join] = classify(buildTx({ ...directCall, logs: [requested()] }));
+  assert.equal(join!.eventType, "governance_relay_join");
+  assert.equal(join!.coverageStatus, "partial");
+  assert.deepEqual(join!.reasonCodes, ["relay_source_stake_unresolved"]);
+  assert.equal(join!.metadataJson!.lockTokenId, undefined);
+});
+
+test("a deposit for another recipient is not this wallet's join", () => {
+  const [event] = classify(buildTx({ ...directCall, logs: [movedToRelay, requested(THIRD_PARTY)] }));
+  assert.equal(event!.coverageStatus, "unresolved");
+  assert.ok(event!.reasonCodes.includes("relay_recipient_outside_wallet"));
+});
+
+test("a registered withdrawal is a pending exit and a processed one is complete", () => {
+  const [pending] = classify(buildTx({
+    ...directCall, logs: [relayEvent("WithdrawRegistered", { holder: WALLET, shares: 90n, destination: 11n, id: 4n })],
+  }));
+  assert.equal(pending!.eventType, "governance_relay_exit");
+  assert.equal(pending!.coverageStatus, "partial");
+  assert.deepEqual(pending!.reasonCodes, ["relay_exit_pending_processing"]);
+
+  const [done] = classify(buildTx({
+    ...directCall,
+    logs: [
+      stakeRebalance([{ tokenId: 20366n, amount: 500n }], [{ tokenId: 12n, amount: 500n, recipient: WALLET }]),
+      relayEvent("WithdrawProcessed", { holder: WALLET, sharesBurnt: 90n, amount: 500n, destinationTokenId: 12n }),
+    ],
+  }));
+  assert.equal(done!.eventType, "governance_relay_exit");
+  assert.equal(done!.coverageStatus, "full");
+  assert.equal(done!.metadataJson!.lockTokenId, "12");
+  assert.equal(done!.metadataJson!.relayAmountRaw, "500");
+});
+
+test("the Metarouter relay deposit command is classified from the Relay's logs", () => {
+  const data = executeData([{ byte: 0x32, input: commandInput(0x32, { tokenId: 11n, amount: 500n, relay: RELAY, recipient: WALLET }) }]);
+  assert.deepEqual(classify(buildTx({ data, logs: [movedToRelay, requested()] })).map((event) => event.eventType), ["governance_relay_join"]);
+
+  const silent = classify(buildTx({ data, logs: [] }));
+  assert.ok(silent.every((event) => event.coverageStatus === "unresolved"));
+});
+
+test("an escrow Rebalance on its own is a stake reallocation, never a user rebalance", () => {
+  const events = classify(buildTx({
+    to: SAERO,
+    data: "0x12345678",
+    logs: [stakeRebalance([{ tokenId: 11n, amount: 500n }], [{ tokenId: 12n, amount: 500n, recipient: WALLET }])],
+  }));
+
+  assert.deepEqual(events.map((event) => event.eventType), ["governance_stake_reallocation"]);
+  const [event] = events;
+  assert.equal(event!.eventFamily, "governance");
+  assert.ok(!event!.eventType.includes("rebalance"));
+  assert.deepEqual(event!.metadataJson!.sourceStakes, [{ tokenId: "11", amountRaw: "500" }]);
+  assert.deepEqual(event!.metadataJson!.destinationStakes, [{ tokenId: "12", amountRaw: "500", recipient: WALLET }]);
+  assert.equal(event!.coverageStatus, "partial");
+  assert.deepEqual(event!.reasonCodes, ["stake_reallocation_not_accounted"]);
+});
+
+test("a Relay-shaped log from an unregistered contract is not trusted", () => {
+  const log = { ...requested(), address: "0x00000000000000000000000000000000000000f1" };
+  const events = classify(buildTx({ to: log.address, data: "0x12345678", logs: [log] }));
+  assert.ok(events.every((event) => !event.eventType.startsWith("governance_relay")));
+});

@@ -540,6 +540,8 @@ function getOverviewActivityLabelKey(classification: string) {
       return "overview:activity.classifications.claim";
     case "governance":
       return "overview:activity.classifications.governance";
+    case "migration":
+      return "overview:activity.classifications.migration";
     default:
       return "overview:activity.classifications.other";
   }
@@ -680,6 +682,8 @@ export function mapEngineV2ActionToActivityClassification(action: string | null 
   const normalized = action?.toLowerCase() ?? "";
   // The governance namespace goes first: lock increases and withdrawals are not pool liquidity.
   if (normalized.startsWith("governance_")) return normalized.endsWith("_claim") ? "claim" : "governance";
+  // Migrations move a holding to its new contract: known neutral transfers (`lock_migrated` stays governance).
+  if (normalized === "lp_migrated" || normalized === "liquid_migrated") return "migration";
   if (normalized === "manual_position_created") return "deposit";
   if (normalized.includes("rebalance")) return "rebalance";
   if (normalized.includes("reward") || normalized.includes("claim") || normalized.includes("fee")) return "claim";

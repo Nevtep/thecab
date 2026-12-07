@@ -22,7 +22,10 @@ export type ProtocolContractRole =
   | "rewards_distributor"
   | "relay_factory"
   | "lp_sugar"
-  | "root_voter";
+  | "root_voter"
+  | "leaf_voter"
+  | "relay"
+  | "relay_implementation";
 
 export type ProtocolContractEntry = {
   chainId: number;
@@ -51,7 +54,61 @@ function entry(
   return { ...input, chainId: BASE_CHAIN_ID, address: input.address.toLowerCase() };
 }
 
+/**
+ * Autopilot Relays enumerated by `RelayFactory.allRelays` on 2026-12-07. A Relay
+ * created later is not listed, so its logs stay undecoded and unclassified in
+ * history (the live reader enumerates the factory and does not depend on this).
+ */
+const AUTOPILOT_RELAYS = [
+  "0xf588F86577C472D83E5F84403951AA0B92fc1Dd6",
+  "0xAfa7cA53e0A63d94218728842ED286308435DD86",
+  "0xB34A22d4f12C3888f336f833aD87321d1E97fae8",
+  "0x61e7e019DE1d6970b23f42754dc500D28bB66085",
+  "0x71f9FcbB27E0896C718392344DC0f8398AD47B5e",
+  "0x5907ffF0d2706577D169d9035ada5482D469cA72",
+  "0x47b113c43c43D0F0B80B868BBd14f530AeE18139",
+  "0x412ee0CD2875a23F5555C8D384F9A0D3E4E1Bf59",
+  "0xc58a08Af8769a9B9D335A96098909B86e066b2D7",
+];
+
 export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
+  ...AUTOPILOT_RELAYS.map((address) => entry({
+    address,
+    role: "relay",
+    protocolVersion: "aero",
+    label: "Autopilot Relay",
+    // A clone of one of the verified implementations below.
+    sourceVerified: false,
+    firstObservedBlock: null,
+    evidence: "RelayFactory.allRelays() read 2026-12-07",
+  })),
+  entry({
+    address: "0x3909f8b833a8beba57cef8c6e713e885b6c359ce",
+    role: "relay_implementation",
+    protocolVersion: "aero",
+    label: "MaxiRelay implementation",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "RelayFactory.MAXI_IMPLEMENTATION(), read 2026-12-07; verified on Sourcify",
+  }),
+  entry({
+    address: "0xd5e7843396308aeb6c6d790200923a18aeeb1fa0",
+    role: "relay_implementation",
+    protocolVersion: "aero",
+    label: "ProtocolRelay implementation",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "RelayFactory.PROTOCOL_IMPLEMENTATION(), read 2026-12-07; verified on Sourcify",
+  }),
+  entry({
+    address: "0x382409fad8503fbcdbb27a4211551fa03e884078",
+    role: "leaf_voter",
+    protocolVersion: "aero",
+    label: "LeafVoter (Base)",
+    sourceVerified: true,
+    firstObservedBlock: 53034356,
+    evidence: "tx 0x26420338 emits Redeemed and EmissionsMinted; verified on Sourcify",
+  }),
   entry({
     address: "0x49d7d4f17Ec56Ef8fA04E464AF5D1A4942CC31e6",
     role: "root_voter",
