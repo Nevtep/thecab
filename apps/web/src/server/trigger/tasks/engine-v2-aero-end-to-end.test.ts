@@ -11,6 +11,7 @@ import { encodeFunctionData, parseAbi } from "viem";
 
 import type { MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "@/server/analysis/engine-v2/accounting";
+import { directTx } from "@/server/protocols/aero/directFixtureTx";
 import { METAROUTER_FIXTURE_WALLET, metarouterTx } from "@/server/protocols/aero/metarouterFixtureTx";
 import { MIGRATION_WALLET, migrationRegistry, migrationTx } from "@/server/protocols/aero/migrationFixtureTx";
 import {
@@ -384,4 +385,31 @@ test("a later direct claim finds the stake made through the real Metarouter depo
   assert.deepEqual(accounting.rewards.map((reward) => [reward.ownerStatus, reward.linkedEntityId, reward.amountUsd, reward.poolId]), [
     ["manual_deposit", `8453:${NPM}:6730644`, "2.5", CBBTC_POOL_ID],
   ]);
+});
+
+test("real direct transactions: the unstake reward is priced on its deposit and the pool fees stay unowned", async () => {
+  const depositId = `8453:${NPM}:5768774`;
+  const pool = "0xf634058dc94e6bf8e828e27621320c423bc8b18e";
+  const usdc = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+  const cbbtc = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
+  const accounting = await accounted(await classified({
+    transactions: [directTx("basic-volatile-pool-call"), directTx("direct-gauge-withdraw"), directTx("direct-npm-multicall")],
+    wallet: METAROUTER_FIXTURE_WALLET,
+  }), {
+    [AERO]: { decimals: 18, priceUsd: "1" },
+    [usdc]: { decimals: 6, priceUsd: "1" },
+    [cbbtc]: { decimals: 8, priceUsd: "100000" },
+  });
+
+  assert.deepEqual(
+    accounting.rewards.map((reward) => [reward.ownerStatus, reward.linkedEntityId, reward.poolId, reward.amountRaw, Math.round(Number(reward.amountUsd) * 100) / 100]),
+    [
+      ["unresolved", null, `8453:${pool}`, "22087002664144216206", 22.09],
+      ["unresolved", null, `8453:${pool}`, "8687507", 8.69],
+      ["manual_deposit", depositId, "8453:0xbb5507daae822ba89c4da61bbfdf4b49a1666bac", "1440800645293981245617", 1440.8],
+    ],
+  );
+  const [deposit, ...others] = accounting.deposits;
+  assert.equal(others.length, 0);
+  assert.deepEqual([deposit!.depositId, deposit!.status, Math.round(Number(deposit!.capitalOutUsd) * 100) / 100], [depositId, "closed", 111567.2]);
 });

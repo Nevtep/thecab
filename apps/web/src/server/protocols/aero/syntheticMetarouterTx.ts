@@ -84,15 +84,23 @@ export const stakeRebalance = (
   destinations: Array<{ tokenId: bigint; amount: bigint; recipient: string }>,
 ) => abiEvent(SAERO, SAERO, "Rebalance", { sources, destinations });
 
+/** The one registered basic pool, a clone of the verified `VolatilePool` implementation. */
+export const BASIC_POOL = "0xf634058dc94e6bf8e828e27621320c423bc8b18e";
+
+export const poolClaimed = (account: string, recipient: string, amount0: bigint, amount1: bigint) =>
+  abiEvent(BASIC_POOL, BASIC_POOL, "Claim", { caller: account, account, recipient, amount0, amount1 });
+
 export function npmEvent(
   eventName: "IncreaseLiquidity" | "DecreaseLiquidity" | "Collect",
   tokenId: bigint,
   amount0: bigint,
   amount1: bigint,
+  /** Named by `Collect` logs; a direct call collects to the wallet instead of the router. */
+  recipient: string = ROUTER,
 ): SyntheticLog {
   const abi = getBundledAbi(8453, NPM)!.abi as Abi;
   const event = abi.find((item) => item.type === "event" && item.name === eventName) as Extract<Abi[number], { type: "event" }>;
-  const values: Record<string, unknown> = { tokenId, liquidity: 1n, recipient: ROUTER, amount0, amount1, tickLower: -10, tickUpper: 10 };
+  const values: Record<string, unknown> = { tokenId, liquidity: 1n, recipient, amount0, amount1, tickLower: -10, tickUpper: 10 };
   const data = event.inputs.filter((input) => !input.indexed);
   return {
     address: NPM,

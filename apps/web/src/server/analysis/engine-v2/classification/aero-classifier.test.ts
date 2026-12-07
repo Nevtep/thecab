@@ -13,7 +13,7 @@ import { decodeTransactionLogs } from "@/server/history-source/decode-logs";
 import { normalizeLog } from "@/server/history-source/normalize";
 import {
   AERO, GAUGE, NPM, POOL, ROUTER, SWAP_POOL, THIRD_PARTY, TOKEN_A, TOKEN_B, WALLET,
-  buildTx, commandInput, erc20, executeData, mintErc20, nft, nftBurn, nftMint, npmEvent, registry,
+  buildTx, commandInput, erc20, executeData, mintErc20, nft, nftBurn, nftMint, npmEvent, poolClaimed, registry,
 } from "@/server/protocols/aero/syntheticMetarouterTx";
 
 import { classifyTransactionsChronologically } from "./chronological-classifier";
@@ -280,10 +280,11 @@ test("principal that was not collected moves nothing and stays partial", () => {
   assert.ok(events[0]!.reasonCodes.includes("principal_not_collected_in_tx"));
 });
 
-test("V2 pool fees are the transfers the wallet received from the pool", () => {
+test("V2 pool fees are what the pool's Claim log says its fee vault paid the wallet", () => {
+  const feeVault = "0x00000000000000000000000000000000000000fe";
   const events = classify(buildTx({
     data: executeData([{ byte: 0x2f, input: commandInput(0x2f, { pool: POOL, recipient: WALLET }) }]),
-    logs: [erc20(TOKEN_A, POOL, WALLET, 3n)],
+    logs: [erc20(TOKEN_A, feeVault, WALLET, 3n), { ...poolClaimed(WALLET, WALLET, 3n, 0n), address: POOL }],
   }));
 
   assert.deepEqual(events.map((event) => event.eventType), ["manual_pool_fee_claim"]);

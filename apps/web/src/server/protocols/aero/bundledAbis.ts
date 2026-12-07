@@ -20,6 +20,7 @@ import lpMigrator from "./abis/0x293ba185d875b5c562b552082cfef630dab57bad.json";
 import splitter from "./abis/0x9beb95cced809c0667bbb6577ee4066ac5cc1156.json";
 import maxiRelay from "./abis/0x3909f8b833a8beba57cef8c6e713e885b6c359ce.json";
 import protocolRelay from "./abis/0xd5e7843396308aeb6c6d790200923a18aeeb1fa0.json";
+import volatilePool from "./abis/0x0526cf035c1156b5c598b0d3c2445e38af2e8bde.json";
 
 export type BundledAbiEntry = AbiRegistryEntry & {
   protocolVersion: ProtocolVersion;
@@ -33,7 +34,7 @@ export type BundledAbiEntry = AbiRegistryEntry & {
 
 const ARTIFACTS = [
   aeroToken, xAeroToken, votingEscrow, positionManager, metarouter, aerodromeMigration, lpMigrator, splitter,
-  maxiRelay, protocolRelay,
+  maxiRelay, protocolRelay, volatilePool,
 ] as unknown as Array<ContractAbiRecord & { abi: readonly unknown[] }>;
 
 /** Manifest kinds that are also engine contract kinds; the rest are plain observed contracts. */
@@ -41,6 +42,7 @@ const SEED_KINDS: Record<string, ContractKind> = {
   token: "token",
   router: "router",
   "position-manager": "position-manager",
+  pool: "pool",
 };
 
 const BUNDLED = new Map<string, BundledAbiEntry>(
@@ -63,19 +65,25 @@ const BUNDLED = new Map<string, BundledAbiEntry>(
 );
 
 /**
- * Relays are clones, so they have no ABI of their own. Both implementations
- * declare the same events and the same deposit, withdrawal and claim calls; the
- * MaxiRelay ABI stands for every listed Relay.
+ * Relays and basic pools are clones, so they have no ABI of their own: each
+ * listed one takes the ABI of its implementation. Both Relay implementations
+ * declare the same events and the same deposit, withdrawal and claim calls, so
+ * the MaxiRelay ABI stands for every listed Relay. The one listed basic pool was
+ * read to be a clone of the VolatilePool implementation.
  */
-const MAXI_RELAY_IMPLEMENTATION = "0x3909f8b833a8beba57cef8c6e713e885b6c359ce";
-for (const relay of listProtocolContracts({ chainId: manifest.chainId, role: "relay" })) {
-  const implementation = BUNDLED.get(`${relay.chainId}:${MAXI_RELAY_IMPLEMENTATION}`)!;
-  BUNDLED.set(`${relay.chainId}:${relay.address}`, {
-    ...implementation,
-    address: relay.address as Address,
-    label: relay.label,
-    evidence: relay.evidence,
-  });
+for (const [role, implementationAddress] of [
+  ["relay", "0x3909f8b833a8beba57cef8c6e713e885b6c359ce"],
+  ["basic_pool", "0x0526cf035c1156b5c598b0d3c2445e38af2e8bde"],
+] as const) {
+  for (const clone of listProtocolContracts({ chainId: manifest.chainId, role })) {
+    const implementation = BUNDLED.get(`${clone.chainId}:${implementationAddress}`)!;
+    BUNDLED.set(`${clone.chainId}:${clone.address}`, {
+      ...implementation,
+      address: clone.address as Address,
+      label: clone.label,
+      evidence: clone.evidence,
+    });
+  }
 }
 
 export function getBundledAbi(chainId: number, address: string): BundledAbiEntry | null {

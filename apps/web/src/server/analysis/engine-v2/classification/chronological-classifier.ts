@@ -6,6 +6,7 @@ import { lookupProtocolContract, resolveTransactionProtocolVersions } from "@/se
 import { dedupeDecodedTransactions, sortDecodedTransactionsChronologically } from "@/server/analysis/engine-v2/collection";
 
 import { classifyAeroTransaction } from "./aero-classifier";
+import { classifyAeroDirectTransaction } from "./aero-direct-classifier";
 import { buildPositionLedger } from "./position-ledger";
 import { classifyBaseTransaction, type EngineV2Classification } from "./base-classifiers";
 import { classifyGovernanceTransaction } from "./governance-classifier";
@@ -235,9 +236,10 @@ export function classifyTransactionsChronologically(input: {
     if (isThirdPartyTransaction(tx, input.walletAddress)) {
       return [classifyThirdPartyTransaction({ tx, walletAddress: input.walletAddress, chainId: input.chainId, registry })];
     }
-    return classifyAeroTransaction({
+    const aero = {
       tx, walletAddress: input.walletAddress, chainId: input.chainId, positionsBefore: positionsBefore(tx.hash),
-    }) ?? [
+    };
+    return classifyAeroDirectTransaction(aero) ?? classifyAeroTransaction(aero) ?? [
       classifyManualDepositTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyStrategyTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyGovernanceTransaction({ tx, walletAddress: input.walletAddress, registry }) ??

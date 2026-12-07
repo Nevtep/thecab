@@ -13,6 +13,8 @@
  * - migrations (here or by calling a migrator): see aero-migration-classifier.ts.
  * - basic pool liquidity: see aero-v2-liquidity.ts;
  * - Autopilot Relays and the sAERO `Rebalance` event: see aero-relay-classifier.ts.
+ * Direct calls to the position manager, gauges and basic pools reuse these
+ * readers: see aero-direct-classifier.ts.
  * Anything without that evidence stays partial or unresolved. A rebalance is a
  * user procedure over several operations, so it is never an event here.
  */
@@ -41,6 +43,7 @@ import {
   type Movement,
   type Position,
 } from "./aero-draft";
+import { poolFeeClaimDrafts } from "./aero-pool-fees";
 import { relayDrafts } from "./aero-relay-classifier";
 import { v2LiquidityDrafts } from "./aero-v2-liquidity";
 import { splitCollect, type PositionStateBefore } from "./position-ledger";
@@ -49,10 +52,15 @@ import type { EngineV2Classification } from "./base-classifiers";
 import { MIGRATION_SELECTORS, classifyMigrationTransaction, migrationDrafts } from "./aero-migration-classifier";
 
 const EXECUTE_SELECTOR = "0x3593564c";
-const CLAIM_EMISSIONS_ABI = parseAbi(["function claimEmissions(address, address, uint256[])"]);
+const CLAIM_ABI = parseAbi([
+  "function claimEmissions(address, address, uint256[])",
+  "function getReward(uint256)",
+]);
 /** `claimEmissions(address,address,uint256[])` (CL gauges) and `claimEmissions(address,address)` (V2). */
 const CL_CLAIM_SELECTOR = "0x09902477";
-const CLAIM_SELECTORS = new Set([CL_CLAIM_SELECTOR, "0x8ed86282"]);
+const GET_REWARD_TOKEN_SELECTOR = "0x1c4b774b";
+/** Also `getReward(uint256)` and `getReward(address)` of direct gauge calls. */
+const CLAIM_SELECTORS = new Set([CL_CLAIM_SELECTOR, "0x8ed86282", GET_REWARD_TOKEN_SELECTOR, "0xc00007b0"]);
 const SUPPORTED_CLASSES = new Set(["swap", "payment", "assertion", "sub_plan", "cl_position", "gauge_stake", "claim", "v2_liquidity", "relay"]);
 
 const newAeroAddress = (chainId: number) =>
@@ -118,7 +126,7 @@ function claimedDeposit(chainId: number, movements: Movement[], claim: GaugeClai
  * own position. Otherwise the mint stays one reward, owned only if a claim
  * command is its sole possible source.
  */
-function batchClaimDrafts(input: {
+export function batchClaimDrafts(input: {
   tx: MoralisDecodedTransaction;
   wallet: string;
   chainId: number;
@@ -126,6 +134,8 @@ function batchClaimDrafts(input: {
   claims: MetarouterOperation[];
   unstakes: boolean;
   migrates: boolean;
+  /** Gauges the call itself went to, when there is no claim command to name them. */
+  calledGauges?: string[];
 }): Draft[] {
   const aero = newAeroAddress(input.chainId);
   const received = input.movements.filter((movement) => movement.direction === "in" && movement.movementKind === "mint"
@@ -158,6 +168,7 @@ function batchClaimDrafts(input: {
     order: firstOrderOf(received),
     aero,
     gauges: [...new Set([
+      ...(input.calledGauges ?? []),
       ...input.claims.map((operation) => String(operation.args!.gauge).toLowerCase()),
       ...logged.map((claim) => claim.gauge),
     ])],
@@ -174,10 +185,12 @@ function classifyClaimEmissions(input: {
   gauge: string;
 }): EngineV2Classification[] {
   const data = (input.tx.input ?? "0x") as Hex;
+  const selector = data.slice(0, 10).toLowerCase();
   let tokenIds: string[] = [];
-  if (data.toLowerCase().startsWith(CL_CLAIM_SELECTOR)) {
+  if (selector === CL_CLAIM_SELECTOR || selector === GET_REWARD_TOKEN_SELECTOR) {
     try {
-      tokenIds = (decodeFunctionData({ abi: CLAIM_EMISSIONS_ABI, data }).args[2] ?? []).map(String);
+      const decoded = decodeFunctionData({ abi: CLAIM_ABI, data });
+      tokenIds = decoded.functionName === "getReward" ? [String(decoded.args[0])] : (decoded.args[2] ?? []).map(String);
     } catch {
       tokenIds = [];
     }
@@ -187,20 +200,22 @@ function classifyClaimEmissions(input: {
     .filter((movement) => movement.direction === "in" && movement.assetType === "erc20" && movement.tokenAddress === aero);
   return [toClassification(
     claimDraft({ tx: input.tx, amount: totalOf(received), order: firstOrderOf(received), aero, gauges: [input.gauge], tokenIds }),
-    { sourceClassifier: "aero-claim-emissions", selector: data.slice(0, 10).toLowerCase() },
+    { sourceClassifier: "aero-claim-emissions", selector },
   )];
 }
 
-function positionDrafts(input: {
+export function positionDrafts(input: {
   chainId: number;
   wallet: string;
   movements: Movement[];
   positions: Position[];
-  mintOperations: MetarouterOperation[];
+  mintOperations: Array<Pick<MetarouterOperation, "args">>;
   stakeGauges: Set<string>;
   positionsBefore: PositionStateBefore;
   /** The batch moved assets to an outsider, so only direct receipts are the wallet's. */
   sentOutside: boolean;
+  /** Reason of a position minted to somebody else. */
+  outsideReason?: string;
 }) {
   const drafts: Draft[] = [];
   const excluded = [input.wallet, METAROUTER_ADDRESS];
@@ -236,7 +251,7 @@ function positionDrafts(input: {
         eventType: position.minted ? "manual_position_created" : "manual_position_increase",
         eventFamily: "deposit",
         order: position.increaseOrder,
-        reasons: [...reasons, ...(foreign ? ["metarouter_recipient_outside_wallet"] : [])],
+        reasons: [...reasons, ...(foreign ? [input.outsideReason ?? "metarouter_recipient_outside_wallet"] : [])],
         movements: [
           ...position.increase.flatMap((amount, index) => (amount > 0n && tokens[index] ? [quantity("out", tokens[index]!, amount)] : [])),
           ...(position.minted?.direction === "in" ? [toEventMovement(position.minted)] : []),
@@ -309,9 +324,11 @@ function positionDrafts(input: {
   return drafts;
 }
 
-function gaugeDrafts(input: { chainId: number; movements: Movement[]; operations: MetarouterOperation[]; basicPools: Set<string> }) {
+type GaugeOperation = Pick<MetarouterOperation, "operationClass" | "name" | "args" | "mayHaveReverted">;
+
+export function gaugeDrafts<T extends GaugeOperation>(input: { chainId: number; movements: Movement[]; operations: T[]; basicPools: Set<string> }) {
   const drafts: Draft[] = [];
-  const unexplained: MetarouterOperation[] = [];
+  const unexplained: T[] = [];
   const seen = new Set<string>();
   for (const operation of input.operations) {
     if (operation.operationClass !== "gauge_stake" || !operation.args) continue;
@@ -368,7 +385,7 @@ const recipientOf = (operation: MetarouterOperation) => {
 };
 
 /** Net fungible amount per asset (positive in, negative out). */
-function netByAsset(movements: Array<{ assetType: string; tokenAddress?: string | null; direction?: string | null; amountRaw?: string | null }>) {
+export function netByAsset(movements: Array<{ assetType: string; tokenAddress?: string | null; direction?: string | null; amountRaw?: string | null }>) {
   const net = new Map<string, bigint>();
   for (const movement of movements) {
     if (movement.assetType === "erc721" || (movement.direction !== "in" && movement.direction !== "out")) continue;
@@ -469,17 +486,15 @@ function classifyMetarouterExecute(input: {
     migrates: migration.drafts.length > 0,
   }));
 
-  for (const pool of new Set(named("CLAIM_V2_POOL_FEES").map((operation) => String(operation.args!.pool).toLowerCase()))) {
-    const fees = movements.filter((movement) => movement.direction === "in" && movement.fromAddress === pool);
-    drafts.push({
-      eventType: "manual_pool_fee_claim",
-      eventFamily: "deposit",
-      order: fees.length ? logIndexOf(fees[0]!) : Number.MAX_SAFE_INTEGER,
-      reasons: fees.length ? [] : ["no_fees_received_by_wallet"],
-      movements: fees.map(toEventMovement),
-      metadata: { sourceSurface: "deposit", poolAddress: pool, poolId: `${input.chainId}:${pool}`, claimContract: pool },
-    });
-  }
+  const poolFees = poolFeeClaimDrafts({
+    tx: input.tx,
+    chainId: input.chainId,
+    wallet: input.wallet,
+    movements,
+    pools: new Set(named("CLAIM_V2_POOL_FEES").map((operation) => String(operation.args!.pool).toLowerCase())),
+    outsideReason: "metarouter_recipient_outside_wallet",
+  });
+  drafts.push(...poolFees.drafts);
 
   // Commands that must have run (no allow-revert) but left none of their logs.
   const evidenced: Record<string, boolean> = {
@@ -493,6 +508,8 @@ function classifyMetarouterExecute(input: {
   const unexplained = [
     ...gauges.unexplained,
     ...basic.unexplained,
+    ...required("CLAIM_V2_POOL_FEES")
+      .filter((operation) => !poolFees.claimedPools.has(String(operation.args!.pool).toLowerCase())),
     ...Object.entries(evidenced).flatMap(([name, found]) => (found ? [] : required(name))),
   ];
 

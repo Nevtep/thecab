@@ -206,6 +206,26 @@
       },
       "artifact": "docs/api-research/abis/base-8453/0xd5e7843396308aeb6c6d790200923a18aeeb1fa0.json",
       "abiEntryCount": 237
+    },
+    {
+      "chainId": 8453,
+      "address": "0x0526cf035c1156b5c598b0d3c2445e38af2e8bde",
+      "label": "VolatilePool implementation",
+      "protocol": "aero",
+      "protocolVersion": "aero",
+      "role": "pool_implementation",
+      "expectedKind": "pool",
+      "source": "sourcify",
+      "validFromBlock": null,
+      "validToBlock": null,
+      "firstObservedBlock": null,
+      "evidence": "EIP-1167 target in the bytecode of pool 0xf634058d (tx 0x214cd827), read 2026-12-07",
+      "fetchedAt": "2026-12-07T15:31:02Z",
+      "sources": {
+        "sourcify": "https://sourcify.dev/server/v2/contract/8453/0x0526cf035c1156b5c598b0d3c2445e38af2e8bde"
+      },
+      "artifact": "docs/api-research/abis/base-8453/0x0526cf035c1156b5c598b0d3c2445e38af2e8bde.json",
+      "abiEntryCount": 83
     }
   ],
   "unverifiedContracts": [

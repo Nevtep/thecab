@@ -25,7 +25,9 @@ export type ProtocolContractRole =
   | "root_voter"
   | "leaf_voter"
   | "relay"
-  | "relay_implementation";
+  | "relay_implementation"
+  | "basic_pool"
+  | "pool_implementation";
 
 export type ProtocolContractEntry = {
   chainId: number;
@@ -99,6 +101,25 @@ export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
     sourceVerified: true,
     firstObservedBlock: null,
     evidence: "RelayFactory.PROTOCOL_IMPLEMENTATION(), read 2026-12-07; verified on Sourcify",
+  }),
+  entry({
+    address: "0xf634058dc94e6bf8e828e27621320c423bc8b18e",
+    role: "basic_pool",
+    protocolVersion: "aero",
+    label: "Volatile pool AERO/USDC (vAMMV2-AERO/USDC)",
+    // A clone of the verified implementation below.
+    sourceVerified: false,
+    firstObservedBlock: 63991363,
+    evidence: "tx 0x214cd827 claimFees; EIP-1167 bytecode, token0/token1/poolFees() read 2026-12-07",
+  }),
+  entry({
+    address: "0x0526cf035c1156b5c598b0d3c2445e38af2e8bde",
+    role: "pool_implementation",
+    protocolVersion: "aero",
+    label: "VolatilePool implementation",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "EIP-1167 target of pool 0xf634058d; verified on Sourcify",
   }),
   entry({
     address: "0x382409fad8503fbcdbb27a4211551fa03e884078",

@@ -99,7 +99,7 @@ const find = (tx: Fixture, address: string, eventName: string) =>
 
 test("the Aero manifest points to artifacts that match its entries", () => {
   const aero = manifest("aero-abi-registry.json");
-  assert.equal(aero.entries.length, 10);
+  assert.equal(aero.entries.length, 11);
   for (const entry of aero.entries) {
     assert.equal(entry.chainId, 8453);
     assert.equal(entry.address, entry.address.toLowerCase());
