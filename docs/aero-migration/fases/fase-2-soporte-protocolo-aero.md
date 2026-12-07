@@ -50,3 +50,9 @@
 |---|---|
 | La migración no deja un vínculo on-chain claro | Queda `unresolved`; se te presenta el caso para decidir si hay una regla aceptable |
 | Cambiar un clasificador rompe Aerodrome | Regresión de las 533 tx como compuerta de cada commit |
+
+## Pendientes registrados (2026-12-07)
+- [ ] Autopilot: recompensas reclamables (`Relay.claimable(wallet, token)` sobre `rewardTokens()`), delegación y clasificación de los movimientos (`Rebalance` del escrow sAERO, depósitos y retiros del Relay).
+- [ ] `accountManualDeposits` identifica depósitos conocidos solo por `tokenId`; debe incluir el position manager antes de contabilizar el NPM nuevo.
+- [ ] Pools básicos/volátiles de Aero.
+- [ ] Previo a la fase (fix aparte): un análisis en cola no vence nunca y bloquea los siguientes (`findActiveAnalysisRun` sin límite de antigüedad).

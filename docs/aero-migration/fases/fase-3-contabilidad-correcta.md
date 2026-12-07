@@ -59,3 +59,6 @@
 | Cambian totales que ya conocés | Se explica cada diferencia por ID de bug |
 | Un fix rompe otra pantalla | Tests de contrato por ruta + baseline |
 | Eventos sin precio | `unavailable` y cobertura parcial, nunca 0 |
+
+## Pendientes registrados (2026-12-07)
+- [ ] Mover un stake a Autopilot no es un retiro: los AERO pasan del sAERO de la wallet al del Relay a cambio de PT/YT.

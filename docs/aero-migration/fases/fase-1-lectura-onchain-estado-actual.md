@@ -52,3 +52,9 @@
 |---|---|
 | ABI de gauge/pool de Aero distinto | Registro de F0 y tests de vectores |
 | Latencia con muchas posiciones | Multicall por tramos, caché corta |
+
+## Pendientes registrados (2026-12-07)
+- [x] Stake sAERO: se lee con `staked(tokenId)` (el escrow nuevo no tiene `locked`/`escrowType`); un stake en Autopilot se lee por la participación PT de la wallet en el Relay (`RelayFactory` `0xA528…4B78`).
+- [ ] F1-T6: las cabeceras de valor actual de Pools y Strategies siguen saliendo de la DB (se solapa con la fórmula de F3-T2).
+- [ ] F1-T5: no se leen los votos del epoch.
+- [ ] F1-T6: `getLiveSnapshot().strategies` está vacío; el Overview lee Mellow con el lector anterior.
