@@ -71,3 +71,9 @@ Pendientes que siguen abiertos:
 - Un decrease parcial marca el depósito como cerrado (igual que Aerodrome; lo cubre F3, B-4).
 - Las filas de depósito no suman fees en `totalRewardsUsd` y los totales de pool sí (comportamiento previo; requiere decisión).
 - Para la dirección que migra: el capital y los rewards pasan a la posición nueva, así que el pool anterior muestra capital 0 y retorno vacío.
+
+F2-T6 (2026-12-07): interacciones directas implementadas. Con tx real: retiro en gauge, `multicall` del NPM y `claimFees` del pool volátil AERO/USDC; el resto de los selectores, sintético. Límites:
+- Solo ese pool básico está registrado; un `claimFees` directo sobre otro queda sin clasificar.
+- Los fees de pool básico no tienen depósito dueño y no suman en totales.
+- Mint o increase pagados en ETH nativo quedan parciales (sin probar).
+- Pre-existente (Aerodrome): 9 retiros de gauge del fixture envían AERO que no se cuenta como reward.
