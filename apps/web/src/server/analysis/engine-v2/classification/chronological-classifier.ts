@@ -12,6 +12,51 @@ export type EngineV2ClassifiedTransaction = {
   classification: EngineV2Classification;
 };
 
+/**
+ * A transaction neither sent by nor sent to the wallet only reaches history
+ * because it paid the wallet through an internal transfer. Its calls belong to
+ * someone else, so only the ETH the wallet received is attributed; protocol
+ * activity is never inferred from it.
+ */
+export function isThirdPartyTransaction(tx: MoralisDecodedTransaction, walletAddress: Address) {
+  const wallet = walletAddress.toLowerCase();
+  return tx.from_address?.toLowerCase() !== wallet && tx.to_address?.toLowerCase() !== wallet;
+}
+
+export function classifyThirdPartyTransaction(input: {
+  tx: MoralisDecodedTransaction;
+  walletAddress: Address;
+}): EngineV2Classification {
+  const wallet = input.walletAddress.toLowerCase();
+  const receivedWei = (input.tx.internal_transactions ?? [])
+    .filter((transfer) => !transfer.error && transfer.to?.toLowerCase() === wallet)
+    .reduce((total, transfer) => {
+      try {
+        return total + BigInt(transfer.value ?? "0");
+      } catch {
+        return total;
+      }
+    }, 0n);
+  if (receivedWei > 0n) {
+    return {
+      eventType: "cash_in_native_internal",
+      eventFamily: "cashflow",
+      coverageStatus: "full",
+      confidence: "high",
+      reasonCodes: ["third_party_transaction"],
+      evidence: { sourceClassifier: "third-party-guard", source: "internal_transfer_to_wallet", receivedWei: receivedWei.toString() },
+    };
+  }
+  return {
+    eventType: "third_party_transaction_unattributed",
+    eventFamily: "activity",
+    coverageStatus: "unresolved",
+    confidence: "none",
+    reasonCodes: ["third_party_transaction", "no_wallet_scoped_evidence"],
+    evidence: { sourceClassifier: "third-party-guard" },
+  };
+}
+
 export function classifyTransactionsChronologically(input: {
   transactions: MoralisDecodedTransaction[];
   walletAddress: Address;
@@ -21,7 +66,9 @@ export function classifyTransactionsChronologically(input: {
   return sortDecodedTransactionsChronologically(dedupeDecodedTransactions(input.transactions)).map((tx, index): EngineV2ClassifiedTransaction => ({
     tx,
     sequenceIndex: index,
-    classification: (
+    classification: isThirdPartyTransaction(tx, input.walletAddress)
+      ? classifyThirdPartyTransaction({ tx, walletAddress: input.walletAddress })
+      : (
       classifyManualDepositTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyStrategyTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyGovernanceTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
