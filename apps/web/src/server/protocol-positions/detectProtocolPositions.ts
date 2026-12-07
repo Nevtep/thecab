@@ -90,19 +90,21 @@ export async function detectProtocolPositions(
     const r = right.valueUsd ?? -1;
     return r !== l ? r - l : left.label.localeCompare(right.label);
   });
-  const reasonCodes = liveBlockReasonCodes(rows);
+  const reasonCodes = liveBlockReasonCodes(rows, snapshot.reasonCodes);
+  // A failed strategy read hides exposure just as a failed position read does.
+  const incomplete = built.providerPartial || stale || !mellow || Boolean(mellow.providerPartial);
 
   return {
     block: {
       source: "recent_provider_data",
-      coverageStatus: built.providerPartial || stale
+      coverageStatus: incomplete
         ? "partial"
         : rows.length === 0 ? "unknown" : rows.every((row) => row.coverageStatus === "full") ? "full" : "partial",
       coverageReasonCodes: reasonCodes.length > 0 ? reasonCodes : null,
       rows,
       summary: summarizeLiveProtocolBlock(rows, new Date(snapshot.capturedAt)),
     },
-    providerPartial: built.providerPartial || stale || Boolean(mellow?.providerPartial),
+    providerPartial: incomplete,
     liveReadAgeSeconds: snapshotResult.ageSeconds,
     artifacts: { manualCurrentState: built.artifacts, mellowCurrentState: mellow?.artifacts ?? null },
   };

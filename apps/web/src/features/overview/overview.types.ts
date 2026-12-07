@@ -32,6 +32,9 @@ export type ProtocolPositionCoverageReasonCode =
   | "protocolValuationPartial"
   | "strategyShareLevelOnly"
   | "governanceValueUnavailable"
+  | "liveRewardsUnavailable"
+  | "liveStateUnavailable"
+  | "liveDiscoveryIncomplete"
   | "positionMetadataIncomplete";
 
 export type OverviewCoverageReasonCode =

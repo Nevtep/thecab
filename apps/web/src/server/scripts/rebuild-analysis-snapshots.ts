@@ -36,6 +36,8 @@ function loadLocalEnvFile() {
 
 loadLocalEnvFile();
 
+const NATIVE_ASSET_SENTINEL = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+
 function parseWalletTokenSnapshots(value: unknown): WalletTokenSnapshot[] {
   if (!Array.isArray(value)) {
     return [];
@@ -44,7 +46,8 @@ function parseWalletTokenSnapshots(value: unknown): WalletTokenSnapshot[] {
   return value
     .filter((item): item is Record<string, unknown> => typeof item === "object" && item !== null)
     .map((item) => ({
-      tokenAddress: String(item.tokenAddress ?? item.token_address ?? "").toLowerCase(),
+      // Native ETH is stored without a contract address; it takes the app's native-asset sentinel.
+      tokenAddress: String(item.tokenAddress ?? item.token_address ?? (item.nativeToken === true || item.native_token === true ? NATIVE_ASSET_SENTINEL : "")).toLowerCase(),
       balanceRaw: String(item.balanceRaw ?? item.balance ?? "0"),
       decimals: typeof item.decimals === "number"
         ? item.decimals

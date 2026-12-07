@@ -414,10 +414,13 @@ export async function getDepositDetail(input: DepositDetailRequest): Promise<Dep
     walletAddress: input.walletAddress,
   }).catch(() => null);
 
-  return buildDepositDetailResponse({
+  // The chart is history, so it is built from the persisted deposit; only the returned
+  // deposit's current state is overlaid.
+  const response = buildDepositDetailResponse({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
     analysisStatus: access.analysisStatus,
-    deposit: applyLiveDepositValues([deposit], liveSnapshot)[0],
+    deposit,
   });
+  return { ...response, deposit: applyLiveDepositValues([response.deposit], liveSnapshot)[0] };
 }

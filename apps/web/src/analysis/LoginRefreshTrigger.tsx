@@ -20,13 +20,15 @@ export function LoginRefreshTrigger() {
   const startedFor = useRef<string | null>(null);
 
   useEffect(() => {
+    // A disconnect or sign-out ends the session, so the next login may refresh again.
+    if (!isConnected || !isAuthenticated) startedFor.current = null;
     if (!ready || !status.data || startedFor.current === walletAddress) return;
     if (!shouldStartLoginRefresh({ status: status.data.status, lastSuccessfulRunAt: status.data.lastSuccessfulRunAt })) return;
     startedFor.current = walletAddress;
     start.mutate({ walletAddress, chainId: SUPPORTED_CHAIN_ID, mode: "incremental" }, {
       onSuccess: () => { void status.refetch(); },
     });
-  }, [ready, status.data, walletAddress, start, status]);
+  }, [ready, isConnected, isAuthenticated, status.data, walletAddress, start, status]);
 
   return null;
 }

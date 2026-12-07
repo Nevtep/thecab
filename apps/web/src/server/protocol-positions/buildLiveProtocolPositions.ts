@@ -15,6 +15,19 @@ import type {
   ProtocolPositionCoverageReasonCode,
 } from "@/server/protocol-positions/protocolPositions.types";
 
+const REWARD_FAILURES = ["earned_unavailable", "reward_token_unavailable", "pending_fees_unavailable"];
+const STATE_FAILURES = ["pool_unresolved", "pool_state_unavailable"];
+
+/** Live read failures, so an unavailable amount is not mistaken for zero. */
+function liveFailureReasons(codes: string[]): ProtocolPositionCoverageReasonCode[] {
+  const reasons: ProtocolPositionCoverageReasonCode[] = [];
+  if (codes.some((code) => REWARD_FAILURES.includes(code))) reasons.push("liveRewardsUnavailable");
+  if (codes.some((code) => STATE_FAILURES.includes(code))) reasons.push("liveStateUnavailable");
+  return reasons;
+}
+
+const DISCOVERY_FAILURE = /^(wallet_enumeration|staked_enumeration|lock_enumeration|gauge_discovery|enumeration_limit|position_read_failed)/;
+
 export type LiveTokenMetadata = { symbol: string | null; decimals: number | null };
 
 export type LiveManualPositionArtifacts = {
@@ -102,9 +115,11 @@ export function buildLiveProtocolPositions(input: {
       tokenId: position.tokenId,
     });
     const hasState = position.currentTick !== null && leg0?.amount != null && leg1?.amount != null;
-    const coverageReasonCodes: ProtocolPositionCoverageReasonCode[] = hasState
-      ? reasonCodes
-      : Array.from(new Set<ProtocolPositionCoverageReasonCode>([...reasonCodes, "positionMetadataIncomplete"]));
+    const coverageReasonCodes: ProtocolPositionCoverageReasonCode[] = Array.from(new Set<ProtocolPositionCoverageReasonCode>([
+      ...reasonCodes,
+      ...(hasState ? [] : ["positionMetadataIncomplete" as const]),
+      ...liveFailureReasons(position.reasonCodes),
+    ]));
     const quoteUsd = leg1?.amount && leg1.valueUsd !== null && leg1.amount > 0 ? leg1.valueUsd / leg1.amount : null;
     const lowerPrice = token0.decimals !== null && token1.decimals !== null ? tickToToken1Price(position.tickLower, token0.decimals, token1.decimals) : null;
     const upperPrice = token0.decimals !== null && token1.decimals !== null ? tickToToken1Price(position.tickUpper, token0.decimals, token1.decimals) : null;
@@ -207,7 +222,9 @@ export function buildLiveProtocolPositions(input: {
       wrapperAddress: null,
       tokenId: lock.tokenId,
     });
-    const coverageReasonCodes: ProtocolPositionCoverageReasonCode[] = reasonCodes;
+    const coverageReasonCodes: ProtocolPositionCoverageReasonCode[] = lock.reasonCodes.length > 0
+      ? [...reasonCodes, "liveStateUnavailable"]
+      : reasonCodes;
     rows.push({
       positionKey: buildProtocolPositionKey({
         chainId: snapshot.chainId,
@@ -289,8 +306,12 @@ export function summarizeLiveProtocolBlock(rows: OverviewProtocolPosition[], obs
   };
 }
 
-export function liveBlockReasonCodes(rows: OverviewProtocolPosition[]) {
+export function liveBlockReasonCodes(rows: OverviewProtocolPosition[], snapshotReasonCodes: string[] = []) {
+  const rowReasons = new Set(rows.flatMap((row) => row.coverageReasonCodes));
   return mergeProtocolCoverageReasonCodes(
+    snapshotReasonCodes.some((code) => DISCOVERY_FAILURE.test(code)) ? ["liveDiscoveryIncomplete"] : null,
+    rowReasons.has("liveRewardsUnavailable") ? ["liveRewardsUnavailable"] : null,
+    rowReasons.has("liveStateUnavailable") ? ["liveStateUnavailable"] : null,
     rows.length > 0 ? ["protocolPositionsPresent"] : null,
     rows.some((row) => row.valueStatus !== "current") ? ["protocolValuationPartial"] : null,
     rows.some((row) => row.coverageStatus === "share_level") ? ["strategyShareLevelOnly"] : null,

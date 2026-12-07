@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { clearLiveSnapshotMemoryForTests, getLiveSnapshot, type LiveSnapshotDeps, type SnapshotStore } from "./snapshot";
+import { clearLiveSnapshotMemoryForTests, createDefaultStore, getLiveSnapshot, MAX_LOCAL_SNAPSHOTS, type LiveSnapshotDeps, type SnapshotStore } from "./snapshot";
 
 const WALLET = "0x00000000000000000000000000000000000000AA";
 
@@ -81,4 +81,19 @@ test("a position that cannot be valued makes the snapshot partial", async () => 
     readPositions: async () => ({ positions: [position as never], coverage: "full", reasonCodes: [] }),
   }));
   assert.equal(r.status === "ok" && r.snapshot.coverage, "partial");
+});
+
+test("local copies expire with their TTL and are capped", async (t) => {
+  clearLiveSnapshotMemoryForTests();
+  let clock = 1_000_000;
+  t.mock.method(Date, "now", () => clock);
+  const local = createDefaultStore("test", 45);
+  const entry = { storedAt: clock, snapshot: {} } as never;
+  await local.set("a", entry);
+  assert.ok(await local.get("a"));
+  clock += 46_000;
+  assert.equal(await local.get("a"), null);
+  for (let i = 0; i <= MAX_LOCAL_SNAPSHOTS; i += 1) await local.set(`w${i}`, entry);
+  assert.equal(await local.get("w0"), null);
+  assert.ok(await local.get(`w${MAX_LOCAL_SNAPSHOTS}`));
 });

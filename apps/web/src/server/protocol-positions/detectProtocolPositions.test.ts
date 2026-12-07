@@ -135,3 +135,29 @@ test("a stale block is partial, not current, and dated with the snapshot capture
   assert.equal(result.block.rows[0].valueStatus, "estimated");
   assert.equal(result.block.summary.lastRefreshedAt, "2026-12-06T00:00:00.000Z");
 });
+
+test("two locks in one escrow keep their own rows", async () => {
+  const lock = (tokenId: string) => ({ chainId: 8453, protocolVersion: "aero", votingEscrow: "0x00000000000000000000000000000000000000e1", tokenId, lockedAmountRaw: null, endTimestamp: "1800000000", isPermanent: false, votingPowerRaw: null, state: "normal", expired: false, reasonCodes: [] });
+  const result = await run({ status: "ok", source: "live", ageSeconds: 0, snapshot: snapshot({ locks: [lock("7"), lock("8")] as never }) });
+  assert.deepEqual(result.block.rows.map((r) => r.tokenId).sort(), ["7", "8"]);
+});
+
+test("live read and discovery failures keep their reason in the response", async () => {
+  const result = await run({
+    status: "ok", source: "live", ageSeconds: 0,
+    snapshot: snapshot({ coverage: "partial", reasonCodes: ["staked_enumeration_incomplete:aero"], positions: [position("1", { reasonCodes: ["earned_unavailable"] })] as never }),
+  });
+  assert.ok(result.block.rows[0].coverageReasonCodes.includes("liveRewardsUnavailable"));
+  assert.ok(result.block.coverageReasonCodes?.includes("liveDiscoveryIncomplete"));
+  assert.ok(result.block.coverageReasonCodes?.includes("liveRewardsUnavailable"));
+});
+
+test("a failed strategy read makes the block partial", async () => {
+  const ok = { status: "ok" as const, source: "live" as const, ageSeconds: 0, snapshot: snapshot({ positions: [position("11")] as never }) };
+  const result = await detectProtocolPositions(
+    { walletAddress: WALLET, chainId: 8453, walletTokens: [] },
+    { ...deps(ok), readMellow: async () => { throw new Error("boom"); } } as never,
+  );
+  assert.equal(result.block.coverageStatus, "partial");
+  assert.equal(result.providerPartial, true);
+});

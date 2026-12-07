@@ -25,6 +25,9 @@ export const PROTOCOL_POSITION_COVERAGE_REASON_CODES = [
   "strategyShareLevelOnly",
   "governanceValueUnavailable",
   "positionMetadataIncomplete",
+  "liveRewardsUnavailable",
+  "liveStateUnavailable",
+  "liveDiscoveryIncomplete",
 ] as const;
 
 export type ProtocolPositionFamily = (typeof PROTOCOL_POSITION_FAMILIES)[number];

@@ -54,14 +54,32 @@ export type LiveSnapshotDeps = {
   loadInfo?: typeof loadTokenInfo;
 };
 
-const memory = new Map<string, StoredSnapshot>();
+/** Process-local copies, expired with their store's TTL and capped so wallets do not accumulate. */
+const memory = new Map<string, { entry: StoredSnapshot; expiresAt: number }>();
+export const MAX_LOCAL_SNAPSHOTS = 500;
+
+function readLocal(key: string) {
+  const local = memory.get(key);
+  if (!local) return null;
+  if (local.expiresAt > Date.now()) return local.entry;
+  memory.delete(key);
+  return null;
+}
+
+function writeLocal(key: string, entry: StoredSnapshot, ttlSeconds: number) {
+  memory.delete(key);
+  const now = Date.now();
+  for (const [other, local] of memory) if (local.expiresAt <= now) memory.delete(other);
+  while (memory.size >= MAX_LOCAL_SNAPSHOTS) memory.delete(memory.keys().next().value!);
+  memory.set(key, { entry, expiresAt: now + ttlSeconds * 1000 });
+}
 const inFlight = new Map<string, Promise<LiveSnapshotResult>>();
 
 /** Memory-first store; Redis is best effort, a dead Redis never fails a read. */
 export function createDefaultStore(prefix: string, ttlSeconds: number): SnapshotStore {
   return {
     async get(key) {
-      const local = memory.get(`${prefix}:${key}`);
+      const local = readLocal(`${prefix}:${key}`);
       if (local) return local;
       try {
         const redis = getRedisClient();
@@ -72,7 +90,7 @@ export function createDefaultStore(prefix: string, ttlSeconds: number): Snapshot
       }
     },
     async set(key, value) {
-      memory.set(`${prefix}:${key}`, value);
+      writeLocal(`${prefix}:${key}`, value, ttlSeconds);
       try {
         const redis = getRedisClient();
         if (redis) await redis.set(`live:${prefix}:${key}`, value, { ex: ttlSeconds });

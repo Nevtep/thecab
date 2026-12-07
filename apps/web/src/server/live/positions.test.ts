@@ -180,3 +180,19 @@ test("an unreadable position still counts for the shared total, which is kept un
   assert.deepEqual(shared?.tokenIds, ["22", "23"]);
   assert.ok(result.reasonCodes.includes("earned_shared_across_gauge_positions:aerodrome"));
 });
+
+test("a failed wallet balance read still returns gauge-custodied positions", async () => {
+  clearGaugeCacheForTests();
+  const result = await read(override({ staked: [22n] }, (c, r) => (c.functionName === "balanceOf" ? fail : r)));
+  assert.ok(result.positions.some((p) => p.tokenId === "22" && p.custody === "gauge"));
+  assert.ok(result.reasonCodes.includes("wallet_enumeration_unavailable:aerodrome"));
+});
+
+test("emissions are still read when the pool cannot be resolved, and range needs only slot0", async () => {
+  clearGaugeCacheForTests();
+  const noPool = await read(override({ staked: [22n] }, (c, r) => (c.functionName === "getPool" ? fail : r)));
+  assert.equal(noPool.positions.find((p) => p.tokenId === "22")?.pendingEmissionsRaw, (5n * 10n ** 18n).toString());
+  clearGaugeCacheForTests();
+  const noFeeGrowth = await read(override({ staked: [22n] }, (c, r) => (c.functionName.startsWith("feeGrowth") ? fail : r)));
+  assert.equal(noFeeGrowth.positions.find((p) => p.tokenId === "22")?.inRange, true);
+});

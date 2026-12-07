@@ -206,9 +206,11 @@ export async function readLivePositions(input: {
     const tag = family.version;
     // 1. Unstaked: positions held by the wallet.
     const balance = value<bigint>((await mc({ chainId, block, calls: [{ target: family.npm, abi: npmAbi, functionName: "balanceOf", args: [wallet] }] }))[0]);
-    if (balance === null) { reasonCodes.add(`wallet_enumeration_unavailable:${tag}`); continue; }
-    const count = Number(balance > BigInt(max) ? BigInt(max) : balance);
-    if (balance > BigInt(max)) reasonCodes.add(`enumeration_limit_reached:${tag}`);
+    // A failed wallet read does not hide gauge-custodied positions, which are enumerated apart.
+    if (balance === null) reasonCodes.add(`wallet_enumeration_unavailable:${tag}`);
+    const held = balance ?? 0n;
+    const count = Number(held > BigInt(max) ? BigInt(max) : held);
+    if (held > BigInt(max)) reasonCodes.add(`enumeration_limit_reached:${tag}`);
     const walletIds = (await mc({ chainId, block, calls: Array.from({ length: count }, (_, i) => ({ target: family.npm, abi: npmAbi, functionName: "tokenOfOwnerByIndex", args: [wallet, BigInt(i)] })) }))
       .flatMap((r) => (r.status === "success" ? [r.value as bigint] : []));
     if (walletIds.length < count) reasonCodes.add(`wallet_enumeration_incomplete:${tag}`);
@@ -245,26 +247,17 @@ export async function readLivePositions(input: {
     const poolByKey = new Map(poolKeys.map((k, i) => [k, value<Address>(poolResults[i])]));
     const pools = [...new Set([...poolByKey.values()].filter((p): p is Address => Boolean(p)))];
 
-    const poolState = new Map<Address, { sqrt: bigint; tick: number; fg0: bigint; fg1: bigint }>();
-    const stateCalls = pools.flatMap((pool) => [
-      { target: pool, abi: clPoolAbi, functionName: "slot0" },
-      { target: pool, abi: clPoolAbi, functionName: "feeGrowthGlobal0X128" },
-      { target: pool, abi: clPoolAbi, functionName: "feeGrowthGlobal1X128" },
-    ]);
-    const stateResults = await mc({ chainId, block, calls: stateCalls });
+    const poolState = new Map<Address, { sqrt: bigint; tick: number }>();
+    const stateResults = await mc({ chainId, block, calls: pools.map((pool) => ({ target: pool, abi: clPoolAbi, functionName: "slot0" })) });
     pools.forEach((pool, i) => {
-      const slot0 = value<readonly [bigint, number]>(stateResults[i * 3]);
-      const fg0 = value<bigint>(stateResults[i * 3 + 1]);
-      const fg1 = value<bigint>(stateResults[i * 3 + 2]);
-      if (slot0 && fg0 !== null && fg1 !== null) poolState.set(pool, { sqrt: slot0[0], tick: Number(slot0[1]), fg0, fg1 });
+      const slot0 = value<readonly [bigint, number]>(stateResults[i]);
+      if (slot0) poolState.set(pool, { sqrt: slot0[0], tick: Number(slot0[1]) });
     });
 
-    // 4. Per-position: ticks (unstaked fees) and earned (staked emissions).
+    // 4. Per-position earned (staked emissions); it needs the gauge and token ID, not the pool.
     const earnedCalls: Array<{ key: string; call: Parameters<Multicall>[0]["calls"][number] }> = [];
     const gaugeLevelCalls = new Map<Address, Parameters<Multicall>[0]["calls"][number]>();
     for (const p of readable) {
-      const pool = poolByKey.get(`${p.raw[2]}:${p.raw[3]}:${p.raw[4]}`);
-      if (!pool) continue;
       if (p.gauge) {
         earnedCalls.push({ key: String(p.id), call: { target: p.gauge, abi: clGaugeAbi, functionName: "earned", args: [wallet, p.id] } });
         gaugeLevelCalls.set(p.gauge, { target: p.gauge, abi: clGaugeAbi, functionName: "earned", args: [wallet] });
@@ -291,7 +284,7 @@ export async function readLivePositions(input: {
     const sharedGauges = new Set<Address>();
 
     for (const p of readable) {
-      const [, , token0, token1, tickSpacing, tickLower, tickUpper, liquidity, fgi0Last, fgi1Last, owed0, owed1] = p.raw as [bigint, string, Address, Address, number, number, number, bigint, bigint, bigint, bigint, bigint];
+      const [, , token0, token1, tickSpacing, tickLower, tickUpper, liquidity] = p.raw as [bigint, string, Address, Address, number, number, number, bigint];
       const pool = poolByKey.get(`${token0}:${token1}:${tickSpacing}`) ?? null;
       const state = pool ? poolState.get(pool) : undefined;
       const codes: string[] = [];
