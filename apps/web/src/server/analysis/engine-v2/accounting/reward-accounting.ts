@@ -192,7 +192,7 @@ function resolveBasicDepositAtEventTime(input: {
   };
 }
 
-function rewardItemsForEvent(input: {
+function readRewardItems(input: {
   event: EngineV2DomainEventLike;
   metadata: Record<string, unknown>;
   evidence: Record<string, unknown>;
@@ -247,6 +247,19 @@ function rewardItemsForEvent(input: {
         ? asString(input.metadata.amountUsd) ?? asString(input.metadata.valueUsd) ?? asString(input.metadata.valueUsdAtEvent)
         : null),
   }));
+}
+
+/**
+ * Totals count a reward without a historical price as zero, so its coverage must
+ * say so. Listed items are always flagged; the other shapes only on Aero events,
+ * so that Aerodrome history is computed as before.
+ */
+function rewardItemsForEvent(input: Parameters<typeof readRewardItems>[0]) {
+  const items = readRewardItems(input);
+  if (!isAeroEvent(input.metadata)) return items;
+  return items.map((item) => (
+    item.tokenAddress && item.amountRaw && !item.amountUsd ? { ...item, priceUnavailable: true } : item
+  ));
 }
 
 function resolveDepositByTokenId(input: {

@@ -229,6 +229,7 @@ export function classifyTransactionsChronologically(input: {
     ),
     walletAddress: input.walletAddress,
     chainId: input.chainId,
+    registry,
   });
   const classify = (tx: MoralisDecodedTransaction): EngineV2Classification[] => {
     if (isThirdPartyTransaction(tx, input.walletAddress)) {

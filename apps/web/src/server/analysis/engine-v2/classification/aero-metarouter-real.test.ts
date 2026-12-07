@@ -11,7 +11,7 @@ import { METAROUTER_FIXTURE_WALLET, metarouterFixture, metarouterTx, type Metaro
 import { decodeMetarouterExecute, flattenMetarouterOperations } from "@/server/protocols/aero/metarouterDecoder";
 import {
   AERO, GAUGE, NPM, WALLET,
-  buildTx, commandInput, emissionsClaimed, executeData, mintErc20, nft, registry,
+  buildTx, commandInput, emissionsClaimed, erc20, executeData, mintErc20, nft, npmEvent, registry,
 } from "@/server/protocols/aero/syntheticMetarouterTx";
 import { lookupProtocolContract } from "@/server/protocols/registry";
 
@@ -148,3 +148,20 @@ for (const [label, logs] of [
     assert.equal(claim!.metadataJson!.depositId, undefined);
   });
 }
+
+test("the real mint staked through the router keeps the position's fee split known", () => {
+  const collect = buildTx({
+    from: METAROUTER_FIXTURE_WALLET,
+    data: executeData([{ byte: 0x27, input: commandInput(0x27, { tokenId: 6730644n, recipient: METAROUTER_FIXTURE_WALLET }) }]),
+    logs: [erc20(USDC, CBBTC_POOL, METAROUTER_FIXTURE_WALLET, 30n), npmEvent("Collect", 6730644n, 30n, 0n)],
+  });
+  const [item] = classifyTransactionsChronologically({
+    // The SYNTHETIC collect is dated after the real mint.
+    transactions: [{ ...collect, block_number: "66999999", block_timestamp: "2027-01-01T00:00:00.000Z" }],
+    historyTransactions: [metarouterTx("mint-a")],
+    walletAddress: METAROUTER_FIXTURE_WALLET as Address, chainId: 8453, registry: registry(),
+  });
+
+  assert.equal(item!.classification.eventType, "manual_position_fee_claim");
+  assert.equal(item!.classification.coverageStatus, "full");
+});

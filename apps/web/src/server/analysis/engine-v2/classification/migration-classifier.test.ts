@@ -1,10 +1,12 @@
 /** Migration classification (S5) on the real fixtures. */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import test from "node:test";
 
-import type { Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
+import type { AbiRegistryEntry, Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { decodeTransactionLogs } from "@/server/history-source/decode-logs";
-import { buildTx, executeData, nftMint, npmEvent } from "@/server/protocols/aero/syntheticMetarouterTx";
+import { buildTx, executeData, nft, nftMint, npmEvent } from "@/server/protocols/aero/syntheticMetarouterTx";
 import { METAROUTER_ADDRESS } from "@/server/protocols/aero/metarouterCommands";
 import { MIGRATION_WALLET, migrationRegistry, migrationTx } from "@/server/protocols/aero/migrationFixtureTx";
 
@@ -184,4 +186,47 @@ test("principal left uncollected by an earlier transaction is not a migration fe
   const fees = events.find((event) => event.eventType === "manual_position_fee_claim")!;
 
   assert.deepEqual(flows(fees.movements), [`in:${WETH}:${154487993676006247n - 1000n}`, `in:${USDC}:${363327127n - 7n}`]);
+});
+
+/** A legacy CLGauge the wallet fixtures stake in, with its stored verified ABI. */
+const LEGACY_GAUGE = "0x6399ed6725cc163d019aa64ff55b22149d7179a8";
+const legacyGaugeEntry = () => JSON.parse(readFileSync(
+  resolve(process.cwd(), "../../docs/api-research/abis/base-8453", `${LEGACY_GAUGE}.json`),
+  "utf8",
+)) as AbiRegistryEntry;
+
+/** SYNTHETIC history of the migrated position: mint, stake in a legacy gauge and unstake. */
+function stakedLegacyHistory() {
+  const moves = [
+    nftMint(MIGRATION_WALLET, 78321973n),
+    nft(MIGRATION_WALLET, LEGACY_GAUGE, 78321973n),
+    nft(LEGACY_GAUGE, MIGRATION_WALLET, 78321973n),
+  ];
+  return moves.map((move, index) => decodeTransactionLogs({
+    ...buildTx({ hash: `0xea5${index}`, from: MIGRATION_WALLET, to: LEGACY_GAUGE, data: "0x12345678", logs: [{ ...move, address: LEGACY_NPM }] }),
+    block_timestamp: "2026-09-01T00:00:00.000Z",
+    block_number: String(index + 1),
+  }, migrationRegistry()));
+}
+
+function classifyAfterStake(registry: Map<Address, AbiRegistryEntry>) {
+  const [item] = classifyTransactionsChronologically({
+    transactions: [migrationTx("migration-slipstream-lp")], historyTransactions: stakedLegacyHistory(),
+    walletAddress: MIGRATION_WALLET as Address, chainId: 8453, registry,
+  });
+  return [item!.classification, ...(item!.additionalClassifications ?? [])];
+}
+
+test("staking in a legacy gauge with a verified gauge ABI keeps the migration source known", () => {
+  const events = classifyAfterStake(new Map([...migrationRegistry(), [LEGACY_GAUGE as Address, legacyGaugeEntry()]]));
+
+  assertLpEvents(events);
+  assert.ok(events.every((event) => event.coverageStatus === "full"));
+});
+
+test("a stake in a contract no source identifies as a gauge is a custody gap", () => {
+  for (const event of classifyAfterStake(migrationRegistry())) {
+    assert.equal(event.coverageStatus, "partial");
+    assert.ok(event.reasonCodes.includes("position_collect_split_unresolved"));
+  }
 });

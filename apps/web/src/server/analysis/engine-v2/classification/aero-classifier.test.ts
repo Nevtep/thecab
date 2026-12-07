@@ -414,3 +414,51 @@ test("restaking the same position in one batch keeps every gauge operation in or
     "manual_gauge_stake", "manual_gauge_unstake", "manual_gauge_stake",
   ]);
 });
+
+/** SYNTHETIC earlier transaction that only moves a position NFT (and its other logs). */
+const earlier = (hash: string, block: number, logs: Parameters<typeof buildTx>[0]["logs"], from = WALLET) => ({
+  ...buildTx({ hash, from, to: NPM, data: "0x12345678", logs }),
+  block_number: String(block),
+  block_timestamp: `2026-10-23T00:00:0${block}.000Z`,
+});
+
+/** A collect of position 5 with no decrease in the same batch: all of it is fees only if the history is complete. */
+const laterCollect = (history: MoralisDecodedTransaction[]) => classify(buildTx({
+  data: executeData([{ byte: 0x27, input: commandInput(0x27, { tokenId: 5n, recipient: WALLET }) }]),
+  logs: [erc20(TOKEN_A, POOL, WALLET, 30n), npmEvent("Collect", 5n, 30n, 0n)],
+}), WALLET, history);
+
+for (const [label, holder] of [["another wallet", THIRD_PARTY], ["an unregistered contract", SWAP_POOL]] as const) {
+  test(`a position that left to ${label} and came back no longer has a known fee split`, () => {
+    const events = laterCollect([
+      earlier("0x0911", 1, [nftMint(WALLET, 5n)]),
+      earlier("0x0912", 2, [nft(WALLET, holder, 5n)]),
+      earlier("0x0913", 3, [nft(holder, WALLET, 5n)], holder),
+    ]);
+
+    assert.deepEqual(events.map((event) => event.eventType), ["manual_position_collect"]);
+    assert.deepEqual(events[0]!.reasonCodes, ["position_collect_split_unresolved"]);
+    assert.deepEqual(events[0]!.movements, []);
+  });
+}
+
+test("principal owed before a custody gap is not booked as principal after it", () => {
+  const events = laterCollect([
+    earlier("0x0911", 1, [nftMint(WALLET, 5n), npmEvent("DecreaseLiquidity", 5n, 30n, 0n)]),
+    earlier("0x0912", 2, [nft(WALLET, THIRD_PARTY, 5n)]),
+    earlier("0x0913", 3, [nft(THIRD_PARTY, WALLET, 5n)], THIRD_PARTY),
+  ]);
+
+  assert.deepEqual(events.map((event) => event.eventType), ["manual_position_collect"]);
+  assert.deepEqual(events[0]!.reasonCodes, ["position_collect_split_unresolved"]);
+});
+
+test("the wallet's own stake in a registered gauge is not a custody gap", () => {
+  const events = laterCollect([
+    earlier("0x0911", 1, [nftMint(ROUTER, 5n), nft(ROUTER, GAUGE, 5n)]),
+    earlier("0x0912", 2, [nft(GAUGE, ROUTER, 5n), nft(ROUTER, WALLET, 5n)]),
+  ]);
+
+  assert.deepEqual(events.map((event) => event.eventType), ["manual_position_fee_claim"]);
+  assert.deepEqual(flows(events[0]!.movements), [`in:${TOKEN_A}:30`]);
+});

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { accountManualDeposits, accountRewards } from "./index";
+import { accountManualDeposits, accountRewards, runChronologicalAccounting } from "./index";
 import type { EngineV2DepositProjection } from "./deposit-accounting";
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./index";
 
@@ -541,4 +541,46 @@ test("an event listing several reward items produces one reward per token", () =
   assert.deepEqual(rewards.map((reward) => [reward.rewardId, reward.tokenAddress, reward.amountRaw]), [
     ["0xfees:1:0", "0xa", "3"], ["0xfees:1:1", "0xb", "2"],
   ]);
+});
+
+const stakedDeposit = [
+  aeroEvent("created", "manual_position_created", {
+    depositId: `8453:${AERO_NPM}:7`, tokenId: "7", positionManagerAddress: AERO_NPM, poolId: "8453:0xpool",
+  }),
+  aeroEvent("stake", "manual_gauge_stake", { gaugeAddress: AERO_GAUGE, tokenId: "7", depositId: `8453:${AERO_NPM}:7` }),
+];
+
+test("an Aero single-token claim without a historical price leaves its deposit and pool partial", () => {
+  const { rewards, deposits, pools } = runChronologicalAccounting({ events: [...stakedDeposit, aeroClaim] });
+
+  for (const row of [rewards[0]!, deposits[0]!, pools[0]!]) {
+    assert.equal(row.coverageStatus, "partial");
+    assert.ok(row.reasonCodes.includes("missing_historical_price"));
+  }
+});
+
+test("a priced Aero single-token claim stays full", () => {
+  const priced = { ...aeroClaim, metadataJson: { ...aeroClaim.metadataJson, amountUsd: "2" } };
+  const { rewards, deposits, pools } = runChronologicalAccounting({ events: [...stakedDeposit, priced] });
+
+  for (const row of [rewards[0]!, deposits[0]!, pools[0]!]) assert.equal(row.coverageStatus, "full");
+});
+
+test("an Aerodrome claim without a historical price is computed as before", () => {
+  const legacy = { ...aeroClaim, metadataJson: { ...aeroClaim.metadataJson, protocolVersion: "aerodrome", depositId: `8453:${AERO_NPM}:7` } };
+  const [reward] = accountRewards({ events: [legacy] });
+
+  assert.equal(reward!.coverageStatus, "full");
+  assert.equal(reward!.priceUnavailable, undefined);
+});
+
+test("an Aero basic pool fee claim read from movements is partial without a historical price", () => {
+  const claim = {
+    ...aeroEvent("fees", "manual_pool_fee_claim", { depositId: `8453:${AERO_NPM}:7`, poolId: "8453:0xpool" }),
+    evidenceJson: { movements: [{ assetType: "erc20", direction: "in", tokenAddress: "0xa", amountRaw: "3" }] },
+  };
+  const [reward] = accountRewards({ events: [claim] });
+
+  assert.equal(reward!.coverageStatus, "partial");
+  assert.ok(reward!.reasonCodes.includes("missing_historical_price"));
 });
