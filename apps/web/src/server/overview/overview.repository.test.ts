@@ -223,3 +223,37 @@ test("shouldExcludeLedgerEventFromOverviewUi hides suspicious phishing transfer 
   assert.equal(shouldExcludeLedgerEventFromOverviewUi({ excludeFromUiDefault: false }), false);
   assert.equal(shouldExcludeLedgerEventFromOverviewUi({}), false);
 });
+test("buildOverviewDeployedSnapshotsFromEngineV2 values each day with the positions open that day", () => {
+  const weth = "0x4200000000000000000000000000000000000006";
+  const usdc = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+  const delta = (tokenAddress: string, direction: "in" | "out", amountFormatted: string) => ({ tokenAddress, direction, amountFormatted });
+  const event = (eventType: string, day: string, signedTokenDeltas: unknown[]) => ({
+    eventType, occurredAt: `${day}T12:00:00.000Z`, signedTokenDeltas,
+  });
+  const rows = buildOverviewDeployedSnapshotsFromEngineV2({
+    depositRows: [
+      {
+        token0Address: weth,
+        token1Address: usdc,
+        status: "closed",
+        closedAt: "2026-06-12T12:00:00.000Z",
+        lifecycle: [
+          event("mint_position", "2026-06-10", [delta(usdc, "out", "1000")]),
+          event("collect_fees", "2026-06-11", [delta(usdc, "in", "10")]),
+          // The pool returns a different mix than the one deposited.
+          event("withdraw", "2026-06-12", [delta(weth, "in", "2"), delta(usdc, "in", "100")]),
+        ],
+      },
+    ] as never,
+    strategyRows: [],
+    priceRows: [
+      { tokenAddress: weth, priceUsd: "500", pricedAt: new Date("2026-06-10T00:00:00.000Z") },
+      { tokenAddress: usdc, priceUsd: "1", pricedAt: new Date("2026-06-10T00:00:00.000Z") },
+    ],
+    startAt: new Date("2026-06-09T00:00:00.000Z"),
+    endAt: new Date("2026-06-13T23:59:59.999Z"),
+    currentTokenBalances: [{ tokenAddress: weth, amount: 1 }],
+  });
+
+  assert.deepEqual(rows.map((row) => Number(row.deployedValueUsd)), [0, 1000, 1000, 0, 500]);
+});
