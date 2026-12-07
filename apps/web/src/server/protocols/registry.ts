@@ -10,6 +10,8 @@ export type ProtocolVersion = "aerodrome" | "aero";
 
 export type ProtocolContractRole =
   | "aero_token"
+  | "emissions_receipt_token"
+  | "gauge"
   | "voting_escrow"
   | "position_manager"
   | "metarouter"
@@ -92,8 +94,8 @@ export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
     protocolVersion: "aero",
     label: "AERO (new)",
     sourceVerified: true,
-    firstObservedBlock: 52949848,
-    evidence: "tx 0x6ac5c603 depositLiquid, 1:1 via LiquidMigrated",
+    firstObservedBlock: 52949817,
+    evidence: "tx 0xa6664b6d depositVeNFT emits Transfer; tx 0x6ac5c603 depositLiquid, 1:1 via LiquidMigrated",
   }),
   entry({
     address: "0xeBf418Fe2512e7E6bd9b87a8F0f294aCDC67e6B4",
@@ -184,6 +186,42 @@ export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
     sourceVerified: true,
     firstObservedBlock: null,
     evidence: "legacy Aerodrome RewardsDistributor; reuse by Aero is NOT verified (the 2026-10-22 claim is legacy preparation); Q4 open",
+  }),
+  entry({
+    address: "0x6CdDa0E730744DC6fF67654B35350Adad05EceE7",
+    role: "emissions_receipt_token",
+    protocolVersion: "aero",
+    label: "xAERO (emissions receipt token)",
+    sourceVerified: true,
+    firstObservedBlock: 53034356,
+    evidence: "tx 0x26420338 claimEmissions mint and burn",
+  }),
+  entry({
+    address: "0x14018f5AFaeCA44BB49d5036267d836723B57c91",
+    role: "gauge",
+    protocolVersion: "aero",
+    label: "CLGauge (explorer label, source not verified)",
+    sourceVerified: false,
+    firstObservedBlock: 53215842,
+    evidence: "tx 0xac13a4ff claimEmissions",
+  }),
+  entry({
+    address: "0x4262b2d1415345b98E656a56c2f12cDBb1118539",
+    role: "gauge",
+    protocolVersion: "aero",
+    label: "CLGauge (explorer label, source not verified)",
+    sourceVerified: false,
+    firstObservedBlock: null,
+    evidence: "contratos-y-tx-aero.md section 8: claimEmissions observed",
+  }),
+  entry({
+    address: "0xd424BA8ca9d4E278753DE76651a0095451e65cD1",
+    role: "gauge",
+    protocolVersion: "aero",
+    label: "V2Gauge (explorer label, source not verified)",
+    sourceVerified: false,
+    firstObservedBlock: 53034356,
+    evidence: "tx 0x26420338 claimEmissions",
   }),
 ];
 

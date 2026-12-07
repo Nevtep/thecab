@@ -27,6 +27,7 @@ import {
   engineV2DomainEventLinks,
   engineV2DomainEvents,
 } from "@/server/db/schema";
+import { getBundledAbi, withBundledAbis } from "@/server/protocols/aero/bundledAbis";
 import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
 import { taskInfo } from "@/server/trigger/tasks/task-logging";
 
@@ -80,7 +81,7 @@ async function loadAbiRegistryFromDb(input: { chainId: number }) {
       warnings: [],
     });
   }
-  return registry;
+  return withBundledAbis(input.chainId, registry);
 }
 
 async function persistClassificationsToDb(input: {
@@ -311,6 +312,8 @@ function basicPoolMetadata(input: {
 
 function votingEscrowAddressFromRegistry(registry: Map<Address, AbiRegistryEntry>) {
   for (const [address, entry] of registry.entries()) {
+    // This fallback serves legacy events: an Aero escrow is only used when it is the call target.
+    if (getBundledAbi(entry.chainId, address)) continue;
     if (entry.expectedKind === "governance-lock" || entry.source?.contractName === "VotingEscrow") {
       return address;
     }

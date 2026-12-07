@@ -119,8 +119,6 @@ test("the Aero manifest points to artifacts that match its entries", () => {
 
 test("manifest roles agree with the versioned contract registry", () => {
   for (const entry of manifest("aero-abi-registry.json").entries) {
-    // xAERO has no role in the contract registry yet.
-    if (entry.role === "emissions_receipt_token") continue;
     assert.equal(lookupProtocolContract(entry.chainId, entry.address)?.role, entry.role, entry.label);
   }
 });
@@ -255,4 +253,17 @@ test("unverified gauges have no ABI and record only what was observed", () => {
   }
   assert.equal(toFunctionSelector("claimEmissions(address,address,uint256[])"), "0x09902477");
   assert.equal(toFunctionSelector("claimEmissions(address,address)"), "0x8ed86282");
+});
+
+test("the bundled ABI copies are identical to the repo artifacts", () => {
+  const bundled = resolve(process.cwd(), "src/server/protocols/aero/abis");
+  const aero = manifest("aero-abi-registry.json");
+  assert.deepEqual(readJson(resolve(bundled, "aero-abi-registry.json")), aero);
+  for (const entry of aero.entries) {
+    assert.equal(
+      readFileSync(resolve(bundled, `${entry.address}.json`), "utf8"),
+      readFileSync(resolve(repoRoot(), entry.artifact), "utf8"),
+      entry.label,
+    );
+  }
 });
