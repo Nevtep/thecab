@@ -41,9 +41,9 @@
 - **Tests**: una tx real por selector, ambas versiones; comparar contra el resultado on-chain.
 
 ## Criterios de aceptación
-- [ ] Todas las tx de F0-T1 se clasifican con su categoría y versión.
-- [ ] Historial de Aerodrome idéntico a la baseline salvo diferencias explicadas por un bug (ID).
-- [ ] Ningún enlace de migración sin evidencia.
+- [ ] Todas las tx de F0-T1 se clasifican con su categoría y versión. *Parcial: claims y migraciones probados con logs reales; el Metarouter solo con transacciones sintéticas.*
+- [x] Historial de Aerodrome idéntico a la baseline salvo diferencias explicadas por un bug (ID). *Las 534 tx: solo se agrega `protocolVersion`; contabilidad y filas sin cambios.*
+- [x] Ningún enlace de migración sin evidencia.
 
 ## Riesgos
 | Riesgo | Mitigación |
@@ -53,7 +53,20 @@
 
 ## Pendientes registrados (2026-12-07)
 - [ ] Autopilot: recompensas reclamables (`Relay.claimable(wallet, token)` sobre `rewardTokens()`), delegación y clasificación de los movimientos (`Rebalance` del escrow sAERO, depósitos y retiros del Relay).
-- [ ] `accountManualDeposits` identifica depósitos conocidos solo por `tokenId`; debe incluir el position manager antes de contabilizar el NPM nuevo.
+- [x] `accountManualDeposits` identifica depósitos conocidos solo por `tokenId`; debe incluir el position manager antes de contabilizar el NPM nuevo.
 - [ ] Pools básicos/volátiles de Aero.
 - [x] Previo a la fase (fix aparte, resuelto en el PR #3): un análisis en cola no vence nunca y bloquea los siguientes (`findActiveAnalysisRun` sin límite de antigüedad).
 - [ ] Votos por pool en Aero: viven en el LeafVoter de cada cadena (en Base `0x382409fa…`), sin ABI cargada; el Voter raíz solo expone la asignación por cadena.
+
+## Resultado de la fase (2026-12-07)
+
+Pendientes que siguen abiertos:
+- Fixtures reales del Metarouter (mint, swap, add/remove de pools básicos, depósitos en Relay): el RPC público respondió 429.
+- Autopilot: los Relays son una foto de 9 direcciones; el estado en vivo (`relayRewards`, `delegateTokenId`, votos por gauge) todavía no lo consume ninguna pantalla.
+- LeafVoter: hay votos por gauge, falta el vínculo gauge → pool; los votos no se clasifican en el historial.
+- sAERO `createStake`, `increaseStakeAmount`, `increaseStakingPeriod` y `delegate` quedan sin clasificar.
+- `claimEmissions` solo se reconoce en gauges registrados; sin evidencia de stake propio el reward queda sin dueño y no suma.
+- Locks: `engine_v2_managed_lock_links` y los items de claims de gobernanza no guardan el escrow (requiere cambio de esquema).
+- Un decrease parcial marca el depósito como cerrado (igual que Aerodrome; lo cubre F3, B-4).
+- Las filas de depósito no suman fees en `totalRewardsUsd` y los totales de pool sí (comportamiento previo; requiere decisión).
+- Para la dirección que migra: el capital y los rewards pasan a la posición nueva, así que el pool anterior muestra capital 0 y retorno vacío.

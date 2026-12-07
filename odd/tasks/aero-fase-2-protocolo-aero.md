@@ -21,12 +21,12 @@ Branch: `aero/fase-2-protocolo-aero` (PR → `aero-migration`, never `main`). De
 - [ ] T2 Verified Aero ABIs, Metarouter command table and real decodable tx fixtures — S1 — delegated — commit 29e53db; pending: real Metarouter log fixtures
 - [x] T3 ABI loading with `protocolVersion`, no runtime download for registry contracts — S1 — delegated — commit f035d6f
 - [x] T4 Deposit identity includes the position manager everywhere — S8 — delegated — commits 2f63961, d3fc93d
-- [ ] T5 Versioned dispatch and `protocolVersion` on events; two VotingEscrows resolved by address — S2 — delegated
-- [ ] T6 Metarouter and `claimEmissions` classification, several events per tx — S3, S4 — delegated
-- [ ] T7 Migration events and `migrated_from` links — S5 — delegated
-- [ ] T8 Enrichment, materialization filters and core tokens by versioned registry — S7 — delegated
-- [ ] T9 Autopilot, basic pools, LeafVoter votes — S9, S10 — delegated
-- [ ] T10 Docs, acceptance criteria and audit per S# — all — inline
+- [x] T5 Versioned dispatch and `protocolVersion` on events; two VotingEscrows resolved by address — S2 — delegated — commit 0cf2b53
+- [x] T6 Metarouter and `claimEmissions` classification, several events per tx — S3, S4 — delegated — commit 4e0b75c; Metarouter evidence is synthetic
+- [x] T7 Migration events and `migrated_from` links — S5 — delegated — commit 1e67352; corrected in 9eed415 and the following fix
+- [x] T8 Enrichment, materialization filters and core tokens by versioned registry — S7 — delegated — commits 86804bb, 2f251ec
+- [x] T9 Autopilot, basic pools, LeafVoter votes — S9, S10 — delegated — commit 59c786e; partial: no gauge-to-pool link, no UI consumer
+- [x] T10 Docs, acceptance criteria and audit per S# — all — inline — verifier plus one recheck; docs updated
 
 ## Log
 - L1 (2026-12-07): user request, verbatim: "si, corregí eso para que siga el spec porque no existe una transaccion de rebalanceo, es un procedimiento no una operacion de la plataforma, incluso no necesariamente se queda todo en un solo activo, a veces mi analisis puede ser \"conviene mover el rango\" y decidir rebalancear, lo que importa es la operatoria que ya describia el spec. Corregilo, commitealo pushealo directo a aero-migration y arrancá la fase 2. Para la fase 2 seguí la misma dinamica de fases anteriores, con odd, completa todas las tareas, audita contra los requerimientos, crea el pr y hacé 5 ciclos con copilot de review, trieage contra el spec fixes y resolver comentarios, auditoria extra y repetir."
@@ -35,3 +35,4 @@ Branch: `aero/fase-2-protocolo-aero` (PR → `aero-migration`, never `main`). De
 - L4 (2026-12-07, evidence, mapping): ABIs are fetched at runtime and nothing seeds the repo JSON into the DB; one domain event per tx today although `txEventIndex` exists; `votingEscrowAddressFromRegistry` takes the first escrow; deposit identity keyed by tokenId alone in deposit, reward and materialization code; the 534-tx regression checks totals only. The "queued run never expires" pending item is already fixed by PR #3.
 - L5 (2026-12-07, evidence): T1 snapshot covers 534 transactions. T2: 19 tests; real fixtures exist for claimEmissions and migrations, none for Metarouter mint/swap because `https://mainnet.base.org` answered `eth_getLogs` with HTTP 429, so "decoder matches real logs" is not met yet. T3: 704 tests pass, tsc clean; Trigger bundle build not run. T4/T4b: Risk items 1, 3, 6; independent verification pending.
 - L6 (2026-12-07, for T5-T10): `votingEscrowAddressFromRegistry` still takes the first escrow; governance lock lookups keyed by tokenId alone (`load-materialization-context.ts`, `dataview-materializers.ts`, `accounting.repository.ts`); new deposit reason codes have no i18n labels; `resolveBasicDepositAtEventTime` attributes by pool and time (S11); docs to fix in T10: Splitter share is 1/20 of the wallet mint in real claims, `0x09902477` is `claimEmissions(address,address,uint256[])`, unverified gauges with observed claims are now registered.
+- L7 (2026-12-07, verification): independent verifier found 4 blockers and 2 smaller defects in the new Aero accounting; all corrected (9eed415), recheck found 3 more cases, corrected in the next commit (824 tests, tsc and i18n clean, legacy 534-tx accounting and rows byte-identical). Those last three corrections were not rechecked by the verifier. Verdicts after correction: S6, S8 met; S1, S2, S3, S4, S9, S10 partial (limits listed in the phase doc); S5 corrected; S7 partial; S11 met.
