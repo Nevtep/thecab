@@ -247,7 +247,8 @@ function gaugeDrafts(input: { chainId: number; movements: Movement[]; operations
     };
 
     for (const movement of nfts) {
-      add(`${movement.tokenAddress}:${movement.tokenId}`, {
+      // Keyed by log: the same position can be staked again within one batch.
+      add(`${logIndexOf(movement)}`, {
         order: logIndexOf(movement),
         reasons: [],
         movements: movement.direction === "in" || movement.direction === "out" ? [toEventMovement(movement)] : [],

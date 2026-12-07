@@ -399,3 +399,18 @@ test("without the position's opening, a same-tx decrease books only the visible 
   assert.ok(events[0]!.reasonCodes.includes("position_collect_split_unresolved"));
   assert.equal((events[0]!.metadataJson!.unresolvedMovements as Array<{ amountRaw: string }>)[0]!.amountRaw, "100");
 });
+
+test("restaking the same position in one batch keeps every gauge operation in order", () => {
+  const events = classify(buildTx({
+    data: executeData([
+      { byte: 0x29, input: commandInput(0x29, { gauge: GAUGE }) },
+      { byte: 0x2a, input: commandInput(0x2a, { gauge: GAUGE }) },
+      { byte: 0x29, input: commandInput(0x29, { gauge: GAUGE }) },
+    ]),
+    logs: [nft(WALLET, GAUGE, 8n), nft(GAUGE, WALLET, 8n), nft(WALLET, GAUGE, 8n)],
+  }));
+
+  assert.deepEqual(events.map((event) => event.eventType), [
+    "manual_gauge_stake", "manual_gauge_unstake", "manual_gauge_stake",
+  ]);
+});
