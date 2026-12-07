@@ -155,7 +155,7 @@
     "migration_source_history_missing": "Falta el historial de la posición migrada, por lo que su costo base no se hereda por completo",
     "migration_leftover_unattributed": "Los tokens devueltos por la migración no pudieron asignarse a una única posición",
     "migration_amounts_unreconciled": "Los montos de la migración no cierran para al menos un token, por lo que ese token no se contabiliza",
-    "position_collect_split_unresolved": "Falta historial de esta posición, por lo que no se puede separar capital y comisiones del cobro",
+    "position_collect_split_unresolved": "Falta historial de esta posición, por lo que no está verificada la separación entre capital y comisiones del cobro",
     "missing_historical_price": "Falta el precio histórico",
     "migration_without_evidence": "La llamada de migración no dejó evidencia de lo que se movió",
     "liquid_migration_unresolved": "No se pudo verificar la conversión uno a uno de AERO",

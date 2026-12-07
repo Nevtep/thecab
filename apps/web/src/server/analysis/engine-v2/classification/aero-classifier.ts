@@ -174,7 +174,10 @@ function positionDrafts(input: {
     const principal: bigint[] = delivered ? split.principal : [0n, 0n];
     const fees: bigint[] = delivered && split.feesKnown ? split.fees : [0n, 0n];
     const unsplit: bigint[] = delivered && !split.feesKnown ? split.fees : [0n, 0n];
-    const unsplitReasons = unsplit.some((amount) => amount > 0n) ? ["position_collect_split_unresolved"] : [];
+    // Without the opening, principal decreased earlier could be hiding inside the fees.
+    const splitUnverified = unsplit.some((amount) => amount > 0n)
+      || (!split.openingKnown && fees.some((amount) => amount > 0n));
+    const unsplitReasons = splitUnverified ? ["position_collect_split_unresolved"] : [];
     const unresolvedToken = delivered && collected.some((amount, index) => amount > 0n && !tokens[index]);
     const asQuantities = (amounts: bigint[]) =>
       amounts.flatMap((amount, index) => (amount > 0n && tokens[index] ? [quantity("in", tokens[index]!, amount)] : []));
@@ -193,7 +196,7 @@ function positionDrafts(input: {
         unbooked: asQuantities(unsplit),
         metadata: { ...withPool(pool), positionBurned: Boolean(position.burned) },
       });
-    } else if (unsplitReasons.length > 0) {
+    } else if (unsplit.some((amount) => amount > 0n)) {
       // Neither principal nor reward can be claimed: the amounts stay as evidence only.
       drafts.push({
         eventType: "manual_position_collect",
@@ -215,7 +218,7 @@ function positionDrafts(input: {
         eventType: "manual_position_fee_claim",
         eventFamily: "deposit",
         order: position.collectOrder,
-        reasons: unresolvedToken ? ["position_token_unresolved"] : [],
+        reasons: [...(unresolvedToken ? ["position_token_unresolved"] : []), ...unsplitReasons],
         movements: asQuantities(fees),
         metadata: { ...withPool(pool), rewardType: "fee_claim", rewardItems },
       });
@@ -339,10 +342,6 @@ function classifyMetarouterExecute(input: {
 
   const stakeGauges = new Set(named("STAKE_GAUGE").map((operation) => String(operation.args!.gauge).toLowerCase()));
   const positions = readPositions({ tx: input.tx, chainId: input.chainId, movements });
-  const basic = v2LiquidityDrafts({
-    chainId: input.chainId, wallet: input.wallet, movements, operations: decodedOperations, stakeGauges,
-  });
-  const gauges = gaugeDrafts({ chainId: input.chainId, movements, operations: decodedOperations, basicPools: basic.pools });
   const relay = relayDrafts({ tx: input.tx, wallet: input.wallet, chainId: input.chainId, movements });
   const migration = migrationDrafts({
     tx: input.tx, wallet: input.wallet, chainId: input.chainId, movements, positions, positionsBefore: input.positionsBefore,
@@ -356,6 +355,11 @@ function classifyMetarouterExecute(input: {
   ].filter((recipient): recipient is string => Boolean(recipient)
     && recipient !== input.wallet && recipient !== METAROUTER_ADDRESS && recipient !== ZERO_ADDRESS
     && movements.some((movement) => movement.toAddress === recipient)));
+  const sentOutside = [...outsiders].some((recipient) => !stakeGauges.has(recipient));
+  const basic = v2LiquidityDrafts({
+    chainId: input.chainId, wallet: input.wallet, movements, operations: decodedOperations, stakeGauges, sentOutside,
+  });
+  const gauges = gaugeDrafts({ chainId: input.chainId, movements, operations: decodedOperations, basicPools: basic.pools });
   const drafts: Draft[] = [
     ...positionDrafts({
       chainId: input.chainId,
@@ -365,7 +369,7 @@ function classifyMetarouterExecute(input: {
       mintOperations: named("MINT_CL_POSITION"),
       stakeGauges,
       positionsBefore: input.positionsBefore,
-      sentOutside: [...outsiders].some((recipient) => !stakeGauges.has(recipient)),
+      sentOutside,
     }),
     ...gauges.drafts,
     ...basic.drafts,

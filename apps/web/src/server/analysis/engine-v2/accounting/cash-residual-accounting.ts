@@ -174,8 +174,10 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
   const residualByToken = new Map<string, { amount: bigint; reasonCodes: Set<string> }>();
   const residualLots: ResidualLotState[] = [];
   const rebalances = new Map<string, EngineV2RebalanceProjection>();
-  // Migrated amounts that no earlier history explains.
-  const unexplainedLots = new Set<ResidualLotState>();
+  // A migrated amount is recorded once, as lots, and never in the new token's balance.
+  const migratedLots = new Set<ResidualLotState>();
+  // Of those, the ones that were not lots before: they must not hide the balance fallback.
+  const lotsFromMigrationOnly = new Set<ResidualLotState>();
 
   const addResidual = (tokenAddress: string | null, amountRaw: string | null, direction: "in" | "out", reasonCodes: string[]) => {
     if (!tokenAddress) return;
@@ -236,6 +238,8 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
     movement: ReturnType<typeof movementEntries>[number];
     candidatePoolId?: string | null;
     markSwap: boolean;
+    /** The event also debits the token balance, which never held migrated amounts. */
+    debitsBalance: boolean;
   }) => {
     if (!inputConsumption.movement.tokenAddress || !inputConsumption.movement.amountRaw) return [];
     let remaining: bigint;
@@ -263,6 +267,7 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
       if (lot.openAmount === 0n) {
         lot.consumedAt = inputConsumption.event.occurredAt;
       }
+      if (inputConsumption.debitsBalance && migratedLots.has(lot)) addResidual(tokenAddress, amount.toString(), "in", []);
       consumed.push({ lot, amount, valueUsdAtEvent: inputConsumption.movement.valueUsdAtEvent });
     }
     return consumed;
@@ -288,6 +293,7 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
       if (lot.openAmount === lot.originalAmount && lot.openAmount <= remaining) {
         remaining -= lot.openAmount;
         lot.tokenAddress = to;
+        migratedLots.add(lot);
         continue;
       }
       // Part of a lot has no basis of its own, so none is prorated.
@@ -309,23 +315,33 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
         consumedBySwapEventIds: [...lot.consumedBySwapEventIds],
         reasonCodes: new Set(lot.reasonCodes),
       });
+      migratedLots.add(residualLots.at(-1)!);
     }
     // Only what existed moves: the old token never goes negative.
     const fromLots = migrated - remaining;
-    const unexplained = migrated - (fromLots > fromBalance ? fromLots : fromBalance);
+    const balanceOnly = fromBalance > fromLots ? fromBalance - fromLots : 0n;
+    const balanceReasons = [...(residualByToken.get(from)?.reasonCodes ?? [])];
     addResidual(from, fromBalance.toString(), "out", event.reasonCodes);
-    addResidual(to, (fromBalance + unexplained).toString(), "in", event.reasonCodes);
-    if (unexplained <= 0n) return;
-    addResidualLot({
-      event,
-      movement: { direction: "in", tokenAddress: to, amountRaw: unexplained.toString(), valueUsdAtEvent: null },
-      poolId: null,
-      sourceWithdrawalId: event.id ?? null,
-      inheritedReasonCodes: [MIGRATION_SOURCE_HISTORY_MISSING_REASON],
-    });
-    const lot = residualLots.at(-1)!;
-    lot.coverageStatus = "partial";
-    unexplainedLots.add(lot);
+    const addMigrationLot = (amount: bigint, reasonCodes: string[], coverageStatus: string) => {
+      if (amount <= 0n) return;
+      addResidualLot({
+        event,
+        movement: { direction: "in", tokenAddress: to, amountRaw: amount.toString(), valueUsdAtEvent: null },
+        poolId: null,
+        sourceWithdrawalId: event.id ?? null,
+        inheritedReasonCodes: reasonCodes,
+      });
+      const lot = residualLots.at(-1)!;
+      lot.coverageStatus = coverageStatus;
+      migratedLots.add(lot);
+      lotsFromMigrationOnly.add(lot);
+    };
+    addMigrationLot(
+      balanceOnly,
+      [...balanceReasons, "missing_explicit_pool_evidence"],
+      balanceReasons.length > 0 ? "partial" : "full",
+    );
+    addMigrationLot(migrated - fromLots - balanceOnly, [MIGRATION_SOURCE_HISTORY_MISSING_REASON], "partial");
   };
 
   for (const event of input.events) {
@@ -374,14 +390,14 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
           reasonCodes: event.reasonCodes,
         });
         addResidual(movement.tokenAddress, movement.amountRaw, "out", event.reasonCodes);
-        consumeResidualLots({ event, movement, candidatePoolId: null, markSwap: false });
+        consumeResidualLots({ event, movement, candidatePoolId: null, markSwap: false, debitsBalance: true });
       }
       continue;
     }
     if (event.eventFamily === "swap" || event.eventType.startsWith("swap")) {
       const consumedBySwap = movements
         .filter((movement) => movement.direction === "out")
-        .flatMap((movement) => consumeResidualLots({ event, movement, candidatePoolId: null, markSwap: true }));
+        .flatMap((movement) => consumeResidualLots({ event, movement, candidatePoolId: null, markSwap: true, debitsBalance: true }));
       for (const movement of movements) {
         const flowKind = movement.direction === "in" ? "swap_in" : "swap_out";
         cashFlows.push({
@@ -452,7 +468,7 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
     if (isProtocolDeployment(event)) {
       const poolId = eventPoolIds.length === 1 ? eventPoolIds[0]! : null;
       for (const movement of movements.filter((item) => item.direction === "out")) {
-        const consumed = consumeResidualLots({ event, movement, candidatePoolId: poolId, markSwap: false });
+        const consumed = consumeResidualLots({ event, movement, candidatePoolId: poolId, markSwap: false, debitsBalance: false });
         for (const entry of consumed) {
           if (!entry.lot.poolId || !poolId || entry.lot.poolId !== poolId || !entry.lot.sourceWithdrawalId || !event.id) {
             continue;
@@ -515,19 +531,13 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
       reasonCodes: lot.reasonCodes,
     }));
 
-  const unexplainedOpen = new Map<string, bigint>();
-  for (const lot of unexplainedLots) {
-    unexplainedOpen.set(lot.tokenAddress, (unexplainedOpen.get(lot.tokenAddress) ?? 0n) + lot.openAmount);
-  }
-  const openUnexplained = [...unexplainedLots].filter((lot) => lot.openAmount > 0n).length;
-  if (residualInventory.length === openUnexplained) {
+  const openFromMigrationOnly = [...lotsFromMigrationOnly].filter((lot) => lot.openAmount > 0n).length;
+  if (residualInventory.length === openFromMigrationOnly) {
     for (const [tokenAddress, item] of residualByToken.entries()) {
-      // The unexplained lots already list their part of the balance.
-      const amount = item.amount - (unexplainedOpen.get(tokenAddress) ?? 0n);
-      if (amount === 0n) continue;
+      if (item.amount === 0n) continue;
       residualInventory.push({
         tokenAddress,
-        amountRaw: amount.toString(),
+        amountRaw: item.amount.toString(),
         poolId: null,
         sourceWithdrawalId: null,
         sourceEventId: null,

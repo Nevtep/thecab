@@ -39,12 +39,14 @@ export function splitCollect(position: Position, before: PositionState) {
       fees[index] += amount - paid;
     }
   }
+  const openingKnown = before.openingKnown || Boolean(position.minted);
   return {
     principal,
     fees,
     owedAfter: owed,
+    openingKnown,
     // A decrease in the same transaction keeps the verified `Collect - Decrease` rule.
-    feesKnown: before.openingKnown || Boolean(position.minted) || position.decrease !== null,
+    feesKnown: openingKnown || position.decrease !== null,
   };
 }
 

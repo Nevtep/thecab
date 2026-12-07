@@ -26,6 +26,8 @@ export function v2LiquidityDrafts(input: {
   movements: Movement[];
   operations: MetarouterOperation[];
   stakeGauges: Set<string>;
+  /** The batch moved assets to an outsider, so only direct receipts are the wallet's. */
+  sentOutside: boolean;
 }) {
   const erc20 = input.movements.filter((movement) => movement.assetType === "erc20" && movement.tokenAddress);
   const swappedPools = new Set(input.operations
@@ -108,7 +110,8 @@ export function v2LiquidityDrafts(input: {
     }
     if (seen.has(`remove:${pool}`)) continue;
     seen.add(`remove:${pool}`);
-    const tokens = [...new Set(paid.map((movement) => movement.tokenAddress!))];
+    const delivered = !input.sentOutside || paid.every((movement) => movement.direction === "in");
+    const tokens = delivered ? [...new Set(paid.map((movement) => movement.tokenAddress!))] : [];
     draft(
       "manual_pool_withdraw_router",
       pool,

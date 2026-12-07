@@ -13,7 +13,7 @@ import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "@/server/a
 import { MIGRATION_WALLET, migrationRegistry, migrationTx } from "@/server/protocols/aero/migrationFixtureTx";
 import {
   NPM, POOL, ROUTER, THIRD_PARTY, TOKEN_A, TOKEN_B, WALLET,
-  buildTx, commandInput, erc20, executeData, nftMint, npmEvent, registry,
+  buildTx, burnErc20, commandInput, erc20, executeData, nftMint, npmEvent, registry,
 } from "@/server/protocols/aero/syntheticMetarouterTx";
 
 type Row = Record<string, unknown>;
@@ -265,4 +265,57 @@ test("a migration whose amounts do not reconcile stays partial and books nothing
   assert.equal(walletNet(classification.events)[USDC], undefined);
   assert.equal(walletNet(classification.events)[WETH], RETURNED[WETH]);
   assert.ok(classification.events.every((event) => event.reasonCodes.includes("migration_amounts_unreconciled")));
+});
+
+for (const [label, direct] of [["directly", true], ["through the router", false]] as const) {
+  test(`a V2 liquidity removal sent ${label} to a third party books no wallet inflow`, async () => {
+    const classification = await classified({
+      transactions: [at("0x05", {
+        data: executeData([
+          { byte: 0x23, input: commandInput(0x23, { pool: POOL, recipient: direct ? THIRD_PARTY : ROUTER }) },
+          ...(direct ? [] : [TOKEN_A, TOKEN_B].map((token) => ({ byte: 0x04, input: commandInput(0x04, { token, recipient: THIRD_PARTY }) }))),
+        ]),
+        logs: [
+          erc20(POOL, WALLET, POOL, 10n),
+          burnErc20(POOL, POOL, 10n),
+          erc20(TOKEN_A, POOL, direct ? THIRD_PARTY : ROUTER, 100n),
+          erc20(TOKEN_B, POOL, direct ? THIRD_PARTY : ROUTER, 90n),
+          ...(direct ? [] : [erc20(TOKEN_A, ROUTER, THIRD_PARTY, 100n), erc20(TOKEN_B, ROUTER, THIRD_PARTY, 90n)]),
+        ],
+      })],
+    });
+    const withdrawal = classification.events.find((event) => event.eventType === "manual_pool_withdraw_router")!;
+
+    assert.deepEqual(walletNet(classification.events), { [POOL]: -10n });
+    assert.equal(withdrawal.coverageStatus, "partial");
+    assert.ok(withdrawal.reasonCodes.includes("metarouter_recipient_outside_wallet"));
+  });
+}
+
+const decreaseAndCollect = () => at("0x06", {
+  data: executeData([
+    { byte: 0x26, input: commandInput(0x26, { tokenId: 5n }) },
+    { byte: 0x27, input: commandInput(0x27, { tokenId: 5n, recipient: WALLET }) },
+  ]),
+  logs: [
+    npmEvent("DecreaseLiquidity", 5n, 50n, 40n),
+    erc20(TOKEN_A, POOL, WALLET, 53n), erc20(TOKEN_B, POOL, WALLET, 42n),
+    npmEvent("Collect", 5n, 53n, 42n),
+  ],
+});
+
+test("without the opening, a same-transaction decrease keeps its amounts but is not full", async () => {
+  const { events } = await classified({ transactions: [decreaseAndCollect()] });
+
+  assert.deepEqual(events.map((event) => [event.eventType, event.coverageStatus, event.reasonCodes, walletNet([event])]), [
+    ["manual_position_withdraw", "partial", ["position_collect_split_unresolved"], { [TOKEN_A]: 50n, [TOKEN_B]: 40n }],
+    ["manual_position_fee_claim", "partial", ["position_collect_split_unresolved"], { [TOKEN_A]: 3n, [TOKEN_B]: 2n }],
+  ]);
+});
+
+test("with the opening in history, a same-transaction decrease and collect is full", async () => {
+  const history = [open()];
+  const { events } = await classified({ transactions: [decreaseAndCollect()], history });
+
+  assert.deepEqual(events.map((event) => event.coverageStatus), ["full", "full"]);
 });

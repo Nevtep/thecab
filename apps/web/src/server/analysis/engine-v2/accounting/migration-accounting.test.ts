@@ -243,6 +243,39 @@ test("spending the unexplained migrated amount leaves no inventory behind", () =
   assert.deepEqual(inventory(runChronologicalAccounting({ events: [migrated, spend] })), []);
 });
 
+const deploy = (amountRaw: string) => event("manual_position_created", "deposit", deposit(NEW, NEW_POOL), {
+  evidenceJson: { movements: [movement("out", AERO, amountRaw, "1")] },
+});
+const cashOut = (amountRaw: string) => event("cash_out_token_transfer", "cashflow", {}, {
+  evidenceJson: { movements: [movement("out", AERO, amountRaw, "1")] },
+});
+const explainedBy = {
+  "a withdrawal lot": () => event("manual_position_withdraw", "deposit", deposit(OLD, OLD_POOL), {
+    evidenceJson: { movements: [movement("in", LEGACY_AERO, "30", "24")] },
+  }),
+  "a cash balance": () => event("cash_in_token_transfer", "cashflow", {}, {
+    evidenceJson: { movements: [movement("in", LEGACY_AERO, "30", "24")] },
+  }),
+};
+
+test("a protocol deployment consumes the unexplained migrated amount only once", () => {
+  const events = [liquidEvent(), deploy("40")];
+  assert.deepEqual(inventory(runChronologicalAccounting({ events })), [[AERO, "60", "partial", true]]);
+});
+
+for (const [label, explained] of Object.entries(explainedBy)) {
+  for (const [spendLabel, spend] of [["deploying", deploy], ["sending", cashOut]] as const) {
+    test(`30 explained by ${label}: ${spendLabel} all 100 migrated leaves nothing`, () => {
+      const events = [explained(), liquidEvent(), spend("100")];
+      assert.deepEqual(inventory(runChronologicalAccounting({ events: events.map((item, index) => ({
+        ...item, occurredAt: new Date(Date.UTC(2026, 9, index + 1)),
+        // Deploying into the pool the lot came from, so it is eligible.
+        metadataJson: item.eventType === "manual_position_created" ? deposit(OLD, OLD_POOL) : item.metadataJson,
+      })) })), []);
+    });
+  }
+}
+
 test("activity shows migrations as transfers", () => {
   const rows = materializeActivityRows({ accounting: lpScenario() });
   const migrated = rows.find((row) => row.rowJson.action === "lp_migrated")!;

@@ -99,7 +99,7 @@
     "migration_source_history_missing": "The history of the migrated position is missing, so its cost basis is not inherited in full",
     "migration_leftover_unattributed": "Tokens returned by the migration could not be assigned to a single position",
     "migration_amounts_unreconciled": "The migration amounts do not add up for at least one token, so that token is not booked",
-    "position_collect_split_unresolved": "The history of this position is incomplete, so principal and fees of the collect cannot be told apart",
+    "position_collect_split_unresolved": "The history of this position is incomplete, so the split between principal and fees of the collect is not verified",
     "missing_historical_price": "Missing historical price",
     "migration_without_evidence": "The migration call left no evidence of what moved",
     "liquid_migration_unresolved": "The one-to-one AERO conversion could not be verified",
