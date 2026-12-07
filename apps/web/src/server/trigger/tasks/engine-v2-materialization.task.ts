@@ -67,6 +67,11 @@ type EngineV2PersistedPricePoint = {
 };
 
 const HISTORICAL_PRICE_MATCH_WINDOW_MS = 60 * 60 * 1000;
+const LEGACY_AERO_ADDRESS = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+const NEW_AERO_ADDRESS = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
+/** Deposit and strategy events that move principal; custody moves (stake, approval) do not. */
+const CAPITAL_EVENT_PATTERN = /deposit|withdraw|increase|decrease|created/;
+const CUSTODY_EVENT_PATTERN = /stake|gauge|approval/;
 
 const MELLOW_WRAPPER_ABI = parseAbi([
   "function token0() view returns (address)",
@@ -548,9 +553,30 @@ function findNearestHistoricalPrice(input: {
   return best;
 }
 
+/**
+ * Price of a token at the time of an event. The new AERO has no provider price
+ * in its first hours: once the wallet has migrated (one to one, proved on-chain)
+ * the legacy AERO price stands in for it, only when its own is missing.
+ */
+function priceAtEvent(input: {
+  tokenAddress: string;
+  occurredAt: Date;
+  migratedAt: Date | null;
+  pricePointsByToken: Map<string, Array<{ pricedAt: Date; priceUsd: number }>>;
+}) {
+  const priceOf = (tokenAddress: string) => findNearestHistoricalPrice({
+    occurredAt: input.occurredAt,
+    rows: input.pricePointsByToken.get(tokenAddress) ?? [],
+  });
+  const own = priceOf(input.tokenAddress);
+  if (own || input.tokenAddress !== NEW_AERO_ADDRESS) return own;
+  return input.migratedAt && input.occurredAt >= input.migratedAt ? priceOf(LEGACY_AERO_ADDRESS) : null;
+}
+
 function movementUsdValue(input: {
   movement: Record<string, unknown>;
   occurredAt: Date;
+  migratedAt: Date | null;
   tokenDecimalsByAddress: Map<string, number | null>;
   pricePointsByToken: Map<string, Array<{ pricedAt: Date; priceUsd: number }>>;
 }) {
@@ -560,10 +586,7 @@ function movementUsdValue(input: {
   const tokenAddress = normalizeAddress(input.movement.tokenAddress);
   const amountRaw = asString(input.movement.amountRaw);
   const decimals = tokenAddress ? input.tokenDecimalsByAddress.get(tokenAddress) ?? null : null;
-  const pricePoint = tokenAddress ? findNearestHistoricalPrice({
-    occurredAt: input.occurredAt,
-    rows: input.pricePointsByToken.get(tokenAddress) ?? [],
-  }) : null;
+  const pricePoint = tokenAddress ? priceAtEvent({ ...input, tokenAddress }) : null;
   if (!tokenAddress || !amountRaw || decimals === null || decimals < 0 || !pricePoint) return null;
   const tokenAmount = dividePow10(amountRaw, decimals);
   if (!Number.isFinite(tokenAmount) || tokenAmount === 0) return null;
@@ -573,16 +596,14 @@ function movementUsdValue(input: {
 function metadataTokenUsdValue(input: {
   metadata: Record<string, unknown>;
   occurredAt: Date;
+  migratedAt: Date | null;
   tokenDecimalsByAddress: Map<string, number | null>;
   pricePointsByToken: Map<string, Array<{ pricedAt: Date; priceUsd: number }>>;
 }) {
   const tokenAddress = normalizeAddress(input.metadata.tokenAddress);
   const amountRaw = asString(input.metadata.amountRaw);
   const decimals = tokenAddress ? input.tokenDecimalsByAddress.get(tokenAddress) ?? null : null;
-  const pricePoint = tokenAddress ? findNearestHistoricalPrice({
-    occurredAt: input.occurredAt,
-    rows: input.pricePointsByToken.get(tokenAddress) ?? [],
-  }) : null;
+  const pricePoint = tokenAddress ? priceAtEvent({ ...input, tokenAddress }) : null;
   if (!tokenAddress || !amountRaw || decimals === null || decimals < 0 || !pricePoint) return null;
   const tokenAmount = dividePow10(amountRaw, decimals);
   if (!Number.isFinite(tokenAmount) || tokenAmount === 0) return null;
@@ -598,6 +619,10 @@ export function hydrateAccountingInputWithPersistedPrices(input: {
     input.tokenMetadataRows.map((row) => [row.tokenAddress.toLowerCase(), row.decimals] as const),
   );
   const pricePointsByToken = buildPricePointsByToken(input.pricePointRows);
+  const migratedAt = input.accountingInput.events
+    .filter((event) => event.eventType === "liquid_migrated")
+    .map((event) => event.occurredAt)
+    .sort((left, right) => left.getTime() - right.getTime())[0] ?? null;
 
   return {
     ...input.accountingInput,
@@ -609,6 +634,7 @@ export function hydrateAccountingInputWithPersistedPrices(input: {
         const valueUsdAtEvent = movementUsdValue({
           movement,
           occurredAt: event.occurredAt,
+          migratedAt,
           tokenDecimalsByAddress,
           pricePointsByToken,
         });
@@ -632,6 +658,7 @@ export function hydrateAccountingInputWithPersistedPrices(input: {
       const ownTokenUsd = metadataTokenUsdValue({
         metadata,
         occurredAt: event.occurredAt,
+        migratedAt,
         tokenDecimalsByAddress,
         pricePointsByToken,
       });
@@ -653,6 +680,7 @@ export function hydrateAccountingInputWithPersistedPrices(input: {
           const valueUsdAtEvent = movementUsdValue({
             movement: { ...item, direction: "in", assetType: "erc20" },
             occurredAt: event.occurredAt,
+            migratedAt,
             tokenDecimalsByAddress,
             pricePointsByToken,
           });
@@ -675,8 +703,22 @@ export function hydrateAccountingInputWithPersistedPrices(input: {
         nextMetadata.valueUsdAtEvent = derivedRewardUsd;
       }
 
+      // A total that skips a leg is shown, but never as if it were complete.
+      const capitalLegs = (event.eventFamily === "deposit" || event.eventFamily === "strategy")
+        && CAPITAL_EVENT_PATTERN.test(event.eventType)
+        && !CUSTODY_EVENT_PATTERN.test(event.eventType)
+        ? hydratedMovements.filter((movement) => movement.assetType === "erc20"
+          && preferredMovementDirectionsForEvent(event).some((direction) => direction === movement.direction))
+        : [];
+      const pricedLegs = capitalLegs.filter((movement) => asString(movement.valueUsdAtEvent)).length;
+      const incomplete = pricedLegs > 0 && pricedLegs < capitalLegs.length;
+
       return {
         ...event,
+        ...(incomplete ? {
+          coverageStatus: event.coverageStatus === "full" ? "partial" as const : event.coverageStatus,
+          reasonCodes: [...new Set([...event.reasonCodes, "capital_value_incomplete"])],
+        } : {}),
         metadataJson: nextMetadata,
         evidenceJson: {
           ...evidence,
@@ -823,7 +865,9 @@ async function loadAccountingInputFromDb(input: { chainId: number; walletAddress
       eq(engineV2PricePoints.chainId, input.chainId),
       eq(engineV2PricePoints.resolution, "historical"),
       eq(engineV2PricePoints.status, "resolved"),
-      inArray(engineV2PricePoints.tokenAddress, tokenAddresses),
+      inArray(engineV2PricePoints.tokenAddress, tokenAddresses.includes(NEW_AERO_ADDRESS)
+        ? [...tokenAddresses, LEGACY_AERO_ADDRESS]
+        : tokenAddresses),
     )),
   ]);
 

@@ -263,3 +263,16 @@ test("accountManualDeposits leaves an unknown position manager unresolved when t
     assert.deepEqual(row.reasonCodes, ["ambiguous_position_manager_token_id"]);
   }
 });
+
+test("an open deposit is worth all the capital still in it, not only its first add", () => {
+  const base = { chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "deposit", coverageStatus: "full", confidence: "high", reasonCodes: [] };
+  const add = (id: string, day: string, valueUsd: string) => ({
+    ...base, id, eventType: "manual_position_increase", occurredAt: new Date(`2026-01-${day}T00:00:00.000Z`),
+    txHash: `0x${id}`, sequenceIndex: Number(day), metadataJson: { depositId: "deposit-1", valueUsd },
+  });
+
+  const [deposit] = accountManualDeposits({ events: [add("a", "01", "100"), add("b", "02", "40")] as never, links: [] });
+
+  assert.equal(deposit?.status, "open");
+  assert.equal(Number(deposit?.currentOrCloseValueUsd), 140);
+});

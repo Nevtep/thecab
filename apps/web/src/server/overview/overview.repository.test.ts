@@ -350,3 +350,30 @@ test("buildOverviewDeployedSnapshotsFromEngineV2 counts what migrated positions 
 
   assert.deepEqual(rows.map((row) => Number(row.deployedValueUsd)), [0, 100, 140]);
 });
+
+test("the last day keeps the basic positions the live balances do not cover", () => {
+  const token = "0x4200000000000000000000000000000000000006";
+  const deposit = (tokenId: string | null, amountFormatted: string) => ({
+    tokenId,
+    status: "open_active" as const,
+    token0Address: token,
+    token1Address: null,
+    lifecycle: [{
+      eventType: "mint_position",
+      occurredAt: "2026-01-01T12:00:00.000Z",
+      signedTokenDeltas: [{ tokenAddress: token, direction: "out", amountFormatted }],
+    }],
+  });
+
+  const rows = buildOverviewDeployedSnapshotsFromEngineV2({
+    depositRows: [deposit(null, "2"), deposit("7", "5")] as never,
+    strategyRows: [],
+    priceRows: [{ tokenAddress: token, priceUsd: "100", pricedAt: new Date("2026-01-01T00:00:00.000Z") }],
+    startAt: new Date("2026-01-01T00:00:00.000Z"),
+    endAt: new Date("2026-01-02T00:00:00.000Z"),
+    currentTokenBalances: [{ tokenAddress: token, amount: 4 }] as never,
+  });
+
+  // Day one: both at entry quantities. Last day: live 4 plus the basic 2.
+  assert.deepEqual(rows.map((row) => Number(row.deployedValueUsd)), [700, 600]);
+});

@@ -218,7 +218,7 @@ function resolveTokenPriceForDay(input: {
 }
 
 type OverviewDepositHistoryRow = Pick<DepositDetailView, "token0Address" | "token1Address" | "lifecycle">
-  & Partial<Pick<DepositDetailView, "status" | "closedAt">>;
+  & Partial<Pick<DepositDetailView, "status" | "closedAt" | "tokenId">>;
 type OverviewStrategyHistoryRow = Pick<StrategyDetailView, "wrapperAddress" | "lifecycle">
   & Partial<Pick<StrategyDetailView, "status">>;
 
@@ -616,6 +616,9 @@ export function buildOverviewDeployedSnapshotsFromEngineV2(input: {
   }
 
   const events = positions.flatMap((position) => position.events);
+  // The live reader covers position NFTs only. Deposits are pushed first and in order, so
+  // basic pool positions (no token id) keep their entry quantities on the last day.
+  const basicPositions = positions.filter((_, index) => index < input.depositRows.length && input.depositRows[index].tokenId === null);
 
   if (events.length === 0) {
     return [] as MergedAnalyzedPerformanceSnapshotRow[];
@@ -634,9 +637,16 @@ export function buildOverviewDeployedSnapshotsFromEngineV2(input: {
 
   return dayRows.map((dayUtc) => {
     // The last day is what the wallet holds now; earlier days are rebuilt forward.
-    const balancesByToken = dayUtc === endDayUtc && currentBalances.length > 0
-      ? new Map(currentBalances.map((balance) => [balance.tokenAddress.toLowerCase(), balance.amount]))
-      : heldByOpenPositions(positions, dayUtc);
+    let balancesByToken: Map<string, number>;
+    if (dayUtc === endDayUtc && currentBalances.length > 0) {
+      balancesByToken = heldByOpenPositions(basicPositions, dayUtc);
+      for (const balance of currentBalances) {
+        const tokenAddress = balance.tokenAddress.toLowerCase();
+        balancesByToken.set(tokenAddress, (balancesByToken.get(tokenAddress) ?? 0) + balance.amount);
+      }
+    } else {
+      balancesByToken = heldByOpenPositions(positions, dayUtc);
+    }
     let deployedValueUsd = 0;
     const underlyingTokenBalances: Array<{ tokenAddress: string; amount: number; valueUsd: number | null }> = [];
 

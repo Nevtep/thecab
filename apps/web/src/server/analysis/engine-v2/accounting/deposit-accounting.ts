@@ -390,5 +390,13 @@ export function accountManualDeposits(input: {
     }
   }
 
+  // An open position stands at the capital still in it; its first add alone would hide later ones.
+  for (const deposit of deposits.values()) {
+    const netCapitalUsd = Number(deposit.capitalInUsd) - Number(deposit.capitalOutUsd);
+    if (deposit.status === "open" && netCapitalUsd > 0) {
+      deposit.currentOrCloseValueUsd = String(netCapitalUsd);
+    }
+  }
+
   return [...deposits.values()];
 }

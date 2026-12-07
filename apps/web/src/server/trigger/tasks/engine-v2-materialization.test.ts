@@ -404,3 +404,50 @@ test("hydrateAccountingInputWithPersistedPrices values a reward from its own tok
   assert.equal(unpriced?.amountUsd, undefined);
   assert.equal(unpriced?.valueUsd, undefined);
 });
+
+const AERO_LEGACY = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+const AERO_NEW = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
+const USDC = "0x00000000000000000000000000000000000000bb";
+
+function basicDepositInput(eventsBefore: Array<Record<string, unknown>>) {
+  const base = { chainId: 8453, walletAddress: payload.walletAddress, coverageStatus: "full", confidence: "high", reasonCodes: [] as string[], metadataJson: {} };
+  const movement = (tokenAddress: string, amountRaw: string) => ({ assetType: "erc20", direction: "out", tokenAddress, amountRaw });
+  return {
+    accountingInput: {
+      events: [
+        ...eventsBefore.map((event) => ({ ...base, ...event })),
+        {
+          ...base, id: "add", eventType: "manual_pool_deposit_router", eventFamily: "deposit",
+          occurredAt: new Date("2026-10-22T17:37:00.000Z"), txHash: "0xadd", sequenceIndex: 1,
+          evidenceJson: { movements: [movement(AERO_NEW, "10"), movement(USDC, "5")] },
+        },
+      ],
+      links: [],
+    } as never,
+    tokenMetadataRows: [AERO_NEW, USDC].map((tokenAddress) => ({ tokenAddress, decimals: 0 })),
+    pricePointRows: [
+      { tokenAddress: AERO_LEGACY, pricedAt: new Date("2026-10-22T17:00:00.000Z"), priceUsd: "2" },
+      { tokenAddress: USDC, pricedAt: new Date("2026-10-22T17:00:00.000Z"), priceUsd: "1" },
+    ],
+  };
+}
+
+const liquidMigration = {
+  id: "migration", eventType: "liquid_migrated", eventFamily: "migration",
+  occurredAt: new Date("2026-10-22T17:10:00.000Z"), txHash: "0xmig", sequenceIndex: 0, evidenceJson: { movements: [] },
+};
+
+test("an unpriced new AERO uses the legacy price once the wallet has migrated", () => {
+  const add = hydrateAccountingInputWithPersistedPrices(basicDepositInput([liquidMigration])).events.at(-1);
+
+  assert.equal(Number((add?.metadataJson as { valueUsd?: string }).valueUsd), 25);
+  assert.equal(add?.coverageStatus, "full");
+});
+
+test("without a migration the unpriced leg stays unpriced and the value is flagged as incomplete", () => {
+  const add = hydrateAccountingInputWithPersistedPrices(basicDepositInput([])).events.at(-1);
+
+  assert.equal(Number((add?.metadataJson as { valueUsd?: string }).valueUsd), 5);
+  assert.equal(add?.coverageStatus, "partial");
+  assert.deepEqual(add?.reasonCodes, ["capital_value_incomplete"]);
+});
