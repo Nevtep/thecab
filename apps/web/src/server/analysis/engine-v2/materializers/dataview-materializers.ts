@@ -210,7 +210,8 @@ function formatFeeTierLabel(tickSpacing: number | null | undefined) {
     : null;
 }
 
-function normalizeDepositLifecycleEventType(value: string) {
+function normalizeDepositLifecycleEventType(value: string, migrationSide?: "source" | "destination") {
+  if (value === "lp_migrated") return migrationSide === "source" ? "close" : "transfer_in";
   if (value.includes("transfer_in")) return "transfer_in";
   if (value.includes("unstake")) return "unstake";
   if (value.includes("stake")) return "stake";
@@ -707,6 +708,8 @@ function buildPoolHistoryPoints(input: {
       const valueUsd = toNumber(event.valueUsd);
       const bucket = upsertBucket(event.occurredAt);
       bucket.activityCount += 1;
+      // A migration moves the basis between pools without being capital in or out.
+      bucket.manualDeltaUsd += toNumber(event.basisDeltaUsd);
       if (flow === 1) {
         bucket.capitalInUsd += valueUsd;
         bucket.manualDeltaUsd += valueUsd;
@@ -819,7 +822,7 @@ function buildPoolTimelineItems(input: {
       }
       items.push({
         eventKey: event.eventId ?? `${deposit.depositId}:${index}`,
-        eventType: normalizeDepositLifecycleEventType(event.eventType),
+        eventType: normalizeDepositLifecycleEventType(event.eventType, event.migrationSide),
         occurredAt: event.occurredAt.toISOString(),
         confidence: confidence(deposit.confidence),
         coverageStatus: coverageStatus(event.coverageStatus),
@@ -954,6 +957,7 @@ function worstGovernanceConfidence(values: string[]) {
 }
 
 function normalizeGovernanceEventType(value: string) {
+  if (value === "lock_migrated") return "lock_created";
   if (value.includes("reset")) return "vote_reset";
   if (value.includes("vote") || value.includes("poke")) return "vote_cast";
   if (value.includes("deposit_managed")) return "relay_joined";
@@ -1010,6 +1014,30 @@ function sumOwnedRewardClaimsUsd(input: {
   }, 0);
 }
 
+/** A deposit and the ones it continues through evidenced migrations, newest first. */
+function depositMigrationChain(accounting: EngineV2AccountingOutput, deposit: EngineV2AccountingOutput["deposits"][number]) {
+  const chain = [deposit];
+  let fromId = deposit.migratedFromDepositId;
+  while (fromId) {
+    const previous = accounting.deposits.find((item) => item.depositId === fromId && !chain.includes(item));
+    if (!previous) break;
+    chain.push(previous);
+    fromId = previous.migratedFromDepositId;
+  }
+  return chain;
+}
+
+/**
+ * Lifecycle shown on a deposit row. Reward claims travel with the position, so
+ * they appear on the newest deposit of a migration chain only.
+ */
+function depositRowLifecycle(accounting: EngineV2AccountingOutput, deposit: EngineV2AccountingOutput["deposits"][number]) {
+  const isClaim = (event: { eventType: string }) => normalizeDepositLifecycleEventType(event.eventType) === "claim_reward";
+  if (deposit.migratedToDepositId) return deposit.lifecycle.filter((event) => !isClaim(event));
+  const inherited = depositMigrationChain(accounting, deposit).slice(1).flatMap((item) => item.lifecycle.filter(isClaim));
+  return [...inherited, ...deposit.lifecycle].sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime());
+}
+
 export function materializeDepositRows(
   accounting: EngineV2AccountingOutput,
   context: EngineV2MaterializationContext = defaultMaterializationContext(),
@@ -1036,12 +1064,14 @@ export function materializeDepositRows(
         const rangeMetadata = resolveDepositRangeMetadata({ deposit, sourceEventsById, context });
         const token0Metadata = getTokenMetadata(context, poolState?.token0Address);
         const token1Metadata = getTokenMetadata(context, poolState?.token1Address);
-        const openedByTransferIn = deposit.lifecycle.some((event) => normalizeDepositLifecycleEventType(event.eventType) === "transfer_in");
-        const resolvedRewardsUsd = sumOwnedRewardClaimsUsd({
-          accounting,
-          ownerStatus: "manual_deposit",
-          linkedEntityId: deposit.depositId,
-        });
+        const openedByTransferIn = deposit.lifecycle.some((event) => normalizeDepositLifecycleEventType(event.eventType) === "transfer_in" && !event.migrationSide);
+        const lifecycle = depositRowLifecycle(accounting, deposit);
+        const resolvedRewardsUsd = deposit.migratedToDepositId ? 0 : depositMigrationChain(accounting, deposit)
+          .reduce((sum, item) => sum + sumOwnedRewardClaimsUsd({
+            accounting,
+            ownerStatus: "manual_deposit",
+            linkedEntityId: item.depositId,
+          }), 0);
         const depositSummaryStatus = deposit.status === "closed"
           ? "closed"
           : rangeMetadata.isInRange === false
@@ -1108,10 +1138,10 @@ export function materializeDepositRows(
         unattributedReasonCodes: deposit.reasonCodes,
         componentPercentages: {},
       },
-      lifecycle: deposit.lifecycle.map((event, index) => ({
+      lifecycle: lifecycle.map((event, index) => ({
         id: event.eventId ?? `${deposit.depositId}:${index}`,
         sequenceIndex: index,
-        eventType: normalizeDepositLifecycleEventType(event.eventType),
+        eventType: normalizeDepositLifecycleEventType(event.eventType, event.migrationSide),
         occurredAt: event.occurredAt.toISOString(),
         txHash: event.txHash,
         logIndex: index,
@@ -1589,6 +1619,18 @@ export function materializeGovernanceRows(
     acc.set(match.lockKey, [...(acc.get(match.lockKey) ?? []), event].sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime()));
     return acc;
   }, new Map());
+  // A migrated lock continues the history of the lock it came from.
+  const lockLifecycle = (lock: EngineV2AccountingOutput["governance"]["locks"][number]) => {
+    const seen = new Set<string>();
+    const events: typeof accounting.governance.events = [];
+    let key: string | null = lock.lockKey;
+    while (key && !seen.has(key)) {
+      seen.add(key);
+      events.push(...(governanceEventsByLockKey.get(key) ?? []));
+      key = accounting.governance.locks.find((item) => item.lockKey === key)?.migratedFromLockKey ?? null;
+    }
+    return events.sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime());
+  };
   const governanceEpochByEventId = new Map<string, typeof accounting.governance.epochs[number]>();
   for (const epoch of accounting.governance.epochs) {
     for (const eventId of epoch.events) {
@@ -1613,7 +1655,7 @@ export function materializeGovernanceRows(
     confidence: lock.confidence,
     rowJson: {
       ...(function buildLockRow() {
-        const lifecycleEvents = governanceEventsByLockKey.get(lock.lockKey) ?? [];
+        const lifecycleEvents = lockLifecycle(lock);
         const lifecycleSources = lifecycleEvents.map((event) => ({
           event,
           sourceMetadata: event.eventId ? asRecord(sourceEventsById.get(event.eventId)?.metadataJson) : {},
@@ -1689,7 +1731,8 @@ export function materializeGovernanceRows(
           eventId: event.eventId ?? `${lock.lockKey}:${event.txHash}`,
           eventType: normalizeGovernanceEventType(event.eventType),
           occurredAt: event.occurredAt.toISOString(),
-          amountDelta: event.amountRaw,
+          // A migration carries the same amount over; it is not a change.
+          amountDelta: event.eventType === "lock_migrated" ? null : event.amountRaw,
           durationDeltaDays: governanceDurationDeltaDays({
             currentLockEnd: event.lockEnd,
             previousLockEnd: index > 0 ? lifecycleEvents[index - 1]?.lockEnd ?? null : null,

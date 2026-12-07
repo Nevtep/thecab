@@ -1,4 +1,5 @@
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
+import { MIGRATION_EVENT_TYPES } from "./migration-links";
 
 export type EngineV2CashFlowProjection = {
   eventId: string | null;
@@ -265,8 +266,55 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
     return consumed;
   };
 
+  /**
+   * Legacy AERO and AERO are one economic asset only from an evidenced 1:1
+   * `liquid_migrated` event: open lots change token and keep their origin.
+   */
+  const migrateResidualToken = (event: EngineV2DomainEventLike, movements: ReturnType<typeof movementEntries>) => {
+    const metadata = asRecord(event.metadataJson);
+    const from = asString(metadata.fromTokenAddress)?.toLowerCase();
+    const to = asString(metadata.toTokenAddress)?.toLowerCase();
+    const spent = movements.find((movement) => movement.direction === "out" && movement.tokenAddress?.toLowerCase() === from);
+    if (event.coverageStatus !== "full" || !from || !to || !spent?.amountRaw) return;
+    addResidual(from, spent.amountRaw, "out", event.reasonCodes);
+    addResidual(to, spent.amountRaw, "in", event.reasonCodes);
+    let remaining = BigInt(spent.amountRaw);
+    for (const lot of [...residualLots]) {
+      if (remaining <= 0n) break;
+      if (lot.openAmount <= 0n || lot.tokenAddress !== from) continue;
+      if (lot.openAmount === lot.originalAmount && lot.openAmount <= remaining) {
+        remaining -= lot.openAmount;
+        lot.tokenAddress = to;
+        continue;
+      }
+      // Part of a lot has no basis of its own, so none is prorated.
+      const amount = lot.openAmount < remaining ? lot.openAmount : remaining;
+      lot.openAmount -= amount;
+      remaining -= amount;
+      if (lot.openAmount === 0n) lot.consumedAt = event.occurredAt;
+      if (event.id) lot.consumedByEventIds.push(event.id);
+      residualLots.push({
+        ...lot,
+        residualId: `${lot.residualId}:migrated:${residualLots.length}`,
+        tokenAddress: to,
+        originalAmount: amount,
+        openAmount: amount,
+        originalValueUsdAtEvent: null,
+        openValueUsdAtEvent: null,
+        consumedAt: null,
+        consumedByEventIds: [],
+        consumedBySwapEventIds: [...lot.consumedBySwapEventIds],
+        reasonCodes: new Set(lot.reasonCodes),
+      });
+    }
+  };
+
   for (const event of input.events) {
     const movements = movementEntries(event);
+    if (MIGRATION_EVENT_TYPES.has(event.eventType)) {
+      if (event.eventType === "liquid_migrated") migrateResidualToken(event, movements);
+      continue;
+    }
     const eventPoolIds = poolIdsForEvent(input.links ?? [], event);
     if (event.eventType.startsWith("cash_in") || event.eventType === "native_transfer_in") {
       // A cash-in only credits inbound movements; an outbound leg in the same

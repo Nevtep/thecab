@@ -372,13 +372,28 @@ function linksFromMetadata(input: {
   append("strategy_exposure", asString(metadata.strategyExposureId), "explicit_strategy_identity");
   append("strategy", asString(metadata.strategyId), "explicit_strategy_identity");
 
+  // `migrated_from` names the old identity; the event's other links name the new one.
+  const appendMigratedFrom = (entityType: string, fromEntityId: string | null, toEntityId: string | null) => {
+    if (!fromEntityId || !toEntityId) return;
+    links.push({
+      entityType,
+      entityId: fromEntityId,
+      linkKind: "migrated_from",
+      confidence: "high",
+      evidenceJson: {
+        source: "engine_v2_migration_logs",
+        eventType: input.eventType,
+        migratedToEntityId: toEntityId,
+      },
+    });
+  };
+  appendMigratedFrom("deposit", asString(metadata.migratedFromDepositId), asString(metadata.depositId));
+
   const tokenId = asString(metadata.lockTokenId) ?? asString(metadata.tokenId);
   const votingEscrowAddress = asString(metadata.votingEscrowAddress);
-  append(
-    "governance_lock",
-    votingEscrowAddress && tokenId ? `${input.chainId}:${votingEscrowAddress.toLowerCase()}:${tokenId}` : null,
-    "explicit_lock_identity",
-  );
+  const lockKey = votingEscrowAddress && tokenId ? `${input.chainId}:${votingEscrowAddress.toLowerCase()}:${tokenId}` : null;
+  append("governance_lock", lockKey, "explicit_lock_identity");
+  appendMigratedFrom("governance_lock", asString(metadata.migratedFromLockKey), lockKey);
   append(
     "managed_lock",
     asString(metadata.managedTokenId) ? `${input.chainId}:${asString(metadata.managedTokenId)}` : null,

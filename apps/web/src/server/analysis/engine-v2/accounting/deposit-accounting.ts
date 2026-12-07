@@ -1,5 +1,6 @@
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
 import { AMBIGUOUS_TOKEN_ID_REASON, eventPositionManager, parseNftDepositId } from "./deposit-identity";
+import { MIGRATION_SOURCE_HISTORY_MISSING_REASON, migratedFromEntityId, ownLinks } from "./migration-links";
 
 export type EngineV2DepositProjection = {
   depositId: string;
@@ -13,6 +14,9 @@ export type EngineV2DepositProjection = {
   capitalInUsd: string;
   capitalOutUsd: string;
   rewardsUsd: string;
+  /** Evidenced migration chain: basis and rewards live on the newest deposit only. */
+  migratedFromDepositId?: string | null;
+  migratedToDepositId?: string | null;
   lifecycle: EngineV2DepositLifecycleProjection[];
   coverageStatus: string;
   confidence: string;
@@ -27,6 +31,10 @@ export type EngineV2DepositLifecycleProjection = {
   valueUsd: string | null;
   coverageStatus: string;
   reasonCodes: string[];
+  /** Set on migration events: which side of the transfer this deposit is. */
+  migrationSide?: "source" | "destination";
+  /** Cost basis moved by a linked migration; never capital in or out. */
+  basisDeltaUsd?: string;
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -131,11 +139,99 @@ function positionManagersByTokenKey(events: EngineV2DomainEventLike[], links: En
   return managers;
 }
 
+function newDeposit(depositId: string, tokenId: string | null, poolId: string | null): EngineV2DepositProjection {
+  return {
+    depositId,
+    tokenId,
+    poolId,
+    status: "unknown",
+    openedAt: null,
+    closedAt: null,
+    openedValueUsd: null,
+    currentOrCloseValueUsd: null,
+    capitalInUsd: "0",
+    capitalOutUsd: "0",
+    rewardsUsd: "0",
+    migratedFromDepositId: null,
+    migratedToDepositId: null,
+    lifecycle: [],
+    coverageStatus: "full",
+    confidence: "high",
+    reasonCodes: [],
+  };
+}
+
+function lifecycleEntry(event: EngineV2DomainEventLike, valueUsd: string | null): EngineV2DepositLifecycleProjection {
+  return {
+    eventId: event.id ?? null,
+    eventType: event.eventType,
+    txHash: event.txHash,
+    occurredAt: event.occurredAt,
+    valueUsd,
+    coverageStatus: event.coverageStatus,
+    reasonCodes: event.reasonCodes,
+  };
+}
+
+/**
+ * Applies a migration to the deposit of the event. With a link, basis, rewards
+ * and opening date move from the old deposit; without one nothing is inherited.
+ */
+function applyMigration(input: {
+  event: EngineV2DomainEventLike;
+  deposit: EngineV2DepositProjection;
+  source: EngineV2DepositProjection | null;
+  linked: boolean;
+}) {
+  const { event, deposit, source } = input;
+  const side = !input.linked && asRecord(event.metadataJson).migrationSide === "source" ? "source" : "destination";
+  const entry: EngineV2DepositLifecycleProjection = { ...lifecycleEntry(event, null), migrationSide: side };
+
+  if (side === "source") {
+    deposit.status = "closed";
+    deposit.closedAt = event.occurredAt;
+    deposit.lifecycle.push(entry);
+    return;
+  }
+
+  deposit.status = "open";
+  if (input.linked && (!source || !source.openedAt)) {
+    if (deposit.coverageStatus === "full") deposit.coverageStatus = "partial";
+    deposit.reasonCodes = [...new Set([...deposit.reasonCodes, MIGRATION_SOURCE_HISTORY_MISSING_REASON])];
+  }
+  if (source) {
+    const basisUsd = String(Number(source.capitalInUsd) - Number(source.capitalOutUsd));
+    deposit.migratedFromDepositId = source.depositId;
+    deposit.openedAt = source.openedAt;
+    deposit.openedValueUsd = source.openedValueUsd;
+    deposit.capitalInUsd = addDecimal(deposit.capitalInUsd, source.capitalInUsd);
+    deposit.capitalOutUsd = addDecimal(deposit.capitalOutUsd, source.capitalOutUsd);
+    deposit.rewardsUsd = addDecimal(deposit.rewardsUsd, source.rewardsUsd);
+    if (source.coverageStatus !== "full") deposit.coverageStatus = source.coverageStatus;
+    if (source.confidence !== "high") deposit.confidence = source.confidence;
+    deposit.reasonCodes = [...new Set([...deposit.reasonCodes, ...source.reasonCodes])];
+    entry.basisDeltaUsd = basisUsd;
+
+    source.migratedToDepositId = deposit.depositId;
+    source.status = "closed";
+    source.closedAt = event.occurredAt;
+    source.openedValueUsd = null;
+    source.currentOrCloseValueUsd = null;
+    source.capitalInUsd = "0";
+    source.capitalOutUsd = "0";
+    source.rewardsUsd = "0";
+    source.lifecycle.push({ ...lifecycleEntry(event, null), migrationSide: "source", basisDeltaUsd: String(-Number(basisUsd)) });
+  }
+  deposit.openedAt ??= event.occurredAt;
+  deposit.lifecycle.push(entry);
+}
+
 export function accountManualDeposits(input: {
   events: EngineV2DomainEventLike[];
   links?: EngineV2EntityLinkLike[];
 }) {
-  const links = input.links ?? [];
+  const allLinks = input.links ?? [];
+  const links = ownLinks(allLinks);
   const deposits = new Map<string, EngineV2DepositProjection>();
   // Keyed by `chainId:positionManager:tokenId`, or `chainId:tokenId` when no position manager is known.
   const knownDepositByIdentity = new Map<string, string>();
@@ -184,28 +280,20 @@ export function accountManualDeposits(input: {
     }
 
     const valueUsd = asNumberString(metadata.valueUsd) ?? asNumberString(metadata.valueUsdAtEvent);
-    const existing = deposits.get(depositId) ?? {
-      depositId,
-      tokenId: identity.tokenId,
-      poolId: identity.poolId,
-      status: "unknown",
-      openedAt: null,
-      closedAt: null,
-      openedValueUsd: null,
-      currentOrCloseValueUsd: null,
-      capitalInUsd: "0",
-      capitalOutUsd: "0",
-      rewardsUsd: "0",
-      lifecycle: [],
-      coverageStatus: "full",
-      confidence: "high",
-      reasonCodes: [],
-    } satisfies EngineV2DepositProjection;
+    const existing = deposits.get(depositId) ?? newDeposit(depositId, identity.tokenId, identity.poolId);
 
     if (event.coverageStatus !== "full") existing.coverageStatus = event.coverageStatus;
     if (event.confidence !== "high") existing.confidence = event.confidence;
     existing.reasonCodes = [...new Set([...existing.reasonCodes, ...event.reasonCodes])];
     if (!existing.poolId && identity.poolId) existing.poolId = identity.poolId;
+
+    if (event.eventType === "lp_migrated") {
+      const fromId = migratedFromEntityId(allLinks, event, "deposit");
+      const source = fromId ? deposits.get(knownDepositByIdentity.get(fromId) ?? fromId) ?? null : null;
+      applyMigration({ event, deposit: existing, source, linked: Boolean(fromId) });
+      deposits.set(depositId, existing);
+      continue;
+    }
 
     if (event.eventType.includes("open") || event.eventType.includes("created") || event.eventType.includes("mint") || event.eventType.includes("deposit") || event.eventType.includes("increase") || event.eventType.includes("stake")) {
       existing.status = existing.status === "closed" ? "closed" : "open";
@@ -224,15 +312,7 @@ export function accountManualDeposits(input: {
     if (event.eventType.includes("collect") || event.eventType.includes("reward") || event.eventType.includes("claim")) {
       existing.rewardsUsd = addDecimal(existing.rewardsUsd, valueUsd);
     }
-    existing.lifecycle.push({
-      eventId: event.id ?? null,
-      eventType: event.eventType,
-      txHash: event.txHash,
-      occurredAt: event.occurredAt,
-      valueUsd,
-      coverageStatus: event.coverageStatus,
-      reasonCodes: event.reasonCodes,
-    });
+    existing.lifecycle.push(lifecycleEntry(event, valueUsd));
     deposits.set(depositId, existing);
 
     if (basicAmm && identity.depositId && (event.eventType.includes("close") || event.eventType.includes("withdraw"))) {

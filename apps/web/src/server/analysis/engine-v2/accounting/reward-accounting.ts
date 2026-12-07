@@ -7,6 +7,7 @@ import {
   knownPositionManager,
   parseNftDepositId,
 } from "./deposit-identity";
+import { ownLinks } from "./migration-links";
 
 export type EngineV2RewardProjection = {
   rewardId: string;
@@ -286,7 +287,7 @@ export function accountRewards(input: {
   deposits?: EngineV2DepositProjection[];
   gaugePoolIdByGaugeAddress?: Map<string, string>;
 }) {
-  const links = input.links ?? [];
+  const links = ownLinks(input.links ?? []);
   const depositsById = new Map((input.deposits ?? []).map((deposit) => [deposit.depositId, deposit] as const));
   const depositsByPoolId = new Map<string, EngineV2DepositProjection[]>();
   for (const deposit of input.deposits ?? []) {

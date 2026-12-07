@@ -1,0 +1,140 @@
+/** Migration classification (S5) on the real fixtures. */
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
+import { executeData } from "@/server/protocols/aero/syntheticMetarouterTx";
+import { METAROUTER_ADDRESS } from "@/server/protocols/aero/metarouterCommands";
+import { MIGRATION_WALLET, migrationRegistry, migrationTx } from "@/server/protocols/aero/migrationFixtureTx";
+
+import { classifyTransactionsChronologically } from "./chronological-classifier";
+
+const LEGACY_NPM = "0x827922686190790b37229fd06084350e74485b72";
+const NPM = "0x4857db576ee0e45f10525ec59527bfd10beec60b";
+const LEGACY_ESCROW = "0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4";
+const ESCROW = "0xbf7977e1521e9a3032bf7243ee4712f311f13915";
+const LEGACY_AERO = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+const AERO = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
+const LP_MIGRATOR = "0x293ba185d875b5c562b552082cfef630dab57bad";
+const LOCK_MIGRATOR = "0x22a2f7340a3fb4c7c389d91ee954766b12476721";
+const WETH = "0x4200000000000000000000000000000000000006";
+const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const OLD_DEPOSIT = `8453:${LEGACY_NPM}:78321973`;
+const NEW_DEPOSIT = `8453:${NPM}:62671`;
+
+function classify(tx: MoralisDecodedTransaction) {
+  const [item] = classifyTransactionsChronologically({
+    transactions: [tx], walletAddress: MIGRATION_WALLET as Address, chainId: 8453, registry: migrationRegistry(),
+  });
+  return [item!.classification, ...(item!.additionalClassifications ?? [])];
+}
+
+const flows = (movements: Array<{ direction?: string; tokenAddress?: string | null; amountRaw: string | null; assetType: string }> | undefined) =>
+  (movements ?? [])
+    .filter((movement) => movement.assetType !== "erc721")
+    .map((movement) => `${movement.direction}:${movement.tokenAddress}:${movement.amountRaw}`)
+    .sort();
+
+const without = (address: string, topicCount: number) => (logs: Array<{ address: string; topics: string[] }>) =>
+  logs.filter((log) => !(log.address === address && log.topics.length === topicCount)) as never;
+
+const LP_EXPECTED = ["manual_position_fee_claim", "manual_position_withdraw", "lp_migrated"];
+
+function assertLpEvents(events: ReturnType<typeof classify>) {
+  assert.deepEqual(events.map((event) => event.eventType), LP_EXPECTED);
+  const [fees, leftover, migrated] = events;
+  // Fees are Collect minus Decrease and belong to the old position.
+  assert.equal(fees!.metadataJson!.depositId, OLD_DEPOSIT);
+  assert.deepEqual(flows(fees!.movements), [`in:${WETH}:154487993676006247`, `in:${USDC}:363327127`]);
+  // What the migrator returned is a principal withdrawal, not a reward.
+  assert.equal(leftover!.metadataJson!.depositId, OLD_DEPOSIT);
+  assert.deepEqual(flows(leftover!.movements), [`in:${WETH}:162371132923393669`, `in:${USDC}:547360685`]);
+  assert.equal(migrated!.eventFamily, "deposit");
+  assert.equal(migrated!.coverageStatus, "full");
+  assert.equal(migrated!.metadataJson!.depositId, NEW_DEPOSIT);
+  assert.equal(migrated!.metadataJson!.migratedFromDepositId, OLD_DEPOSIT);
+  assert.equal(migrated!.metadataJson!.poolId, "8453:0x2a430bebd2082d8e05d56d64dede8944279bbc24");
+  assert.deepEqual(flows(migrated!.movements), []);
+}
+
+test("an LP migration links old and new positions and separates fees from leftover principal", () => {
+  const events = classify(migrationTx("migration-slipstream-lp"));
+
+  assertLpEvents(events);
+  assert.equal(events[1]!.metadataJson!.poolId, "8453:0xb2cc224c1c9fee385f8ad6a55b4d94e92359dc59");
+});
+
+test("the same LP migration inside a Metarouter batch is read from its logs", () => {
+  assertLpEvents(classify(migrationTx("migration-slipstream-lp", { to: METAROUTER_ADDRESS, input: executeData([]) })));
+});
+
+test("a lock migration links the old veNFT to the new one as a neutral event", () => {
+  const events = classify(migrationTx("migration-deposit-venft"));
+
+  assert.deepEqual(events.map((event) => event.eventType), ["lock_migrated"]);
+  const [event] = events;
+  assert.equal(event!.eventFamily, "governance");
+  assert.equal(event!.coverageStatus, "full");
+  assert.equal(event!.metadataJson!.lockTokenId, "10137");
+  assert.equal(event!.metadataJson!.votingEscrowAddress, ESCROW);
+  assert.equal(event!.metadataJson!.migratedFromLockKey, `8453:${LEGACY_ESCROW}:110971`);
+  assert.equal(event!.metadataJson!.amountRaw, "12742737717594777746486");
+  assert.deepEqual(flows(event!.movements), []);
+});
+
+test("a liquid migration is one to one from legacy AERO to AERO", () => {
+  const events = classify(migrationTx("migration-deposit-liquid"));
+
+  assert.deepEqual(events.map((event) => event.eventType), ["liquid_migrated"]);
+  assert.equal(events[0]!.coverageStatus, "full");
+  assert.equal(events[0]!.metadataJson!.fromTokenAddress, LEGACY_AERO);
+  assert.equal(events[0]!.metadataJson!.toTokenAddress, AERO);
+  assert.deepEqual(flows(events[0]!.movements), [
+    `in:${AERO}:41172556742237245929197`, `out:${LEGACY_AERO}:41172556742237245929197`,
+  ]);
+});
+
+test("without the migrator event the new lock stays partial and unlinked", () => {
+  const events = classify(migrationTx("migration-deposit-venft", { logs: without(LOCK_MIGRATOR, 4) }));
+
+  assert.deepEqual(events.map((event) => [event.eventType, event.metadataJson!.migrationSide, event.metadataJson!.lockTokenId]), [
+    ["lock_migrated", "source", "110971"],
+    ["lock_migrated", "destination", "10137"],
+  ]);
+  for (const event of events) {
+    assert.equal(event.coverageStatus, "partial");
+    assert.deepEqual(event.reasonCodes, ["migration_link_unresolved"]);
+    assert.equal(event.metadataJson!.migratedFromLockKey, undefined);
+  }
+});
+
+test("without the migrator event the new position stays partial and unlinked", () => {
+  const events = classify(migrationTx("migration-slipstream-lp", { logs: without(LP_MIGRATOR, 4) }));
+  const destination = events.find((event) => event.metadataJson!.migrationSide === "destination");
+
+  assert.equal(destination!.eventType, "lp_migrated");
+  assert.equal(destination!.coverageStatus, "partial");
+  assert.ok(destination!.reasonCodes.includes("migration_link_unresolved"));
+  assert.equal(destination!.metadataJson!.depositId, NEW_DEPOSIT);
+  assert.equal(events.some((event) => event.metadataJson!.migratedFromDepositId !== undefined), false);
+  assert.equal(events.some((event) => event.eventType === "manual_position_created"), false);
+});
+
+test("a migrator call without any migration evidence is unresolved and never capital out", () => {
+  const events = classify(migrationTx("migration-deposit-liquid", {
+    logs: (logs) => logs.filter((log) => log.address === LEGACY_AERO),
+  }));
+
+  assert.equal(events.length, 1);
+  assert.equal(events[0]!.coverageStatus, "unresolved");
+  assert.deepEqual(events[0]!.reasonCodes, ["migration_without_evidence"]);
+  assert.deepEqual(events[0]!.movements, []);
+});
+
+test("a router batch that mints a lock without migrator evidence is not read as a migration", () => {
+  const events = classify(migrationTx("migration-deposit-venft", {
+    to: METAROUTER_ADDRESS, input: executeData([]), logs: without(LOCK_MIGRATOR, 4),
+  }));
+
+  assert.equal(events.some((event) => event.eventType === "lock_migrated"), false);
+});

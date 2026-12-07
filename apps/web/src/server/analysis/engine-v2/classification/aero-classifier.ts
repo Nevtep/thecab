@@ -8,6 +8,7 @@
  * - claims: new AERO that reached the wallet (xAERO is an intermediate step and
  *   the Splitter share is not the wallet's);
  * - swaps: what is left of the wallet's net flows after the other operations.
+ * - migrations (here or by calling a migrator): see aero-migration-classifier.ts.
  * Anything without that evidence stays partial or unresolved. A rebalance is a
  * user procedure over several operations, so it is never an event here.
  */
@@ -23,7 +24,21 @@ import {
 } from "@/server/protocols/aero/metarouterDecoder";
 import { listProtocolContracts, lookupProtocolContract } from "@/server/protocols/registry";
 
-import type { EngineV2Classification, EngineV2EventMovement } from "./base-classifiers";
+import {
+  logIndexOf,
+  poolOf,
+  quantity,
+  readPositions,
+  toClassification,
+  toEventMovement,
+  tokenMoving,
+  type Amounts,
+  type Draft,
+  type Movement,
+  type Position,
+} from "./aero-draft";
+import type { EngineV2Classification } from "./base-classifiers";
+import { MIGRATION_SELECTORS, classifyMigrationTransaction, migrationDrafts } from "./aero-migration-classifier";
 
 const EXECUTE_SELECTOR = "0x3593564c";
 const CLAIM_EMISSIONS_ABI = parseAbi(["function claimEmissions(address, address, uint256[])"]);
@@ -31,77 +46,6 @@ const CLAIM_EMISSIONS_ABI = parseAbi(["function claimEmissions(address, address,
 const CL_CLAIM_SELECTOR = "0x09902477";
 const CLAIM_SELECTORS = new Set([CL_CLAIM_SELECTOR, "0x8ed86282"]);
 const SUPPORTED_CLASSES = new Set(["swap", "payment", "assertion", "sub_plan", "cl_position", "gauge_stake", "claim"]);
-
-type Movement = ReturnType<typeof extractCanonicalMovements>[number];
-type Amounts = [bigint, bigint];
-
-type Draft = {
-  eventType: string;
-  eventFamily: string;
-  /** Log index of the evidence, which is the execution order. */
-  order: number;
-  reasons: string[];
-  movements: EngineV2EventMovement[];
-  metadata: Record<string, unknown>;
-  unresolved?: boolean;
-};
-
-type Position = {
-  manager: string;
-  tokenId: string;
-  increase: Amounts | null;
-  decrease: Amounts | null;
-  collect: Amounts | null;
-  increaseOrder: number;
-  decreaseOrder: number;
-  collectOrder: number;
-  minted: Movement | null;
-  burned: Movement | null;
-  /** Last recipient of the NFT inside this transaction. */
-  owner: string | null;
-};
-
-const logIndexOf = (movement: Movement) => Number((movement.evidenceJson as { logIndex?: unknown })?.logIndex ?? 0);
-
-function toEventMovement(movement: Movement): EngineV2EventMovement {
-  return {
-    direction: movement.direction ?? undefined,
-    tokenAddress: movement.tokenAddress ?? null,
-    tokenId: movement.tokenId ?? null,
-    amountRaw: movement.amountRaw ?? null,
-    valueUsdAtEvent: null,
-    movementKind: movement.movementKind!,
-    assetType: movement.assetType,
-  };
-}
-
-/** A quantity of an operation, read from protocol logs, seen from the wallet. */
-function quantity(direction: "in" | "out", tokenAddress: string, amount: bigint): EngineV2EventMovement {
-  return {
-    direction,
-    tokenAddress,
-    tokenId: null,
-    amountRaw: amount.toString(),
-    valueUsdAtEvent: null,
-    movementKind: "transfer",
-    assetType: "erc20",
-  };
-}
-
-function toClassification(draft: Draft, evidence: Record<string, unknown>): EngineV2Classification {
-  const reasons = [...new Set(draft.reasons)];
-  const coverageStatus = draft.unresolved ? "unresolved" : reasons.length > 0 ? "partial" : "full";
-  return {
-    eventType: draft.eventType,
-    eventFamily: draft.eventFamily,
-    coverageStatus,
-    confidence: coverageStatus === "full" ? "high" : coverageStatus === "partial" ? "medium" : "none",
-    reasonCodes: reasons,
-    evidence: { ...evidence, ...(draft.metadata.tokenId ? { tokenId: draft.metadata.tokenId } : {}) },
-    metadataJson: draft.metadata,
-    movements: draft.movements,
-  };
-}
 
 const newAeroAddress = (chainId: number) =>
   listProtocolContracts({ chainId, role: "aero_token", protocolVersion: "aero" })[0]?.address ?? null;
@@ -157,73 +101,6 @@ function classifyClaimEmissions(input: {
     claimDraft({ tx: input.tx, received, aero, gauges: [input.gauge], tokenIds }),
     { sourceClassifier: "aero-claim-emissions", selector: data.slice(0, 10).toLowerCase() },
   )];
-}
-
-function readPositions(input: { tx: MoralisDecodedTransaction; chainId: number; movements: Movement[] }) {
-  const positions = new Map<string, Position>();
-  const positionOf = (manager: string, tokenId: string) => {
-    const key = `${manager}:${tokenId}`;
-    const position = positions.get(key) ?? {
-      manager, tokenId, increase: null, decrease: null, collect: null,
-      increaseOrder: 0, decreaseOrder: 0, collectOrder: 0, minted: null, burned: null, owner: null,
-    };
-    positions.set(key, position);
-    return position;
-  };
-  const isManager = (address: string | null | undefined) =>
-    lookupProtocolContract(input.chainId, address)?.role === "position_manager";
-
-  for (const [index, log] of (input.tx.logs ?? []).entries()) {
-    const manager = log.address?.toLowerCase();
-    const label = log.decoded_event?.label;
-    if (!manager || !isManager(manager)) continue;
-    if (label !== "IncreaseLiquidity" && label !== "DecreaseLiquidity" && label !== "Collect") continue;
-    const params = new Map((log.decoded_event?.params ?? []).map((param) => [param.name, param.value]));
-    const tokenId = params.get("tokenId");
-    const amount0 = params.get("amount0");
-    const amount1 = params.get("amount1");
-    if (!tokenId || !amount0 || !amount1) continue;
-    const position = positionOf(manager, tokenId);
-    const field = label === "IncreaseLiquidity" ? "increase" : label === "DecreaseLiquidity" ? "decrease" : "collect";
-    const previous = position[field] ?? [0n, 0n];
-    position[field] = [previous[0] + BigInt(amount0), previous[1] + BigInt(amount1)];
-    position[`${field}Order`] = Number(log.log_index ?? index);
-  }
-  for (const movement of input.movements) {
-    if (movement.assetType !== "erc721" || !movement.tokenId || !isManager(movement.tokenAddress)) continue;
-    const position = positionOf(movement.tokenAddress!, movement.tokenId);
-    if (movement.movementKind === "mint") position.minted = movement;
-    if (movement.movementKind === "burn") position.burned = movement;
-    position.owner = movement.toAddress ?? null;
-  }
-  return [...positions.values()];
-}
-
-/** The token that moved exactly `amount` in this transaction; null unless only one did. */
-function tokenMoving(movements: Movement[], amount: bigint) {
-  const tokens = new Set(movements
-    .filter((movement) => movement.assetType === "erc20" && movement.amountRaw === amount.toString())
-    .map((movement) => movement.tokenAddress ?? null));
-  return tokens.size === 1 ? [...tokens][0]! : null;
-}
-
-/** The single contract on the other side of those transfers (the pool), if the logs name only one. */
-function poolOf(input: {
-  movements: Movement[];
-  tokens: Array<string | null>;
-  amounts: Amounts;
-  side: "fromAddress" | "toAddress";
-  excluded: string[];
-}) {
-  const candidates = new Set<string>();
-  input.amounts.forEach((amount, index) => {
-    for (const movement of input.movements) {
-      if (movement.tokenAddress !== input.tokens[index] || movement.amountRaw !== amount.toString()) continue;
-      const address = movement[input.side];
-      if (address && address !== ZERO_ADDRESS && !input.excluded.includes(address)) candidates.add(address);
-    }
-  });
-  return candidates.size === 1 ? [...candidates][0]! : null;
 }
 
 function positionDrafts(input: {
@@ -432,9 +309,15 @@ function classifyMetarouterExecute(input: {
   const stakeGauges = new Set(named("STAKE_GAUGE").map((operation) => String(operation.args!.gauge).toLowerCase()));
   const positions = readPositions({ tx: input.tx, chainId: input.chainId, movements });
   const gauges = gaugeDrafts({ chainId: input.chainId, movements, operations: decodedOperations });
+  const migration = migrationDrafts({ tx: input.tx, wallet: input.wallet, chainId: input.chainId, movements, positions });
   const drafts: Draft[] = [
     ...positionDrafts({
-      chainId: input.chainId, wallet: input.wallet, movements, positions, mintOperations: named("MINT_CL_POSITION"), stakeGauges,
+      chainId: input.chainId,
+      wallet: input.wallet,
+      movements,
+      positions: positions.filter((position) => !migration.positionKeys.has(`${position.manager}:${position.tokenId}`)),
+      mintOperations: named("MINT_CL_POSITION"),
+      stakeGauges,
     }),
     ...gauges.drafts,
   ];
@@ -481,7 +364,8 @@ function classifyMetarouterExecute(input: {
   // Swap quantities are not read from pool logs: they are the wallet's net flows
   // minus what the other operations moved, which only holds for a complete batch.
   const net = netByAsset(walletMovements);
-  for (const [asset, amount] of netByAsset(drafts.flatMap((draft) => draft.movements))) {
+  // Migration fees go to the migrator, so only what really moved for the wallet is netted for them.
+  for (const [asset, amount] of netByAsset([...drafts.flatMap((draft) => draft.movements), ...migration.walletMovements])) {
     net.set(asset, (net.get(asset) ?? 0n) - amount);
   }
   const residual = [...net].filter(([, amount]) => amount !== 0n);
@@ -508,6 +392,8 @@ function classifyMetarouterExecute(input: {
       metadata: {},
     });
   }
+
+  drafts.push(...migration.drafts);
 
   const batchReasons: string[] = [];
   if (!complete) batchReasons.push("metarouter_unresolved_commands");
@@ -547,6 +433,9 @@ export function classifyAeroTransaction(input: {
   const target = lookupProtocolContract(input.chainId, input.tx.to_address);
   if (target?.protocolVersion !== "aero") return null;
   const selector = (input.tx.input ?? "0x").slice(0, 10).toLowerCase();
+  if ((target.role === "migration_lock" || target.role === "migration_lp") && MIGRATION_SELECTORS.has(selector)) {
+    return classifyMigrationTransaction({ tx: input.tx, wallet, chainId: input.chainId, selector });
+  }
   if (target.role === "metarouter" && selector === EXECUTE_SELECTOR) {
     return classifyMetarouterExecute({ tx: input.tx, wallet, chainId: input.chainId });
   }

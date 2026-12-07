@@ -1,4 +1,5 @@
 import type { EngineV2AccountingOutput, EngineV2DomainEventLike } from "@/server/analysis/engine-v2/accounting";
+import { MIGRATION_EVENT_TYPES } from "@/server/analysis/engine-v2/accounting/migration-links";
 
 export type EngineV2ReadModelRowInput = {
   chainId: number;
@@ -45,6 +46,8 @@ export function materializeActivityRows(input: {
       coverage: event.coverageStatus,
       confidence: event.confidence,
       reasonCodes: event.reasonCodes,
+      // A migration moves a holding to its new contract: shown as a transfer.
+      ...(MIGRATION_EVENT_TYPES.has(event.eventType) ? { metadata: { actionType: "transfer" } } : {}),
       selectedDetail: {
         actionSummary: event.eventType,
         transaction: {
