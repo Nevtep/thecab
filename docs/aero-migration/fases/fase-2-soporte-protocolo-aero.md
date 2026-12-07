@@ -68,7 +68,7 @@ Pendientes que siguen abiertos:
 - sAERO `createStake`, `increaseStakeAmount`, `increaseStakingPeriod` y `delegate` quedan sin clasificar.
 - `claimEmissions` solo se reconoce en gauges registrados; sin evidencia de stake propio el reward queda sin dueño y no suma.
 - Locks: `engine_v2_managed_lock_links` y los items de claims de gobernanza no guardan el escrow (requiere cambio de esquema).
-- Un decrease parcial marca el depósito como cerrado (igual que Aerodrome; lo cubre F3, B-4).
+- Aero: una posición solo se cierra por burn o retiro total; sin la apertura en el historial queda `unknown` (se muestra como abierta, cobertura parcial). Aerodrome sigue cerrando ante un decrease parcial (lo cubre F3, B-4).
 - Las filas de depósito no suman fees en `totalRewardsUsd` y los totales de pool sí (comportamiento previo; requiere decisión).
 - Para la dirección que migra: el capital y los rewards pasan a la posición nueva, así que el pool anterior muestra capital 0 y retorno vacío.
 
@@ -77,3 +77,8 @@ F2-T6 (2026-12-07): interacciones directas implementadas. Con tx real: retiro en
 - Los fees de pool básico no tienen depósito dueño y no suman en totales.
 - Mint o increase pagados en ETH nativo quedan parciales (sin probar).
 - Pre-existente (Aerodrome): 9 retiros de gauge del fixture envían AERO que no se cuenta como reward.
+
+Datos y verificación (al cierre del PR):
+- Las filas ya guardadas no se limpian solas: los eventos Aero previos requieren reclasificación y las tablas contables `engine_v2_*` solo agregan filas.
+- No se probó contra una base ni un worker de Trigger.dev, y no se corrió el build del bundle.
+- Pre-existente (Aerodrome): quedan lotes residuales de NFTs de posición y los rewards sin precio figuran como `full`.

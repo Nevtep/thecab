@@ -49,8 +49,8 @@ const at = (day: number, tx: MoralisDecodedTransaction) => ({
 const direct = (day: number, data: Hex, logs: Logs) => at(day, buildTx({ to: NPM, data, logs, hash: `0x0${day}` }));
 const mint = direct(1, mintData, [nftMint(WALLET, 7n), ...paidIn(100n)]);
 
-function deposit(transactions: MoralisDecodedTransaction[]) {
-  const events = classifyTransactionsChronologically({
+function eventsOf(transactions: MoralisDecodedTransaction[]) {
+  return classifyTransactionsChronologically({
     transactions, walletAddress: WALLET as Address, chainId: 8453, registry: registry(),
   }).flatMap((item) => [item.classification, ...(item.additionalClassifications ?? [])].map((event, index) => ({
     id: `${item.tx.hash}:${index}`,
@@ -67,9 +67,14 @@ function deposit(transactions: MoralisDecodedTransaction[]) {
     metadataJson: event.metadataJson,
     evidenceJson: { ...event.evidence, movements: event.movements },
   })));
+}
+
+function stateOf(events: ReturnType<typeof eventsOf>) {
   const [result] = accountManualDeposits({ events });
   return [result!.status, result!.coverageStatus, result!.closedAt?.toISOString().slice(0, 10) ?? null];
 }
+
+const deposit = (transactions: MoralisDecodedTransaction[]) => stateOf(eventsOf(transactions));
 
 test("a direct partial decrease leaves the position open", () => {
   assert.deepEqual(deposit([mint, direct(2, withdrawData, withdrawn(40n))]), ["open", "full", null]);
@@ -95,6 +100,12 @@ test("liquidity added after a full withdrawal reopens the position", () => {
     deposit([mint, direct(2, withdrawData, withdrawn(100n)), direct(3, increaseData, paidIn(30n))]),
     ["open", "full", null],
   );
+});
+
+test("staking an emptied position does not stop a later increase from reopening it", () => {
+  const [opening, emptying, increase] = eventsOf([mint, direct(2, withdrawData, withdrawn(100n)), direct(3, increaseData, paidIn(30n))]);
+  const staking = ["manual_gauge_stake", "manual_gauge_unstake"].map((eventType) => ({ ...opening!, id: eventType, eventType }));
+  assert.deepEqual(stateOf([opening!, emptying!, ...staking, increase!]), ["open", "full", null]);
 });
 
 test("all liquidity decreased but not collected is not closed until it is paid out", () => {

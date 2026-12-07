@@ -302,7 +302,7 @@ export function accountManualDeposits(input: {
     }
 
     if (event.eventType.includes("open") || event.eventType.includes("created") || event.eventType.includes("mint") || event.eventType.includes("deposit") || event.eventType.includes("increase") || event.eventType.includes("stake")) {
-      if (emptiedDeposits.delete(depositId) && event.eventType.includes("increase")) {
+      if (event.eventType.includes("increase") && emptiedDeposits.delete(depositId)) {
         existing.status = "open";
         existing.closedAt = null;
       }
