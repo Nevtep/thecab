@@ -15,6 +15,8 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - S10 A migrated position holds the quantities carried into it. Evidence: tokenId 62671 (tx 0x4f9f08ec...) invisible 2026-10-22 to 10-24.
 - S11 Strategy shares received by transfer count with what they held at the receipt block (`previewMint` at that block, worker only); unreadable stays unknown. Evidence: shares received 2026-07-09 counted as zero.
 - S12 User, verbatim: "Sí, arreglalos" (reply to "¿Arreglo estos cuatro en la PR #4?").
+- S13 An unpriced new AERO (`0x3f5b...`) uses the legacy AERO price only after the wallet's `liquid_migrated` event (user, verbatim: "Sí, usá el viejo"). A capital total that skips an unpriced leg is flagged partial (`capital_value_incomplete`). An open deposit stands at the capital still in it, not only its first add. Evidence: AERO/USDC showed 16,078.84 USD, the USDC leg of the first add.
+- S14 The last chart day keeps the basic pool positions the live balances do not cover (user, verbatim: "Sí, arreglalos").
 
 ## Tasks
 - [x] T1 S2 strategy shares and status (inline): RED 2026-12-07 shares received "0" expected "30"; GREEN
@@ -26,6 +28,8 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - [x] T7 S9 idle history (inline): RED then GREEN; RED 0 expected 40 for tokens without a chart series; suite 1003 pass
 - [x] T8 S10 migrated quantities (inline); RED then GREEN; commit 485d506; needs reclassification (purge + full analysis)
 - [x] T9 S11 transferred shares (inline); RED then GREEN for history and materializer, resolver tests written with its code; commit 485d506
+- [x] T10 S13 basic pool valuation (inline): RED 3 tests then GREEN
+- [x] T11 S14 last chart day (inline): test written with the code, no RED
 
 ## Log
 - L1 2026-12-07 Request in S7. Diagnosis from read-only queries of the local development database.
@@ -34,3 +38,4 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - L4 (2026-12-07): all tasks pushed to PR #4. Review assessment from 4e3911c: medium, under budget, no review due. Read models are recomputed and replaced on a new analysis (strategies, rewards, APR); not yet verified against the real wallet.
 - L5 (2026-12-07): user asked to verify chart jumps; replayed the series on read-only dev data. Probe: previewMint at blocks 48391698 and 48391706 returns both share positions.
 - L6 (2026-12-07): T8/T9 done. Checks: 1008 unit tests pass, tsc clean, i18n parity passed, lint 3 errors/18 warnings (same as base). Not verified against a real analysis run. Next: push, update PR #4, user purges and re-analyzes.
+- L7 (2026-12-07): after purge and re-analysis the user reported chart and pools fixed; read-only checks found S13 and S14. D9 does not cover the hours with no new-AERO price, so the user decided S13. Checks: 1012 unit tests, tsc, i18n pass; lint at base.
