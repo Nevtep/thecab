@@ -66,17 +66,27 @@ Pendientes que siguen abiertos:
 - Autopilot: los Relays son una foto de 9 direcciones; el estado en vivo (`relayRewards`, `delegateTokenId`, votos por gauge) todavía no lo consume ninguna pantalla.
 - LeafVoter: hay votos por gauge, falta el vínculo gauge → pool; los votos no se clasifican en el historial.
 - sAERO `createStake`, `increaseStakeAmount`, `increaseStakingPeriod` y `delegate` quedan sin clasificar.
-- `claimEmissions` solo se reconoce en gauges registrados; sin evidencia de stake propio el reward queda sin dueño y no suma.
+- `claimEmissions` se reconoce en gauges registrados y en gauges básicos verificados on-chain; sin evidencia de stake propio el reward queda sin dueño y no suma.
 - Locks: `engine_v2_managed_lock_links` y los items de claims de gobernanza no guardan el escrow (requiere cambio de esquema).
 - Aero: una posición solo se cierra por burn o retiro total; sin la apertura en el historial queda `unknown` (se muestra como abierta, cobertura parcial). Aerodrome sigue cerrando ante un decrease parcial (lo cubre F3, B-4).
 - Las filas de depósito no suman fees en `totalRewardsUsd` y los totales de pool sí (comportamiento previo; requiere decisión).
 - Para la dirección que migra: el capital y los rewards pasan a la posición nueva, así que el pool anterior muestra capital 0 y retorno vacío.
 
 F2-T6 (2026-12-07): interacciones directas implementadas. Con tx real: retiro en gauge, `multicall` del NPM y `claimFees` del pool volátil AERO/USDC; el resto de los selectores, sintético. Límites:
-- Solo ese pool básico está registrado; un `claimFees` directo sobre otro queda sin clasificar.
-- Los fees de pool básico no tienen depósito dueño y no suman en totales.
 - Mint o increase pagados en ETH nativo quedan parciales (sin probar).
 - Pre-existente (Aerodrome): 9 retiros de gauge del fixture envían AERO que no se cuenta como reward.
+
+Pools básicos verificados on-chain (2026-12-07, S13):
+- Evidencia: `FactoryRegistry` del LeafVoter (`targetToFactory`, `gaugeToTarget`), factories verificadas `VolatilePoolFactory` y `StablePoolFactory` (`isPool`), `POOL_TYPE()` y `stakingToken()`. Se resuelve en el worker; nunca en requests.
+- Stake, unstake, claim del gauge V2 y `claimFees` pertenecen al episodio abierto del depósito básico de la wallet; sin episodio abierto quedan sin dueño (`basic_deposit_not_open`).
+- Con tx real: dos adds, claim del gauge y `claimFees` del pool AERO/USDC. Stake y unstake directos, pools estables y el resto de los pools: sintético.
+- Límites:
+  - Un retiro parcial cierra el episodio básico (comportamiento previo de la contabilidad), así que los rewards posteriores quedan sin dueño hasta el próximo add.
+  - Un unstake por Metarouter que paga emisiones sin comando de claim queda `gauge_claim_source_unresolved`.
+  - Un contrato que el registro no reconoce se lee como cualquier contrato desconocido (enviarle shares figura como salida).
+  - Si falla el RPC, la llamada directa queda `unresolved` con `basic_pool_verification_unavailable` (incluye llamadas posteriores al bloque 52688310 a gauges no registrados, aunque sean de Aerodrome) y no se reintenta sin reanalizar.
+  - Los needs de definición de pool ya marcados sin resolver no se reintentan solos (sin probar contra una base).
+  - El estado en vivo de posiciones básicas queda para F5-T7.
 
 Datos y verificación (al cierre del PR):
 - Las filas ya guardadas no se limpian solas: los eventos Aero previos requieren reclasificación y las tablas contables `engine_v2_*` solo agregan filas.

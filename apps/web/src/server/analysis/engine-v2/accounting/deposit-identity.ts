@@ -57,3 +57,9 @@ export function eventPositionManager(input: {
   }
   return null;
 }
+
+/** Events of the Aero generation, also in transactions where both take part. */
+export function isAeroEvent(metadata: Record<string, unknown>) {
+  return metadata.protocolVersion === "aero"
+    || (Array.isArray(metadata.protocolVersions) && metadata.protocolVersions.includes("aero"));
+}

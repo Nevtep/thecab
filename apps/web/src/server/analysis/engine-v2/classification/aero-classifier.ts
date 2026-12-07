@@ -28,8 +28,10 @@ import {
   flattenMetarouterOperations,
   type MetarouterOperation,
 } from "@/server/protocols/aero/metarouterDecoder";
+import { NO_AERO_BASIC_FACTS, type AeroBasicFacts } from "@/server/protocols/aero/basicPools";
 import { listProtocolContracts, lookupProtocolContract } from "@/server/protocols/registry";
 
+import { claimsForWalletOnly, lookupAeroContract } from "./aero-basic-contracts";
 import {
   logIndexOf,
   positionFlow,
@@ -101,6 +103,15 @@ function claimDraft(input: {
   };
 }
 
+/**
+ * The basic deposit a gauge claim names: the pool its one verified gauge stakes.
+ * Deposit accounting decides whether the wallet has it open.
+ */
+function claimedBasicPool(chainId: number, gauges: string[], amount: bigint, facts: AeroBasicFacts) {
+  const pool = gauges.length === 1 && amount > 0n ? facts.gauges.get(gauges[0]!) : undefined;
+  return pool ? basicAmmIdentity(chainId, pool, null) : undefined;
+}
+
 const totalOf = (movements: Movement[]) => movements.reduce((total, movement) => total + BigInt(movement.amountRaw ?? "0"), 0n);
 const firstOrderOf = (movements: Movement[]) => (movements.length ? logIndexOf(movements[0]!) : Number.MAX_SAFE_INTEGER);
 
@@ -136,6 +147,9 @@ export function batchClaimDrafts(input: {
   migrates: boolean;
   /** Gauges the call itself went to, when there is no claim command to name them. */
   calledGauges?: string[];
+  /** Gauges the batch unstakes from, which can pay emissions too. */
+  unstakedGauges?: string[];
+  basicFacts?: AeroBasicFacts;
 }): Draft[] {
   const aero = newAeroAddress(input.chainId);
   const received = input.movements.filter((movement) => movement.direction === "in" && movement.movementKind === "mint"
@@ -162,16 +176,22 @@ export function batchClaimDrafts(input: {
   const paidByUnstake = !input.migrates && minted > 0n && (input.unstakes || logged.length > 0);
   if (!requested && !paidByUnstake) return [];
   const onlyRequested = !input.unstakes && logged.length === 0;
+  const gauges = [...new Set([
+    ...(input.calledGauges ?? []),
+    ...input.claims.map((operation) => String(operation.args!.gauge).toLowerCase()),
+    ...logged.map((claim) => claim.gauge),
+  ])];
+  // Emissions of an unstake from another gauge would be part of the same mint.
+  const oneSource = logged.length === 0 && (input.unstakedGauges ?? []).every((gauge) => gauge === gauges[0]);
   return [claimDraft({
     tx: input.tx,
     amount: minted,
     order: firstOrderOf(received),
     aero,
-    gauges: [...new Set([
-      ...(input.calledGauges ?? []),
-      ...input.claims.map((operation) => String(operation.args!.gauge).toLowerCase()),
-      ...logged.map((claim) => claim.gauge),
-    ])],
+    gauges,
+    identity: oneSource && claimsForWalletOnly(input.tx.input, input.wallet)
+      ? claimedBasicPool(input.chainId, gauges, minted, input.basicFacts ?? NO_AERO_BASIC_FACTS)
+      : undefined,
     tokenIds: onlyRequested
       ? [...new Set(input.claims.flatMap((operation) => (operation.args!.tokenIds as readonly bigint[]).map(String)))]
       : [],
@@ -183,6 +203,7 @@ function classifyClaimEmissions(input: {
   wallet: string;
   chainId: number;
   gauge: string;
+  basicFacts: AeroBasicFacts;
 }): EngineV2Classification[] {
   const data = (input.tx.input ?? "0x") as Hex;
   const selector = data.slice(0, 10).toLowerCase();
@@ -198,8 +219,12 @@ function classifyClaimEmissions(input: {
   const aero = newAeroAddress(input.chainId);
   const received = extractCanonicalMovements({ walletAddress: input.wallet, transaction: input.tx })
     .filter((movement) => movement.direction === "in" && movement.assetType === "erc20" && movement.tokenAddress === aero);
+  const amount = totalOf(received);
+  const identity = claimsForWalletOnly(data, input.wallet)
+    ? claimedBasicPool(input.chainId, [input.gauge], amount, input.basicFacts)
+    : undefined;
   return [toClassification(
-    claimDraft({ tx: input.tx, amount: totalOf(received), order: firstOrderOf(received), aero, gauges: [input.gauge], tokenIds }),
+    claimDraft({ tx: input.tx, amount, order: firstOrderOf(received), aero, gauges: [input.gauge], tokenIds, identity }),
     { sourceClassifier: "aero-claim-emissions", selector },
   )];
 }
@@ -328,7 +353,14 @@ export function positionDrafts(input: {
 
 type GaugeOperation = Pick<MetarouterOperation, "operationClass" | "name" | "args" | "mayHaveReverted">;
 
-export function gaugeDrafts<T extends GaugeOperation>(input: { chainId: number; movements: Movement[]; operations: T[]; basicPools: Set<string> }) {
+export function gaugeDrafts<T extends GaugeOperation>(input: {
+  chainId: number;
+  movements: Movement[];
+  operations: T[];
+  basicPools: Set<string>;
+  /** Verified gauges and the pool each one stakes. */
+  gaugePools: AeroBasicFacts["gauges"];
+}) {
   const drafts: Draft[] = [];
   const unexplained: T[] = [];
   const seen = new Set<string>();
@@ -367,7 +399,8 @@ export function gaugeDrafts<T extends GaugeOperation>(input: { chainId: number; 
     if (tokens.length > 0) {
       // Shares this same batch added or removed are the basic deposit of that pool.
       const shared = new Set(tokens.map((movement) => movement.tokenAddress!));
-      const pool = shared.size === 1 && input.basicPools.has([...shared][0]!) ? [...shared][0]! : null;
+      const share = shared.size === 1 ? [...shared][0]! : null;
+      const pool = share && (input.basicPools.has(share) || input.gaugePools.get(gauge) === share) ? share : null;
       add(gauge, {
         order: logIndexOf(tokens[0]!),
         reasons: pool ? [] : ["v2_gauge_position_unresolved"],
@@ -403,6 +436,7 @@ function classifyMetarouterExecute(input: {
   wallet: string;
   chainId: number;
   positionsBefore: PositionStateBefore;
+  basicFacts: AeroBasicFacts;
 }): EngineV2Classification[] {
   const movements = extractCanonicalMovements({ walletAddress: input.wallet, transaction: input.tx })
     .filter((movement) => movement.movementKind !== "failed_internal_transfer");
@@ -461,7 +495,9 @@ function classifyMetarouterExecute(input: {
   const basic = v2LiquidityDrafts({
     chainId: input.chainId, wallet: input.wallet, movements, operations: decodedOperations, stakeGauges, sentOutside,
   });
-  const gauges = gaugeDrafts({ chainId: input.chainId, movements, operations: decodedOperations, basicPools: basic.pools });
+  const gauges = gaugeDrafts({
+    chainId: input.chainId, movements, operations: decodedOperations, basicPools: basic.pools, gaugePools: input.basicFacts.gauges,
+  });
   const drafts: Draft[] = [
     ...positionDrafts({
       chainId: input.chainId,
@@ -486,6 +522,8 @@ function classifyMetarouterExecute(input: {
     claims: named("CLAIM_GAUGE_REWARDS"),
     unstakes: named("UNSTAKE_GAUGE").length > 0,
     migrates: migration.drafts.length > 0,
+    unstakedGauges: named("UNSTAKE_GAUGE").map((operation) => String(operation.args!.gauge).toLowerCase()),
+    basicFacts: input.basicFacts,
   }));
 
   const poolFees = poolFeeClaimDrafts({
@@ -495,6 +533,7 @@ function classifyMetarouterExecute(input: {
     movements,
     pools: new Set(named("CLAIM_V2_POOL_FEES").map((operation) => String(operation.args!.pool).toLowerCase())),
     outsideReason: "metarouter_recipient_outside_wallet",
+    basicFacts: input.basicFacts,
   });
   drafts.push(...poolFees.drafts);
 
@@ -578,10 +617,12 @@ export function classifyAeroTransaction(input: {
   walletAddress: Address;
   chainId: number;
   positionsBefore: PositionStateBefore;
+  basicFacts?: AeroBasicFacts;
 }): EngineV2Classification[] | null {
   const wallet = input.walletAddress.toLowerCase();
+  const basicFacts = input.basicFacts ?? NO_AERO_BASIC_FACTS;
   if (input.tx.receipt_status !== "1" || input.tx.from_address?.toLowerCase() !== wallet) return null;
-  const target = lookupProtocolContract(input.chainId, input.tx.to_address);
+  const target = lookupAeroContract(input.chainId, input.tx.to_address, basicFacts);
   const selector = (input.tx.input ?? "0x").slice(0, 10).toLowerCase();
   if (target?.protocolVersion !== "aero") return classifyRelayTransaction({ ...input, wallet, selector });
   if ((target.role === "migration_lock" || target.role === "migration_lp") && MIGRATION_SELECTORS.has(selector)) {
@@ -590,10 +631,12 @@ export function classifyAeroTransaction(input: {
     });
   }
   if (target.role === "metarouter" && selector === EXECUTE_SELECTOR) {
-    return classifyMetarouterExecute({ tx: input.tx, wallet, chainId: input.chainId, positionsBefore: input.positionsBefore });
+    return classifyMetarouterExecute({
+      tx: input.tx, wallet, chainId: input.chainId, positionsBefore: input.positionsBefore, basicFacts,
+    });
   }
   if (target.role === "gauge" && CLAIM_SELECTORS.has(selector)) {
-    return classifyClaimEmissions({ tx: input.tx, wallet, chainId: input.chainId, gauge: target.address });
+    return classifyClaimEmissions({ tx: input.tx, wallet, chainId: input.chainId, gauge: target.address, basicFacts });
   }
   return classifyRelayTransaction({ ...input, wallet, selector });
 }

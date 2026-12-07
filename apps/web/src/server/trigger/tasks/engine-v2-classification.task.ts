@@ -17,6 +17,7 @@ import {
   toDomainEventValues,
   type EngineV2Classification,
 } from "@/server/analysis/engine-v2/classification";
+import { aeroBasicCandidates } from "@/server/analysis/engine-v2/classification/aero-basic-contracts";
 import { basicAmmIdentity } from "@/server/analysis/engine-v2/classification/basic-amm-identity";
 import type { AbiRegistryEntry, Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
@@ -29,8 +30,10 @@ import {
   engineV2DomainEventLinks,
   engineV2DomainEvents,
 } from "@/server/db/schema";
+import { resolveAeroBasicFacts, type EthCall } from "@/server/protocols/aero/basicPools";
 import { withBundledAbis } from "@/server/protocols/aero/bundledAbis";
 import { lookupProtocolContract, resolveVotingEscrowAddress } from "@/server/protocols/registry";
+import { alchemyRpc } from "@/server/providers/alchemy";
 import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
 import { taskInfo } from "@/server/trigger/tasks/task-logging";
 
@@ -40,7 +43,12 @@ export type EngineV2ClassificationDeps = {
   loadRegistry?: (input: { chainId: number; walletAddress: string }) => Promise<Map<Address, AbiRegistryEntry>>;
   persistClassifications?: (items: ReturnType<typeof classifyTransactionsChronologically>) => Promise<void>;
   trigger?: (taskId: string, payload: Record<string, unknown>, options: { idempotencyKey: string }) => Promise<unknown>;
+  /** Reads that verify basic pools and gauges on chain. */
+  ethCall?: EthCall;
 };
+
+const alchemyEthCall: EthCall = (chainId, to, data) =>
+  alchemyRpc<`0x${string}`>("eth_call", [{ to, data }, "latest"], { chainId });
 
 async function loadTransactionsFromProviderPages(input: { collectionRunId?: string | null }) {
   if (!input.collectionRunId) return [];
@@ -558,7 +566,27 @@ export async function runEngineV2ClassifyChronological(
     ? await (deps.loadPositionHistory?.(payload)
       ?? (deps.loadTransactions ? Promise.resolve([]) : loadWalletHistoryFromProviderPages(payload)))
     : [];
+  // Like the stored history, the chain is only read for the stored transactions or when a reader is given.
+  const ethCall = deps.ethCall ?? (deps.loadTransactions ? null : alchemyEthCall);
+  const candidates = transactions.map((tx) => aeroBasicCandidates({
+    tx, walletAddress: payload.walletAddress as Address, chainId: payload.chainId,
+  }));
+  const basicFacts = ethCall
+    ? await resolveAeroBasicFacts({
+      chainId: payload.chainId,
+      pools: candidates.flatMap((item) => item.pools),
+      gauges: candidates.flatMap((item) => item.gauges),
+      ethCall,
+    })
+    : undefined;
+  if (basicFacts?.unavailable.size) {
+    taskInfo("engine-v2-classify-chronological", "basic pool verification unavailable", {
+      chainId: payload.chainId,
+      addresses: [...basicFacts.unavailable],
+    });
+  }
   const classified = classifyTransactionsChronologically({
+    basicFacts,
     historyTransactions: history.map((tx) => decodeTransactionLogs(tx, registry)),
     transactions,
     walletAddress: payload.walletAddress as Address,

@@ -2,9 +2,11 @@ import type { AbiRegistryEntry, Address, MoralisDecodedTransaction } from "@/ser
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization/canonical-movements";
 import { isCoreChainToken } from "@/chains/chains";
 import { resolveKnownProtocolAssetMatch } from "@/server/asset-trust/knownProtocolAssets";
-import { lookupProtocolContract, resolveTransactionProtocolVersions } from "@/server/protocols/registry";
+import { NO_AERO_BASIC_FACTS, type AeroBasicFacts } from "@/server/protocols/aero/basicPools";
+import { lookupProtocolContract, resolveTransactionProtocolVersions, type ProtocolVersion } from "@/server/protocols/registry";
 import { dedupeDecodedTransactions, sortDecodedTransactionsChronologically } from "@/server/analysis/engine-v2/collection";
 
+import { aeroBasicCandidates, lookupAeroContract } from "./aero-basic-contracts";
 import { classifyAeroTransaction } from "./aero-classifier";
 import { classifyAeroDirectTransaction } from "./aero-direct-classifier";
 import { toEventMovement } from "./aero-draft";
@@ -194,6 +196,45 @@ function isZeroAmount(amountRaw: string | null | undefined) {
   }
 }
 
+/** Registry evidence, plus the basic pools and gauges verified on chain, which are Aero's. */
+function protocolVersionsOf(chainId: number, tx: MoralisDecodedTransaction, facts: AeroBasicFacts): ProtocolVersion[] {
+  const versions = resolveTransactionProtocolVersions(chainId, tx);
+  const verified = [tx.to_address, ...(tx.logs ?? []).map((log) => log.address)]
+    .map((address) => address?.toLowerCase() ?? "")
+    .some((address) => facts.pools.has(address) || facts.gauges.has(address));
+  return verified && !versions.includes("aero") ? [...versions, "aero" as const].sort() : versions;
+}
+
+const UNVERIFIED_REASON = "basic_pool_verification_unavailable";
+
+/** What was classified without a verification that could not be read is not complete. */
+function withUnverifiedReason(classification: EngineV2Classification): EngineV2Classification {
+  return {
+    ...classification,
+    coverageStatus: classification.coverageStatus === "full" ? "partial" : classification.coverageStatus,
+    confidence: classification.confidence === "high" ? "medium" : classification.confidence,
+    reasonCodes: [...new Set([...classification.reasonCodes, UNVERIFIED_REASON])],
+  };
+}
+
+/** A protocol call that stays unresolved: nothing is booked and what moved is evidence only. */
+function asUnresolvedCall(
+  classification: EngineV2Classification,
+  input: { tx: MoralisDecodedTransaction; walletAddress: Address },
+): EngineV2Classification {
+  const walletMovements = extractCanonicalMovements({ walletAddress: input.walletAddress, transaction: input.tx })
+    .filter((movement) => (movement.direction === "in" || movement.direction === "out")
+      && movement.movementKind !== "failed_internal_transfer")
+    .map(toEventMovement);
+  return {
+    ...classification,
+    coverageStatus: "unresolved",
+    confidence: "none",
+    movements: [],
+    metadataJson: { ...(classification.metadataJson ?? {}), walletMovements },
+  };
+}
+
 /**
  * Records the protocol version evidenced by the transaction on the event. It is
  * null without registry evidence, and also when both generations take part, in
@@ -201,10 +242,8 @@ function isZeroAmount(amountRaw: string | null | undefined) {
  */
 function withProtocolVersion(
   classification: EngineV2Classification,
-  chainId: number,
-  tx: MoralisDecodedTransaction,
+  versions: ProtocolVersion[],
 ): EngineV2Classification {
-  const versions = resolveTransactionProtocolVersions(chainId, tx);
   const fields = {
     protocolVersion: versions.length === 1 ? versions[0] : null,
     ...(versions.length > 1 ? { protocolVersions: versions } : {}),
@@ -222,21 +261,11 @@ function withProtocolVersion(
  */
 function unresolvedAeroCall(
   classification: EngineV2Classification,
-  input: { tx: MoralisDecodedTransaction; walletAddress: Address; chainId: number },
+  input: { tx: MoralisDecodedTransaction; walletAddress: Address; chainId: number; basicFacts: AeroBasicFacts },
 ): EngineV2Classification {
   if (classification.eventType !== "protocol_contract_call_unmapped"
-    || lookupProtocolContract(input.chainId, input.tx.to_address)?.protocolVersion !== "aero") return classification;
-  const walletMovements = extractCanonicalMovements({ walletAddress: input.walletAddress, transaction: input.tx })
-    .filter((movement) => (movement.direction === "in" || movement.direction === "out")
-      && movement.movementKind !== "failed_internal_transfer")
-    .map(toEventMovement);
-  return {
-    ...classification,
-    coverageStatus: "unresolved",
-    confidence: "none",
-    movements: [],
-    metadataJson: { ...(classification.metadataJson ?? {}), walletMovements },
-  };
+    || lookupAeroContract(input.chainId, input.tx.to_address, input.basicFacts)?.protocolVersion !== "aero") return classification;
+  return asUnresolvedCall(classification, input);
 }
 
 export function classifyTransactionsChronologically(input: {
@@ -246,8 +275,11 @@ export function classifyTransactionsChronologically(input: {
   registry?: Map<Address, AbiRegistryEntry>;
   /** Earlier transactions of the wallet: context for position state, never classified. */
   historyTransactions?: MoralisDecodedTransaction[];
+  /** Basic pools and gauges the caller verified on chain. */
+  basicFacts?: AeroBasicFacts;
 }) {
   const registry = input.registry ?? new Map();
+  const basicFacts = input.basicFacts ?? NO_AERO_BASIC_FACTS;
   const positionsBefore = buildPositionLedger({
     transactions: sortDecodedTransactionsChronologically(
       dedupeDecodedTransactions([...input.transactions, ...(input.historyTransactions ?? [])]),
@@ -261,18 +293,30 @@ export function classifyTransactionsChronologically(input: {
       return [classifyThirdPartyTransaction({ tx, walletAddress: input.walletAddress, chainId: input.chainId, registry })];
     }
     const aero = {
-      tx, walletAddress: input.walletAddress, chainId: input.chainId, positionsBefore: positionsBefore(tx.hash),
+      tx, walletAddress: input.walletAddress, chainId: input.chainId, positionsBefore: positionsBefore(tx.hash), basicFacts,
     };
-    return classifyAeroDirectTransaction(aero) ?? classifyAeroTransaction(aero) ?? [unresolvedAeroCall(
+    const candidates = basicFacts.unavailable.size > 0 ? aeroBasicCandidates(aero) : null;
+    const unverified = [...candidates?.pools ?? [], ...candidates?.gauges ?? []]
+      .some((address) => basicFacts.unavailable.has(address));
+    const classified = classifyAeroDirectTransaction(aero) ?? classifyAeroTransaction(aero);
+    if (classified) return unverified ? classified.map(withUnverifiedReason) : classified;
+    const fallback = unresolvedAeroCall(
       classifyManualDepositTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyStrategyTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyGovernanceTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyBaseTransaction({ tx, walletAddress: input.walletAddress, registry, chainId: input.chainId }),
-      { tx, walletAddress: input.walletAddress, chainId: input.chainId },
+      { tx, walletAddress: input.walletAddress, chainId: input.chainId, basicFacts },
+    );
+    if (!unverified) return [fallback];
+    // The called contract may be the protocol's: no other reading of the call is a safe answer, and
+    // it is never turned into capital in or out (S3).
+    return [withUnverifiedReason(
+      asUnresolvedCall({ ...fallback, eventType: "protocol_contract_call_unmapped", eventFamily: "activity" }, aero),
     )];
   };
   return sortDecodedTransactionsChronologically(dedupeDecodedTransactions(input.transactions)).map((tx, index): EngineV2ClassifiedTransaction => {
-    const [classification, ...additional] = classify(tx).map((item) => withProtocolVersion(item, input.chainId, tx));
+    const versions = protocolVersionsOf(input.chainId, tx, basicFacts);
+    const [classification, ...additional] = classify(tx).map((item) => withProtocolVersion(item, versions));
     return {
       tx,
       sequenceIndex: index,

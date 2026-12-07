@@ -2,13 +2,16 @@
  * Fees a basic pool paid, read the same way for a router batch and a direct
  * `claimFees` call. The pool states the claim in its own `Claim` log; the tokens
  * are paid by its fee vault, not by the pool, right before that log. Fees accrue
- * to the pool's shares over time, so no deposit is named as their owner.
+ * to the pool's shares over time: a verified pool names the wallet's basic
+ * deposit, and deposit accounting decides whether it is open.
  */
 import { decodeEventLog, parseAbi, toEventSelector, type Hex } from "viem";
 
 import type { MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
+import { NO_AERO_BASIC_FACTS, type AeroBasicFacts } from "@/server/protocols/aero/basicPools";
 
 import { logIndexOf, positionFlow, quantity, type Draft, type Movement } from "./aero-draft";
+import { basicAmmIdentity } from "./basic-amm-identity";
 
 /** As in the verified `VolatilePool` ABI; matched by the full signature. */
 const CLAIM_ABI = parseAbi([
@@ -41,6 +44,7 @@ export function poolFeeClaimDrafts(input: {
   pools: Set<string>;
   /** Reason of fees that are not the wallet's or did not reach it. */
   outsideReason: string;
+  basicFacts?: AeroBasicFacts;
 }) {
   const drafts: Draft[] = [];
   const claimedPools = new Set<string>();
@@ -75,6 +79,7 @@ export function poolFeeClaimDrafts(input: {
       movements,
       metadata: {
         sourceSurface: "deposit",
+        ...(read && (input.basicFacts ?? NO_AERO_BASIC_FACTS).pools.has(pool) ? basicAmmIdentity(input.chainId, pool, null) : {}),
         poolAddress: pool,
         poolId,
         primaryPoolId: poolId,

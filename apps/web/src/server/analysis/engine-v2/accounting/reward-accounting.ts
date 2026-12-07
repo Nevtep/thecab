@@ -4,6 +4,7 @@ import {
   AMBIGUOUS_TOKEN_ID_REASON,
   UNKNOWN_DEPOSIT_FOR_MANAGER_REASON,
   eventPositionManager,
+  isAeroEvent,
   knownPositionManager,
   parseNftDepositId,
 } from "./deposit-identity";
@@ -34,6 +35,7 @@ export type EngineV2RewardProjection = {
 };
 
 export const MISSING_PRICE_REASON = "missing_historical_price";
+export const BASIC_DEPOSIT_NOT_OPEN_REASON = "basic_deposit_not_open";
 
 /** The deposit that holds a reward today: evidenced migrations carry rewards forward. */
 export function owningDeposit(
@@ -292,11 +294,6 @@ function resolveDepositByTokenId(input: {
     : { depositId: null, reasonCode: UNKNOWN_DEPOSIT_FOR_MANAGER_REASON };
 }
 
-function isAeroEvent(metadata: Record<string, unknown>) {
-  return metadata.protocolVersion === "aero"
-    || (Array.isArray(metadata.protocolVersions) && metadata.protocolVersions.includes("aero"));
-}
-
 /** Deposits the wallet staked, keyed by `chainId:gauge:tokenId`. */
 function stakedDepositsByGaugeToken(events: EngineV2DomainEventLike[]) {
   const staked = new Map<string, Set<string>>();
@@ -329,6 +326,9 @@ export function accountRewards(input: {
     depositsByPoolId.set(deposit.poolId, bucket);
   }
   const stakedDeposits = stakedDepositsByGaugeToken(input.events);
+  // The episode that deposit accounting booked each event into.
+  const depositIdByEventId = new Map((input.deposits ?? []).flatMap((deposit) => deposit.lifecycle
+    .flatMap((entry) => (entry.eventId ? [[entry.eventId, deposit.depositId] as const] : []))));
   const seen = new Set<string>();
   const rewards: EngineV2RewardProjection[] = [];
 
@@ -356,20 +356,23 @@ export function accountRewards(input: {
       ? `${event.chainId}:${gaugeAddress}`
       : null;
     const explicitPoolId = poolLink?.entityId ?? asString(metadata.poolId) ?? poolContractPoolId ?? gaugePoolId ?? null;
-    const explicitDepositId = depositLink?.entityId ?? metadataDepositId;
+    // Aero claims are owned only by explicit identity.
+    const aeroEvent = isAeroEvent(metadata);
+    // A basic pool identity names every episode of that pool: the owner is the one open at the claim.
+    const aeroBasic = aeroEvent && asString(metadata.depositKind) === "basic_amm" && !metadataTokenId;
+    const basicEpisodeId = aeroBasic && event.id ? depositIdByEventId.get(event.id) ?? null : null;
+    const explicitDepositId = aeroBasic ? basicEpisodeId : depositLink?.entityId ?? metadataDepositId;
     const tokenResolution = !explicitDepositId && metadataTokenId
       ? resolveDepositByTokenId({ deposits: input.deposits ?? [], event, links, tokenId: metadataTokenId })
       : { depositId: null, reasonCode: null };
-    // Aero claims are owned only by explicit identity: here, the position the
-    // wallet itself staked in the claimed gauge.
-    const aeroEvent = isAeroEvent(metadata);
+    // For a CL claim: the position the wallet itself staked in the claimed gauge.
     const claimTokenIds = Array.isArray(metadata.claimTokenIds) ? metadata.claimTokenIds.map(String) : [];
     const stakedCandidates = aeroEvent && claimTokenIds.length === 1 && gaugeAddress
       ? [...stakedDeposits.get(`${event.chainId}:${gaugeAddress}:${claimTokenIds[0]}`) ?? []]
       : [];
     const stakedDepositId = stakedCandidates.length === 1 ? stakedCandidates[0]! : null;
     const missingStakeEvidence = aeroEvent && event.eventType === "manual_gauge_reward_claim"
-      && !explicitDepositId && !tokenResolution.depositId && !stakedDepositId;
+      && !aeroBasic && !explicitDepositId && !tokenResolution.depositId && !stakedDepositId;
     // A tokenId that cannot be resolved must not be re-attributed by pool and time.
     const basicDepositResolution = !aeroEvent && !tokenResolution.reasonCode && (
       event.eventType === "manual_gauge_reward_claim" || event.eventType === "manual_pool_fee_claim"
@@ -425,6 +428,7 @@ export function accountRewards(input: {
       ...(basicDepositResolution.ambiguityReasonCode ? [basicDepositResolution.ambiguityReasonCode] : []),
       ...(ownerStatus === "unresolved" ? ["missing_explicit_owner"] : []),
       ...(missingStakeEvidence ? ["missing_gauge_position_evidence"] : []),
+      ...(aeroBasic && !basicEpisodeId && !strategyLink ? [BASIC_DEPOSIT_NOT_OPEN_REASON] : []),
       ...(poolContribution === "unresolved" && event.eventFamily === "governance" ? ["missing_distributor_pool_link"] : []),
     ])];
 

@@ -27,7 +27,9 @@ export type ProtocolContractRole =
   | "relay"
   | "relay_implementation"
   | "basic_pool"
-  | "pool_implementation";
+  | "pool_implementation"
+  | "factory_registry"
+  | "basic_pool_factory";
 
 export type ProtocolContractEntry = {
   chainId: number;
@@ -129,6 +131,34 @@ export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
     sourceVerified: true,
     firstObservedBlock: 53034356,
     evidence: "tx 0x26420338 emits Redeemed and EmissionsMinted; verified on Sourcify",
+  }),
+  entry({
+    address: "0x7b2a2c12dc5ea2a31455952a05031c3e4bb28f3e",
+    role: "factory_registry",
+    protocolVersion: "aero",
+    label: "FactoryRegistry (Base)",
+    sourceVerified: true,
+    // First block with code, so no basic pool or gauge is recorded before it.
+    firstObservedBlock: 52688310,
+    evidence: "FACTORY_REGISTRY() of the LeafVoter; verified on Sourcify; eth_getCode search read 2026-12-07",
+  }),
+  entry({
+    address: "0x8e6a9fcd1d638cc760ffba397605fe3355de76d2",
+    role: "basic_pool_factory",
+    protocolVersion: "aero",
+    label: "VolatilePoolFactory",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "targetFactories() of the FactoryRegistry, read 2026-12-07; verified on Sourcify",
+  }),
+  entry({
+    address: "0x78589e876edcebdce72ee3436ab3c9ad3a7cef2d",
+    role: "basic_pool_factory",
+    protocolVersion: "aero",
+    label: "StablePoolFactory",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "targetFactories() of the FactoryRegistry, read 2026-12-07; verified on Sourcify",
   }),
   entry({
     address: "0x49d7d4f17Ec56Ef8fA04E464AF5D1A4942CC31e6",

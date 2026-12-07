@@ -170,6 +170,8 @@
     "position_token_unresolved": "A token of the position could not be identified",
     "position_remaining_liquidity_unknown": "The liquidity left in this position is unknown, so it is not marked as closed",
     "principal_not_collected_in_tx": "Part of the withdrawn principal was not collected in this transaction",
+    "basic_deposit_not_open": "There was no open basic pool deposit of this wallet at the time of this claim",
+    "basic_pool_verification_unavailable": "The pool or gauge could not be verified on chain",
     "v2_gauge_position_unresolved": "The staked position in this gauge could not be identified",
     "swap_quantities_unresolved": "The swap amounts could not be determined",
     "wallet_flow_not_explained_by_operations": "Some wallet movements are not explained by the batch operations",

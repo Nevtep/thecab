@@ -7,10 +7,12 @@ import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 
 import { getTableName, type Table } from "drizzle-orm";
-import { encodeFunctionData, parseAbi } from "viem";
+import { encodeAbiParameters, encodeFunctionData, pad, parseAbi, toEventSelector } from "viem";
 
 import type { MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "@/server/analysis/engine-v2/accounting";
+import type { EngineV2MaterializationContext } from "@/server/analysis/engine-v2/materializers/load-materialization-context";
+import { AERO_USDC_POOL, STABLE_FACTORY, basicPoolChain, type ChainPool } from "@/server/protocols/aero/basicPoolChain";
 import { directTx } from "@/server/protocols/aero/directFixtureTx";
 import { METAROUTER_FIXTURE_WALLET, metarouterTx } from "@/server/protocols/aero/metarouterFixtureTx";
 import { MIGRATION_WALLET, migrationRegistry, migrationTx } from "@/server/protocols/aero/migrationFixtureTx";
@@ -18,6 +20,8 @@ import {
   AERO, NPM, POOL, ROUTER, THIRD_PARTY, TOKEN_A, TOKEN_B, WALLET,
   buildTx, burnErc20, commandInput, emissionsClaimed, erc20, executeData, mintErc20, nftMint, npmEvent, registry,
 } from "@/server/protocols/aero/syntheticMetarouterTx";
+
+import type { EngineV2ClassificationDeps } from "./engine-v2-classification.task";
 
 type Row = Record<string, unknown>;
 
@@ -50,6 +54,7 @@ async function classified(input: {
   history?: MoralisDecodedTransaction[];
   wallet?: string;
   abis?: ReturnType<typeof registry>;
+  ethCall?: EngineV2ClassificationDeps["ethCall"];
 }) {
   const { runEngineV2ClassifyChronological } = await import("./engine-v2-classification.task");
   hashes = input.transactions.map((tx) => tx.hash.toLowerCase());
@@ -64,6 +69,7 @@ async function classified(input: {
       loadTransactions: async () => input.transactions,
       loadPositionHistory: async () => input.history ?? [],
       loadRegistry: async () => input.abis ?? registry(),
+      ethCall: input.ethCall,
       trigger: async () => undefined,
     });
   } finally {
@@ -90,11 +96,11 @@ async function accounted(input: { events: EngineV2DomainEventLike[]; links: Engi
   }));
 }
 
-async function materialized(accounting: Awaited<ReturnType<typeof accounted>>) {
+async function materialized(accounting: Awaited<ReturnType<typeof accounted>>, context?: EngineV2MaterializationContext) {
   const materializers = await import("@/server/analysis/engine-v2/materializers/dataview-materializers");
   return {
-    deposits: materializers.materializeDepositRows(accounting).map((row) => row.rowJson),
-    pools: materializers.materializePoolRows(accounting).map((row) => row.rowJson),
+    deposits: materializers.materializeDepositRows(accounting, context).map((row) => row.rowJson),
+    pools: materializers.materializePoolRows(accounting, context).map((row) => row.rowJson),
     rewards: materializers.materializeRewardRows(accounting),
   };
 }
@@ -412,4 +418,268 @@ test("real direct transactions: the unstake reward is priced on its deposit and 
   const [deposit, ...others] = accounting.deposits;
   assert.equal(others.length, 0);
   assert.deepEqual([deposit!.depositId, deposit!.status, Math.round(Number(deposit!.capitalOutUsd) * 100) / 100], [depositId, "closed", 111567.2]);
+});
+
+/** Materialization context as enrichment leaves it for a resolved basic pool. */
+function poolContext(pool: ChainPool, symbols: [string, string]): EngineV2MaterializationContext {
+  const poolId = `8453:${pool.address}`;
+  return {
+    poolStateByPoolId: new Map([[poolId, {
+      poolId,
+      poolAddress: pool.address,
+      token0Address: pool.token0,
+      token1Address: pool.token1,
+      tickSpacing: null,
+      feeTierBps: null,
+      poolType: pool.type === "V2_STABLE" ? "stable" : "volatile",
+    }]]),
+    tokenMetadataByAddress: new Map([
+      [pool.token0, { tokenAddress: pool.token0, symbol: symbols[0], decimals: 18 }],
+      [pool.token1, { tokenAddress: pool.token1, symbol: symbols[1], decimals: 6 }],
+    ]),
+    governanceLockByLockKey: new Map(),
+    governanceLockByTokenId: new Map(),
+    strategyStateByExposureId: new Map(),
+    strategyStateByWrapperAddress: new Map(),
+  } as unknown as EngineV2MaterializationContext;
+}
+
+const BASIC_DEPOSIT = `8453:basic_amm:${AERO_USDC_POOL.address}`;
+const BASIC_PRICES: Prices = { [AERO]: { decimals: 18, priceUsd: "1" }, [USDC]: { decimals: 6, priceUsd: "1" } };
+
+test("the real basic pool adds, gauge claim and pool fee claim give one open deposit with its rewards", async () => {
+  const classification = await classified({
+    transactions: [
+      metarouterTx("basic-add-and-stake"), metarouterTx("basic-add-liquidity"),
+      directTx("basic-volatile-pool-call"), directTx("claim-emissions-v2-gauge-b"),
+    ],
+    wallet: METAROUTER_FIXTURE_WALLET,
+    ethCall: basicPoolChain().ethCall,
+  });
+  assert.ok(classification.events.every((event) => event.coverageStatus === "full"));
+  const accounting = await accounted(classification, BASIC_PRICES);
+  const claimed = Number(0x39cefed119cd76e850n) / 1e18;
+  const feesAero = 22.087002664144216206;
+  const total = claimed + feesAero + 8.687507;
+
+  assert.deepEqual(accounting.deposits.map((deposit) => [deposit.depositId, deposit.status, deposit.poolId]), [
+    [BASIC_DEPOSIT, "open", `8453:${AERO_USDC_POOL.address}`],
+  ]);
+  assert.deepEqual(
+    accounting.rewards.map((reward) => [reward.ownerStatus, reward.linkedEntityId, reward.poolId, reward.coverageStatus]),
+    Array(3).fill(["manual_deposit", BASIC_DEPOSIT, `8453:${AERO_USDC_POOL.address}`, "full"]),
+  );
+  near(accounting.deposits[0]!.rewardsUsd, total);
+  assert.equal(accounting.pools.length, 1);
+  near(accounting.pools[0]!.rewardValueUsd, total);
+
+  const rows = await materialized(accounting, poolContext(AERO_USDC_POOL, ["AERO", "USDC"]));
+  assert.deepEqual(rows.deposits.map((row) => [row.depositId, row.poolLabel, row.poolKind, row.status]), [
+    [BASIC_DEPOSIT, "AERO / USDC Volatile", "basic_volatile", "open_active"],
+  ]);
+  // Deposit rows show emissions only; fee claims are counted in the deposit and pool totals, as for every deposit.
+  near(rows.deposits[0]!.totalRewardsUsd, claimed);
+  assert.deepEqual(rows.pools.map((row) => [row.label, row.poolType]), [["AERO / USDC Volatile", "volatile"]]);
+  near(rows.pools[0]!.totalRewardsUsd, total);
+});
+
+/** SYNTHETIC second pool: a stable one of two other tokens, never listed in the registry. */
+const STABLE_POOL: ChainPool = {
+  address: "0x5a5a000000000000000000000000000000000001",
+  factory: STABLE_FACTORY,
+  type: "V2_STABLE",
+  token0: TOKEN_A,
+  token1: TOKEN_B,
+  gauge: "0x6a6a000000000000000000000000000000000002",
+};
+const STABLE_GAUGE = STABLE_POOL.gauge!;
+const FEE_VAULT = "0x7a7a000000000000000000000000000000000003";
+const STABLE_DEPOSIT = `8453:basic_amm:${STABLE_POOL.address}`;
+const STABLE_PRICES: Prices = {
+  ...PRICES,
+  [AERO]: { decimals: 0, priceUsd: "1" },
+  [STABLE_POOL.address]: { decimals: 0, priceUsd: "100" },
+};
+const GAUGE_ABI = parseAbi([
+  "function deposit(uint256)",
+  "function withdraw(uint256)",
+  "function claimEmissions(address, address)",
+  "function claimFees(address, address)",
+]);
+
+const stableAdd = () => at("0xa1", {
+  data: executeData([{ byte: 0x22, input: commandInput(0x22, { tokenA: TOKEN_A, tokenB: TOKEN_B, recipient: WALLET }) }]),
+  logs: [erc20(TOKEN_A, WALLET, STABLE_POOL.address, 100n), erc20(TOKEN_B, WALLET, STABLE_POOL.address, 50n), mintErc20(STABLE_POOL.address, WALLET, 70n)],
+});
+const stableStake = (gauge = STABLE_GAUGE) => at("0xa2", {
+  to: gauge,
+  data: encodeFunctionData({ abi: GAUGE_ABI, functionName: "deposit", args: [70n] }),
+  logs: [erc20(STABLE_POOL.address, WALLET, gauge, 70n)],
+});
+const stableClaim = (account = WALLET, gauge = STABLE_GAUGE) => at("0xa3", {
+  to: gauge,
+  data: encodeFunctionData({ abi: GAUGE_ABI, functionName: "claimEmissions", args: [account as `0x${string}`, WALLET as `0x${string}`] }),
+  logs: [mintErc20(AERO, WALLET, 9n)],
+});
+const stableUnstake = () => at("0xa4", {
+  to: STABLE_GAUGE,
+  data: encodeFunctionData({ abi: GAUGE_ABI, functionName: "withdraw", args: [70n] }),
+  logs: [erc20(STABLE_POOL.address, STABLE_GAUGE, WALLET, 70n)],
+});
+const stableFees = () => at("0xa5", {
+  to: STABLE_POOL.address,
+  data: encodeFunctionData({ abi: GAUGE_ABI, functionName: "claimFees", args: [WALLET as `0x${string}`, WALLET as `0x${string}`] }),
+  logs: [
+    erc20(TOKEN_A, FEE_VAULT, WALLET, 4n), erc20(TOKEN_B, FEE_VAULT, WALLET, 3n),
+    {
+      address: STABLE_POOL.address,
+      topics: [
+        toEventSelector("event Claim(address,address,address,uint256,uint256)"),
+        ...[WALLET, WALLET, WALLET].map((address) => pad(address as `0x${string}`)),
+      ],
+      data: encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], [4n, 3n]),
+    },
+  ],
+});
+const stableChain = () => basicPoolChain({ pools: [STABLE_POOL] }).ethCall;
+
+test("stake, claim, unstake and fee claim of any verified pool belong to its open basic deposit", async () => {
+  const classification = await classified({
+    transactions: [stableAdd(), stableStake(), stableClaim(), stableUnstake(), stableFees()],
+    ethCall: stableChain(),
+  });
+
+  assert.deepEqual(classification.events.map((event) => [event.eventType, event.coverageStatus, event.metadataJson!.depositId, event.metadataJson!.protocolVersion]), [
+    "manual_pool_deposit_router", "manual_gauge_stake", "manual_gauge_reward_claim", "manual_gauge_unstake", "manual_pool_fee_claim",
+  ].map((eventType) => [eventType, "full", STABLE_DEPOSIT, "aero"]));
+  const accounting = await accounted(classification, STABLE_PRICES);
+
+  assert.deepEqual(accounting.deposits.map((deposit) => [deposit.depositId, deposit.status, deposit.rewardsUsd]), [
+    [STABLE_DEPOSIT, "open", "26"],
+  ]);
+  // The LP token has a price here: moving shares into a gauge still adds no capital.
+  assert.equal(accounting.deposits[0]!.capitalInUsd, "350");
+  assert.deepEqual(accounting.rewards.map((reward) => [reward.ownerStatus, reward.linkedEntityId, reward.amountUsd]), [
+    ["manual_deposit", STABLE_DEPOSIT, "9"], ["manual_deposit", STABLE_DEPOSIT, "8"], ["manual_deposit", STABLE_DEPOSIT, "9"],
+  ]);
+  assert.equal(accounting.pools[0]!.rewardValueUsd, "26");
+  const rows = await materialized(accounting, poolContext(STABLE_POOL, ["AAA", "BBB"]));
+  assert.deepEqual(rows.deposits.map((row) => [row.poolLabel, row.poolKind, row.totalRewardsUsd]), [["AAA / BBB Stable", "basic_stable", 9]]);
+  assert.deepEqual(rows.pools.map((row) => row.totalRewardsUsd), [26]);
+});
+
+test("without an open basic deposit of the wallet, stake, claim and fees own nothing", async () => {
+  const accounting = await accounted(
+    await classified({ transactions: [stableStake(), stableClaim(), stableFees()], ethCall: stableChain() }),
+    STABLE_PRICES,
+  );
+
+  assert.deepEqual(accounting.deposits, []);
+  assert.ok(accounting.rewards.length === 3 && accounting.rewards.every((reward) => reward.ownerStatus === "unresolved"
+    && reward.linkedEntityId === null && reward.reasonCodes.includes("basic_deposit_not_open")));
+});
+
+test("a claim made for another account is not this wallet's deposit reward", async () => {
+  const accounting = await accounted(
+    await classified({ transactions: [stableAdd(), stableClaim(THIRD_PARTY)], ethCall: stableChain() }),
+    STABLE_PRICES,
+  );
+
+  assert.deepEqual(accounting.rewards.map((reward) => reward.ownerStatus), ["unresolved"]);
+});
+
+test("a contract that only claims a stakingToken is not recognized as a gauge", async () => {
+  const impostor = "0x8a8a000000000000000000000000000000000004";
+  const classification = await classified({
+    transactions: [stableAdd(), stableStake(impostor), stableClaim(WALLET, impostor)],
+    ethCall: basicPoolChain({ pools: [STABLE_POOL], impostorGauges: { [impostor]: STABLE_POOL.address } }).ethCall,
+  });
+  const later = classification.events.filter((event) => event.txHash !== "0xa1");
+
+  // The calls read as they would on any unknown contract.
+  assert.deepEqual(later.map((event) => [event.eventType, event.metadataJson!.depositId]), [
+    ["cash_out_token_transfer", undefined],
+    ["unclassified_transaction", undefined],
+  ]);
+  const accounting = await accounted(classification, STABLE_PRICES);
+  assert.ok(accounting.rewards.every((reward) => reward.ownerStatus !== "manual_deposit"));
+});
+
+test("when verification cannot be read, nothing is concluded and the events say why", async () => {
+  const classification = await classified({
+    transactions: [stableAdd(), stableStake(), stableClaim(), stableFees()],
+    ethCall: basicPoolChain({ down: true }).ethCall,
+  });
+  const later = classification.events.filter((event) => event.txHash !== "0xa1");
+
+  assert.deepEqual(later.map((event) => [event.eventType, event.coverageStatus]), Array(3).fill(["protocol_contract_call_unmapped", "unresolved"]));
+  assert.ok(later.every((event) => event.reasonCodes.includes("basic_pool_verification_unavailable")
+    && (event.evidenceJson!.movements as unknown[]).length === 0));
+});
+
+test("an unread registered gauge keeps its claim, partial and without an owner", async () => {
+  const classification = await classified({
+    transactions: [metarouterTx("basic-add-and-stake"), directTx("claim-emissions-v2-gauge-b")],
+    wallet: METAROUTER_FIXTURE_WALLET,
+    ethCall: basicPoolChain({ down: true }).ethCall,
+  });
+  const claim = classification.events.at(-1)!;
+
+  assert.deepEqual([claim.eventType, claim.coverageStatus, claim.metadataJson!.depositId], ["manual_gauge_reward_claim", "partial", undefined]);
+  assert.ok(claim.reasonCodes.includes("basic_pool_verification_unavailable"));
+});
+
+test("transactions older than the Aero factory registry are never read", async () => {
+  const chain = basicPoolChain({ pools: [STABLE_POOL] });
+  await classified({ transactions: [{ ...stableStake(), block_number: "40000000" }], ethCall: chain.ethCall });
+
+  assert.deepEqual(chain.reads, []);
+});
+
+const stableRemove = () => at("0xa6", {
+  data: executeData([{ byte: 0x23, input: commandInput(0x23, { pool: STABLE_POOL.address, recipient: WALLET }) }]),
+  logs: [
+    erc20(STABLE_POOL.address, WALLET, STABLE_POOL.address, 70n), burnErc20(STABLE_POOL.address, STABLE_POOL.address, 70n),
+    erc20(TOKEN_A, STABLE_POOL.address, WALLET, 101n), erc20(TOKEN_B, STABLE_POOL.address, WALLET, 49n),
+  ],
+});
+const stableReAdd = () => ({ ...stableAdd(), hash: "0xa7" });
+
+test("a basic pool reward belongs to the episode open when it is claimed, and to none while closed", async () => {
+  const closed = await accounted(
+    await classified({ transactions: [stableAdd(), stableRemove(), stableClaim()], ethCall: stableChain() }),
+    STABLE_PRICES,
+  );
+  assert.deepEqual(closed.deposits.map((deposit) => [deposit.depositId, deposit.status]), [[STABLE_DEPOSIT, "closed"]]);
+  assert.deepEqual(closed.rewards.map((reward) => reward.ownerStatus), ["unresolved"]);
+
+  const reopened = await accounted(
+    await classified({ transactions: [stableAdd(), stableRemove(), stableReAdd(), stableClaim()], ethCall: stableChain() }),
+    STABLE_PRICES,
+  );
+  assert.deepEqual(reopened.rewards.map((reward) => [reward.ownerStatus, reward.linkedEntityId]), [
+    ["manual_deposit", `${STABLE_DEPOSIT}:2`],
+  ]);
+});
+
+const routerClaim = (...extra: Array<{ byte: number; input: `0x${string}` }>) => at("0xa8", {
+  data: executeData([{ byte: 0x2d, input: commandInput(0x2d, { gauge: STABLE_GAUGE, recipient: WALLET }) }, ...extra]),
+  logs: [mintErc20(AERO, WALLET, 9n)],
+});
+
+test("emissions of a router claim or a direct unstake belong to the deposit only when one gauge can have paid them", async () => {
+  // Built after the add, so that it is the later transaction.
+  const owners = async (last: () => MoralisDecodedTransaction) => (await accounted(
+    await classified({ transactions: [stableAdd(), last()], ethCall: stableChain() }),
+    STABLE_PRICES,
+  )).rewards.map((reward) => reward.linkedEntityId);
+  const paying = () => at("0xa9", {
+    to: STABLE_GAUGE,
+    data: encodeFunctionData({ abi: GAUGE_ABI, functionName: "withdraw", args: [70n] }),
+    logs: [erc20(STABLE_POOL.address, STABLE_GAUGE, WALLET, 70n), mintErc20(AERO, WALLET, 9n)],
+  });
+
+  assert.deepEqual(await owners(routerClaim), [STABLE_DEPOSIT]);
+  assert.deepEqual(await owners(paying), [STABLE_DEPOSIT]);
+  assert.deepEqual(await owners(() => routerClaim({ byte: 0x2a, input: commandInput(0x2a, { gauge: THIRD_PARTY }) })), [null]);
 });

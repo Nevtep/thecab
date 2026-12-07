@@ -17,8 +17,10 @@ import { decodeFunctionData, toFunctionSelector, type Abi, type Hex } from "viem
 import { ZERO_ADDRESS, type Address, type MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization/canonical-movements";
 import { getBundledAbi } from "@/server/protocols/aero/bundledAbis";
-import { listProtocolContracts, lookupProtocolContract } from "@/server/protocols/registry";
+import { NO_AERO_BASIC_FACTS, type AeroBasicFacts } from "@/server/protocols/aero/basicPools";
+import { listProtocolContracts } from "@/server/protocols/registry";
 
+import { CLAIM_FEES_SELECTORS, lookupAeroContract } from "./aero-basic-contracts";
 import { batchClaimDrafts, gaugeDrafts, netByAsset, positionDrafts } from "./aero-classifier";
 import {
   readPositions,
@@ -48,7 +50,6 @@ const NPM_SELECTORS = selectorsOf(
 );
 const STAKE_SELECTOR = toFunctionSelector("function deposit(uint256)");
 const UNSTAKE_SELECTOR = toFunctionSelector("function withdraw(uint256)");
-const CLAIM_FEES_SELECTORS = selectorsOf("claimFees(address)", "claimFees(address,address)");
 const SET_APPROVAL_SELECTOR = toFunctionSelector("function setApprovalForAll(address,bool)");
 
 const POSITION_OPERATIONS = new Set(["mint", "increaseLiquidity", "decreaseLiquidity", "collect", "burn"]);
@@ -66,6 +67,7 @@ type DirectInput = {
   selector: string;
   movements: Movement[];
   positionsBefore: PositionStateBefore;
+  basicFacts: AeroBasicFacts;
 };
 
 type Call = { name: string | null; selector: string; args: readonly unknown[] };
@@ -195,7 +197,9 @@ function classifyGaugeStakeCall(input: DirectInput) {
     mayHaveReverted: false,
   };
   const basicPools = new Set(listProtocolContracts({ chainId: input.chainId, role: "basic_pool" }).map((item) => item.address));
-  const gauges = gaugeDrafts({ chainId: input.chainId, movements: input.movements, operations: [operation], basicPools });
+  const gauges = gaugeDrafts({
+    chainId: input.chainId, movements: input.movements, operations: [operation], basicPools, gaugePools: input.basicFacts.gauges,
+  });
   const drafts = [
     // The gauge collects the position's fees on the way in or out.
     ...positionDrafts({
@@ -219,6 +223,7 @@ function classifyGaugeStakeCall(input: DirectInput) {
       unstakes: true,
       migrates: false,
       calledGauges: [input.target],
+      basicFacts: input.basicFacts,
     }),
   ];
   return finish({
@@ -243,10 +248,12 @@ export function classifyAeroDirectTransaction(input: {
   walletAddress: Address;
   chainId: number;
   positionsBefore: PositionStateBefore;
+  basicFacts?: AeroBasicFacts;
 }): EngineV2Classification[] | null {
   const wallet = input.walletAddress.toLowerCase();
   if (input.tx.receipt_status !== "1" || input.tx.from_address?.toLowerCase() !== wallet) return null;
-  const contract = lookupProtocolContract(input.chainId, input.tx.to_address);
+  const basicFacts = input.basicFacts ?? NO_AERO_BASIC_FACTS;
+  const contract = lookupAeroContract(input.chainId, input.tx.to_address, basicFacts);
   if (contract?.protocolVersion !== "aero") return null;
   const selector = (input.tx.input ?? "0x").slice(0, 10).toLowerCase() as Hex;
   const handler = contract.role === "position_manager" && NPM_SELECTORS.has(selector) ? classifyPositionManagerCall
@@ -265,6 +272,6 @@ export function classifyAeroDirectTransaction(input: {
   }
   return handler!({
     tx: input.tx, wallet, chainId: input.chainId, target: contract.address, selector, movements,
-    positionsBefore: input.positionsBefore,
+    positionsBefore: input.positionsBefore, basicFacts,
   });
 }

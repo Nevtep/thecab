@@ -1,5 +1,5 @@
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
-import { AMBIGUOUS_TOKEN_ID_REASON, eventPositionManager, parseNftDepositId } from "./deposit-identity";
+import { AMBIGUOUS_TOKEN_ID_REASON, eventPositionManager, isAeroEvent, parseNftDepositId } from "./deposit-identity";
 import {
   MIGRATION_SOURCE_HISTORY_MISSING_REASON, migratedFromEntityId, ownLinks, weakerConfidence, weakerCoverage,
 } from "./migration-links";
@@ -89,6 +89,11 @@ function basicAmmDepositId(metadata: Record<string, unknown>, chainId: number) {
 function isBasicAmmDeposit(metadata: Record<string, unknown>, tokenId: string | null) {
   return asString(metadata.depositKind) === "basic_amm" && !tokenId;
 }
+
+/** Gauge custody of pool shares: it moves no capital. */
+const BASIC_CUSTODY_EVENTS = new Set(["manual_gauge_stake", "manual_gauge_unstake"]);
+/** Events of a basic position that add no liquidity, so they never open it. */
+const BASIC_NON_LIQUIDITY_EVENTS = new Set([...BASIC_CUSTODY_EVENTS, "manual_gauge_reward_claim", "manual_pool_fee_claim"]);
 
 function basicAmmEpisodeId(baseDepositId: string, episodeIndex: number) {
   return episodeIndex <= 1 ? baseDepositId : `${baseDepositId}:${episodeIndex}`;
@@ -269,11 +274,14 @@ export function accountManualDeposits(input: {
       depositId = knownDepositByIdentity.get(identityKey) ?? depositId;
     }
     const basicAmm = isBasicAmmDeposit(metadata, identity.tokenId);
+    const aeroBasic = basicAmm && isAeroEvent(metadata);
     if (basicAmm && identity.depositId) {
       const activeDepositId = activeBasicDepositByBaseId.get(identity.depositId) ?? null;
       if (activeDepositId) {
         depositId = activeDepositId;
       } else {
+        // On Aero these belong to the open episode or to none.
+        if (aeroBasic && BASIC_NON_LIQUIDITY_EVENTS.has(event.eventType)) continue;
         const nextEpisode = (nextBasicDepositEpisodeByBaseId.get(identity.depositId) ?? 0) + 1;
         nextBasicDepositEpisodeByBaseId.set(identity.depositId, nextEpisode);
         depositId = basicAmmEpisodeId(identity.depositId, nextEpisode);
@@ -308,8 +316,10 @@ export function accountManualDeposits(input: {
       }
       existing.status = existing.status === "closed" ? "closed" : "open";
       existing.openedAt ??= event.occurredAt;
-      existing.openedValueUsd ??= valueUsd;
-      existing.capitalInUsd = addDecimal(existing.capitalInUsd, valueUsd);
+      if (!(aeroBasic && BASIC_CUSTODY_EVENTS.has(event.eventType))) {
+        existing.openedValueUsd ??= valueUsd;
+        existing.capitalInUsd = addDecimal(existing.capitalInUsd, valueUsd);
+      }
     }
     if (event.eventType.includes("decrease") || event.eventType.includes("withdraw") || event.eventType.includes("close")) {
       existing.capitalOutUsd = addDecimal(existing.capitalOutUsd, valueUsd);

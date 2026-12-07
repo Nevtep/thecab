@@ -17,6 +17,7 @@ import { engineV2EnrichmentBatchPayloadSchema, engineV2WalletPayloadSchema } fro
 import { getHistoricalTokenPricesByAddress, alchemyRpc } from "@/server/providers/alchemy";
 import { getAlchemyTokenMetadata } from "@/server/providers/alchemy/getTokenMetadata";
 import { getHistorySource } from "@/server/history-source";
+import { resolveAeroBasicFacts } from "@/server/protocols/aero/basicPools";
 import { getDb } from "@/server/db/client";
 import {
   canonicalTransactionLogs,
@@ -456,6 +457,16 @@ async function resolveHistoricalPriceNeed(need: EngineV2EnrichmentNeedInput & { 
   });
 }
 
+async function aeroBasicPoolType(chainId: number, poolAddress: string) {
+  const facts = await resolveAeroBasicFacts({
+    chainId,
+    pools: [poolAddress],
+    ethCall: (callChainId, to, data) => alchemyRpc<`0x${string}`>("eth_call", [{ to, data }, "latest"], { chainId: callChainId }),
+  });
+  if (facts.unavailable.has(poolAddress)) throw new Error("BASIC_POOL_VERIFICATION_UNAVAILABLE");
+  return facts.pools.get(poolAddress) ?? null;
+}
+
 async function resolvePoolDefinitionNeed(need: EngineV2EnrichmentNeedInput & { id?: string }) {
   const db = getDb();
   const poolAddress = normalizeAddress(asRecord(need.requestJson).poolAddress) ?? normalizeAddress(need.targetId);
@@ -492,7 +503,9 @@ async function resolvePoolDefinitionNeed(need: EngineV2EnrichmentNeedInput & { i
   const stable = typeof stableHex === "string"
     ? decodeFunctionResult({ abi: AERODROME_POOL_ABI, functionName: "stable", data: stableHex as `0x${string}` })
     : null;
-  const poolType = stable === true ? "stable" : stable === false ? "volatile" : null;
+  // Aero basic pools have neither `stable()` nor `tickSpacing()`: a verified one says its type.
+  const poolType = stable === true ? "stable" : stable === false ? "volatile"
+    : tickSpacing === null ? await aeroBasicPoolType(need.chainId, poolAddress) : null;
   if (!token0 || !token1 || (!Number.isFinite(tickSpacing ?? Number.NaN) && !poolType)) {
     return markNeedUnresolved(need);
   }
