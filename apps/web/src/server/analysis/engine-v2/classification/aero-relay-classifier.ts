@@ -66,6 +66,11 @@ export function relayDrafts(input: RelayInput): { drafts: Draft[]; sharesUnident
   let sharesUnidentified = false;
   const escrowNfts = input.movements
     .filter((movement) => movement.assetType === "erc721" && movement.tokenAddress === escrow && walletSide(movement));
+  /** An event only carries the stake NFTs its own log names. */
+  const nftsOf = (tokenIds: Array<string | undefined>) => escrowNfts
+    .filter((movement) => tokenIds.includes(String(movement.tokenId)))
+    .sort((left, right) => logIndexOf(left) - logIndexOf(right))
+    .map(toEventMovement);
 
   const draft = (
     eventType: "governance_relay_join" | "governance_relay_exit",
@@ -80,7 +85,7 @@ export function relayDrafts(input: RelayInput): { drafts: Draft[]; sharesUnident
       order: log.order,
       reasons: options.reasons,
       unresolved: options.unresolved,
-      movements: escrowNfts.map(toEventMovement),
+      movements: nftsOf([options.tokenId]),
       metadata: {
         sourceSurface: "governance",
         protocolSurface: "relay",
@@ -151,7 +156,7 @@ export function relayDrafts(input: RelayInput): { drafts: Draft[]; sharesUnident
         order: rebalance.order,
         // Locked amounts per sAERO id are not adjusted from this event yet.
         reasons: ["stake_reallocation_not_accounted"],
-        movements: escrowNfts.sort((left, right) => logIndexOf(left) - logIndexOf(right)).map(toEventMovement),
+        movements: nftsOf([...rebalance.sources, ...rebalance.destinations].map((delta) => delta.tokenId)),
         metadata: {
           sourceSurface: "governance",
           protocolSurface: "voting_escrow",

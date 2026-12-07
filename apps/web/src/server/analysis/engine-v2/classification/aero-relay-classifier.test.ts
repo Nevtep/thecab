@@ -9,6 +9,7 @@ import type { Address, MoralisDecodedTransaction } from "@/server/analysis/decod
 import {
   AERO, GAUGE, RELAY, SAERO, SWAP_POOL, THIRD_PARTY, TOKEN_A, TOKEN_B, WALLET,
   buildTx, commandInput, erc20, executeData, mintErc20, registry, relayEvent, stakeRebalance,
+  nft,
 } from "@/server/protocols/aero/syntheticMetarouterTx";
 
 import { classifyTransactionsChronologically } from "./chronological-classifier";
@@ -126,3 +127,29 @@ test("a reward mint of the same amount is never taken for the Relay shares", () 
   assert.deepEqual(swap.movements, []);
   assert.ok(swap.reasonCodes.includes("swap_quantities_unresolved"));
 });
+
+const stakeNft = (tokenId: bigint) => ({ ...nft(ZERO_ADDRESS, WALLET, tokenId), address: SAERO });
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+const nftIds = (movements: Array<{ assetType: string; tokenId?: string | null }> | undefined) =>
+  (movements ?? []).filter((movement) => movement.assetType === "erc721").map((movement) => movement.tokenId);
+
+test("each Relay withdrawal and reallocation carries only the stake NFTs it names", () => {
+  const withdrawal = (tokenId: bigint) => [
+    stakeNft(tokenId),
+    stakeRebalance([{ tokenId: 20366n, amount: 500n }], [{ tokenId, amount: 500n, recipient: WALLET }]),
+  ];
+  const exits = classify(buildTx({
+    ...directCall,
+    logs: [
+      ...withdrawal(12n),
+      relayEvent("WithdrawProcessed", { holder: WALLET, sharesBurnt: 90n, amount: 500n, destinationTokenId: 12n }),
+      ...withdrawal(13n),
+      relayEvent("WithdrawProcessed", { holder: WALLET, sharesBurnt: 90n, amount: 500n, destinationTokenId: 13n }),
+    ],
+  }));
+  const reallocations = classify(buildTx({ to: SAERO, data: "0x12345678", logs: [...withdrawal(12n), ...withdrawal(13n)] }));
+
+  assert.deepEqual(exits.map((event) => nftIds(event.movements)), [["12"], ["13"]]);
+  assert.deepEqual(reallocations.map((event) => nftIds(event.movements)), [["12"], ["13"]]);
+});
+
