@@ -63,7 +63,9 @@ export function toClassifiedTransactionValues(input: {
     classifierVersion: ENGINE_V2_VERSION,
     confidence: guarded ? guarded.confidence : snapshot.confidence,
     reason: guarded ? guarded.reasonCodes.join(",") : snapshot.reason,
-    needsResolution: guarded ? guarded.coverageStatus === "unresolved" : snapshot.needsResolution,
+    needsResolution: guarded
+      ? guarded.coverageStatus === "unresolved" || guarded.coverageStatus === "partial"
+      : snapshot.needsResolution,
     updatedAt: new Date(),
   } satisfies typeof engineV2ClassifiedTransactions.$inferInsert;
 }

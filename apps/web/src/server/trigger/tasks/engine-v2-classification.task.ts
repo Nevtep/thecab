@@ -9,6 +9,7 @@ import { decodeTransactionLogs } from "@/server/history-source/decode-logs";
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization";
 import {
   classifyTransactionsChronologically,
+  DOMAIN_EVENT_IDENTITY_COLUMNS,
   isThirdPartyTransaction,
   toClassifiedTransactionValues,
   toClassificationTraceValues,
@@ -141,13 +142,12 @@ async function persistClassificationsToDb(input: {
       classification,
     });
     const [event] = await db.insert(engineV2DomainEvents).values(values).onConflictDoUpdate({
-      target: [
-        engineV2DomainEvents.chainId,
-        engineV2DomainEvents.walletAddress,
-        engineV2DomainEvents.txHash,
-        engineV2DomainEvents.sequenceIndex,
-      ],
+      target: DOMAIN_EVENT_IDENTITY_COLUMNS,
       set: {
+        // The wallet-wide position shifts when history grows; the event keeps its identity.
+        sequenceIndex: values.sequenceIndex,
+        occurredAt: values.occurredAt,
+        canonicalTransactionId: values.canonicalTransactionId,
         eventType: values.eventType,
         eventFamily: values.eventFamily,
         coverageStatus: values.coverageStatus,
@@ -190,6 +190,11 @@ async function persistClassificationsToDb(input: {
       eventType: classification.eventType,
       evidence: classification.evidence,
     }) : [];
+    // An event keeps its identity across runs, so its links are replaced with
+    // the ones of the current classification instead of accumulating.
+    if (event) {
+      await db.delete(engineV2DomainEventLinks).where(eq(engineV2DomainEventLinks.domainEventId, event.id));
+    }
     if (event && links.length > 0) {
       await db.insert(engineV2DomainEventLinks).values(links.map((link) => ({
         domainEventId: event.id,

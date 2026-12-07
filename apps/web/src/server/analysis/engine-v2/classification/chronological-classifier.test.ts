@@ -356,3 +356,35 @@ test("the stored classified row of a third-party transaction carries the guarded
   assert.equal(row.needsResolution, false);
   assert.equal(row.reason, "third_party_transaction");
 });
+
+test("a received protocol NFT is stored as still needing resolution of its origin", () => {
+  const nftTx = {
+    hash: "0xnftrow",
+    block_number: "11",
+    transaction_index: "0",
+    block_timestamp: "2026-01-02T00:00:00.000Z",
+    from_address: relayer,
+    to_address: contract,
+    value: "0",
+    input: "0x",
+    logs: [{
+      address: "0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4",
+      log_index: "1",
+      topic3: "0x0000000000000000000000000000000000000000000000000000000000000007",
+      decoded_event: { label: "Transfer", params: [{ name: "from", value: relayer }, { name: "to", value: wallet }, { name: "tokenId", value: "7" }] },
+    }],
+    internal_transactions: [],
+  } as never;
+  const [classified] = classifyTransactionsChronologically({ transactions: [nftTx], walletAddress: wallet as never, chainId: 8453 });
+  assert.equal(classified.classification.eventType, "nft_received_by_transfer");
+  const row = toClassifiedTransactionValues({
+    canonicalTransactionId: "canonical-2",
+    chainId: 8453,
+    walletAddress: wallet as never,
+    tx: nftTx,
+    registry: new Map(),
+    sequenceIndex: 0,
+    thirdPartyClassification: classified.classification,
+  });
+  assert.equal(row.needsResolution, true);
+});
