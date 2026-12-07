@@ -204,6 +204,7 @@ export function mapStrategySummaryRow(row: StrategySummaryRowRecord): StrategySu
     coverageStatus: normalizeCoverage(row.coverageStatus),
     confidence: normalizeConfidence(row.confidence),
     coverageReasonCodes: row.coverageReasonCodes ?? [],
+    coveredEndDayUtc: row.coveredEndDayUtc,
   };
 }
 

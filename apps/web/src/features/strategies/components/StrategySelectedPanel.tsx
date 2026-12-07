@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDatedValue } from "@/features/deposits/deposits.mappers";
 import { CabBadge, CabCard, CabIcon, CabImpactMetricCard, CabStack, CabText } from "@/design-system";
 import { cabColors } from "@/design-system/tokens";
 import { StrategyCoverageNote } from "@/features/strategies/components/StrategyCoverageNote";
@@ -17,6 +18,7 @@ type StrategySelectedPanelProps = {
     lifecycle: string;
     coverageNote: string;
     currentValue: string;
+    valueAsOf: (value: string) => string;
     shares: string;
     totalReturn: string;
     deposited: string;
@@ -160,6 +162,8 @@ export function StrategySelectedPanel({ chainId, locale, onOpenPool, strategy, l
     );
   }
 
+  const datedValue = formatDatedValue(strategy, locale);
+
   return (
     <CabStack gap="$3">
       <CabCard density="compact">
@@ -169,6 +173,7 @@ export function StrategySelectedPanel({ chainId, locale, onOpenPool, strategy, l
           <CabStack row gap="$2" flexWrap="wrap">
             <CabImpactMetricCard
               label={labels.currentValue}
+              meta={datedValue ? labels.valueAsOf(datedValue) : null}
               value={formatNullableUsd(strategy.displayValueUsd ?? strategy.currentEstimatedValueUsd, locale)}
               accentColor={cabColors.brand.signalTeal}
               iconName="coins"
@@ -215,6 +220,7 @@ export function StrategySelectedPanel({ chainId, locale, onOpenPool, strategy, l
           sharesRedeemed: labels.sharesRedeemed,
           currentShares: labels.shares,
           currentValue: labels.currentValue,
+          valueAsOf: labels.valueAsOf,
         }}
       />
       <StrategyCoverageNote

@@ -268,6 +268,7 @@ export async function getPoolDetail(input: PoolDetailRequest): Promise<PoolDetai
       coverageReasonCodes: summary.coverageReasonCodes,
       strategyLabels: summary.strategyLabels,
       metricsEstimated: summary.metricsEstimated,
+      currentValueAsOf: summary.currentValueAsOf,
     },
     segments: {
       manual: { currentValueUsd: summary.currentManualValueUsd, coverageStatus: summary.coverageStatus },

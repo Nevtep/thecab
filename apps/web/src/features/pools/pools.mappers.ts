@@ -1,3 +1,4 @@
+import { formatDatedValue } from "@/features/deposits/deposits.mappers";
 import { getExplorerBaseUrl } from "@/chains/chains";
 import { getGovernanceHref } from "@/features/governance/governance.navigation";
 import { formatCompactNumber, formatDateTime, formatDayRange, formatNumber, formatPercent, formatUnit, formatUsd } from "@/i18n/formatters";
@@ -197,6 +198,7 @@ export function mapPoolsListResponseToViewModel(response: PoolsListResponse, loc
           ? formatPercent(item.currentAttributedValueUsd / response.summary.currentAttributedValueUsd, locale)
           : formatPercent(0, locale),
         formattedCurrentAttributedValueUsd: formatUsd(item.currentAttributedValueUsd, locale),
+        formattedValueAsOf: formatDatedValue(item, locale),
         formattedCapitalInvestedUsd: formatUsd(item.capitalInvestedUsd, locale),
         formattedCapitalEnteredUsd: formatUsd(item.capitalEnteredUsd, locale),
         formattedCapitalWithdrawnUsd: formatUsd(item.capitalWithdrawnUsd, locale),
@@ -236,6 +238,7 @@ export function mapPoolDetailResponseToViewModel(response: PoolDetailResponse, l
       shortPoolAddress: formatAddressLabel(response.header.poolAddress),
       explorerUrl,
       formattedCurrentAttributedValueUsd: formatUsd(response.header.currentAttributedValueUsd, locale),
+      formattedValueAsOf: formatDatedValue(response.header, locale),
       formattedCapitalInvestedUsd: formatUsd(response.header.capitalInvestedUsd, locale),
       formattedCapitalEnteredUsd: formatUsd(response.header.capitalEnteredUsd, locale),
       formattedCapitalWithdrawnUsd: formatUsd(response.header.capitalWithdrawnUsd, locale),

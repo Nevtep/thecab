@@ -132,5 +132,6 @@
     "capitalIn": "Capital entrante",
     "deposit": "Depósito",
     "strategy": "Estrategia"
-  }
+  },
+  "valueAsOf": "Al {{value}}"
 }

@@ -86,6 +86,9 @@ export type StrategySummaryView = {
   coverageStatus: StrategyCoverageStatus;
   confidence: StrategyConfidence;
   coverageReasonCodes: string[];
+  coveredEndDayUtc?: string | null;
+  /** When the shown current value was observed; dated on screen when it is not a current read. */
+  currentValueAsOf?: string | null;
 };
 
 export type StrategyRewardView = {

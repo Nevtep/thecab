@@ -6,11 +6,13 @@ import type {
   StrategyCoverageStatus,
   StrategySummaryView,
 } from "@/features/strategies/strategies.types";
+import { formatDatedValue } from "@/features/deposits/deposits.mappers";
 import { getExplorerBaseUrl } from "@/chains/chains";
 import { formatCompactNumber, formatSignedPercent, formatUsd } from "@/i18n/formatters";
 
 export type StrategyRowViewModel = StrategySummaryView & {
   formattedCurrentValue: string;
+  formattedValueAsOf: string | null;
   formattedRewards: string;
   formattedTotalReturn: string;
   formattedApr: string;
@@ -107,6 +109,7 @@ export function mapStrategiesListResponseToViewModel(
     items: response.strategies.map((item) => ({
       ...item,
       formattedCurrentValue: formatNullableUsd(item.displayValueUsd ?? item.currentEstimatedValueUsd, locale),
+      formattedValueAsOf: formatDatedValue(item, locale),
       formattedRewards: formatNullableUsd(item.totalRewardsUsd, locale),
       formattedTotalReturn: formatNullableUsd(item.totalReturnUsd, locale),
       formattedApr: formatNullablePercent(item.estimatedAnnualizedReturnPct, locale),

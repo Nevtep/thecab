@@ -174,7 +174,8 @@ export async function getStrategiesList(input: StrategiesListRequest) {
     : null;
   // Current state comes from the overlaid row; history and accounting stay as persisted.
   const current = listResult.allItems.find((row) => row.strategyExposureId === detail?.strategyExposureId);
-  const selectedStrategy = detail && current ? { ...detail, ...current } : detail;
+  // The note is rebuilt so it explains the overlaid coverage, not the persisted one.
+  const selectedStrategy = detail && current ? { ...detail, ...current, coverageNote: buildCoverageNote(current) } : detail;
 
   return buildStrategiesListResponse({
     walletAddress: input.walletAddress,
@@ -193,6 +194,15 @@ export async function getStrategiesList(input: StrategiesListRequest) {
   });
 }
 
+function buildCoverageNote(strategy: Pick<StrategyDetailView, "coverageStatus" | "coverageReasonCodes">) {
+  return {
+    status: strategy.coverageStatus,
+    titleKey: `strategies:coverageNote.${strategy.coverageStatus}.title`,
+    bodyKey: `strategies:coverageNote.${strategy.coverageStatus}.body`,
+    reasonCodes: strategy.coverageReasonCodes,
+  };
+}
+
 export function buildStrategyDetailResponse(input: {
   walletAddress: string;
   chainId: number;
@@ -208,12 +218,7 @@ export function buildStrategyDetailResponse(input: {
     },
     strategy: {
       ...input.strategy,
-      coverageNote: {
-        status: input.strategy.coverageStatus,
-        titleKey: `strategies:coverageNote.${input.strategy.coverageStatus}.title`,
-        bodyKey: `strategies:coverageNote.${input.strategy.coverageStatus}.body`,
-        reasonCodes: input.strategy.coverageReasonCodes,
-      },
+      coverageNote: buildCoverageNote(input.strategy),
     },
   };
 }

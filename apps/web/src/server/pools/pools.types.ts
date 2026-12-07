@@ -57,6 +57,8 @@ export type PoolsListItem = {
   latestActivityAt: string | null;
   strategyLabels: string[];
   metricsEstimated: boolean;
+  /** When the shown current value was observed; dated on screen when it is not a current read. */
+  currentValueAsOf?: string | null;
 };
 
 export type PoolsListResponse = {
@@ -188,6 +190,7 @@ export type PoolDetailResponse = {
     coverageReasonCodes: string[];
     strategyLabels: string[];
     metricsEstimated: boolean;
+    currentValueAsOf?: string | null;
   };
   segments: {
     manual: { currentValueUsd: number; coverageStatus: "full" | "share_level" | "partial" | "unknown" };

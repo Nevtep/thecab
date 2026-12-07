@@ -124,6 +124,7 @@ type PoolsTableProps = {
     collapseRow: string;
     pool: string;
     value: string;
+    valueAsOf: (value: string) => string;
     portfolioShare: string;
     rewards: string;
     apr: string;
@@ -313,7 +314,9 @@ export function PoolsTable(input: PoolsTableProps) {
         cell: ({ row }) => (
           <DataTableValueCell
             primary={row.original.formattedCurrentAttributedValueUsd}
-            secondary={row.original.formattedCapitalInvestedUsd}
+            secondary={row.original.formattedValueAsOf
+              ? `${row.original.formattedCapitalInvestedUsd} · ${input.labels.valueAsOf(row.original.formattedValueAsOf)}`
+              : row.original.formattedCapitalInvestedUsd}
           />
         ),
       }),

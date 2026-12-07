@@ -22,6 +22,7 @@ type StrategiesTableProps = {
     strategy: string;
     status: string;
     currentValue: string;
+    valueAsOf: (value: string) => string;
     shares: string;
     rewards: string;
     result: string;
@@ -61,7 +62,12 @@ export function StrategiesTable({ items, loading = false, labels, getCoverageLab
         id: "currentValue",
         header: () => labels.currentValue,
         meta: { numeric: true },
-        cell: ({ row }) => <DataTableValueCell primary={row.original.formattedCurrentValue} />,
+        cell: ({ row }) => (
+          <DataTableValueCell
+            primary={row.original.formattedCurrentValue}
+            secondary={row.original.formattedValueAsOf ? labels.valueAsOf(row.original.formattedValueAsOf) : undefined}
+          />
+        ),
       }),
       columnHelper.display({
         id: "shares",
