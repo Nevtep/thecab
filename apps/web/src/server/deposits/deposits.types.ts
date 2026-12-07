@@ -66,6 +66,8 @@ export type DepositSummaryView = {
   openedByTransferIn: boolean;
   openedValueUsd: number;
   currentValueUsd: number;
+  /** When `currentValueUsd` was observed: live capture time, or the last analyzed day. */
+  currentValueAsOf?: string | null;
   capitalEnteredUsd: number;
   capitalWithdrawnUsd: number;
   totalRewardsUsd: number;

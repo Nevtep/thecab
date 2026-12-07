@@ -1,9 +1,13 @@
+import type { Address } from "viem";
+
 import { getRedisClient } from "@/server/cache/redis";
+import { listProtocolContracts } from "@/server/protocols/registry";
 
 import { readLiveLocks, type LiveLock, type LiveLocksResult } from "./locks";
 import { readBlockTimestamp, readLatestBlockNumber } from "./multicall";
-import { readLivePositions, type LivePosition, type LivePositionsResult } from "./positions";
-import { loadTokenInfo, valuePositions, type PositionValuation } from "./valuation";
+import { createDurableLastGoodStore } from "./persistedStore";
+import { readLivePositions, type LiveGaugeEmissions, type LivePosition, type LivePositionsResult } from "./positions";
+import { loadTokenInfo, valuePositions, type PositionValuation, type TokenInfo } from "./valuation";
 
 export const LIVE_SNAPSHOT_TTL_MS = 45_000;
 const LAST_GOOD_TTL_SECONDS = 24 * 60 * 60;
@@ -16,6 +20,9 @@ export type LiveSnapshot = {
   capturedAt: string;
   positions: Array<LivePosition & { valuation: PositionValuation }>;
   locks: LiveLock[];
+  gaugeEmissions?: LiveGaugeEmissions[];
+  /** Tokens needed to value pending amounts, keyed by lowercase address. */
+  tokenInfo?: Record<string, TokenInfo>;
   /** Strategy exposures are wired in T8 (wallet tokens come from Alchemy); empty until then. */
   strategies: unknown[];
   coverage: "full" | "partial";
@@ -93,7 +100,13 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
     (deps.readPositions ?? readLivePositions)(args),
     (deps.readLocks ?? readLiveLocks)(args),
   ]);
-  const tokens = [...new Set(positions.positions.flatMap((p) => [p.token0, p.token1]))];
+  // Pool tokens plus what pending emissions and lock balances are denominated in (each protocol
+  // version has its own AERO, priced separately: FR-009).
+  const aeroTokens = listProtocolContracts({ chainId: input.chainId })
+    .filter((entry) => entry.role === "aero_token" && locks.locks.some((lock) => lock.protocolVersion === entry.protocolVersion))
+    .map((entry) => entry.address as Address);
+  const rewardTokens = positions.positions.flatMap((p) => (p.rewardToken ? [p.rewardToken] : []));
+  const tokens = [...new Set([...positions.positions.flatMap((p) => [p.token0, p.token1]), ...rewardTokens, ...aeroTokens])];
   const info = await (deps.loadInfo ?? loadTokenInfo)({ chainId: input.chainId, tokens, block });
   const valuations = valuePositions(positions.positions, info);
   const reasonCodes = new Set([...positions.reasonCodes, ...locks.reasonCodes, ...valuations.flatMap((v) => v.reasonCodes)]);
@@ -106,8 +119,10 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
     capturedAt: new Date(nowMs).toISOString(),
     positions: positions.positions.map((p, i) => ({ ...p, valuation: valuations[i] })),
     locks: locks.locks,
+    gaugeEmissions: positions.gaugeEmissions ?? [],
+    tokenInfo: Object.fromEntries(info),
     strategies: [],
-    coverage: positions.coverage === "full" && locks.coverage === "full" ? "full" : "partial",
+    coverage: positions.coverage === "full" && locks.coverage === "full" && valuations.every((v) => v.reasonCodes.length === 0) ? "full" : "partial",
     reasonCodes: [...reasonCodes].sort(),
   };
 }
@@ -121,7 +136,7 @@ export async function getLiveSnapshot(input: { chainId: number; walletAddress: s
   const now = deps.now ?? Date.now;
   const ttlMs = deps.ttlMs ?? LIVE_SNAPSHOT_TTL_MS;
   const cache = deps.cache ?? createDefaultStore("fresh", Math.ceil(ttlMs / 1000));
-  const lastGood = deps.lastGood ?? createDefaultStore("good", LAST_GOOD_TTL_SECONDS);
+  const lastGood = deps.lastGood ?? createDurableLastGoodStore(createDefaultStore("good", LAST_GOOD_TTL_SECONDS));
   const key = `${input.chainId}:${input.walletAddress.toLowerCase()}`;
 
   const cached = await cache.get(key);

@@ -1,36 +1,55 @@
 import type { DepositSummaryView } from "@/server/deposits/deposits.types";
 
-import type { LiveSnapshot } from "./snapshot";
+import type { LiveSnapshotResult } from "./snapshot";
 
 export const LIVE_VALUE_OVERLAY_REASON = "live_current_value";
+export const LIVE_VALUE_STALE_REASON = "live_value_stale";
+export const LIVE_VALUE_UNAVAILABLE_REASON = "live_value_unavailable";
+
+function withReason<T extends DepositSummaryView>(row: T, reason: string, partial: boolean): T {
+  return {
+    ...row,
+    coverageStatus: partial ? "partial" : row.coverageStatus,
+    coverageReasonCodes: row.coverageReasonCodes.includes(reason) ? row.coverageReasonCodes : [...row.coverageReasonCodes, reason],
+  };
+}
+
+/** The persisted value kept as a fallback, dated with the last day the analysis covers. */
+function persisted<T extends DepositSummaryView>(row: T): T {
+  return { ...withReason(row, LIVE_VALUE_UNAVAILABLE_REASON, true), currentValueAsOf: row.coveredEndDayUtc };
+}
 
 /**
- * Overlays the live principal value and range flag onto persisted deposit rows.
- * Only rows whose explicit tokenId matches a live, open position are touched, and
- * only when every price needed for the principal is available. History and
- * accounting fields (opened value, rewards, realized PnL) stay as persisted.
+ * Overlays current value and range onto open persisted rows, matched by the explicit deposit
+ * identity `chainId:positionManager:tokenId` (token IDs repeat across position managers).
+ * Only current state changes: capital, rewards, PnL and returns stay as the analysis accounted
+ * them. A row whose live value cannot be shown keeps the persisted one, flagged with its date.
  */
-export function applyLiveDepositValues(rows: DepositSummaryView[], snapshot: LiveSnapshot): DepositSummaryView[] {
-  const byTokenId = new Map(
-    snapshot.positions.filter((position) => !position.closed).map((position) => [position.tokenId, position]),
+export function applyLiveDepositValues<T extends DepositSummaryView>(rows: T[], result: LiveSnapshotResult | null): T[] {
+  const snapshot = result && result.status !== "unavailable" ? result.snapshot : null;
+  const stale = result?.status === "stale";
+  const byDepositId = new Map(
+    (snapshot?.positions ?? [])
+      .filter((position) => !position.closed)
+      .map((position) => [`${position.chainId}:${position.positionManager.toLowerCase()}:${position.tokenId}`, position]),
   );
 
   return rows.map((row) => {
-    if (row.status === "closed" || !row.tokenId) return row;
-    const live = byTokenId.get(row.tokenId);
-    const principalUsd = live?.valuation.principalUsd ?? null;
-    if (!live || principalUsd === null) return row;
+    if (row.status === "closed") return row;
+    const live = byDepositId.get(row.depositId.toLowerCase());
+    if (!snapshot || !live) return persisted(row);
 
-    const delta = principalUsd - row.currentValueUsd;
+    const ranged: T = live.inRange === null
+      ? row
+      : { ...row, isInRange: live.inRange, status: live.inRange ? "open_active" : "open_out_of_range" };
+
+    const principalUsd = live.valuation.principalUsd;
+    if (principalUsd === null) return persisted(ranged);
+
     return {
-      ...row,
+      ...withReason(ranged, stale ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON, stale),
       currentValueUsd: principalUsd,
-      unrealizedPnlUsd: row.unrealizedPnlUsd + delta,
-      totalReturnUsd: row.totalReturnUsd + delta,
-      isInRange: live.inRange ?? row.isInRange,
-      coverageReasonCodes: row.coverageReasonCodes.includes(LIVE_VALUE_OVERLAY_REASON)
-        ? row.coverageReasonCodes
-        : [...row.coverageReasonCodes, LIVE_VALUE_OVERLAY_REASON],
+      currentValueAsOf: snapshot.capturedAt,
     };
   });
 }

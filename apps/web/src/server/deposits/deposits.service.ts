@@ -1,3 +1,4 @@
+import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { getLiveSnapshot } from "@/server/live/snapshot";
 import { applyLiveDepositValues } from "@/server/live/overlay";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
@@ -115,11 +116,13 @@ async function assertDepositsAccessible(input: { walletAddress: string; chainId:
     failedSliceCount: failedSlices,
   });
 
-  if (projected.status !== "ready" && projected.status !== "stale") {
+  const readable = readableAnalysisStatus({ status: projected.status, lastSuccessfulRunAt });
+
+  if (readable !== "ready" && readable !== "stale") {
     throw new Error("DEPOSITS_REQUEST_FAILED:ANALYSIS_REQUIRED");
   }
 
-  return { analysisStatus: projected.status as "ready" | "stale" };
+  return { analysisStatus: readable };
 }
 
 function aggregateSummary(items: DepositSummaryView[]): DepositsListSummary {
@@ -390,7 +393,7 @@ export async function getDepositsList(input: DepositsListRequest): Promise<Depos
     chainId: input.chainId,
     analysisStatus: access.analysisStatus,
     request: input,
-    rows: liveSnapshot && liveSnapshot.status !== "unavailable" ? applyLiveDepositValues(rows, liveSnapshot.snapshot) : rows,
+    rows: applyLiveDepositValues(rows, liveSnapshot),
     hasAutomatedExposure,
   });
 }
@@ -406,10 +409,15 @@ export async function getDepositDetail(input: DepositDetailRequest): Promise<Dep
     throw new Error("DEPOSITS_REQUEST_FAILED:DEPOSIT_NOT_FOUND");
   }
 
+  const liveSnapshot = await getLiveSnapshot({
+    chainId: input.chainId,
+    walletAddress: input.walletAddress,
+  }).catch(() => null);
+
   return buildDepositDetailResponse({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
     analysisStatus: access.analysisStatus,
-    deposit,
+    deposit: applyLiveDepositValues([deposit], liveSnapshot)[0],
   });
 }

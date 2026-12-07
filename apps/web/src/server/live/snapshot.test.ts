@@ -73,3 +73,12 @@ test("a dead Redis never fails a read (default store is best effort)", async () 
   const r = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, { ...deps(), cache: undefined, lastGood: undefined });
   assert.equal(r.status, "ok");
 });
+
+test("a position that cannot be valued makes the snapshot partial", async () => {
+  clearLiveSnapshotMemoryForTests();
+  const position = { tokenId: "1", token0: "0x0000000000000000000000000000000000000d00", token1: "0x0000000000000000000000000000000000000d01", amount0: "5", amount1: "5", pendingFees: null };
+  const r = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, deps({
+    readPositions: async () => ({ positions: [position as never], coverage: "full", reasonCodes: [] }),
+  }));
+  assert.equal(r.status === "ok" && r.snapshot.coverage, "partial");
+});

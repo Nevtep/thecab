@@ -26,6 +26,7 @@ export const voterAbi = parseAbi([
   "function gauges(address) view returns (address)",
 ]);
 export const clGaugeAbi = parseAbi([
+  "function rewardToken() view returns (address)",
   "function nft() view returns (address)",
   "function stakedValues(address) view returns (uint256[])",
   "function earned(address,uint256) view returns (uint256)",

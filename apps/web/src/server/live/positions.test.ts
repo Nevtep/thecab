@@ -38,6 +38,7 @@ function fakeMulticall(world: World) {
       case "allPools": return ok(POOL);
       case "gauge": return ok(GAUGE);
       case "nft": return ok(NPM_LEGACY);
+      case "rewardToken": return ok(T0);
       case "stakedValues": return ok(world.staked ?? []);
       case "factory": return ok(FACTORY);
       case "positions": return ok(position(liquidity));
@@ -134,4 +135,48 @@ test("an empty wallet yields no positions", async () => {
   clearGaugeCacheForTests();
   const result = await readLivePositions({ chainId: 8453, walletAddress: WALLET, block: 1n, multicall: fakeMulticall({}) as never, rpc: noFeeRpc });
   assert.deepEqual(result.positions, []);
+});
+
+const override = (world: World, patch: (call: LiveCall, result: LiveCallResult) => LiveCallResult) => {
+  const base = fakeMulticall(world);
+  return (async (args: { calls: LiveCall[] }) => (await base(args)).map((r, i) => patch(args.calls[i], r))) as never;
+};
+const read = (multicall: never) => readLivePositions({ chainId: 8453, walletAddress: WALLET, block: 1n, multicall, rpc: noFeeRpc });
+
+test("every failed enumeration or discovery lookup lowers coverage with its own reason", async () => {
+  const cases: Array<[string, string]> = [
+    ["tokenOfOwnerByIndex", "wallet_enumeration_incomplete:aerodrome"],
+    ["stakedValues", "staked_enumeration_incomplete:aerodrome"],
+    ["gauge", "gauge_discovery_incomplete:aerodrome"],
+    ["rewardToken", "reward_token_unavailable:aerodrome"],
+  ];
+  for (const [functionName, reason] of cases) {
+    clearGaugeCacheForTests();
+    const world: World = { walletTokens: [11n], staked: functionName === "rewardToken" ? [22n] : [] };
+    const result = await read(override(world, (c, r) => (c.functionName === functionName ? fail : r)));
+    assert.equal(result.coverage, "partial", functionName);
+    assert.ok(result.reasonCodes.includes(reason), `${functionName}: ${result.reasonCodes.join()}`);
+  }
+});
+
+test("a gauge created after the first read is discovered once the recheck is due", async (t) => {
+  let clock = Date.now();
+  t.mock.method(Date, "now", () => clock);
+  clearGaugeCacheForTests();
+  let created = false;
+  const mc = override({ staked: [22n] }, (c, r) => (c.functionName === "gauge" && !created ? ok("0x0000000000000000000000000000000000000000") : r));
+  assert.equal((await read(mc)).positions.length, 0);
+  created = true;
+  clock += 5 * 60 * 1000;
+  assert.ok((await read(mc)).positions.some((p) => p.tokenId === "22"));
+});
+
+test("an unreadable position still counts for the shared total, which is kept unsplit", async () => {
+  clearGaugeCacheForTests();
+  const result = await read(override({ staked: [22n, 23n], walletLevelEarnedOnly: true }, (c, r) => (c.functionName === "positions" && c.args?.[0] === 23n ? fail : r)));
+  assert.equal(result.positions.find((p) => p.tokenId === "22")?.pendingEmissionsRaw, null);
+  const shared = result.gaugeEmissions?.find((g) => g.protocolVersion === "aerodrome");
+  assert.equal(shared?.amountRaw, (7n * 10n ** 18n).toString());
+  assert.deepEqual(shared?.tokenIds, ["22", "23"]);
+  assert.ok(result.reasonCodes.includes("earned_shared_across_gauge_positions:aerodrome"));
 });

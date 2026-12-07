@@ -16,6 +16,7 @@
     "feeTier": "Fee tier"
   },
   "list": {
+    "valueAsOf": "As of {{value}}",
     "count": "{{count}} deposits",
     "kpis": {
       "totalDeposits": "Total deposits",

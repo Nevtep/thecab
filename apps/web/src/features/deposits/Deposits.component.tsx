@@ -241,6 +241,7 @@ export function DepositsComponent(input: DepositsComponentProps) {
                 badge: t("deposits:transferIn.badge"),
                 tooltip: t("deposits:transferIn.tooltip"),
               },
+              valueAsOf: (value) => t("deposits:list.valueAsOf", { value }),
             }}
             emptyState={filteredEmptyState}
             onSortChange={input.onSortChange}
