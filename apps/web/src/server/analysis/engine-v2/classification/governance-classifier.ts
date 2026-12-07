@@ -1,6 +1,7 @@
 import type { AbiRegistryEntry, Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 
 import { normalizeAddress } from "@/server/analysis/decoded-history/address";
+import { isGovernanceContractRole, lookupProtocolContract, resolveVotingEscrowAddress } from "@/server/protocols/registry";
 
 import { classifyBaseTransaction, type EngineV2Classification } from "./base-classifiers";
 import { decodeCanonicalTransactionCalls, type EngineV2DecodedCall } from "./canonical-call-decoder";
@@ -33,24 +34,25 @@ function flattenAddresses(value: unknown): string[] {
   return address ? [address] : [];
 }
 
-function votingEscrowAddressFromRegistry(registry: Map<Address, AbiRegistryEntry>) {
-  for (const [address, entry] of registry.entries()) {
-    if (entry.expectedKind === "governance-lock" || entry.label === "VotingEscrow" || entry.source?.contractName === "VotingEscrow") {
-      return address;
-    }
-  }
-  return null;
-}
-
 function governanceClassificationFromCall(input: {
   call: EngineV2DecodedCall;
-  registry: Map<Address, AbiRegistryEntry>;
+  tx: MoralisDecodedTransaction;
 }): EngineV2Classification | null {
   const functionName = input.call.functionName;
-  if (!functionName) return null;
+  const entry = input.call.entry;
+  if (!functionName || !entry) return null;
+
+  // Dispatch by address: a registered contract with another role (a migration
+  // contract also exposes `vote` and `claimFees`) is not a governance call.
+  const target = lookupProtocolContract(entry.chainId, input.call.targetAddress);
+  if (target && !isGovernanceContractRole(target.role)) return null;
 
   const tokenId = firstTokenId(input.call.args);
-  const votingEscrowAddress = votingEscrowAddressFromRegistry(input.registry);
+  const votingEscrowAddress = resolveVotingEscrowAddress({
+    chainId: entry.chainId,
+    targetAddress: input.call.targetAddress,
+    logAddresses: (input.tx.logs ?? []).map((log) => log.address),
+  });
   const evidence = {
     sourceClassifier: "engine-v2-governance",
     functionName,
@@ -221,7 +223,7 @@ export function classifyGovernanceTransaction(input: {
     registry: input.registry,
   });
   const nativeClassification = decodedCalls
-    .map((call) => governanceClassificationFromCall({ call, registry: input.registry }))
+    .map((call) => governanceClassificationFromCall({ call, tx: input.tx }))
     .find((classification): classification is EngineV2Classification => Boolean(classification));
   if (nativeClassification) {
     return nativeClassification;

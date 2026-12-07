@@ -1,4 +1,5 @@
 import type { EngineV2AccountingOutput } from "@/server/analysis/engine-v2/accounting";
+import { matchLockByEscrow, votingEscrowFromLockKey } from "@/server/analysis/engine-v2/accounting/governance-lock-identity";
 import { deriveGovernanceLockKind, resolvePrimaryGovernanceLockPanel, selectPrimaryGovernanceLockId } from "@/server/governance/governance-locks";
 import type { GovernanceLockPanel } from "@/server/governance/governance.types";
 import { formatRawTokenAmount } from "@/server/tokens/token-amounts";
@@ -417,6 +418,7 @@ function getGovernanceLockContext(input: {
   context: EngineV2MaterializationContext;
   lockKey?: string | null;
   tokenId?: string | null;
+  votingEscrowAddress?: string | null;
 }) {
   if (input.lockKey) {
     const match = input.context.governanceLockByLockKey.get(input.lockKey);
@@ -424,7 +426,8 @@ function getGovernanceLockContext(input: {
   }
   if (input.tokenId) {
     const match = input.context.governanceLockByTokenId.get(input.tokenId);
-    if (match) return match;
+    const escrow = input.votingEscrowAddress ?? votingEscrowFromLockKey(input.lockKey);
+    if (match) return matchLockByEscrow([match], escrow).lock;
   }
   return null;
 }
@@ -1573,9 +1576,17 @@ export function materializeGovernanceRows(
       .map((event) => [event.id, event]),
   );
   const governanceRewards = accounting.rewards.filter((reward) => reward.ownerStatus === "governance");
-  const governanceEventsByTokenId = accounting.governance.events.reduce<Map<string, typeof accounting.governance.events>>((acc, event) => {
+  const locksWithEscrow = accounting.governance.locks.map((lock) => ({
+    lockKey: lock.lockKey,
+    tokenId: lock.tokenId,
+    votingEscrowAddress: lock.votingEscrowAddress ?? votingEscrowFromLockKey(lock.lockKey),
+  }));
+  const governanceEventsByLockKey = accounting.governance.events.reduce<Map<string, typeof accounting.governance.events>>((acc, event) => {
     if (!event.tokenId) return acc;
-    acc.set(event.tokenId, [...(acc.get(event.tokenId) ?? []), event].sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime()));
+    const candidates = locksWithEscrow.filter((lock) => lock.tokenId === event.tokenId);
+    const match = matchLockByEscrow(candidates, event.votingEscrowAddress).lock;
+    if (!match) return acc;
+    acc.set(match.lockKey, [...(acc.get(match.lockKey) ?? []), event].sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime()));
     return acc;
   }, new Map());
   const governanceEpochByEventId = new Map<string, typeof accounting.governance.epochs[number]>();
@@ -1586,7 +1597,12 @@ export function materializeGovernanceRows(
   }
 
   const lockRows = accounting.governance.locks.map((lock) => {
-    const persistedLock = getGovernanceLockContext({ context, lockKey: lock.lockKey, tokenId: lock.tokenId });
+    const persistedLock = getGovernanceLockContext({
+      context,
+      lockKey: lock.lockKey,
+      tokenId: lock.tokenId,
+      votingEscrowAddress: lock.votingEscrowAddress,
+    });
     return row({
     chainId,
     walletAddress: wallet,
@@ -1597,7 +1613,7 @@ export function materializeGovernanceRows(
     confidence: lock.confidence,
     rowJson: {
       ...(function buildLockRow() {
-        const lifecycleEvents = governanceEventsByTokenId.get(lock.tokenId) ?? [];
+        const lifecycleEvents = governanceEventsByLockKey.get(lock.lockKey) ?? [];
         const lifecycleSources = lifecycleEvents.map((event) => ({
           event,
           sourceMetadata: event.eventId ? asRecord(sourceEventsById.get(event.eventId)?.metadataJson) : {},

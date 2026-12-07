@@ -261,3 +261,58 @@ export function listProtocolContracts(filter: {
       (!filter.protocolVersion || item.protocolVersion === filter.protocolVersion),
   );
 }
+
+type ProtocolTransactionEvidence = {
+  to_address?: string | null;
+  logs?: ReadonlyArray<{ address?: string | null }> | null;
+};
+
+/**
+ * Protocol versions evidenced by a transaction: its call target and its log
+ * emitters. Empty means no registry evidence, two means both generations take
+ * part (a migration); neither case is ever collapsed into a guess.
+ */
+export function resolveTransactionProtocolVersions(chainId: number, tx: ProtocolTransactionEvidence): ProtocolVersion[] {
+  const versions = new Set<ProtocolVersion>();
+  for (const address of [tx.to_address, ...(tx.logs ?? []).map((log) => log.address)]) {
+    const version = resolveProtocolVersion(chainId, address);
+    if (version && version !== "shared") versions.add(version);
+  }
+  return [...versions].sort();
+}
+
+/** Roles whose registry evidence ties them to the voting escrow of their own version. */
+const ESCROW_BOUND_ROLES = new Set<ProtocolContractRole>(["voter", "root_voter", "rewards_distributor", "relay_factory"]);
+
+/** Contracts the governance classification rules may apply to, among registered ones. */
+export function isGovernanceContractRole(role: ProtocolContractRole) {
+  return role === "voting_escrow" || ESCROW_BOUND_ROLES.has(role);
+}
+
+/**
+ * The voting escrow a governance call refers to, by address only. A call to an
+ * escrow names it. Otherwise the target's own version and any escrow that
+ * emitted a log must point to one single escrow, or it stays unresolved.
+ */
+export function resolveVotingEscrowAddress(input: {
+  chainId: number;
+  targetAddress: string | null | undefined;
+  logAddresses?: ReadonlyArray<string | null | undefined>;
+}) {
+  const target = lookupProtocolContract(input.chainId, input.targetAddress);
+  if (target?.role === "voting_escrow") return target.address;
+
+  const candidates = new Set<string>();
+  if (target && ESCROW_BOUND_ROLES.has(target.role) && target.protocolVersion !== "shared") {
+    for (const escrow of listProtocolContracts({
+      chainId: input.chainId,
+      role: "voting_escrow",
+      protocolVersion: target.protocolVersion,
+    })) candidates.add(escrow.address);
+  }
+  for (const address of input.logAddresses ?? []) {
+    const emitter = lookupProtocolContract(input.chainId, address);
+    if (emitter?.role === "voting_escrow") candidates.add(emitter.address);
+  }
+  return candidates.size === 1 ? [...candidates][0]! : null;
+}

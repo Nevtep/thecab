@@ -28,8 +28,7 @@ export const SNAPSHOT_PATH = "src/server/analysis/engine-v2/regression/fixtures/
 
 /**
  * ABI registry of the legacy fixture, pinned so that manifest entries added for
- * other contracts cannot change this snapshot. Order matters: some classifiers
- * take the first registry entry that matches a kind.
+ * other contracts cannot change this snapshot.
  */
 const SNAPSHOT_ABI_ADDRESSES = [
   "0x940181a94a35a4569e4529a3cdfb74e38fd98631",

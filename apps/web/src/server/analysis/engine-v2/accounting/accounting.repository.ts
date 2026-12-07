@@ -13,11 +13,13 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import type { EngineV2DomainEventLike } from "./chronological-accounting";
 import type { EngineV2GovernanceProjection } from "./governance-accounting";
+import { matchLockByEscrow } from "./governance-lock-identity";
 import type { EngineV2RewardProjection } from "./reward-accounting";
 
 type PersistedGovernanceLockRow = {
   id: string;
   lockTokenId: string;
+  votingEscrowAddress: string;
 };
 
 export type EngineV2AccountingLotInput = {
@@ -348,12 +350,14 @@ export async function persistAccountingOutputs(input: {
         inArray(engineV2GovernanceLocks.lockTokenId, governanceTokenIds),
       ))
       : [];
-    const lockByTokenId = new Map<string, PersistedGovernanceLockRow>(persistedLocks.map((lock: PersistedGovernanceLockRow) => [lock.lockTokenId, lock]));
+    const locksByTokenId = Map.groupBy(persistedLocks, (lock) => lock.lockTokenId);
+    const persistedLock = (tokenId: string, votingEscrowAddress: string | null) =>
+      matchLockByEscrow(locksByTokenId.get(tokenId) ?? [], votingEscrowAddress).lock;
 
     const governanceEventRows = input.governance.events
       .map((event) => {
         if (!event.tokenId) return null;
-        const governanceLock = lockByTokenId.get(event.tokenId);
+        const governanceLock = persistedLock(event.tokenId, event.votingEscrowAddress);
         return governanceLock ? toGovernanceLockEventValues({
           chainId: input.chainId!,
           governanceLockId: governanceLock.id,
@@ -367,9 +371,10 @@ export async function persistAccountingOutputs(input: {
 
     const managedLinkRows = input.governance.managedLinks
       .map((link) => {
-        const userLock = lockByTokenId.get(link.userTokenId);
+        const userLock = persistedLock(link.userTokenId, link.votingEscrowAddress);
         if (!userLock) return null;
-        const managedLock = lockByTokenId.get(link.managedTokenId);
+        // The managed lock lives in the same escrow as the lock deposited into it.
+        const managedLock = persistedLock(link.managedTokenId, userLock.votingEscrowAddress);
         return toManagedLockLinkValues({
           chainId: input.chainId!,
           walletAddress: input.walletAddress!,

@@ -27,7 +27,8 @@ import {
   engineV2DomainEventLinks,
   engineV2DomainEvents,
 } from "@/server/db/schema";
-import { getBundledAbi, withBundledAbis } from "@/server/protocols/aero/bundledAbis";
+import { withBundledAbis } from "@/server/protocols/aero/bundledAbis";
+import { resolveVotingEscrowAddress } from "@/server/protocols/registry";
 import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
 import { taskInfo } from "@/server/trigger/tasks/task-logging";
 
@@ -310,17 +311,6 @@ function basicPoolMetadata(input: {
   } satisfies Record<string, unknown>;
 }
 
-function votingEscrowAddressFromRegistry(registry: Map<Address, AbiRegistryEntry>) {
-  for (const [address, entry] of registry.entries()) {
-    // This fallback serves legacy events: an Aero escrow is only used when it is the call target.
-    if (getBundledAbi(entry.chainId, address)) continue;
-    if (entry.expectedKind === "governance-lock" || entry.source?.contractName === "VotingEscrow") {
-      return address;
-    }
-  }
-  return null;
-}
-
 function linksFromMetadata(input: {
   chainId: number;
   metadata: Record<string, unknown> | undefined;
@@ -419,7 +409,11 @@ function extractDomainMetadata(input: {
     const managedTokenId = functionName === "depositManaged" ? asString(decoded.args[1]) : null;
     const votingEscrowAddress = decoded.entry?.expectedKind === "governance-lock"
       ? decoded.entry.address
-      : votingEscrowAddressFromRegistry(input.registry);
+      : resolveVotingEscrowAddress({
+        chainId: input.chainId,
+        targetAddress: input.tx.to_address,
+        logAddresses: (input.tx.logs ?? []).map((log) => log.address),
+      });
     if (tokenId) metadata.lockTokenId = tokenId;
     if (tokenId) metadata.tokenId = tokenId;
     if (managedTokenId) metadata.managedTokenId = managedTokenId;

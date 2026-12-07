@@ -45,7 +45,8 @@ export type EngineV2MaterializationContext = {
   poolStateByPoolId: Map<string, EngineV2MaterializationPoolState>;
   tokenMetadataByAddress: Map<string, EngineV2MaterializationTokenMetadata>;
   governanceLockByLockKey: Map<string, EngineV2MaterializationGovernanceLock>;
-  governanceLockByTokenId: Map<string, EngineV2MaterializationGovernanceLock>;
+  /** Null when the token id exists under more than one voting escrow. */
+  governanceLockByTokenId: Map<string, EngineV2MaterializationGovernanceLock | null>;
   strategyStateByExposureId: Map<string, EngineV2MaterializationStrategyState>;
   strategyStateByWrapperAddress: Map<string, EngineV2MaterializationStrategyState>;
 };
@@ -275,7 +276,13 @@ export async function loadMaterializationContext(input: {
       metadataJson,
     } satisfies EngineV2MaterializationGovernanceLock;
     context.governanceLockByLockKey.set(materializedLock.lockKey, materializedLock);
-    context.governanceLockByTokenId.set(materializedLock.lockTokenId, materializedLock);
+    const sameTokenId = context.governanceLockByTokenId.get(materializedLock.lockTokenId);
+    context.governanceLockByTokenId.set(
+      materializedLock.lockTokenId,
+      sameTokenId === undefined || sameTokenId?.votingEscrowAddress === materializedLock.votingEscrowAddress
+        ? materializedLock
+        : null,
+    );
   }
 
   return context;

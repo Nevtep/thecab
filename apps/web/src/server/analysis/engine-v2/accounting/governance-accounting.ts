@@ -1,4 +1,5 @@
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
+import { matchLockByEscrow, votingEscrowFromLockKey } from "./governance-lock-identity";
 
 export type EngineV2GovernanceProjection = {
   locks: EngineV2GovernanceLockProjection[];
@@ -142,7 +143,8 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
     const evidence = asRecord(event.evidenceJson);
     const lockLink = linkForEvent(links, event, "governance_lock");
     const tokenId = asString(metadata.lockTokenId) ?? asString(metadata.tokenId) ?? asString(evidence.lockTokenId);
-    const votingEscrowAddress = asString(metadata.votingEscrowAddress) ?? asString(evidence.votingEscrowAddress);
+    const votingEscrowAddress = asString(metadata.votingEscrowAddress) ?? asString(evidence.votingEscrowAddress)
+      ?? votingEscrowFromLockKey(lockLink?.entityId);
     const lockKey = lockLink?.entityId ?? (votingEscrowAddress && tokenId ? `${event.chainId}:${votingEscrowAddress.toLowerCase()}:${tokenId}` : null);
     const managedTokenId = asString(metadata.managedTokenId);
 
@@ -210,6 +212,16 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
       confidence: event.confidence,
       reasonCodes: event.reasonCodes,
     });
+  }
+
+  // An event without escrow is not assigned to either lock when two share its token id.
+  for (const event of events) {
+    if (!event.tokenId || event.votingEscrowAddress) continue;
+    const candidates = [...locks.values()].filter((lock) => lock.tokenId === event.tokenId);
+    const { reasonCode } = matchLockByEscrow(candidates, null);
+    if (!reasonCode) continue;
+    event.coverageStatus = "unresolved";
+    event.reasonCodes = [...new Set([...event.reasonCodes, reasonCode])];
   }
 
   return {

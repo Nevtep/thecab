@@ -6,6 +6,8 @@ import {
   lookupProtocolContract,
   PROTOCOL_CONTRACT_REGISTRY,
   resolveProtocolVersion,
+  resolveTransactionProtocolVersions,
+  resolveVotingEscrowAddress,
 } from "@/server/protocols/registry";
 
 test("lookup is case-insensitive and chain-scoped", () => {
@@ -55,4 +57,36 @@ test("Aero emission contracts carry their evidence and verification state", () =
   const gauges = listProtocolContracts({ chainId: 8453, role: "gauge" });
   assert.deepEqual(gauges.map((item) => item.address.slice(0, 10)).sort(), ["0x14018f5a", "0x4262b2d1", "0xd424ba8c"]);
   assert.ok(gauges.every((item) => !item.sourceVerified && item.protocolVersion === "aero"));
+});
+
+const LEGACY_ESCROW = "0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4";
+const SAERO = "0xbf7977e1521e9a3032bf7243ee4712f311f13915";
+const LEGACY_VOTER = "0x16613524e02ad97edfef371bc883f2f5d6c480a5";
+const AERO_ROOT_VOTER = "0x49d7d4f17ec56ef8fa04e464af5d1a4942cc31e6";
+const UNKNOWN = "0x00000000000000000000000000000000000000aa";
+
+test("transaction versions come from the call target and the log emitters only", () => {
+  const versions = (to: string | null, logs: string[] = []) => resolveTransactionProtocolVersions(8453, {
+    to_address: to,
+    logs: logs.map((address) => ({ address })),
+  });
+  assert.deepEqual(versions(LEGACY_VOTER), ["aerodrome"]);
+  assert.deepEqual(versions(UNKNOWN, [SAERO.toUpperCase().replace("0X", "0x")]), ["aero"]);
+  assert.deepEqual(versions(UNKNOWN, [UNKNOWN]), []);
+  assert.deepEqual(versions(null), []);
+  assert.deepEqual(versions(SAERO, [LEGACY_ESCROW, LEGACY_ESCROW]), ["aero", "aerodrome"]);
+});
+
+test("the voting escrow is resolved by address, never by registry order", () => {
+  const escrow = (targetAddress: string, logAddresses: string[] = [], chainId = 8453) =>
+    resolveVotingEscrowAddress({ chainId, targetAddress, logAddresses });
+  assert.equal(escrow(LEGACY_ESCROW), LEGACY_ESCROW);
+  assert.equal(escrow(SAERO, [LEGACY_ESCROW]), SAERO);
+  assert.equal(escrow(LEGACY_VOTER), LEGACY_ESCROW);
+  assert.equal(escrow(AERO_ROOT_VOTER), SAERO);
+  assert.equal(escrow(UNKNOWN, [SAERO]), SAERO);
+  assert.equal(escrow(UNKNOWN), null);
+  assert.equal(escrow(UNKNOWN, [SAERO, LEGACY_ESCROW]), null);
+  assert.equal(escrow(LEGACY_VOTER, [SAERO]), null);
+  assert.equal(escrow(LEGACY_VOTER, [], 1), null);
 });

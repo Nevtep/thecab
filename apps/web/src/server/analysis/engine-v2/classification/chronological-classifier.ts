@@ -2,7 +2,7 @@ import type { AbiRegistryEntry, Address, MoralisDecodedTransaction } from "@/ser
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization/canonical-movements";
 import { isCoreChainToken } from "@/chains/chains";
 import { resolveKnownProtocolAssetMatch } from "@/server/asset-trust/knownProtocolAssets";
-import { lookupProtocolContract } from "@/server/protocols/registry";
+import { lookupProtocolContract, resolveTransactionProtocolVersions } from "@/server/protocols/registry";
 import { dedupeDecodedTransactions, sortDecodedTransactionsChronologically } from "@/server/analysis/engine-v2/collection";
 
 import { classifyBaseTransaction, type EngineV2Classification } from "./base-classifiers";
@@ -187,6 +187,28 @@ function isZeroAmount(amountRaw: string | null | undefined) {
   }
 }
 
+/**
+ * Records the protocol version evidenced by the transaction on the event. It is
+ * null without registry evidence, and also when both generations take part, in
+ * which case `protocolVersions` lists them.
+ */
+function withProtocolVersion(
+  classification: EngineV2Classification,
+  chainId: number,
+  tx: MoralisDecodedTransaction,
+): EngineV2Classification {
+  const versions = resolveTransactionProtocolVersions(chainId, tx);
+  const fields = {
+    protocolVersion: versions.length === 1 ? versions[0] : null,
+    ...(versions.length > 1 ? { protocolVersions: versions } : {}),
+  };
+  return {
+    ...classification,
+    evidence: { ...classification.evidence, ...fields },
+    metadataJson: { ...(classification.metadataJson ?? {}), ...fields },
+  };
+}
+
 export function classifyTransactionsChronologically(input: {
   transactions: MoralisDecodedTransaction[];
   walletAddress: Address;
@@ -197,13 +219,13 @@ export function classifyTransactionsChronologically(input: {
   return sortDecodedTransactionsChronologically(dedupeDecodedTransactions(input.transactions)).map((tx, index): EngineV2ClassifiedTransaction => ({
     tx,
     sequenceIndex: index,
-    classification: isThirdPartyTransaction(tx, input.walletAddress)
+    classification: withProtocolVersion(isThirdPartyTransaction(tx, input.walletAddress)
       ? classifyThirdPartyTransaction({ tx, walletAddress: input.walletAddress, chainId: input.chainId, registry })
       : (
       classifyManualDepositTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyStrategyTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyGovernanceTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyBaseTransaction({ tx, walletAddress: input.walletAddress, registry })
-    ),
+    ), input.chainId, tx),
   }));
 }
