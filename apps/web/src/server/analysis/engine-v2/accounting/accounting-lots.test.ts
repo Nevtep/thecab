@@ -136,3 +136,34 @@ test("accounting repository value builders preserve chain and wallet identity", 
   assert.equal(cashFlow.walletAddress, walletAddress);
   assert.equal(residual.tokenAddress, "0x00000000000000000000000000000000000000aa");
 });
+
+test("internal movements from canonical extraction never become swap inflows", async () => {
+  const { extractCanonicalMovements } = await import("@/server/analysis/engine-v2/canonicalization");
+  const wallet = walletAddress;
+  const movements = extractCanonicalMovements({
+    walletAddress: wallet,
+    transaction: {
+      hash: "0xswap",
+      from_address: "0x00000000000000000000000000000000000000b1",
+      to_address: "0x00000000000000000000000000000000000000c1",
+      value: "10",
+      logs: [],
+      internal_transactions: [{ from: "0x00000000000000000000000000000000000000c1", to: wallet, value: "1" }],
+    } as never,
+  }).map((movement) => ({ direction: movement.direction, tokenAddress: movement.tokenAddress ?? null, amountRaw: movement.amountRaw ?? null }));
+  assert.deepEqual(movements.map((movement) => movement.direction), ["internal", "in"]);
+
+  const result = accountCashAndResidualInventory({
+    events: [event({ id: "swap-1", eventType: "swap", eventFamily: "swap", evidenceJson: { movements } })],
+  });
+  // Only the 1 ETH the wallet received is a swap flow; the unrelated 10 ETH is not.
+  assert.deepEqual(result.cashFlows.map((flow) => [flow.flowKind, flow.amountRaw]), [["swap_in", "1"]]);
+});
+
+test("legacy directionIn movements keep their direction", () => {
+  const token = "0x00000000000000000000000000000000000000aa";
+  const result = accountCashAndResidualInventory({
+    events: [event({ id: "1", eventType: "cash_in", evidenceJson: { movements: [{ directionIn: true, tokenAddress: token, amountRaw: "7" }] } })],
+  });
+  assert.equal(result.residualInventory[0]?.amountRaw, "7");
+});

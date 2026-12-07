@@ -82,6 +82,12 @@ function asSignedBigInt(value: string | null, direction: "in" | "out") {
   }
 }
 
+function movementDirection(item: Record<string, unknown>): "in" | "out" | null {
+  if (item.direction === "in" || item.direction === "out") return item.direction;
+  if (item.direction === undefined && typeof item.directionIn === "boolean") return item.directionIn ? "in" : "out";
+  return null;
+}
+
 function movementEntries(event: EngineV2DomainEventLike): Array<{
   direction: "in" | "out";
   tokenAddress: string | null;
@@ -93,12 +99,18 @@ function movementEntries(event: EngineV2DomainEventLike): Array<{
   const movements = Array.isArray(evidence.movements) ? evidence.movements : Array.isArray(metadata.movements) ? metadata.movements : [];
   return movements
     .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object" && !Array.isArray(item))
-    .map((item) => ({
-      direction: item.direction === "out" || item.directionIn === false ? "out" : "in",
-      tokenAddress: asString(item.tokenAddress),
-      amountRaw: asString(item.amountRaw) ?? asString(item.amount),
-      valueUsdAtEvent: asString(item.valueUsdAtEvent) ?? asString(item.amountUsd),
-    }));
+    .flatMap((item) => {
+      const direction = movementDirection(item);
+      // `internal` (value moving between two other addresses) and unknown
+      // directions are evidence only; they never count as wallet flows.
+      if (!direction) return [];
+      return [{
+        direction,
+        tokenAddress: asString(item.tokenAddress),
+        amountRaw: asString(item.amountRaw) ?? asString(item.amount),
+        valueUsdAtEvent: asString(item.valueUsdAtEvent) ?? asString(item.amountUsd),
+      }];
+    });
 }
 
 function metadataPoolId(event: EngineV2DomainEventLike) {
