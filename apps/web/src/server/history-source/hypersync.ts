@@ -22,6 +22,8 @@ const HYPERSYNC_HOSTS: Record<number, string> = {
 const MAX_REQUESTS_PER_PAGE = 8;
 const MAX_ATTEMPTS = 5;
 const HASH_LOOKUP_BATCH = 100;
+/** Safety cap only: the by-hash scan must cover the whole page range (next_block always advances). */
+const MAX_HASH_LOOKUP_REQUESTS = 500;
 
 type HyperSyncChunk = {
   blocks?: Array<Record<string, unknown>>;
@@ -326,7 +328,7 @@ export function createHyperSyncHistorySource(options: HyperSyncHistorySourceOpti
       for (let offset = 0; offset < missingHashes.length; offset += HASH_LOOKUP_BATCH) {
         const hashes = missingHashes.slice(offset, offset + HASH_LOOKUP_BATCH);
         let lookupBlock = startBlock;
-        for (let i = 0; i < MAX_REQUESTS_PER_PAGE; i += 1) {
+        for (let i = 0; i < MAX_HASH_LOOKUP_REQUESTS; i += 1) {
           const response = await post(host, buildTransactionsByHashQuery({ hashes, fromBlock: lookupBlock, toBlock: cursorBlock - 1n }));
           chunks.push(...(response.data ?? []));
           const next = BigInt(response.next_block ?? 0);

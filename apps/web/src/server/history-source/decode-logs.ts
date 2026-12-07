@@ -1,4 +1,4 @@
-import { decodeEventLog, toEventSignature, type Abi, type AbiEvent } from "viem";
+import { decodeEventLog, toEventSelector, toEventSignature, type Abi, type AbiEvent } from "viem";
 
 import type { AbiRegistryEntry, Address, MoralisDecodedLog, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 
@@ -25,8 +25,12 @@ export function decodeLogWithRegistry(log: MoralisDecodedLog, registry: Map<Addr
       data: (log.data ?? "0x") as `0x${string}`,
     });
     if (!decoded.eventName) return null;
+    // Match by selector, not by name: overloaded events share a name but not a signature.
+    const selector = topics[0].toLowerCase();
     const item = (entry.abi as Abi).find(
-      (candidate): candidate is AbiEvent => candidate.type === "event" && candidate.name === decoded.eventName,
+      (candidate): candidate is AbiEvent => candidate.type === "event"
+        && !candidate.anonymous
+        && toEventSelector(candidate).toLowerCase() === selector,
     );
     if (!item) return null;
     const args = (decoded.args ?? {}) as Record<string, unknown>;
@@ -34,11 +38,11 @@ export function decodeLogWithRegistry(log: MoralisDecodedLog, registry: Map<Addr
       label: decoded.eventName,
       signature: toEventSignature(item),
       type: "event",
-      params: item.inputs.map((input, index) => ({
-        name: input.name ?? String(index),
-        value: jsonSafe(Array.isArray(decoded.args) ? (decoded.args as unknown[])[index] : args[input.name ?? ""]),
-        type: input.type,
-      })),
+      params: item.inputs.map((input, index) => {
+        const value = jsonSafe(Array.isArray(decoded.args) ? (decoded.args as unknown[])[index] : args[input.name ?? ""]);
+        // Addresses are stored lowercase, like every other address in the engine.
+        return { name: input.name ?? String(index), value: input.type === "address" ? value.toLowerCase() : value, type: input.type };
+      }),
     };
   } catch {
     return null;
@@ -55,4 +59,31 @@ export function decodeTransactionLogs(
     ...tx,
     logs: tx.logs.map((log) => (log.decoded_event ? log : { ...log, decoded_event: decodeLogWithRegistry(log, registry) })),
   };
+}
+
+export type CanonicalLogDecodeUpdate = {
+  txHash: string;
+  logIndex: number;
+  decodedEventJson: DecodedEvent;
+};
+
+/**
+ * Canonical logs are persisted before the ABI registry exists, so events other
+ * than Transfer/Approval are stored undecoded. Returns the logs that the emitter
+ * ABI can now decode; logs that already carry a decode are never overwritten.
+ */
+export function canonicalLogDecodeUpdates(
+  transactions: MoralisDecodedTransaction[],
+  registry: Map<Address, AbiRegistryEntry>,
+): CanonicalLogDecodeUpdate[] {
+  const updates: CanonicalLogDecodeUpdate[] = [];
+  for (const tx of transactions) {
+    for (const [index, log] of (tx.logs ?? []).entries()) {
+      if (log.decoded_event) continue;
+      const decoded = decodeLogWithRegistry(log, registry);
+      if (!decoded) continue;
+      updates.push({ txHash: tx.hash.toLowerCase(), logIndex: Number(log.log_index ?? index), decodedEventJson: decoded });
+    }
+  }
+  return updates;
 }

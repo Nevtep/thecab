@@ -194,3 +194,29 @@ test("findNftTransfers fails instead of returning partial history when the tip i
     /stopped before reaching the archive tip/,
   );
 });
+
+test("fetchPage keeps scanning by hash past the per-page request budget until the range is covered", async () => {
+  const OTHER = "0x00000000000000000000000000000000000000f9";
+  let lookups = 0;
+  const source = createHyperSyncHistorySource({
+    token: "t",
+    loadInternalTransfers: async () => [{ transactionHash: "0xabc", from: OTHER, to: WALLET, value: 1n }],
+    fetchImpl: (async (_url: string, init: { body: string }) => {
+      const body = JSON.parse(init.body);
+      if (!JSON.stringify(body.transactions).includes("0xabc")) {
+        return jsonResponse({ data: [], next_block: 100, archive_height: 99 });
+      }
+      lookups += 1;
+      const next = body.from_block + 10;
+      const found = next >= 100;
+      return jsonResponse({
+        data: found ? [{ blocks: [{ number: 95, timestamp: "0x64" }], transactions: [{ hash: "0xabc", block_number: 95, transaction_index: 0, from: OTHER, to: OTHER, value: "0x0" }] }] : [],
+        next_block: next,
+        archive_height: 99,
+      });
+    }) as unknown as typeof fetch,
+  });
+  const page = await source.fetchPage({ chainId: 8453, walletAddress: WALLET });
+  assert.equal(lookups, 10);
+  assert.equal(page.result[0]?.hash, "0xabc");
+});

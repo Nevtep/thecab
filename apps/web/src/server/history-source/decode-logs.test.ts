@@ -41,3 +41,16 @@ test("leaves logs untouched without an ABI and never overwrites an existing deco
   const kept = decodeTransactionLogs(tx(existing), registry) as { logs: Array<{ decoded_event: unknown }> };
   assert.equal(kept.logs[0].decoded_event, existing);
 });
+
+test("overloaded events are matched by selector, not by name", () => {
+  const overloaded = [
+    { type: "event", name: "Deposit", inputs: [{ name: "owner", type: "address", indexed: true }, { name: "amount", type: "uint256", indexed: false }, { name: "extra", type: "uint256", indexed: false }] },
+    { type: "event", name: "Deposit", inputs: [{ name: "owner", type: "address", indexed: true }, { name: "amount", type: "uint256", indexed: false }] },
+  ];
+  const out = decodeTransactionLogs({
+    hash: "0x2",
+    logs: [{ address: pool, topic0: "0xe1fffcc4923d04b559f4d29a8bfc6cda04eb5b0d3c460751c2402c5c5cc9109c", topic1: "0x" + "0".repeat(24) + "11".repeat(20), data: "0x" + "0".repeat(63) + "9", decoded_event: null }],
+  } as never, new Map([[pool, { abi: overloaded }]]) as never) as { logs: Array<{ decoded_event: { signature: string; params: Array<{ name: string; value: string }> } }> };
+  assert.equal(out.logs[0].decoded_event.signature, "Deposit(address,uint256)");
+  assert.deepEqual(out.logs[0].decoded_event.params.map((param) => param.name), ["owner", "amount"]);
+});
