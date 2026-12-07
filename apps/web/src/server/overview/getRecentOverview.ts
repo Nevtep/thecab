@@ -34,6 +34,10 @@ import {
   upsertOverviewPricePoint,
 } from "@/server/overview/overview.repository";
 import { buildRewardValueLookup, buildSnapshotValueLookup, toBucketTimestamp } from "@/server/overview/chart-snapshots";
+import {
+  calculateNetPortfolioValueUsd,
+  sumProtocolReportedDeployedValueUsd,
+} from "@/server/overview/net-portfolio-value";
 import type {
   OverviewChartPoint,
   OverviewCoverageReasonCode,
@@ -1293,7 +1297,10 @@ export async function getRecentOverviewShell(input: OverviewRequest): Promise<Ov
     ...response.metrics,
     coverageStatus,
     coverageReasonCodes,
-    netPortfolioValueUsd: asNumber(latestSnapshot?.totalValueUsd),
+    netPortfolioValueUsd: sumNullableUsd([
+      asNumber(latestSnapshot?.totalValueUsd),
+      asNumber((latestSnapshot?.metadataJson as Record<string, unknown> | null | undefined)?.governanceValueUsd),
+    ]),
     deployedValueUsd: asNumber(latestSnapshot?.deployedValueUsd),
     idleValueUsd: asNumber(latestSnapshot?.idleValueUsd),
   };
@@ -2580,7 +2587,8 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
     snapshotRows: [...historicalSnapshotRows, ...analyzedSnapshotRows],
     currentPoint: {
       capturedAt: now,
-      totalValueUsd: response.metrics.netPortfolioValueUsd,
+      // Series total (idle + deployed): net portfolio value also holds governance locks.
+      totalValueUsd: sumNullableUsd([response.metrics.idleValueUsd, response.metrics.deployedValueUsd]),
       deployedValueUsd: response.metrics.deployedValueUsd,
       idleValueUsd: response.metrics.idleValueUsd,
       rewardValueUsd: rewardValuesByBucket.get(toBucketTimestamp(now.toISOString(), bucketConfig.granularity)) ?? null,
@@ -3100,7 +3108,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       .filter((row) => row.family === "staked_lp")
       .map((row) => row.valueUsd),
   );
-  const protocolReportedDeployedValueUsd = sumNullableUsd(protocolPositions.block.rows.map((row) => row.valueUsd));
+  const protocolReportedDeployedValueUsd = sumProtocolReportedDeployedValueUsd(protocolPositions.block.rows);
   const currentDeployedTokenBalances = buildCurrentDeployedTokenBalances(input.chainId, protocolPositions.block.rows);
 
   const protocolPriceAddresses = Array.from(
@@ -3129,6 +3137,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   const deployedValueUsd =
     sumCurrentDeployedTokenBalancesUsd(currentDeployedTokenBalances, priceLookup)
     ?? protocolReportedDeployedValueUsd;
+  // Chart and snapshot series total: idle + deployed, without governance locks.
   const totalValueUsd =
     idleValueUsd === null && deployedValueUsd === null
       ? null
@@ -3286,7 +3295,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     ...response.metrics,
     coverageStatus,
     coverageReasonCodes: uniqueCoverageReasonCodes,
-    netPortfolioValueUsd: totalValueUsd,
+    netPortfolioValueUsd: calculateNetPortfolioValueUsd({ idleValueUsd, deployedValueUsd, governanceValueUsd }),
     deployedValueUsd,
     idleValueUsd,
     changeOverSelectedPeriodPct:
@@ -3481,6 +3490,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
         range: input.range,
         source: "recent_provider_data",
         classifierVersion: ASSET_TRUST_CLASSIFIER_VERSION,
+        governanceValueUsd,
         protocolPositions: {
           summary: protocolPositions.block.summary,
           coverageReasonCodes: protocolPositions.block.coverageReasonCodes,

@@ -4064,7 +4064,8 @@ Represents current or historical overall portfolio state.
 
 ### Rules
 
-- Portfolio value should include open deposits, strategy exposure, idle assets, and residual attributed balances.
+- Portfolio value should include open deposits, strategy exposure, idle assets, residual attributed balances, and governance locks (including delegated or Relay stakes). Governance locks are not "deployed" value, and the historical value series excludes them until lock history exists.
+- Each amount must be counted once: a governance lock must not also appear in deployed value.
 - Values must avoid double-counting strategy exposure inside both Strategy and Pool aggregates.
 - Pool aggregation and portfolio aggregation must preserve source scopes.
 

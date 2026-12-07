@@ -284,7 +284,7 @@
       "strategyExposures": "Exposiciones a estrategia",
       "poolsCovered": "Pools cubiertos",
       "distributionByPool": "Distribución de valor por pool",
-      "lpExposure": "LP en staking",
+      "lpExposure": "Exposición LP",
       "strategyExposure": "Exposición a estrategia",
       "groupExposureAria": "Distribución de exposición para {{pool}}"
     },
