@@ -179,6 +179,18 @@ function rewardItemsForEvent(input: {
   evidence: Record<string, unknown>;
   baseRewardId: string;
 }) {
+  // An event that lists its own reward items (one per token) is split by them.
+  const listed = movementRecords(input.metadata.rewardItems);
+  if (listed.length > 0) {
+    return listed.map((item, index) => ({
+      rewardId: listed.length === 1 ? input.baseRewardId : `${input.baseRewardId}:${index}`,
+      itemIndex: index,
+      tokenAddress: asString(item.tokenAddress),
+      amountRaw: asString(item.amountRaw),
+      amountUsd: asString(item.amountUsd) ?? asString(item.valueUsdAtEvent),
+    }));
+  }
+
   if (input.event.eventType !== "manual_pool_fee_claim") {
     return [{
       rewardId: input.baseRewardId,
@@ -247,6 +259,27 @@ function resolveDepositByTokenId(input: {
     : { depositId: null, reasonCode: UNKNOWN_DEPOSIT_FOR_MANAGER_REASON };
 }
 
+function isAeroEvent(metadata: Record<string, unknown>) {
+  return metadata.protocolVersion === "aero"
+    || (Array.isArray(metadata.protocolVersions) && metadata.protocolVersions.includes("aero"));
+}
+
+/** Deposits the wallet staked, keyed by `chainId:gauge:tokenId`. */
+function stakedDepositsByGaugeToken(events: EngineV2DomainEventLike[]) {
+  const staked = new Map<string, Set<string>>();
+  for (const event of events) {
+    if (event.eventType !== "manual_gauge_stake") continue;
+    const metadata = asRecord(event.metadataJson);
+    const gauge = asString(metadata.gaugeAddress)?.toLowerCase();
+    const tokenId = asString(metadata.tokenId);
+    const depositId = asString(metadata.depositId);
+    if (!gauge || !tokenId || !depositId) continue;
+    const key = `${event.chainId}:${gauge}:${tokenId}`;
+    staked.set(key, (staked.get(key) ?? new Set()).add(depositId));
+  }
+  return staked;
+}
+
 export function accountRewards(input: {
   events: EngineV2DomainEventLike[];
   links?: EngineV2EntityLinkLike[];
@@ -262,6 +295,7 @@ export function accountRewards(input: {
     bucket.push(deposit);
     depositsByPoolId.set(deposit.poolId, bucket);
   }
+  const stakedDeposits = stakedDepositsByGaugeToken(input.events);
   const seen = new Set<string>();
   const rewards: EngineV2RewardProjection[] = [];
 
@@ -293,8 +327,18 @@ export function accountRewards(input: {
     const tokenResolution = !explicitDepositId && metadataTokenId
       ? resolveDepositByTokenId({ deposits: input.deposits ?? [], event, links, tokenId: metadataTokenId })
       : { depositId: null, reasonCode: null };
+    // Aero claims are owned only by explicit identity: here, the position the
+    // wallet itself staked in the claimed gauge.
+    const aeroEvent = isAeroEvent(metadata);
+    const claimTokenIds = Array.isArray(metadata.claimTokenIds) ? metadata.claimTokenIds.map(String) : [];
+    const stakedCandidates = aeroEvent && claimTokenIds.length === 1 && gaugeAddress
+      ? [...stakedDeposits.get(`${event.chainId}:${gaugeAddress}:${claimTokenIds[0]}`) ?? []]
+      : [];
+    const stakedDepositId = stakedCandidates.length === 1 ? stakedCandidates[0]! : null;
+    const missingStakeEvidence = aeroEvent && event.eventType === "manual_gauge_reward_claim"
+      && !explicitDepositId && !tokenResolution.depositId && !stakedDepositId;
     // A tokenId that cannot be resolved must not be re-attributed by pool and time.
-    const basicDepositResolution = !tokenResolution.reasonCode && (
+    const basicDepositResolution = !aeroEvent && !tokenResolution.reasonCode && (
       event.eventType === "manual_gauge_reward_claim" || event.eventType === "manual_pool_fee_claim"
     )
       ? resolveBasicDepositAtEventTime({
@@ -305,6 +349,7 @@ export function accountRewards(input: {
       : { depositId: null, deposit: null, ambiguityReasonCode: null, activeMatchCount: 0 };
     const resolvedDepositId = explicitDepositId
       ?? tokenResolution.depositId
+      ?? stakedDepositId
       ?? basicDepositResolution.depositId;
     const resolvedDeposit = resolvedDepositId
       ? depositsById.get(resolvedDepositId) ?? basicDepositResolution.deposit ?? null
@@ -340,6 +385,7 @@ export function accountRewards(input: {
       ...(tokenResolution.reasonCode ? [tokenResolution.reasonCode] : []),
       ...(basicDepositResolution.ambiguityReasonCode ? [basicDepositResolution.ambiguityReasonCode] : []),
       ...(ownerStatus === "unresolved" ? ["missing_explicit_owner"] : []),
+      ...(missingStakeEvidence ? ["missing_gauge_position_evidence"] : []),
       ...(poolContribution === "unresolved" && event.eventFamily === "governance" ? ["missing_distributor_pool_link"] : []),
     ])];
 

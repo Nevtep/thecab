@@ -481,3 +481,64 @@ test("accountRewards does not resolve a tokenId from another chain", () => {
 
   assert.equal(rows[0]?.linkedEntityId, null);
 });
+
+const AERO_NPM = "0x4857db576ee0e45f10525ec59527bfd10beec60b";
+const AERO_GAUGE = "0x14018f5afaeca44bb49d5036267d836723b57c91";
+
+function aeroEvent(id: string, eventType: string, metadataJson: Record<string, unknown>) {
+  return {
+    id,
+    chainId: 8453,
+    walletAddress: "0x0000000000000000000000000000000000000001",
+    eventType,
+    eventFamily: "deposit",
+    occurredAt: new Date("2026-11-01T00:00:00.000Z"),
+    txHash: `0x${id}`,
+    sequenceIndex: 0,
+    coverageStatus: "full",
+    confidence: "high",
+    reasonCodes: [] as string[],
+    metadataJson: { protocolVersion: "aero", ...metadataJson },
+  };
+}
+
+const aeroClaim = aeroEvent("claim", "manual_gauge_reward_claim", {
+  claimContract: AERO_GAUGE, claimTokenIds: ["7"], tokenAddress: "0xaero", amountRaw: "100",
+});
+
+test("an Aero gauge claim is owned by the deposit the wallet staked in that gauge", () => {
+  const stake = aeroEvent("stake", "manual_gauge_stake", { gaugeAddress: AERO_GAUGE, tokenId: "7", depositId: `8453:${AERO_NPM}:7` });
+  const [reward] = accountRewards({ events: [stake, aeroClaim] });
+
+  assert.equal(reward!.ownerStatus, "manual_deposit");
+  assert.equal(reward!.linkedEntityId, `8453:${AERO_NPM}:7`);
+});
+
+test("an Aero gauge claim without stake evidence is unresolved, never matched by pool and time", () => {
+  const [reward] = accountRewards({
+    events: [aeroClaim],
+    gaugePoolIdByGaugeAddress: new Map([[AERO_GAUGE, "8453:0xpool"]]),
+    deposits: [{
+      depositId: `8453:${AERO_NPM}:7`, tokenId: "7", poolId: "8453:0xpool", status: "open",
+      openedAt: new Date("2026-10-01T00:00:00.000Z"), closedAt: null, openedValueUsd: null, currentOrCloseValueUsd: null,
+      capitalInUsd: "0", capitalOutUsd: "0", rewardsUsd: "0", lifecycle: [], coverageStatus: "full", confidence: "high", reasonCodes: [],
+    }],
+  });
+
+  assert.equal(reward!.ownerStatus, "unresolved");
+  assert.equal(reward!.linkedEntityId, null);
+  assert.ok(reward!.reasonCodes.includes("missing_gauge_position_evidence"));
+});
+
+test("an event listing several reward items produces one reward per token", () => {
+  const rewards = accountRewards({
+    events: [aeroEvent("fees", "manual_position_fee_claim", {
+      depositId: `8453:${AERO_NPM}:7`, rewardId: "0xfees:1",
+      rewardItems: [{ tokenAddress: "0xa", amountRaw: "3" }, { tokenAddress: "0xb", amountRaw: "2" }],
+    })],
+  });
+
+  assert.deepEqual(rewards.map((reward) => [reward.rewardId, reward.tokenAddress, reward.amountRaw]), [
+    ["0xfees:1:0", "0xa", "3"], ["0xfees:1:1", "0xb", "2"],
+  ]);
+});

@@ -31,13 +31,16 @@ export function toClassifiedTransactionValues(input: {
    * stored row must carry the guarded outcome, not the call's classification.
    */
   thirdPartyClassification?: EngineV2Classification;
+  /** Outcome of a self-contained (Aero) classification, which the decoded call alone cannot express. */
+  operationClassification?: EngineV2Classification;
 }) {
   const snapshot = buildClassifiedDecodedTransaction({
     tx: input.tx,
     walletAddress: input.walletAddress,
     registry: input.registry,
+    chainId: input.chainId,
   });
-  const guarded = input.thirdPartyClassification;
+  const guarded = input.thirdPartyClassification ?? input.operationClassification;
 
   return {
     canonicalTransactionId: input.canonicalTransactionId,

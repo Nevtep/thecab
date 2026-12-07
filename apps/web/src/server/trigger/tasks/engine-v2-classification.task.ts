@@ -1,5 +1,5 @@
 import { task } from "@trigger.dev/sdk/v3";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gte } from "drizzle-orm";
 
 import { updateAnalysisRunProgress } from "@/server/analysis/analysis-run.repository";
 import { normalizeAddress } from "@/server/analysis/decoded-history/address";
@@ -15,6 +15,7 @@ import {
   toClassifiedTransactionValues,
   toClassificationTraceValues,
   toDomainEventValues,
+  type EngineV2Classification,
 } from "@/server/analysis/engine-v2/classification";
 import type { AbiRegistryEntry, Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
@@ -119,52 +120,95 @@ async function persistClassificationsToDb(input: {
       movementKind: movement.movementKind,
       assetType: movement.assetType,
     }));
-    const movements = isThirdParty
-      ? thirdPartyEventMovements(allMovements, item.classification.coverageStatus)
-      : allMovements;
-    const classification = {
-      ...item.classification,
-      evidence: {
-        ...item.classification.evidence,
-        movements,
-      },
-      metadataJson: {
-        ...extractDomainMetadata({
-          chainId: input.chainId,
-          tx: item.tx,
-          registry: input.registry,
-          eventType: item.classification.eventType,
-          eventFamily: item.classification.eventFamily,
+    const classifications = [item.classification, ...(item.additionalClassifications ?? [])];
+    for (const [txEventIndex, eventClassification] of classifications.entries()) {
+      const selfContained = eventClassification.movements !== undefined;
+      const movements = eventClassification.movements ?? (isThirdParty
+        ? thirdPartyEventMovements(allMovements, eventClassification.coverageStatus)
+        : allMovements);
+      const classification = {
+        ...eventClassification,
+        evidence: {
+          ...eventClassification.evidence,
           movements,
-        }),
-        ...(item.classification.metadataJson ?? {}),
-      },
-    };
-    const values = toDomainEventValues({
-      chainId: input.chainId,
-      walletAddress: input.walletAddress,
-      canonicalTransactionId,
-      txHash,
-      occurredAt: item.tx.block_timestamp ? new Date(item.tx.block_timestamp) : new Date(0),
-      sequenceIndex: item.sequenceIndex,
-      classification,
-    });
-    const [event] = await db.insert(engineV2DomainEvents).values(values).onConflictDoUpdate({
-      target: DOMAIN_EVENT_IDENTITY_COLUMNS,
-      set: {
-        // The wallet-wide position shifts when history grows; the event keeps its identity.
-        sequenceIndex: values.sequenceIndex,
-        occurredAt: values.occurredAt,
-        canonicalTransactionId: values.canonicalTransactionId,
-        eventType: values.eventType,
-        eventFamily: values.eventFamily,
-        coverageStatus: values.coverageStatus,
-        confidence: values.confidence,
-        reasonCodes: values.reasonCodes,
-        evidenceJson: values.evidenceJson,
-        metadataJson: values.metadataJson,
-      },
-    }).returning();
+        },
+        metadataJson: {
+          ...(selfContained ? {} : extractDomainMetadata({
+            chainId: input.chainId,
+            tx: item.tx,
+            registry: input.registry,
+            eventType: eventClassification.eventType,
+            eventFamily: eventClassification.eventFamily,
+            movements,
+          })),
+          ...(eventClassification.metadataJson ?? {}),
+        },
+      };
+      const values = toDomainEventValues({
+        chainId: input.chainId,
+        walletAddress: input.walletAddress,
+        canonicalTransactionId,
+        txHash,
+        occurredAt: item.tx.block_timestamp ? new Date(item.tx.block_timestamp) : new Date(0),
+        sequenceIndex: item.sequenceIndex,
+        txEventIndex,
+        classification,
+      });
+      const [event] = await db.insert(engineV2DomainEvents).values(values).onConflictDoUpdate({
+        target: DOMAIN_EVENT_IDENTITY_COLUMNS,
+        set: {
+          // The wallet-wide position shifts when history grows; the event keeps its identity.
+          sequenceIndex: values.sequenceIndex,
+          occurredAt: values.occurredAt,
+          canonicalTransactionId: values.canonicalTransactionId,
+          eventType: values.eventType,
+          eventFamily: values.eventFamily,
+          coverageStatus: values.coverageStatus,
+          confidence: values.confidence,
+          reasonCodes: values.reasonCodes,
+          evidenceJson: values.evidenceJson,
+          metadataJson: values.metadataJson,
+        },
+      }).returning();
+      if (canonicalTransactionId) {
+        await db.insert(engineV2ClassificationTraces).values(toClassificationTraceValues({
+          canonicalTransactionId,
+          chainId: input.chainId,
+          txHash,
+          classification,
+        })).onConflictDoNothing();
+      }
+      const links = event ? linksFromMetadata({
+        chainId: input.chainId,
+        metadata: classification.metadataJson,
+        eventType: classification.eventType,
+        evidence: classification.evidence,
+      }) : [];
+      // An event keeps its identity across runs, so its links are replaced with
+      // the ones of the current classification instead of accumulating.
+      if (event) {
+        await db.delete(engineV2DomainEventLinks).where(eq(engineV2DomainEventLinks.domainEventId, event.id));
+      }
+      if (event && links.length > 0) {
+        await db.insert(engineV2DomainEventLinks).values(links.map((link) => ({
+          domainEventId: event.id,
+          chainId: input.chainId,
+          entityType: link.entityType,
+          entityId: link.entityId,
+          linkKind: link.linkKind,
+          confidence: link.confidence,
+          evidenceJson: link.evidenceJson,
+        }))).onConflictDoNothing();
+      }
+    }
+    // Events keep their identity by position inside the transaction, so positions
+    // that the current classification no longer produces are removed.
+    await db.delete(engineV2DomainEvents).where(and(
+      eq(engineV2DomainEvents.chainId, input.chainId),
+      eq(engineV2DomainEvents.walletAddress, input.walletAddress.toLowerCase()),
+      eq(engineV2DomainEvents.txHash, txHash),
+      gte(engineV2DomainEvents.txEventIndex, classifications.length),
+    ));
     const classifiedValues = toClassifiedTransactionValues({
       canonicalTransactionId,
       chainId: input.chainId,
@@ -173,6 +217,7 @@ async function persistClassificationsToDb(input: {
       registry: input.registry,
       sequenceIndex: item.sequenceIndex,
       thirdPartyClassification: isThirdParty ? item.classification : undefined,
+      operationClassification: summarizeOperations(classifications),
     });
     const {
       canonicalTransactionId: _classifiedCanonicalTransactionId,
@@ -182,37 +227,19 @@ async function persistClassificationsToDb(input: {
       target: [engineV2ClassifiedTransactions.canonicalTransactionId],
       set: classifiedUpdateValues,
     });
-    if (canonicalTransactionId) {
-      await db.insert(engineV2ClassificationTraces).values(toClassificationTraceValues({
-        canonicalTransactionId,
-        chainId: input.chainId,
-        txHash,
-        classification,
-      })).onConflictDoNothing();
-    }
-    const links = event ? linksFromMetadata({
-      chainId: input.chainId,
-      metadata: classification.metadataJson,
-      eventType: classification.eventType,
-      evidence: classification.evidence,
-    }) : [];
-    // An event keeps its identity across runs, so its links are replaced with
-    // the ones of the current classification instead of accumulating.
-    if (event) {
-      await db.delete(engineV2DomainEventLinks).where(eq(engineV2DomainEventLinks.domainEventId, event.id));
-    }
-    if (event && links.length > 0) {
-      await db.insert(engineV2DomainEventLinks).values(links.map((link) => ({
-        domainEventId: event.id,
-        chainId: input.chainId,
-        entityType: link.entityType,
-        entityId: link.entityId,
-        linkKind: link.linkKind,
-        confidence: link.confidence,
-        evidenceJson: link.evidenceJson,
-      }))).onConflictDoNothing();
-    }
   }
+}
+
+/** The transaction-level row of a self-contained classification: first event, every reason, weakest coverage. */
+function summarizeOperations(classifications: EngineV2Classification[]): EngineV2Classification | undefined {
+  const [first] = classifications;
+  if (!first?.movements) return undefined;
+  const incomplete = classifications.find((item) => item.coverageStatus !== "full");
+  return {
+    ...first,
+    coverageStatus: incomplete?.coverageStatus ?? first.coverageStatus,
+    reasonCodes: [...new Set(classifications.flatMap((item) => item.reasonCodes))],
+  };
 }
 
 function asString(value: unknown) {
@@ -527,8 +554,9 @@ export async function runEngineV2ClassifyChronological(
       registry,
     });
   }
-  const eventTypeCounts = classified.reduce<Record<string, number>>((acc, item) => {
-    acc[item.classification.eventType] = (acc[item.classification.eventType] ?? 0) + 1;
+  const events = classified.flatMap((item) => [item.classification, ...(item.additionalClassifications ?? [])]);
+  const eventTypeCounts = events.reduce<Record<string, number>>((acc, classification) => {
+    acc[classification.eventType] = (acc[classification.eventType] ?? 0) + 1;
     return acc;
   }, {});
   taskInfo("engine-v2-classify-chronological", "classification summary", {
@@ -549,7 +577,8 @@ export async function runEngineV2ClassifyChronological(
 
   return {
     classifiedCount: classified.length,
-    eventTypes: classified.map((item) => item.classification.eventType),
+    eventTypes: classified.flatMap((item) => [item.classification, ...(item.additionalClassifications ?? [])]
+      .map((classification) => classification.eventType)),
   };
 }
 

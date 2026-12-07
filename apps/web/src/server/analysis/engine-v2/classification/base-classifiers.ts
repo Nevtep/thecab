@@ -8,6 +8,16 @@ import {
 
 import { decodeCanonicalTransactionCalls } from "./canonical-call-decoder";
 
+export type EngineV2EventMovement = {
+  direction?: string;
+  tokenAddress: string | null;
+  tokenId: string | null;
+  amountRaw: string | null;
+  valueUsdAtEvent: string | null;
+  movementKind: string;
+  assetType: string;
+};
+
 export type EngineV2Classification = {
   eventType: string;
   eventFamily: string;
@@ -16,6 +26,12 @@ export type EngineV2Classification = {
   reasonCodes: string[];
   evidence: Record<string, unknown>;
   metadataJson?: Record<string, unknown>;
+  /**
+   * Quantities of this event alone, for transactions split into several events.
+   * When present the event is self-contained: neither the transaction's other
+   * movements nor metadata derived from the whole transaction apply to it.
+   */
+  movements?: EngineV2EventMovement[];
 };
 
 const FAMILY_BY_PREFIX: Array<[string, string]> = [
@@ -159,6 +175,7 @@ export function classifyBaseTransaction(input: {
   tx: MoralisDecodedTransaction;
   walletAddress: Address;
   registry?: Map<Address, AbiRegistryEntry>;
+  chainId?: number;
 }): EngineV2Classification {
   const providerFlags = input.tx as MoralisDecodedTransaction & {
     possible_spam?: boolean;
@@ -190,6 +207,7 @@ export function classifyBaseTransaction(input: {
     tx: input.tx,
     walletAddress: input.walletAddress,
     registry: input.registry ?? new Map(),
+    chainId: input.chainId,
   });
   const classification = classificationFromSnapshot(snapshot);
 

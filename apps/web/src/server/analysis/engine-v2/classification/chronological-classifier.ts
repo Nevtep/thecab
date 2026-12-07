@@ -5,6 +5,7 @@ import { resolveKnownProtocolAssetMatch } from "@/server/asset-trust/knownProtoc
 import { lookupProtocolContract, resolveTransactionProtocolVersions } from "@/server/protocols/registry";
 import { dedupeDecodedTransactions, sortDecodedTransactionsChronologically } from "@/server/analysis/engine-v2/collection";
 
+import { classifyAeroTransaction } from "./aero-classifier";
 import { classifyBaseTransaction, type EngineV2Classification } from "./base-classifiers";
 import { classifyGovernanceTransaction } from "./governance-classifier";
 import { classifyManualDepositTransaction } from "./manual-deposit-classifier";
@@ -13,7 +14,10 @@ import { classifyStrategyTransaction } from "./strategy-classifier";
 export type EngineV2ClassifiedTransaction = {
   tx: MoralisDecodedTransaction;
   sequenceIndex: number;
+  /** The transaction's first event. */
   classification: EngineV2Classification;
+  /** Further events of the same transaction, in execution order. */
+  additionalClassifications?: EngineV2Classification[];
 };
 
 const KNOWN_PROTOCOL_ROLES = new Set(["aero_token", "voting_escrow", "position_manager"]);
@@ -216,16 +220,24 @@ export function classifyTransactionsChronologically(input: {
   registry?: Map<Address, AbiRegistryEntry>;
 }) {
   const registry = input.registry ?? new Map();
-  return sortDecodedTransactionsChronologically(dedupeDecodedTransactions(input.transactions)).map((tx, index): EngineV2ClassifiedTransaction => ({
-    tx,
-    sequenceIndex: index,
-    classification: withProtocolVersion(isThirdPartyTransaction(tx, input.walletAddress)
-      ? classifyThirdPartyTransaction({ tx, walletAddress: input.walletAddress, chainId: input.chainId, registry })
-      : (
+  const classify = (tx: MoralisDecodedTransaction): EngineV2Classification[] => {
+    if (isThirdPartyTransaction(tx, input.walletAddress)) {
+      return [classifyThirdPartyTransaction({ tx, walletAddress: input.walletAddress, chainId: input.chainId, registry })];
+    }
+    return classifyAeroTransaction({ tx, walletAddress: input.walletAddress, chainId: input.chainId }) ?? [
       classifyManualDepositTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyStrategyTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyGovernanceTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
-      classifyBaseTransaction({ tx, walletAddress: input.walletAddress, registry })
-    ), input.chainId, tx),
-  }));
+      classifyBaseTransaction({ tx, walletAddress: input.walletAddress, registry, chainId: input.chainId }),
+    ];
+  };
+  return sortDecodedTransactionsChronologically(dedupeDecodedTransactions(input.transactions)).map((tx, index): EngineV2ClassifiedTransaction => {
+    const [classification, ...additional] = classify(tx).map((item) => withProtocolVersion(item, input.chainId, tx));
+    return {
+      tx,
+      sequenceIndex: index,
+      classification: classification!,
+      ...(additional.length > 0 ? { additionalClassifications: additional } : {}),
+    };
+  });
 }
