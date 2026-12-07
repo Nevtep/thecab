@@ -46,9 +46,9 @@ function assertLpEvents(events: ReturnType<typeof classify>) {
   // Fees are Collect minus Decrease and belong to the old position.
   assert.equal(fees!.metadataJson!.depositId, OLD_DEPOSIT);
   assert.deepEqual(flows(fees!.movements), [`in:${WETH}:154487993676006247`, `in:${USDC}:363327127`]);
-  // What the migrator returned is a principal withdrawal, not a reward.
+  // The returned tokens already include the fees, so the principal withdrawal is P - N: returned minus fees.
   assert.equal(leftover!.metadataJson!.depositId, OLD_DEPOSIT);
-  assert.deepEqual(flows(leftover!.movements), [`in:${WETH}:162371132923393669`, `in:${USDC}:547360685`]);
+  assert.deepEqual(flows(leftover!.movements), [`in:${WETH}:7883139247387422`, `in:${USDC}:184033558`]);
   assert.equal(migrated!.eventFamily, "deposit");
   assert.equal(migrated!.coverageStatus, "full");
   assert.equal(migrated!.metadataJson!.depositId, NEW_DEPOSIT);

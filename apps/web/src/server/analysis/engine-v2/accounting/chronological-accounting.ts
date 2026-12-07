@@ -2,7 +2,7 @@ import { accountCashAndResidualInventory } from "./cash-residual-accounting";
 import { accountManualDeposits } from "./deposit-accounting";
 import { accountGovernance } from "./governance-accounting";
 import { accountPools } from "./pool-accounting";
-import { accountRewards } from "./reward-accounting";
+import { MISSING_PRICE_REASON, accountRewards, owningDeposit } from "./reward-accounting";
 import { accountStrategies } from "./strategy-accounting";
 
 export type EngineV2DomainEventLike = {
@@ -71,6 +71,14 @@ export function runChronologicalAccounting(input: EngineV2AccountingInput): Engi
     deposits,
     gaugePoolIdByGaugeAddress: input.gaugePoolIdByGaugeAddress,
   });
+  const depositsById = new Map(deposits.map((deposit) => [deposit.depositId, deposit] as const));
+  for (const reward of rewards) {
+    if (!reward.priceUnavailable || reward.ownerStatus !== "manual_deposit" || !reward.linkedEntityId) continue;
+    const deposit = owningDeposit(depositsById, reward.linkedEntityId);
+    if (!deposit) continue;
+    if (deposit.coverageStatus === "full") deposit.coverageStatus = "partial";
+    deposit.reasonCodes = [...new Set([...deposit.reasonCodes, MISSING_PRICE_REASON])];
+  }
   const governance = accountGovernance({ events, links });
   const pools = accountPools({
     events,

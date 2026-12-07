@@ -15,6 +15,8 @@ export type Draft = {
   order: number;
   reasons: string[];
   movements: EngineV2EventMovement[];
+  /** Quantities this operation moved that cannot be booked; they still explain wallet flows. */
+  unbooked?: EngineV2EventMovement[];
   metadata: Record<string, unknown>;
   unresolved?: boolean;
 };
@@ -25,6 +27,10 @@ export type Position = {
   increase: Amounts | null;
   decrease: Amounts | null;
   collect: Amounts | null;
+  /** Decreases and collects in log order: what is owed changes between them. */
+  steps: Array<{ kind: "decrease" | "collect"; amounts: Amounts }>;
+  /** Recipients named by the `Collect` logs. */
+  collectRecipients: string[];
   increaseOrder: number;
   decreaseOrder: number;
   collectOrder: number;
@@ -81,7 +87,7 @@ export function readPositions(input: { tx: MoralisDecodedTransaction; chainId: n
   const positionOf = (manager: string, tokenId: string) => {
     const key = `${manager}:${tokenId}`;
     const position = positions.get(key) ?? {
-      manager, tokenId, increase: null, decrease: null, collect: null,
+      manager, tokenId, increase: null, decrease: null, collect: null, steps: [], collectRecipients: [],
       increaseOrder: 0, decreaseOrder: 0, collectOrder: 0, minted: null, burned: null, owner: null,
     };
     positions.set(key, position);
@@ -105,6 +111,9 @@ export function readPositions(input: { tx: MoralisDecodedTransaction; chainId: n
     const previous = position[field] ?? [0n, 0n];
     position[field] = [previous[0] + BigInt(amount0), previous[1] + BigInt(amount1)];
     position[`${field}Order`] = Number(log.log_index ?? index);
+    if (field !== "increase") position.steps.push({ kind: field, amounts: [BigInt(amount0), BigInt(amount1)] });
+    const recipient = params.get("recipient");
+    if (field === "collect" && recipient) position.collectRecipients.push(String(recipient).toLowerCase());
   }
   for (const movement of input.movements) {
     if (movement.assetType !== "erc721" || !movement.tokenId || !isManager(movement.tokenAddress)) continue;

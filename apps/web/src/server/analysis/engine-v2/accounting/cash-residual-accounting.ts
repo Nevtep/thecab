@@ -1,5 +1,5 @@
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
-import { MIGRATION_EVENT_TYPES } from "./migration-links";
+import { MIGRATION_EVENT_TYPES, MIGRATION_SOURCE_HISTORY_MISSING_REASON } from "./migration-links";
 
 export type EngineV2CashFlowProjection = {
   eventId: string | null;
@@ -174,6 +174,8 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
   const residualByToken = new Map<string, { amount: bigint; reasonCodes: Set<string> }>();
   const residualLots: ResidualLotState[] = [];
   const rebalances = new Map<string, EngineV2RebalanceProjection>();
+  // Migrated amounts that no earlier history explains.
+  const unexplainedLots = new Set<ResidualLotState>();
 
   const addResidual = (tokenAddress: string | null, amountRaw: string | null, direction: "in" | "out", reasonCodes: string[]) => {
     if (!tokenAddress) return;
@@ -276,9 +278,10 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
     const to = asString(metadata.toTokenAddress)?.toLowerCase();
     const spent = movements.find((movement) => movement.direction === "out" && movement.tokenAddress?.toLowerCase() === from);
     if (event.coverageStatus !== "full" || !from || !to || !spent?.amountRaw) return;
-    addResidual(from, spent.amountRaw, "out", event.reasonCodes);
-    addResidual(to, spent.amountRaw, "in", event.reasonCodes);
-    let remaining = BigInt(spent.amountRaw);
+    const migrated = BigInt(spent.amountRaw);
+    const balance = residualByToken.get(from)?.amount ?? 0n;
+    const fromBalance = balance <= 0n ? 0n : balance < migrated ? balance : migrated;
+    let remaining = migrated;
     for (const lot of [...residualLots]) {
       if (remaining <= 0n) break;
       if (lot.openAmount <= 0n || lot.tokenAddress !== from) continue;
@@ -307,6 +310,22 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
         reasonCodes: new Set(lot.reasonCodes),
       });
     }
+    // Only what existed moves: the old token never goes negative.
+    const fromLots = migrated - remaining;
+    const unexplained = migrated - (fromLots > fromBalance ? fromLots : fromBalance);
+    addResidual(from, fromBalance.toString(), "out", event.reasonCodes);
+    addResidual(to, (fromBalance + unexplained).toString(), "in", event.reasonCodes);
+    if (unexplained <= 0n) return;
+    addResidualLot({
+      event,
+      movement: { direction: "in", tokenAddress: to, amountRaw: unexplained.toString(), valueUsdAtEvent: null },
+      poolId: null,
+      sourceWithdrawalId: event.id ?? null,
+      inheritedReasonCodes: [MIGRATION_SOURCE_HISTORY_MISSING_REASON],
+    });
+    const lot = residualLots.at(-1)!;
+    lot.coverageStatus = "partial";
+    unexplainedLots.add(lot);
   };
 
   for (const event of input.events) {
@@ -496,12 +515,19 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
       reasonCodes: lot.reasonCodes,
     }));
 
-  if (residualInventory.length === 0) {
+  const unexplainedOpen = new Map<string, bigint>();
+  for (const lot of unexplainedLots) {
+    unexplainedOpen.set(lot.tokenAddress, (unexplainedOpen.get(lot.tokenAddress) ?? 0n) + lot.openAmount);
+  }
+  const openUnexplained = [...unexplainedLots].filter((lot) => lot.openAmount > 0n).length;
+  if (residualInventory.length === openUnexplained) {
     for (const [tokenAddress, item] of residualByToken.entries()) {
-      if (item.amount === 0n) continue;
+      // The unexplained lots already list their part of the balance.
+      const amount = item.amount - (unexplainedOpen.get(tokenAddress) ?? 0n);
+      if (amount === 0n) continue;
       residualInventory.push({
         tokenAddress,
-        amountRaw: item.amount.toString(),
+        amountRaw: amount.toString(),
         poolId: null,
         sourceWithdrawalId: null,
         sourceEventId: null,

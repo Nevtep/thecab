@@ -29,7 +29,25 @@ export type EngineV2RewardProjection = {
   reasonCodes: string[];
   txHash: string;
   occurredAt: Date;
+  /** A listed reward item without a historical price: its USD value is unknown, not zero. */
+  priceUnavailable?: true;
 };
+
+export const MISSING_PRICE_REASON = "missing_historical_price";
+
+/** The deposit that holds a reward today: evidenced migrations carry rewards forward. */
+export function owningDeposit(
+  depositsById: Map<string, EngineV2DepositProjection>,
+  depositId: string,
+) {
+  let deposit = depositsById.get(depositId) ?? null;
+  const seen = new Set<string>();
+  while (deposit?.migratedToDepositId && !seen.has(deposit.depositId)) {
+    seen.add(deposit.depositId);
+    deposit = depositsById.get(deposit.migratedToDepositId) ?? deposit;
+  }
+  return deposit;
+}
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -189,6 +207,7 @@ function rewardItemsForEvent(input: {
       tokenAddress: asString(item.tokenAddress),
       amountRaw: asString(item.amountRaw),
       amountUsd: asString(item.amountUsd) ?? asString(item.valueUsdAtEvent),
+      priceUnavailable: !(asString(item.amountUsd) ?? asString(item.valueUsdAtEvent)),
     }));
   }
 
@@ -355,7 +374,13 @@ export function accountRewards(input: {
     const resolvedDeposit = resolvedDepositId
       ? depositsById.get(resolvedDepositId) ?? basicDepositResolution.deposit ?? null
       : basicDepositResolution.deposit ?? null;
-    const resolvedPoolId = explicitPoolId ?? resolvedDeposit?.poolId ?? null;
+    // Pool totals follow the deposit that owns the reward, so after a migration it counts in the new pool.
+    const owner = resolvedDepositId && !strategyLink && !metadataStrategyExposureId
+      ? owningDeposit(depositsById, resolvedDepositId)
+      : null;
+    const resolvedPoolId = owner && owner.depositId !== resolvedDepositId
+      ? owner.poolId
+      : explicitPoolId ?? resolvedDeposit?.poolId ?? null;
     const ownerStatus = isExcluded ? "excluded" :
       strategyLink ? "strategy" :
       metadataStrategyExposureId ? "strategy" :
@@ -414,9 +439,14 @@ export function accountRewards(input: {
         poolId: resolvedPoolId,
         affectsTotals,
         poolContribution,
-        coverageStatus: isExcluded ? "excluded" : event.coverageStatus,
+        coverageStatus: isExcluded ? "excluded"
+          : "priceUnavailable" in rewardItem && rewardItem.priceUnavailable && event.coverageStatus === "full" ? "partial"
+          : event.coverageStatus,
         confidence: event.confidence,
-        reasonCodes,
+        reasonCodes: "priceUnavailable" in rewardItem && rewardItem.priceUnavailable
+          ? [...new Set([...reasonCodes, MISSING_PRICE_REASON])]
+          : reasonCodes,
+        ...("priceUnavailable" in rewardItem && rewardItem.priceUnavailable ? { priceUnavailable: true as const } : {}),
         txHash: event.txHash,
         occurredAt: event.occurredAt,
       });

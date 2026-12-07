@@ -574,6 +574,19 @@ export function hydrateAccountingInputWithPersistedPrices(input: {
         });
 
       const nextMetadata = { ...metadata };
+      // Listed reward items are priced like the wallet movements they are.
+      if (Array.isArray(metadata.rewardItems)) {
+        nextMetadata.rewardItems = movementRecords(metadata.rewardItems).map((item) => {
+          if (asString(item.valueUsdAtEvent)) return item;
+          const valueUsdAtEvent = movementUsdValue({
+            movement: { ...item, direction: "in", assetType: "erc20" },
+            occurredAt: event.occurredAt,
+            tokenDecimalsByAddress,
+            pricePointsByToken,
+          });
+          return valueUsdAtEvent ? { ...item, valueUsdAtEvent } : item;
+        });
+      }
       if (!asString(nextMetadata.valueUsd) && derivedEventValueUsd) {
         nextMetadata.valueUsd = derivedEventValueUsd;
       }
@@ -713,6 +726,7 @@ async function loadAccountingInputFromDb(input: { chainId: number; walletAddress
       return [
         normalizeAddress(metadata.tokenAddress),
         ...movementRecords(evidence.movements).map((movement) => normalizeAddress(movement.tokenAddress)),
+        ...movementRecords(metadata.rewardItems).map((item) => normalizeAddress(item.tokenAddress)),
       ].filter((value): value is string => Boolean(value));
     }),
   ));

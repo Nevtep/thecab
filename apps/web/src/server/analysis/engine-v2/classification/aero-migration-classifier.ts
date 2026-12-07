@@ -8,9 +8,12 @@
  * time or amount.
  * - Lock: `VeNFTMigrated` names the old token id; the new escrow mints the new one.
  * - Liquid AERO: `LiquidMigrated`, one to one, with both token transfers.
- * - LP: `MigratedSlipstreamToSliptream` names both token ids. Fees are Collect
- *   minus Decrease; what the migrator returns to the wallet is a principal
- *   withdrawal of the old position.
+ * - LP: `MigratedSlipstreamToSliptream` names both token ids. Per token
+ *   P + F = N + L: principal collected, fees, deposited in the new position and
+ *   returned to the wallet. F is income; P - N is principal returned when
+ *   positive and capital added to the new position (reinvested fees) when
+ *   negative, so the wallet gets exactly L. A token that does not reconcile
+ *   moves nothing.
  */
 import { ZERO_ADDRESS, type MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization/canonical-movements";
@@ -29,6 +32,7 @@ import {
   type Movement,
   type Position,
 } from "./aero-draft";
+import { splitCollect, type PositionStateBefore } from "./position-ledger";
 import type { EngineV2Classification, EngineV2EventMovement } from "./base-classifiers";
 
 /** `depositVeNFT`, `depositLiquid` and `migrateSlipstreamToSlipstream`. */
@@ -44,6 +48,7 @@ type MigrationInput = {
   chainId: number;
   movements: Movement[];
   positions: Position[];
+  positionsBefore: PositionStateBefore;
 };
 
 export type MigrationDrafts = {
@@ -200,52 +205,115 @@ function lpDrafts(input: MigrationInput): MigrationDrafts {
     ...(pool ? { poolAddress: pool, poolId: `${input.chainId}:${pool}`, primaryPoolId: `${input.chainId}:${pool}` } : {}),
   });
 
-  const drafts: Draft[] = [];
-  const sourcePools = new Map<string, string | null>();
-  for (const source of sources) {
-    const collected = source.collect ?? [0n, 0n];
-    const decreased = source.decrease ?? [0n, 0n];
-    const tokens = collected.map((amount) => (amount > 0n ? tokenMoving(input.movements, amount) : null));
-    const pool = poolOf({ movements: input.movements, tokens, amounts: collected as Amounts, side: "fromAddress", excluded });
-    sourcePools.set(keyOf(source), pool);
-    const fees = collected.map((amount, index) => (amount > decreased[index]! ? amount - decreased[index]! : 0n));
-    const unresolvedToken = collected.some((amount, index) => amount > 0n && !tokens[index]);
-    const movements = fees.flatMap((amount, index) => (amount > 0n && tokens[index] ? [quantity("in", tokens[index]!, amount)] : []));
-    if (!source.collect || (movements.length === 0 && !unresolvedToken)) continue;
-    drafts.push({
-      eventType: "manual_position_fee_claim",
-      eventFamily: "deposit",
-      order: source.collectOrder,
-      reasons: unresolvedToken ? ["position_token_unresolved"] : [],
-      movements,
-      metadata: {
-        ...identity(source, pool),
-        rewardType: "fee_claim",
-        rewardItems: movements.map((movement) => ({ tokenAddress: movement.tokenAddress, amountRaw: movement.amountRaw })),
-      },
-    });
-  }
-
-  const leftoverMovements = leftovers.map(toEventMovement);
-  if (leftoverMovements.length > 0) {
-    const source = sources.length === 1 ? sources[0]! : null;
-    drafts.push({
-      eventType: "manual_position_withdraw",
-      eventFamily: "deposit",
-      order: logIndexOf(leftovers[0]!),
-      reasons: source ? [] : ["migration_leftover_unattributed"],
-      movements: leftoverMovements,
-      metadata: source
-        ? { ...identity(source, sourcePools.get(keyOf(source)) ?? null), positionBurned: Boolean(source.burned) }
-        : { sourceSurface: "deposit" },
-    });
-  }
-
   const targetPool = (target: Position) => {
     const amounts = target.increase!;
     const tokens = amounts.map((amount) => tokenMoving(input.movements, amount));
     return poolOf({ movements: input.movements, tokens, amounts, side: "toAddress", excluded });
   };
+  const drafts: Draft[] = [];
+  const sourcePools = new Map<string, string | null>();
+  const tokensOf = (amounts: Amounts) => amounts.map((amount) => (amount > 0n ? tokenMoving(input.movements, amount) : null));
+  for (const source of sources) {
+    const collected = source.collect ?? [0n, 0n];
+    sourcePools.set(keyOf(source), poolOf({
+      movements: input.movements, tokens: tokensOf(collected), amounts: collected as Amounts, side: "fromAddress", excluded,
+    }));
+  }
+  const leftoverMovements = leftovers.map(toEventMovement);
+
+  // The identity needs one old position and, if a new one arrived, the link to it.
+  const source = sources.length === 1 ? sources[0]! : null;
+  const target = targets.length === 1 && pairs.length === 1 && pairs[0]!.target === targets[0] && pairs[0]!.source === source
+    ? targets[0]!
+    : null;
+  const separable = Boolean(source) && (targets.length === 0 || target !== null);
+  let unreconciled = sources.length > 0 && !separable;
+
+  if (source && separable) {
+    const split = splitCollect(source, input.positionsBefore(keyOf(source)));
+    const collected = source.collect ?? [0n, 0n];
+    const deposited = target?.increase ?? [0n, 0n];
+    const amountsByToken = new Map<string, { fees: bigint; principal: bigint; deposited: bigint; returned: bigint }>();
+    const of = (token: string) => {
+      const amounts = amountsByToken.get(token) ?? { fees: 0n, principal: 0n, deposited: 0n, returned: 0n };
+      amountsByToken.set(token, amounts);
+      return amounts;
+    };
+    const add = (amounts: Amounts, field: "fees" | "principal" | "deposited") => {
+      const tokens = tokensOf(field === "deposited" ? deposited as Amounts : collected as Amounts);
+      amounts.forEach((amount, index) => {
+        if (amount === 0n) return;
+        if (tokens[index]) of(tokens[index]!)[field] += amount;
+        else unreconciled = true;
+      });
+    };
+    add(split.fees, "fees");
+    add(split.principal, "principal");
+    add(deposited as Amounts, "deposited");
+    for (const movement of leftovers) of(movement.tokenAddress!).returned += BigInt(movement.amountRaw ?? "0");
+
+    const fees: EngineV2EventMovement[] = [];
+    const returned: EngineV2EventMovement[] = [];
+    const added: EngineV2EventMovement[] = [];
+    // An unnamed token could be any of the others, so then nothing is booked.
+    for (const [token, amounts] of unreconciled ? [] : amountsByToken) {
+      const net = amounts.principal - amounts.deposited;
+      if (!split.feesKnown || amounts.fees + net !== amounts.returned) {
+        unreconciled = true;
+        continue;
+      }
+      if (amounts.fees > 0n) fees.push(quantity("in", token, amounts.fees));
+      if (net > 0n) returned.push(quantity("in", token, net));
+      if (net < 0n) added.push(quantity("out", token, -net));
+    }
+
+    const pool = sourcePools.get(keyOf(source)) ?? null;
+    if (fees.length > 0) {
+      drafts.push({
+        eventType: "manual_position_fee_claim",
+        eventFamily: "deposit",
+        order: source.collectOrder,
+        reasons: [],
+        movements: fees,
+        metadata: {
+          ...identity(source, pool),
+          rewardType: "fee_claim",
+          rewardItems: fees.map((movement) => ({ tokenAddress: movement.tokenAddress, amountRaw: movement.amountRaw })),
+        },
+      });
+    }
+    if (returned.length > 0) {
+      drafts.push({
+        eventType: "manual_position_withdraw",
+        eventFamily: "deposit",
+        order: leftovers.length ? logIndexOf(leftovers[0]!) : source.collectOrder,
+        reasons: [],
+        movements: returned,
+        metadata: { ...identity(source, pool), positionBurned: Boolean(source.burned) },
+      });
+    }
+    if (target && added.length > 0) {
+      drafts.push({
+        eventType: "manual_position_increase",
+        eventFamily: "deposit",
+        // After the transfer that opens the new position.
+        order: Number.MAX_SAFE_INTEGER - 1.5,
+        reasons: [],
+        movements: added,
+        metadata: identity(target, targetPool(target)),
+      });
+    }
+  } else if (sources.length === 0 && leftoverMovements.length > 0) {
+    drafts.push({
+      eventType: "manual_position_withdraw",
+      eventFamily: "deposit",
+      order: logIndexOf(leftovers[0]!),
+      reasons: ["migration_leftover_unattributed"],
+      movements: leftoverMovements,
+      metadata: { sourceSurface: "deposit" },
+    });
+  }
+
   const migrated = (position: Position, side: "source" | "destination", extra: {
     order: number; reasons: string[]; pool: string | null; movements: Array<Movement | undefined>; metadata?: Record<string, unknown>;
   }): Draft => ({
@@ -272,6 +340,7 @@ function lpDrafts(input: MigrationInput): MigrationDrafts {
     drafts.push(migrated(source, "source", {
       order: source.decreaseOrder, reasons: [LINK_UNRESOLVED], pool: sourcePools.get(keyOf(source)) ?? null,
       movements: [nftMove(source, "out")],
+      metadata: { unresolvedMovements: leftoverMovements },
     }));
   }
   for (const target of targets.filter((position) => !paired.has(keyOf(position)))) {
@@ -281,6 +350,9 @@ function lpDrafts(input: MigrationInput): MigrationDrafts {
     }));
   }
 
+  if (unreconciled) {
+    for (const draft of drafts) draft.reasons.push("migration_amounts_unreconciled");
+  }
   return { drafts, positionKeys, walletMovements: leftoverMovements };
 }
 
@@ -301,6 +373,7 @@ export function classifyMigrationTransaction(input: {
   wallet: string;
   chainId: number;
   selector: string;
+  positionsBefore: PositionStateBefore;
 }): EngineV2Classification[] {
   const movements = extractCanonicalMovements({ walletAddress: input.wallet, transaction: input.tx })
     .filter((movement) => movement.movementKind !== "failed_internal_transfer");

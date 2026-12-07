@@ -41,6 +41,7 @@ import {
 } from "./aero-draft";
 import { relayDrafts } from "./aero-relay-classifier";
 import { v2LiquidityDrafts } from "./aero-v2-liquidity";
+import { splitCollect, type PositionStateBefore } from "./position-ledger";
 import { basicAmmIdentity } from "./basic-amm-identity";
 import type { EngineV2Classification } from "./base-classifiers";
 import { MIGRATION_SELECTORS, classifyMigrationTransaction, migrationDrafts } from "./aero-migration-classifier";
@@ -115,6 +116,9 @@ function positionDrafts(input: {
   positions: Position[];
   mintOperations: MetarouterOperation[];
   stakeGauges: Set<string>;
+  positionsBefore: PositionStateBefore;
+  /** The batch moved assets to an outsider, so only direct receipts are the wallet's. */
+  sentOutside: boolean;
 }) {
   const drafts: Draft[] = [];
   const excluded = [input.wallet, METAROUTER_ADDRESS];
@@ -161,26 +165,44 @@ function positionDrafts(input: {
     }
 
     const collected = position.collect ?? [0n, 0n];
-    const decreased = position.decrease ?? [0n, 0n];
     const tokens = collected.map((amount) => (amount > 0n ? tokenMoving(input.movements, amount) : null));
     const pool = poolOf({ movements: input.movements, tokens, amounts: collected as Amounts, side: "fromAddress", excluded });
-    const principal = collected.map((amount, index) => (amount < decreased[index]! ? amount : decreased[index]!));
-    const fees = collected.map((amount, index) => amount - principal[index]!);
-    const unresolvedToken = collected.some((amount, index) => amount > 0n && !tokens[index]);
+    const split = splitCollect(position, input.positionsBefore(`${position.manager}:${position.tokenId}`));
+    const delivered = !input.sentOutside || collected.every((amount, index) => amount === 0n || input.movements.some((movement) => (
+      movement.direction === "in" && movement.tokenAddress === tokens[index] && movement.amountRaw === amount.toString()
+    )));
+    const principal: bigint[] = delivered ? split.principal : [0n, 0n];
+    const fees: bigint[] = delivered && split.feesKnown ? split.fees : [0n, 0n];
+    const unsplit: bigint[] = delivered && !split.feesKnown ? split.fees : [0n, 0n];
+    const unsplitReasons = unsplit.some((amount) => amount > 0n) ? ["position_collect_split_unresolved"] : [];
+    const unresolvedToken = delivered && collected.some((amount, index) => amount > 0n && !tokens[index]);
     const asQuantities = (amounts: bigint[]) =>
       amounts.flatMap((amount, index) => (amount > 0n && tokens[index] ? [quantity("in", tokens[index]!, amount)] : []));
 
-    if (position.decrease || position.burned) {
+    if (position.decrease || position.burned || principal.some((amount) => amount > 0n)) {
       drafts.push({
         eventType: "manual_position_withdraw",
         eventFamily: "deposit",
-        order: position.decrease ? position.decreaseOrder : logIndexOf(position.burned!),
+        order: position.decrease ? position.decreaseOrder : position.collect ? position.collectOrder : logIndexOf(position.burned!),
         reasons: [
-          ...(decreased.some((amount, index) => amount > collected[index]!) ? ["principal_not_collected_in_tx"] : []),
+          ...(position.decrease && split.owedAfter.some((amount) => amount > 0n) ? ["principal_not_collected_in_tx"] : []),
           ...(unresolvedToken ? ["position_token_unresolved"] : []),
+          ...unsplitReasons,
         ],
         movements: [...asQuantities(principal), ...nftMovements.filter((movement) => movement === position.burned).map(toEventMovement)],
+        unbooked: asQuantities(unsplit),
         metadata: { ...withPool(pool), positionBurned: Boolean(position.burned) },
+      });
+    } else if (unsplitReasons.length > 0) {
+      // Neither principal nor reward can be claimed: the amounts stay as evidence only.
+      drafts.push({
+        eventType: "manual_position_collect",
+        eventFamily: "deposit",
+        order: position.collectOrder,
+        reasons: [...unsplitReasons, ...(unresolvedToken ? ["position_token_unresolved"] : [])],
+        movements: [],
+        unbooked: asQuantities(unsplit),
+        metadata: { ...withPool(pool), unresolvedMovements: asQuantities(unsplit) },
       });
     }
 
@@ -275,6 +297,7 @@ function classifyMetarouterExecute(input: {
   tx: MoralisDecodedTransaction;
   wallet: string;
   chainId: number;
+  positionsBefore: PositionStateBefore;
 }): EngineV2Classification[] {
   const movements = extractCanonicalMovements({ walletAddress: input.wallet, transaction: input.tx })
     .filter((movement) => movement.movementKind !== "failed_internal_transfer");
@@ -321,15 +344,28 @@ function classifyMetarouterExecute(input: {
   });
   const gauges = gaugeDrafts({ chainId: input.chainId, movements, operations: decodedOperations, basicPools: basic.pools });
   const relay = relayDrafts({ tx: input.tx, wallet: input.wallet, chainId: input.chainId, movements });
-  const migration = migrationDrafts({ tx: input.tx, wallet: input.wallet, chainId: input.chainId, movements, positions });
+  const migration = migrationDrafts({
+    tx: input.tx, wallet: input.wallet, chainId: input.chainId, movements, positions, positionsBefore: input.positionsBefore,
+  });
+  const ownPositions = positions.filter((position) => !migration.positionKeys.has(`${position.manager}:${position.tokenId}`));
+  // Recipients other than the wallet and the router that really received something.
+  const outsiders = new Set([
+    ...decodedOperations.map(recipientOf),
+    ...ownPositions.flatMap((position) => position.collectRecipients
+      .filter((recipient) => recipient !== position.manager)),
+  ].filter((recipient): recipient is string => Boolean(recipient)
+    && recipient !== input.wallet && recipient !== METAROUTER_ADDRESS && recipient !== ZERO_ADDRESS
+    && movements.some((movement) => movement.toAddress === recipient)));
   const drafts: Draft[] = [
     ...positionDrafts({
       chainId: input.chainId,
       wallet: input.wallet,
       movements,
-      positions: positions.filter((position) => !migration.positionKeys.has(`${position.manager}:${position.tokenId}`)),
+      positions: ownPositions,
       mintOperations: named("MINT_CL_POSITION"),
       stakeGauges,
+      positionsBefore: input.positionsBefore,
+      sentOutside: [...outsiders].some((recipient) => !stakeGauges.has(recipient)),
     }),
     ...gauges.drafts,
     ...basic.drafts,
@@ -381,7 +417,7 @@ function classifyMetarouterExecute(input: {
   // minus what the other operations moved, which only holds for a complete batch.
   const net = netByAsset(walletMovements);
   // Migration fees go to the migrator, so only what really moved for the wallet is netted for them.
-  for (const [asset, amount] of netByAsset([...drafts.flatMap((draft) => draft.movements), ...migration.walletMovements, ...relay.walletMovements])) {
+  for (const [asset, amount] of netByAsset([...drafts.flatMap((draft) => [...draft.movements, ...(draft.unbooked ?? [])]), ...migration.walletMovements, ...relay.walletMovements])) {
     net.set(asset, (net.get(asset) ?? 0n) - amount);
   }
   const residual = [...net].filter(([, amount]) => amount !== 0n);
@@ -414,11 +450,7 @@ function classifyMetarouterExecute(input: {
   const batchReasons: string[] = [];
   if (!complete) batchReasons.push("metarouter_unresolved_commands");
   else if (swaps.length === 0 && residual.length > 0) batchReasons.push("wallet_flow_not_explained_by_operations");
-  const recipients = decodedOperations.map(recipientOf)
-    .filter((recipient) => recipient && recipient !== input.wallet && recipient !== METAROUTER_ADDRESS && recipient !== ZERO_ADDRESS);
-  if (movements.some((movement) => movement.toAddress && recipients.includes(movement.toAddress))) {
-    batchReasons.push("metarouter_recipient_outside_wallet");
-  }
+  if (outsiders.size > 0) batchReasons.push("metarouter_recipient_outside_wallet");
   for (const draft of drafts) draft.reasons.push(...batchReasons);
   drafts.sort((left, right) => left.order - right.order);
 
@@ -430,7 +462,7 @@ function classifyMetarouterExecute(input: {
   if (unresolvedReasons.length > 0) {
     drafts.push(unresolvedDraft([...new Set(unresolvedReasons)], [...undecodable, ...unsupported, ...unexplained]));
   } else if (drafts.length === 0) {
-    drafts.push(unresolvedDraft(["metarouter_no_operation_evidence"], []));
+    drafts.push(unresolvedDraft(["metarouter_no_operation_evidence", ...batchReasons], []));
   }
   return drafts.map((draft) => toClassification(draft, evidence));
 }
@@ -443,6 +475,7 @@ export function classifyAeroTransaction(input: {
   tx: MoralisDecodedTransaction;
   walletAddress: Address;
   chainId: number;
+  positionsBefore: PositionStateBefore;
 }): EngineV2Classification[] | null {
   const wallet = input.walletAddress.toLowerCase();
   if (input.tx.receipt_status !== "1" || input.tx.from_address?.toLowerCase() !== wallet) return null;
@@ -450,10 +483,12 @@ export function classifyAeroTransaction(input: {
   const selector = (input.tx.input ?? "0x").slice(0, 10).toLowerCase();
   if (target?.protocolVersion !== "aero") return classifyRelayTransaction({ ...input, wallet, selector });
   if ((target.role === "migration_lock" || target.role === "migration_lp") && MIGRATION_SELECTORS.has(selector)) {
-    return classifyMigrationTransaction({ tx: input.tx, wallet, chainId: input.chainId, selector });
+    return classifyMigrationTransaction({
+      tx: input.tx, wallet, chainId: input.chainId, selector, positionsBefore: input.positionsBefore,
+    });
   }
   if (target.role === "metarouter" && selector === EXECUTE_SELECTOR) {
-    return classifyMetarouterExecute({ tx: input.tx, wallet, chainId: input.chainId });
+    return classifyMetarouterExecute({ tx: input.tx, wallet, chainId: input.chainId, positionsBefore: input.positionsBefore });
   }
   if (target.role === "gauge" && CLAIM_SELECTORS.has(selector)) {
     return classifyClaimEmissions({ tx: input.tx, wallet, chainId: input.chainId, gauge: target.address });

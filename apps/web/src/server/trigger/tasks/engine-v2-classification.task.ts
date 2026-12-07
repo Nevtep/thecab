@@ -30,12 +30,13 @@ import {
   engineV2DomainEvents,
 } from "@/server/db/schema";
 import { withBundledAbis } from "@/server/protocols/aero/bundledAbis";
-import { resolveVotingEscrowAddress } from "@/server/protocols/registry";
+import { lookupProtocolContract, resolveVotingEscrowAddress } from "@/server/protocols/registry";
 import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
 import { taskInfo } from "@/server/trigger/tasks/task-logging";
 
 export type EngineV2ClassificationDeps = {
   loadTransactions?: (input: { chainId: number; walletAddress: string }) => Promise<MoralisDecodedTransaction[]>;
+  loadPositionHistory?: (input: { chainId: number; walletAddress: string }) => Promise<MoralisDecodedTransaction[]>;
   loadRegistry?: (input: { chainId: number; walletAddress: string }) => Promise<Map<Address, AbiRegistryEntry>>;
   persistClassifications?: (items: ReturnType<typeof classifyTransactionsChronologically>) => Promise<void>;
   trigger?: (taskId: string, payload: Record<string, unknown>, options: { idempotencyKey: string }) => Promise<unknown>;
@@ -46,6 +47,17 @@ async function loadTransactionsFromProviderPages(input: { collectionRunId?: stri
   const pages = await getDb().query.engineV2ProviderPages.findMany({
     where: (table, { eq }) => eq(table.collectionRunId, input.collectionRunId as string),
     orderBy: (table, { asc }) => [asc(table.pageIndex)],
+  });
+  return pages.flatMap((page) => parseStoredHistoryPage(page.rawJson).transactions);
+}
+
+/** Every stored page of the wallet: an incremental run only holds the new transactions. */
+async function loadWalletHistoryFromProviderPages(input: { chainId: number; walletAddress: string }) {
+  const pages = await getDb().query.engineV2ProviderPages.findMany({
+    where: (table, { and, eq }) => and(
+      eq(table.chainId, input.chainId),
+      eq(table.walletAddress, input.walletAddress.toLowerCase()),
+    ),
   });
   return pages.flatMap((page) => parseStoredHistoryPage(page.rawJson).transactions);
 }
@@ -537,7 +549,17 @@ export async function runEngineV2ClassifyChronological(
     transactionCount: transactions.length,
     registrySize: registry.size,
   });
+  // Only a position collect depends on what happened in earlier runs.
+  const collects = transactions.some((tx) => tx.logs?.some((log) => (
+    log.decoded_event?.label === "Collect"
+    && lookupProtocolContract(payload.chainId, log.address)?.role === "position_manager"
+  )));
+  const history = collects
+    ? await (deps.loadPositionHistory?.(payload)
+      ?? (deps.loadTransactions ? Promise.resolve([]) : loadWalletHistoryFromProviderPages(payload)))
+    : [];
   const classified = classifyTransactionsChronologically({
+    historyTransactions: history.map((tx) => decodeTransactionLogs(tx, registry)),
     transactions,
     walletAddress: payload.walletAddress as Address,
     chainId: payload.chainId,

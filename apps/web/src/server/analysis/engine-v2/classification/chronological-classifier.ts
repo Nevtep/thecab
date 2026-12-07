@@ -6,6 +6,7 @@ import { lookupProtocolContract, resolveTransactionProtocolVersions } from "@/se
 import { dedupeDecodedTransactions, sortDecodedTransactionsChronologically } from "@/server/analysis/engine-v2/collection";
 
 import { classifyAeroTransaction } from "./aero-classifier";
+import { buildPositionLedger } from "./position-ledger";
 import { classifyBaseTransaction, type EngineV2Classification } from "./base-classifiers";
 import { classifyGovernanceTransaction } from "./governance-classifier";
 import { classifyManualDepositTransaction } from "./manual-deposit-classifier";
@@ -218,13 +219,24 @@ export function classifyTransactionsChronologically(input: {
   walletAddress: Address;
   chainId: number;
   registry?: Map<Address, AbiRegistryEntry>;
+  /** Earlier transactions of the wallet: context for position state, never classified. */
+  historyTransactions?: MoralisDecodedTransaction[];
 }) {
   const registry = input.registry ?? new Map();
+  const positionsBefore = buildPositionLedger({
+    transactions: sortDecodedTransactionsChronologically(
+      dedupeDecodedTransactions([...input.transactions, ...(input.historyTransactions ?? [])]),
+    ),
+    walletAddress: input.walletAddress,
+    chainId: input.chainId,
+  });
   const classify = (tx: MoralisDecodedTransaction): EngineV2Classification[] => {
     if (isThirdPartyTransaction(tx, input.walletAddress)) {
       return [classifyThirdPartyTransaction({ tx, walletAddress: input.walletAddress, chainId: input.chainId, registry })];
     }
-    return classifyAeroTransaction({ tx, walletAddress: input.walletAddress, chainId: input.chainId }) ?? [
+    return classifyAeroTransaction({
+      tx, walletAddress: input.walletAddress, chainId: input.chainId, positionsBefore: positionsBefore(tx.hash),
+    }) ?? [
       classifyManualDepositTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyStrategyTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyGovernanceTransaction({ tx, walletAddress: input.walletAddress, registry }) ??

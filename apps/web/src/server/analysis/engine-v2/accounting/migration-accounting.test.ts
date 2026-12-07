@@ -26,7 +26,7 @@ type Row = {
   kind: string;
   depositId: string;
   poolId: string;
-  history: { points: Array<{ manualValueUsd: number; capitalInUsd: number; capitalOutUsd: number }> };
+  history: { points: Array<{ dayUtc: string; manualValueUsd: number; capitalInUsd: number; capitalOutUsd: number; rewardValueUsd: number }> };
   lifecycle: Array<{ eventType: string; amountDelta: string | null }>;
   lockPanel: Row;
   lockExposureId: string;
@@ -98,13 +98,32 @@ test("deposit rows of a migrated position count basis and rewards exactly once",
 });
 
 test("pool history moves the basis between pools without counting capital in or out", () => {
-  const pools = materializePoolRows(lpScenario()).map((row) => row.rowJson as unknown as Row);
+  const accounting = lpScenario();
+  const pools = materializePoolRows(accounting).map((row) => row.rowJson as unknown as Row);
   const points = (poolId: string) => pools.find((pool) => pool.poolId === poolId)!.history.points;
 
   const [oldPoints, newPoints] = [points(OLD_POOL), points(NEW_POOL)];
   assert.equal(oldPoints.at(-1)!.manualValueUsd, 0);
-  assert.equal(newPoints[0]!.manualValueUsd, 900);
-  assert.deepEqual([newPoints[0]!.capitalInUsd, newPoints[0]!.capitalOutUsd], [0, 0]);
+  // Inherited rewards keep their own date, so the migration is not the first point of the new pool.
+  const migratedOn = accounting.events.find((item) => item.eventType === "lp_migrated")!.occurredAt.toISOString().slice(0, 10);
+  const migrationDay = newPoints.find((point) => point.dayUtc === migratedOn)!;
+  assert.equal(migrationDay.manualValueUsd, 900);
+  assert.deepEqual([migrationDay.capitalInUsd, migrationDay.capitalOutUsd], [0, 0]);
+});
+
+test("pool reward totals follow the deposit that owns the rewards after a migration", () => {
+  const accounting = lpScenario();
+  const deposits = materializeDepositRows(accounting).map((row) => row.rowJson as unknown as Row);
+  const pools = materializePoolRows(accounting).map((row) => row.rowJson as unknown as Row);
+
+  for (const poolId of [OLD_POOL, NEW_POOL]) {
+    const owned = deposits.filter((row) => row.poolId === poolId).reduce((sum, row) => sum + Number(row.totalRewardsUsd), 0);
+    const pool = pools.find((row) => row.poolId === poolId)!;
+    assert.equal(pool.totalRewardsUsd, owned, poolId);
+    assert.equal(pool.history.points.reduce((sum, point) => sum + point.rewardValueUsd, 0), owned, poolId);
+  }
+  assert.equal(pools.reduce((sum, row) => sum + Number(row.totalRewardsUsd), 0), 35);
+  assert.equal(accounting.rewards.reduce((sum, reward) => sum + Number(reward.amountUsd), 0), 35);
 });
 
 test("an unlinked migration leaves the new position partial and inherits nothing", () => {
@@ -197,6 +216,31 @@ test("legacy AERO becomes AERO keeping its original basis, with no cash flow", (
 
 test("legacy AERO and AERO are not merged without a full liquid migration", () => {
   assert.deepEqual(liquidScenario("partial").residualInventory.map((item) => item.tokenAddress), [LEGACY_AERO]);
+});
+
+const liquidEvent = () => event("liquid_migrated", "activity", { fromTokenAddress: LEGACY_AERO, toTokenAddress: AERO }, {
+  evidenceJson: { movements: [movement("out", LEGACY_AERO, "100", "90"), movement("in", AERO, "100", "90")] },
+});
+const inventory = (accounting: ReturnType<typeof runChronologicalAccounting>) => accounting.residualInventory
+  .map((item) => [item.tokenAddress, item.amountRaw, item.coverageStatus, item.reasonCodes.includes("migration_source_history_missing")]);
+
+test("a liquid migration without an earlier lot never creates negative inventory and stays partial", () => {
+  assert.deepEqual(inventory(runChronologicalAccounting({ events: [liquidEvent()] })), [[AERO, "100", "partial", true]]);
+});
+
+test("a liquid migration moves only the existing amount and flags the unexplained rest", () => {
+  const withdrawal = event("manual_position_withdraw", "deposit", deposit(OLD, OLD_POOL), {
+    evidenceJson: { movements: [movement("in", LEGACY_AERO, "40", "32")] },
+  });
+  assert.deepEqual(inventory(runChronologicalAccounting({ events: [withdrawal, liquidEvent()] })), [
+    [AERO, "40", "full", false], [AERO, "60", "partial", true],
+  ]);
+});
+
+test("spending the unexplained migrated amount leaves no inventory behind", () => {
+  const migrated = liquidEvent();
+  const spend = event("cash_out_token_transfer", "cashflow", {}, { evidenceJson: { movements: [movement("out", AERO, "100", "90")] } });
+  assert.deepEqual(inventory(runChronologicalAccounting({ events: [migrated, spend] })), []);
 });
 
 test("activity shows migrations as transfers", () => {

@@ -213,6 +213,8 @@ function formatFeeTierLabel(tickSpacing: number | null | undefined) {
 function normalizeDepositLifecycleEventType(value: string, migrationSide?: "source" | "destination") {
   if (value === "lp_migrated") return migrationSide === "source" ? "close" : "transfer_in";
   if (value.includes("transfer_in")) return "transfer_in";
+  // A collect whose principal and fees could not be told apart.
+  if (value === "manual_position_collect") return "collect_fees";
   if (value.includes("unstake")) return "unstake";
   if (value.includes("stake")) return "stake";
   if (value.includes("fee")) return "collect_fees";
