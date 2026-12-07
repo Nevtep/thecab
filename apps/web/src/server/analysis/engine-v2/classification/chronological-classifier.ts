@@ -1,4 +1,5 @@
 import type { AbiRegistryEntry, Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
+import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization/canonical-movements";
 import { dedupeDecodedTransactions, sortDecodedTransactionsChronologically } from "@/server/analysis/engine-v2/collection";
 
 import { classifyBaseTransaction, type EngineV2Classification } from "./base-classifiers";
@@ -28,6 +29,25 @@ export function classifyThirdPartyTransaction(input: {
   walletAddress: Address;
 }): EngineV2Classification {
   const wallet = input.walletAddress.toLowerCase();
+  const walletMovements = extractCanonicalMovements({ walletAddress: wallet, transaction: input.tx })
+    .filter((movement) => movement.direction === "in" || movement.direction === "out");
+  const onlyInboundNative = walletMovements.length > 0 && walletMovements.every((movement) => (
+    movement.direction === "in" && movement.assetType === "native" && movement.movementKind === "internal_transfer"
+  ));
+  if (!onlyInboundNative) {
+    // Mixed flows (e.g. a solver spending approved tokens and refunding ETH)
+    // need wallet-scoped evidence that a third-party transaction does not give.
+    return {
+      eventType: "third_party_transaction_unattributed",
+      eventFamily: "activity",
+      coverageStatus: "unresolved",
+      confidence: "none",
+      reasonCodes: walletMovements.length > 0
+        ? ["third_party_transaction", "mixed_wallet_flows"]
+        : ["third_party_transaction", "no_wallet_scoped_evidence"],
+      evidence: { sourceClassifier: "third-party-guard" },
+    };
+  }
   const receivedWei = (input.tx.internal_transactions ?? [])
     .filter((transfer) => !transfer.error && transfer.to?.toLowerCase() === wallet)
     .reduce((total, transfer) => {

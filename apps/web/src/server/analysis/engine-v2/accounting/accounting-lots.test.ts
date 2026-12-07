@@ -167,3 +167,21 @@ test("legacy directionIn movements keep their direction", () => {
   });
   assert.equal(result.residualInventory[0]?.amountRaw, "7");
 });
+
+test("cash-in and cash-out events only book movements in their own direction", () => {
+  const token = "0x00000000000000000000000000000000000000aa";
+  const result = accountCashAndResidualInventory({
+    events: [
+      event({ id: "in-1", eventType: "cash_in", evidenceJson: { movements: [
+        { direction: "in", tokenAddress: token, amountRaw: "100" },
+        { direction: "out", tokenAddress: token, amountRaw: "30" },
+      ] } }),
+      event({ id: "out-1", eventType: "cash_out", sequenceIndex: 1, evidenceJson: { movements: [
+        { direction: "out", tokenAddress: token, amountRaw: "20" },
+        { direction: "in", tokenAddress: token, amountRaw: "5" },
+      ] } }),
+    ],
+  });
+  assert.deepEqual(result.cashFlows.map((flow) => [flow.flowKind, flow.amountRaw]), [["cash_in", "100"], ["cash_out", "20"]]);
+  assert.equal(result.residualInventory[0]?.amountRaw, "80");
+});

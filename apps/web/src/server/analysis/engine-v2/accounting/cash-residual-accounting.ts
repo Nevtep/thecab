@@ -269,7 +269,12 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
     const movements = movementEntries(event);
     const eventPoolIds = poolIdsForEvent(input.links ?? [], event);
     if (event.eventType.startsWith("cash_in") || event.eventType === "native_transfer_in") {
-      for (const movement of movements.length ? movements : [{ direction: "in" as const, tokenAddress: null, amountRaw: null, valueUsdAtEvent: null }]) {
+      // A cash-in only credits inbound movements; an outbound leg in the same
+      // transaction is never turned into an inflow.
+      const inbound = movements.length
+        ? movements.filter((movement) => movement.direction === "in")
+        : [{ direction: "in" as const, tokenAddress: null, amountRaw: null, valueUsdAtEvent: null }];
+      for (const movement of inbound) {
         cashFlows.push({
           eventId: event.id ?? null,
           flowKind: "cash_in",
@@ -286,7 +291,10 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
       continue;
     }
     if (event.eventType.startsWith("cash_out") || event.eventType === "native_transfer_out") {
-      for (const movement of movements.length ? movements : [{ direction: "out" as const, tokenAddress: null, amountRaw: null, valueUsdAtEvent: null }]) {
+      const outbound = movements.length
+        ? movements.filter((movement) => movement.direction === "out")
+        : [{ direction: "out" as const, tokenAddress: null, amountRaw: null, valueUsdAtEvent: null }];
+      for (const movement of outbound) {
         cashFlows.push({
           eventId: event.id ?? null,
           flowKind: "cash_out",
