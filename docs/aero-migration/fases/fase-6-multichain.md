@@ -32,20 +32,35 @@ En Aero el destinatario es la misma wallet en la otra cadena: la pantalla de tra
 ### F6-T5 Bridges
 - Decodificar el comando de bridge del Metarouter (`BRIDGE_TOKEN`): token, cantidad, cadena de destino y destinatario.
 - Registrar la salida en origen y la entrada en destino como un traspaso interno, enlazadas con evidencia de la transacción o del protocolo de mensajería. Nada de emparejar por monto y cercanía en el tiempo.
-- Comprobar el destinatario del comando (en MetaSwaps es la propia wallet). Si en una transacción no lo fuera, no se trata como traspaso interno. Si falta la entrada, queda visible como pendiente o sin resolver.
+- Comprobar el destinatario final: la propia wallet, directa o a través de su cuenta interchain verificada. Si no lo es, no se trata como traspaso interno. Si falta la entrada, queda visible como pendiente o sin resolver.
 - Contabilizar el resto de la transacción (por ejemplo, el swap del mismo lote).
 
 ## Evidencia de partida
 
-Tx en Base `0x9caa2ab4c874d6b27d36c96e7a32e0718ae7983b6a8dd9e5ad4621774870fd23` (2026-11-12): swap de 0,54 cbBTC (más 0,000176 ETH) a unos 38.543 USDC y `BRIDGE_TOKEN`, por el Metarouter. Hoy no se contabiliza ningún movimiento, así que el cbBTC sigue figurando en el saldo. Decodificado: el destinatario es la propia wallet y el dominio de destino es `1` (en la numeración de Hyperlane, Ethereum; el contrato de bridge informa `localDomain` 8453 en Base). Falta confirmar la entrada en la cadena de destino.
+Tx en Base `0x9caa2ab4c874d6b27d36c96e7a32e0718ae7983b6a8dd9e5ad4621774870fd23` (2026-11-12): swap de 0,54 cbBTC (más 0,000176 ETH) a unos 38.543 USDC y `BRIDGE_TOKEN`, por el Metarouter. Hoy no se contabiliza ningún movimiento, así que el cbBTC sigue figurando en el saldo. Decodificado: el destinatario es la propia wallet y el dominio de destino es `1` (en la numeración de Hyperlane, Ethereum; el contrato de bridge informa `localDomain` 8453 en Base). La entrada en Ethereum está confirmada (ver la secuencia).
 
-### Vuelta a Base
+### La secuencia completa (verificada el 2026-12-07, todo del 2026-11-12)
 
-Según el usuario, ese bridge se hizo por error y después hubo un bridge de USDC de Ethereum a Base, que terminó entrando en la wallet. Falta verificar las transacciones (hashes pendientes). Es el caso de prueba completo de ida y vuelta: el cbBTC sale por el swap, el USDC va y vuelve como traspaso interno y la única diferencia entre ida y vuelta son los costos. La entrada en Base no debe contar como capital nuevo.
+El primer bridge se hizo por error. Así se deshizo:
+
+| # | Cadena | Tx | Qué pasa | Firmada por la wallet |
+|---|---|---|---|---|
+| 1 | Base | `0x9caa2ab4…0fd23` | 0,54 cbBTC → USDC y bridge a Ethereum | Sí |
+| 2 | Ethereum | `0xb57410e979f88ec23ac9863834bbfe6ebb2e76d35fb4aef8e4c1cc857c81b89f` | Llegan 38.537,44 USDC a la wallet | No |
+| 3 | Ethereum | `0x8fed945ac246700ca8f10dfb73ef96adfc4e73942eae7128a7e289f365d5af32` | Salen 39.392,35 USDC (incluye unos 855 que ya estaban en Ethereum) con `EXECUTE_CROSS_CHAIN`, `FUND_ERC20` y `BRIDGE_TOKEN`; comisión 5,91 | Sí |
+| 4 | Base | `0x53128ae5fef5a871d2b176aedf91bf963d46e21d3cd011fa8416c4142d136520` | 39.386,44 USDC llegan a `0x80904b15…aed6`, que **no** es la wallet | No |
+| 5 | Base | `0x033e5883f31ffcc5a96fea440097d256268608a41df28ec4ee691c56efa0fb65` | Esa dirección cambia el USDC por 0,5510206 cbBTC, entregados a la wallet | No |
+| 6 | Base | `0x7f0c8c185361b58177c082eba766bf9004fe9a97c054be09bf283682630a7f5f` | Swap de 0,5532035 cbBTC por 39.491,71 USDC | Sí |
+
+### Lo que implica
+
+- Un MetaSwap entre cadenas puede pasar por una dirección intermedia: el `BRIDGE_TOKEN` del paso 3 lleva destinatario cero y los fondos llegan a un contrato intermedio antes de volver a la wallet. Por la forma de la secuencia parece la cuenta interchain de la wallet; hay que verificarlo en el protocolo (Hyperlane) antes de tratar sus movimientos como propios.
+- Las entradas (pasos 2 y 5) llegan en transacciones que la wallet no firmó. No deben contar como capital nuevo.
+- Los extremos se enlazan por el mensaje entre cadenas, no por monto ni horario.
 
 ## Criterios de salida
 - [ ] Lista de cadenas y contratos con evidencia.
 - [ ] Posiciones y locks de todas las cadenas soportadas visibles en la wallet de referencia.
 - [ ] La tx de bridge de partida cuadra: sale en Base y entra en la cadena de destino, sin cambiar el capital aportado.
-- [ ] La ida y vuelta Base → Ethereum → Base cuadra: no queda cbBTC y el USDC que vuelve no suma capital aportado.
+- [ ] La secuencia completa cuadra: los saldos de cbBTC y USDC en ambas cadenas coinciden con la cadena y ninguna entrada suma capital aportado.
 - [ ] Los totales por cadena suman el total de la wallet.
