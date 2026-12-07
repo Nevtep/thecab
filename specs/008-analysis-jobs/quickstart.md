@@ -215,7 +215,7 @@ Confirm:
 | Symptom | Likely Cause | Fix |
 |---|---|---|
 | `unsupported_chain` on every start request | Sending `chainId ≠ 8453`. | Use Base mainnet in v1. |
-| `run_already_in_progress` | An older `queued`/`running` row is stuck. | `UPDATE analysis_runs SET status = 'cancelled', cancelled_at = now() WHERE id = ...` in a dev DB, then retry. |
+| `run_already_in_progress` | A `queued`/`running` row was updated in the last 2 hours. | Wait for it, or cancel it with `POST /api/analysis/cancel`. After 2 hours without updates the next start releases it. |
 | Status stays `queued` forever | Trigger.dev dev server not running. | Restart `pnpm trigger:dev` and watch for the 7 registered tasks. |
 | Slice fails with `providerThrottled` repeatedly | Free Alchemy/Moralis tier rate limits. | Lower `TRIGGER_QUEUE_*_CONCURRENCY` to 1 and retry. |
 | `coverage = 'partial'` with `pricingPartial` reason | Alchemy Prices fell back to symbol lookup for some tokens. | Expected; `price_points.source = 'alchemy_symbol'` rows surface a lower-confidence badge in the UI (research.md §R8). |

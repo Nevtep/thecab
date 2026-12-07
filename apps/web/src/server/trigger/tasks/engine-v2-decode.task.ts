@@ -22,7 +22,8 @@ import {
   planCanonicalLogDecodeWrites,
   type CanonicalLogDecodeUpdate,
 } from "@/server/history-source/decode-logs";
-import { taskInfo, taskLog, taskWarn, withTaskLogging } from "@/server/trigger/tasks/task-logging";
+import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
+import { taskInfo, taskLog, taskWarn } from "@/server/trigger/tasks/task-logging";
 
 type AbiRegistryRepositoryLike = {
   getContractAbi(input: { chainId: number; address: string }): Promise<AbiRegistryEntry | null>;
@@ -432,7 +433,7 @@ export async function runEngineV2DecodeCanonicalCalls(rawPayload: unknown, deps:
 
 export const engineV2ProtocolBootstrapTask = task({
   id: "engine-v2-protocol-bootstrap",
-  run: async (payload: unknown) => withTaskLogging(
+  run: async (payload: unknown) => withPipelineTask(
     "engine-v2-protocol-bootstrap",
     payload,
     () => runEngineV2ProtocolBootstrap(payload),
@@ -441,7 +442,7 @@ export const engineV2ProtocolBootstrapTask = task({
 
 export const engineV2EnsureAbiRegistryTask = task({
   id: "engine-v2-ensure-abi-registry",
-  run: async (payload: unknown) => withTaskLogging(
+  run: async (payload: unknown) => withPipelineTask(
     "engine-v2-ensure-abi-registry",
     payload,
     () => runEngineV2EnsureAbiRegistry(payload),
@@ -450,7 +451,7 @@ export const engineV2EnsureAbiRegistryTask = task({
 
 export const engineV2DecodeCanonicalCallsTask = task({
   id: "engine-v2-decode-canonical-calls",
-  run: async (payload: unknown) => withTaskLogging(
+  run: async (payload: unknown) => withPipelineTask(
     "engine-v2-decode-canonical-calls",
     payload,
     () => runEngineV2DecodeCanonicalCalls(payload),

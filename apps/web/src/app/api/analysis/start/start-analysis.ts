@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { assertSupportedChain, SUPPORTED_CHAIN_ID } from "@/server/chains";
 import {
+  cancelAbandonedAnalysisRuns,
   findActiveAnalysisRun,
   findLatestCompletedAnalysisRun,
   findLatestSameDayAnalysisRun,
@@ -33,6 +34,7 @@ export type StartAnalysisPayload = z.infer<typeof startAnalysisSchema>;
 export type StartAnalysisDeps = {
   assertSupportedChain: typeof assertSupportedChain;
   assertAuthenticatedWallet: typeof assertAuthenticatedWallet;
+  cancelAbandonedAnalysisRuns: typeof cancelAbandonedAnalysisRuns;
   findActiveAnalysisRun: typeof findActiveAnalysisRun;
   findLatestSameDayAnalysisRun: typeof findLatestSameDayAnalysisRun;
   findLatestCompletedAnalysisRun: typeof findLatestCompletedAnalysisRun;
@@ -51,6 +53,7 @@ export function getStartAnalysisDeps(): StartAnalysisDeps {
   return {
     assertSupportedChain,
     assertAuthenticatedWallet,
+    cancelAbandonedAnalysisRuns,
     findActiveAnalysisRun,
     findLatestSameDayAnalysisRun,
     findLatestCompletedAnalysisRun,
@@ -121,6 +124,12 @@ export async function runStartAnalysis(
 ) {
   deps.assertSupportedChain(payload.chainId);
   await deps.assertAuthenticatedWallet(payload.walletAddress);
+
+  await deps.cancelAbandonedAnalysisRuns({
+    walletAddress: payload.walletAddress,
+    chainId: payload.chainId,
+    now: deps.now(),
+  });
 
   const [activeRun, sameDayRun, latestCompletedRun] = await Promise.all([
     deps.findActiveAnalysisRun(payload.walletAddress, payload.chainId),

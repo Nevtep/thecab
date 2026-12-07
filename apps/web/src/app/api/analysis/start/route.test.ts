@@ -52,6 +52,7 @@ function createDeps() {
     deps: {
       assertSupportedChain: () => SUPPORTED_CHAINS.base,
       assertAuthenticatedWallet: async () => undefined,
+      cancelAbandonedAnalysisRuns: async () => [],
       findActiveAnalysisRun: async () => null,
       findLatestSameDayAnalysisRun: async () => null,
       findLatestCompletedAnalysisRun: async () => null,
@@ -143,4 +144,28 @@ test("runStartAnalysis reuses same-day completed runs only for full-history requ
 
   assert.equal(incrementalResponse.status, 202);
   assert.equal(incrementalCase.createdRuns[0]?.mode, "incremental");
+});
+
+test("runStartAnalysis releases abandoned runs before looking for an active one", async () => {
+  const { deps, createdRuns } = createDeps();
+  const calls: string[] = [];
+
+  const response = await runStartAnalysis(createPayload(), {
+    ...deps,
+    cancelAbandonedAnalysisRuns: async (input) => {
+      calls.push(`cancel:${input.walletAddress}:${input.chainId}:${input.now.toISOString()}`);
+      return [];
+    },
+    findActiveAnalysisRun: async () => {
+      calls.push("findActive");
+      return null as never;
+    },
+  });
+
+  assert.equal(response.status, 202);
+  assert.equal(createdRuns.length, 1);
+  assert.deepEqual(calls, [
+    "cancel:0x0000000000000000000000000000000000000001:8453:2026-06-01T12:00:00.000Z",
+    "findActive",
+  ]);
 });

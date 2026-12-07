@@ -14,7 +14,8 @@ import {
 } from "@/server/analysis/engine-v2/canonicalization";
 import { engineV2CollectionPagePayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { getDb } from "@/server/db/client";
-import { taskInfo, taskLog, taskWarn, withTaskLogging } from "@/server/trigger/tasks/task-logging";
+import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
+import { taskInfo, taskLog, taskWarn } from "@/server/trigger/tasks/task-logging";
 
 type EngineV2Db = ReturnType<typeof getDb>;
 
@@ -145,7 +146,7 @@ export async function runEngineV2CanonicalizeHistory(
 
 export const engineV2CanonicalizeHistoryTask = task({
   id: "engine-v2-canonicalize-history",
-  run: async (rawPayload: unknown) => withTaskLogging(
+  run: async (rawPayload: unknown) => withPipelineTask(
     "engine-v2-canonicalize-history",
     rawPayload,
     () => runEngineV2CanonicalizeHistory(rawPayload),

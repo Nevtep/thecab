@@ -1,8 +1,8 @@
 import { tasks, task } from "@trigger.dev/sdk/v3";
 
 import {
+  admitAnalysisRun,
   finalizeAnalysisRun,
-  getAnalysisRunById,
   updateAnalysisRunProgress,
 } from "@/server/analysis/analysis-run.repository";
 import { taskInfo, taskWarn, withTaskLogging } from "@/server/trigger/tasks/task-logging";
@@ -33,7 +33,7 @@ type AnalysisRunTaskDeps = {
     coverageReasonsJson: string[];
     lastError: string;
   }) => Promise<unknown>;
-  getAnalysisRunById: (runId: string) => Promise<{
+  admitAnalysisRun: (runId: string) => Promise<{
     id: string;
     status: string;
     triggeredAtUtc: Date;
@@ -49,7 +49,7 @@ function getAnalysisRunTaskDeps(): AnalysisRunTaskDeps {
   return {
     triggerAndWait: tasks.triggerAndWait.bind(tasks),
     finalizeAnalysisRun: finalizeAnalysisRun as AnalysisRunTaskDeps["finalizeAnalysisRun"],
-    getAnalysisRunById,
+    admitAnalysisRun,
     updateAnalysisRunProgress,
   };
 }
@@ -110,7 +110,7 @@ export async function runAnalysisRunTask(
   payload: AnalysisRunTaskPayload,
   deps: AnalysisRunTaskDeps = getAnalysisRunTaskDeps(),
 ) {
-  const currentRun = await deps.getAnalysisRunById(payload.runId);
+  const currentRun = await deps.admitAnalysisRun(payload.runId);
   if (!currentRun) {
     throw new Error(`ANALYSIS_RUN_NOT_FOUND:${payload.runId}`);
   }

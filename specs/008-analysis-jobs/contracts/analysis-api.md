@@ -49,6 +49,7 @@ Content-Type: application/json
 1. **UTC-day cap** (FR-002, FR-003): Look up an existing `analysis_runs` row matching `(chainId, walletAddress, utc_day_bucket = today_utc)`. If one exists, return `200` with its projected status; do not enqueue a new run.
 2. **Trigger.dev enqueue**: Otherwise insert a new `analysis_runs` row (`status = 'queued'`, `triggered_at_utc = now()`, `utc_day_bucket = today_utc`, `mode = ...`), then call `analysisRun.trigger(...)` with `idempotencyKey = run:{chainId}:{walletAddress}:{YYYY-MM-DD}` (research.md §R10).
 3. **Concurrency** (FR-005, FR-007): If a `queued` or `running` row already exists for `(chainId, walletAddress)` regardless of `utc_day_bucket`, return `409 run_already_in_progress` with that run's projection in `details.run`.
+   - **Abandoned runs**: a `queued` or `running` row with no update (`updated_at`) for more than 2 hours is abandoned. `start` marks it `cancelled` with reason `abandoned` before this check, and status reads report it as cancelled. `cancelled` is terminal: later pipeline stages skip it and progress or finalization writes are refused. Orchestration and stage admission cancel an abandoned row before working, and progress or finalization writes refuse it even if no start has marked it yet. A stage already executing when the run is cancelled still finishes its own data writes.
 
 ### Response
 

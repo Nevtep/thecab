@@ -13,7 +13,8 @@ import { getHistorySource, parseStoredHistoryPage, type HistorySource } from "@/
 import { summarizeCanonicalTransactions } from "@/server/analysis/engine-v2/canonicalization";
 import { engineV2CollectionPagePayloadSchema, engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { getDb } from "@/server/db/client";
-import { taskInfo, taskWarn, withTaskLogging } from "@/server/trigger/tasks/task-logging";
+import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
+import { taskInfo, taskWarn } from "@/server/trigger/tasks/task-logging";
 
 type EngineV2Db = ReturnType<typeof getDb>;
 
@@ -176,7 +177,7 @@ export async function runEngineV2CollectDecodedHistoryPage(
 
 export const engineV2CollectDecodedHistoryPageTask = task({
   id: "engine-v2-collect-decoded-history-page",
-  run: async (payload: unknown) => withTaskLogging(
+  run: async (payload: unknown) => withPipelineTask(
     "engine-v2-collect-decoded-history-page",
     payload,
     () => runEngineV2CollectDecodedHistoryPage(payload),
@@ -246,7 +247,7 @@ export async function runEngineV2FinalizeCollection(
 
 export const engineV2FinalizeCollectionTask = task({
   id: "engine-v2-finalize-collection",
-  run: async (payload: unknown) => withTaskLogging(
+  run: async (payload: unknown) => withPipelineTask(
     "engine-v2-finalize-collection",
     payload,
     () => runEngineV2FinalizeCollection(payload),
@@ -317,7 +318,7 @@ export async function runEngineV2StartCollection(
 
 export const engineV2StartCollectionTask = task({
   id: "engine-v2-start-collection",
-  run: async (payload: unknown) => withTaskLogging(
+  run: async (payload: unknown) => withPipelineTask(
     "engine-v2-start-collection",
     payload,
     () => runEngineV2StartCollection(payload),

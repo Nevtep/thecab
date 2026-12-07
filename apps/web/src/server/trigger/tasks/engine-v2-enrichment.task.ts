@@ -29,7 +29,8 @@ import {
   engineV2ProtocolStateSnapshots,
   engineV2TokenMetadata,
 } from "@/server/db/schema";
-import { taskError, taskInfo, taskLog, taskWarn, withTaskLogging } from "@/server/trigger/tasks/task-logging";
+import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
+import { taskError, taskInfo, taskLog, taskWarn } from "@/server/trigger/tasks/task-logging";
 
 export type EngineV2EnrichmentDeps = {
   planNeeds?: (input: { chainId: number; walletAddress: string }) => Promise<EngineV2EnrichmentNeedInput[]>;
@@ -827,7 +828,7 @@ export async function runEngineV2RunEnrichmentBatch(rawPayload: unknown, deps: E
 
 export const engineV2PlanEnrichmentTask = task({
   id: "engine-v2-plan-enrichment",
-  run: async (payload: unknown) => withTaskLogging(
+  run: async (payload: unknown) => withPipelineTask(
     "engine-v2-plan-enrichment",
     payload,
     () => runEngineV2PlanEnrichment(payload),
@@ -836,7 +837,7 @@ export const engineV2PlanEnrichmentTask = task({
 
 export const engineV2RunEnrichmentBatchTask = task({
   id: "engine-v2-run-enrichment-batch",
-  run: async (payload: unknown) => withTaskLogging(
+  run: async (payload: unknown) => withPipelineTask(
     "engine-v2-run-enrichment-batch",
     payload,
     () => runEngineV2RunEnrichmentBatch(payload),
