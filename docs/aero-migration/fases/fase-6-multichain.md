@@ -11,6 +11,8 @@ La diferencia principal entre Aero y Aerodrome es que Aero es multichain. El an�
 
 Un bridge es un bridge: mueve saldo **dentro de la wallet**, de una cadena a otra. No es una salida ni un ingreso de capital.
 
+En Aero el destinatario es la misma wallet en la otra cadena: la pantalla de trade unifica swaps y bridges como "MetaSwaps"; se elige token y cadena de origen y de destino, y la aplicación resuelve si es un swap o un bridge.
+
 ## Tareas
 
 ### F6-T1 Cadenas soportadas por Aero
@@ -30,12 +32,12 @@ Un bridge es un bridge: mueve saldo **dentro de la wallet**, de una cadena a otr
 ### F6-T5 Bridges
 - Decodificar el comando de bridge del Metarouter (`BRIDGE_TOKEN`): token, cantidad, cadena de destino y destinatario.
 - Registrar la salida en origen y la entrada en destino como un traspaso interno, enlazadas con evidencia de la transacción o del protocolo de mensajería. Nada de emparejar por monto y cercanía en el tiempo.
-- Si el destinatario no es la misma wallet, no es un traspaso interno. Si falta la entrada, queda visible como pendiente o sin resolver.
+- Comprobar el destinatario del comando (en MetaSwaps es la propia wallet). Si en una transacción no lo fuera, no se trata como traspaso interno. Si falta la entrada, queda visible como pendiente o sin resolver.
 - Contabilizar el resto de la transacción (por ejemplo, el swap del mismo lote).
 
 ## Evidencia de partida
 
-Tx en Base `0x9caa2ab4c874d6b27d36c96e7a32e0718ae7983b6a8dd9e5ad4621774870fd23` (2026-11-12): swap de 0,54 cbBTC (más 0,000176 ETH) a unos 38.543 USDC y `BRIDGE_TOKEN`, por el Metarouter. Hoy no se contabiliza ningún movimiento, así que el cbBTC sigue figurando en el saldo. Falta decodificar la cadena de destino y el destinatario.
+Tx en Base `0x9caa2ab4c874d6b27d36c96e7a32e0718ae7983b6a8dd9e5ad4621774870fd23` (2026-11-12): swap de 0,54 cbBTC (más 0,000176 ETH) a unos 38.543 USDC y `BRIDGE_TOKEN`, por el Metarouter. Hoy no se contabiliza ningún movimiento, así que el cbBTC sigue figurando en el saldo. Decodificado: el destinatario es la propia wallet y el dominio de destino es `1` (en la numeración de Hyperlane, Ethereum; el contrato de bridge informa `localDomain` 8453 en Base). Falta confirmar la entrada en la cadena de destino.
 
 ## Criterios de salida
 - [ ] Lista de cadenas y contratos con evidencia.

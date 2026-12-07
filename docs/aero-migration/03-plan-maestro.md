@@ -29,7 +29,7 @@ Decisiones y su justificación: [02-decision-estado-actual-en-vivo.md](02-decisi
 | [F4](fases/fase-4-pantallas-y-marca.md) | Pantallas y marca | Todas las pantallas coherentes; bugs de UI; copy Aero | F3 (parcial desde F1) |
 | [F5](fases/fase-5-verificacion-y-cierre.md) | Verificación y cierre | Conciliación en tres vías, firma manual | F3, F4 |
 | [F6](fases/fase-6-multichain.md) | Multichain | Posiciones y locks de todas las cadenas de Aero; bridges como traspaso interno | F5 |
-| [F7](fases/fase-7-bugs-conocidos.md) | Bugs conocidos | Pools básicos y locks en Overview; transacciones fuera de Aero | F6 |
+| [F7](fases/fase-7-bugs-conocidos.md) | Bugs conocidos | Pools básicos y locks en Overview; movimientos de tokens fuera de Aero | F6 |
 
 ```text
 F0 ─┬─▶ F1 ─┐

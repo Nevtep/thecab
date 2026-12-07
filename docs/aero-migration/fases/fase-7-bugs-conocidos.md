@@ -11,11 +11,16 @@
 ### F7-T2 Locks en una sección propia de Overview
 - Hoy el lock aparece como una posición más. Debe salir de la lista de posiciones y mostrarse en una sección de locks.
 
-### F7-T3 Transacciones por agregadores u otras plataformas
-- Una transacción hecha fuera de Aero puede quedar sin clasificar y no mover los saldos. Se observó con transacciones sintéticas; no se confirmó en las wallets de referencia.
-- Evaluar una conciliación de saldos de todas las plataformas: comparar los saldos reconstruidos con los saldos on-chain y mostrar las diferencias, sin inventar su origen.
+### F7-T3 Movimientos de tokens fuera de Aero
+- Regla de producto: si una transacción no interactúa con Aero pero mueve tokens de la wallet, esos movimientos se asientan. Vale para cualquier contrato o plataforma (Uniswap, 1inch u otro), no solo agregadores.
+- Hoy depende de la forma de la transacción: algunas salidas o canjes se registran, y otras quedan como `unclassified_transaction` sin mover saldos (por ejemplo, entran y salen tokens sin un log de `Swap` reconocido, o se paga con ETH).
+- Los saldos siguen los movimientos observados aunque no se sepa qué fue la operación. La etiqueta (swap, ingreso, egreso) solo se asigna con evidencia; si no la hay, queda visible como sin clasificar.
+- Incluir el ETH nativo, también el recibido por transferencias internas.
+- A definir al implementar: el efecto sobre el capital aportado de un movimiento sin clasificar.
+- Complemento: conciliar los saldos reconstruidos con los saldos on-chain y mostrar las diferencias, sin inventar su origen.
 
 ## Criterios de salida
 - [ ] El pool básico de la wallet de referencia aparece en Overview con su valor.
 - [ ] Los locks se ven en su sección y no como posiciones.
-- [ ] Decisión tomada sobre la conciliación; si se implementa, las diferencias de saldo quedan visibles.
+- [ ] Un swap hecho fuera de Aero mueve los saldos de ambos tokens.
+- [ ] Los saldos reconstruidos coinciden con los on-chain en las wallets de referencia, o la diferencia queda visible.
