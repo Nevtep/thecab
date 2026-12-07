@@ -53,3 +53,135 @@ export function applyLiveDepositValues<T extends DepositSummaryView>(rows: T[], 
     };
   });
 }
+
+type PersistedExposure = { strategyExposureId: string; wrapperAddress?: string | null; status: string };
+
+/**
+ * Live strategy behind each active persisted exposure, matched by wrapper address. A wrapper with
+ * several active exposures is left unmatched: the wallet balance cannot be split between them.
+ */
+function matchLiveStrategies(exposures: PersistedExposure[], result: LiveSnapshotResult | null) {
+  const snapshot = result && result.status !== "unavailable" ? result.snapshot : null;
+  const live = new Map((snapshot?.strategies ?? []).map((strategy) => [strategy.wrapperAddress.toLowerCase(), strategy]));
+  const active = exposures.filter((exposure) => exposure.status === "active");
+  const count = new Map<string, number>();
+  for (const exposure of active) {
+    const wrapper = exposure.wrapperAddress?.toLowerCase();
+    if (wrapper) count.set(wrapper, (count.get(wrapper) ?? 0) + 1);
+  }
+  return new Map(active.flatMap((exposure) => {
+    const wrapper = exposure.wrapperAddress?.toLowerCase();
+    const match = wrapper && count.get(wrapper) === 1 ? live.get(wrapper) : undefined;
+    return match && match.valueUsd !== null ? [[exposure.strategyExposureId, { ...match, valueUsd: match.valueUsd }] as const] : [];
+  }));
+}
+
+type Reasoned = { coverageStatus: string; coverageReasonCodes: string[] };
+
+function flag<T extends Reasoned>(row: T, reason: string, partial: boolean): T {
+  return {
+    ...row,
+    coverageStatus: partial ? "partial" : row.coverageStatus,
+    coverageReasonCodes: row.coverageReasonCodes.includes(reason) ? row.coverageReasonCodes : [...row.coverageReasonCodes, reason],
+  };
+}
+
+/** Overlays the current value of active strategy exposures; accounting fields are untouched. */
+export function applyLiveStrategyValues<T extends PersistedExposure & Reasoned & { currentEstimatedValueUsd: number | null; displayValueUsd?: number | null }>(
+  rows: T[],
+  result: LiveSnapshotResult | null,
+): T[] {
+  const matched = matchLiveStrategies(rows, result);
+  const stale = result?.status === "stale";
+  return rows.map((row) => {
+    if (row.status !== "active") return row;
+    const live = matched.get(row.strategyExposureId);
+    if (!live) return flag(row, LIVE_VALUE_UNAVAILABLE_REASON, true);
+    return {
+      ...flag(row, stale ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON, stale),
+      currentEstimatedValueUsd: live.valueUsd,
+      displayValueUsd: live.valueUsd,
+    };
+  });
+}
+
+/** Position discovery failures: a deposit the wallet holds may be missing from the snapshot. */
+const POSITION_DISCOVERY_FAILURE = /^(wallet_enumeration|staked_enumeration|gauge_discovery|enumeration_limit|position_read_failed)/;
+
+type PoolRow = Reasoned & {
+  poolAddress: string;
+  status: string;
+  isInRange: boolean | null;
+  currentManualValueUsd: number;
+  currentStrategyValueUsd: number;
+  currentResidualValueUsd: number;
+  currentAttributedValueUsd: number;
+  positions?: { manualDeposits?: unknown[]; automatedStrategies?: unknown[] };
+};
+
+type PoolDepositEntry = { depositId: string; status: string; valueUsd: number | null; isInRange: boolean | null };
+type PoolStrategyEntry = { exposureId: string; valueUsd: number | null };
+
+/**
+ * Pool current value = open deposits and strategies read live, plus persisted residuals. Positions
+ * join a pool by its address. A segment that cannot be read completely keeps its persisted value.
+ */
+export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSnapshotResult | null, exposures: PersistedExposure[]): T[] {
+  const snapshot = result && result.status !== "unavailable" ? result.snapshot : null;
+  const stale = result?.status === "stale";
+  const matched = matchLiveStrategies(exposures, result);
+  const open = (snapshot?.positions ?? []).filter((position) => !position.closed);
+  const positionsIncomplete = !snapshot
+    || snapshot.reasonCodes.some((code) => POSITION_DISCOVERY_FAILURE.test(code))
+    || open.some((position) => position.pool === null);
+  const strategiesIncomplete = !snapshot || snapshot.reasonCodes.some((code) => code.startsWith("strategy_"));
+
+  return rows.map((row) => {
+    const pool = row.poolAddress.toLowerCase();
+    const deposits = (row.positions?.manualDeposits ?? []) as PoolDepositEntry[];
+    const entries = (row.positions?.automatedStrategies ?? []) as PoolStrategyEntry[];
+    const openDeposits = deposits.filter((deposit) => deposit.status !== "closed");
+    const live = new Map(
+      open.filter((position) => position.pool?.toLowerCase() === pool)
+        .map((position) => [`${position.chainId}:${position.positionManager.toLowerCase()}:${position.tokenId}`, position]),
+    );
+    const liveStrategies = (snapshot?.strategies ?? []).filter((strategy) => strategy.poolAddress?.toLowerCase() === pool);
+
+    const hasManual = openDeposits.length > 0 || live.size > 0;
+    const hasStrategy = entries.length > 0 || liveStrategies.length > 0;
+    if (!hasManual && !hasStrategy) return row;
+
+    const manualLive = hasManual && !positionsIncomplete
+      && openDeposits.every((deposit) => live.has(deposit.depositId.toLowerCase()))
+      && [...live.values()].every((position) => position.valuation.principalUsd !== null);
+    const strategyLive = hasStrategy && !strategiesIncomplete
+      && entries.every((entry) => matched.get(entry.exposureId)?.poolAddress?.toLowerCase() === pool)
+      && liveStrategies.every((strategy) => strategy.valueUsd !== null);
+
+    const manualUsd = manualLive ? [...live.values()].reduce((sum, position) => sum + (position.valuation.principalUsd ?? 0), 0) : row.currentManualValueUsd;
+    const strategyUsd = strategyLive ? liveStrategies.reduce((sum, strategy) => sum + (strategy.valueUsd ?? 0), 0) : row.currentStrategyValueUsd;
+    const ranges = manualLive ? [...live.values()].flatMap((position) => (position.inRange === null ? [] : [position.inRange])) : [];
+    const isInRange = ranges.length > 0 ? ranges.every(Boolean) : row.isInRange;
+    const failed = (hasManual && !manualLive) || (hasStrategy && !strategyLive);
+    const reason = failed ? LIVE_VALUE_UNAVAILABLE_REASON : stale ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON;
+
+    return {
+      ...flag(row, reason, failed || stale),
+      currentManualValueUsd: manualUsd,
+      currentStrategyValueUsd: strategyUsd,
+      currentAttributedValueUsd: Math.max(manualUsd + strategyUsd + row.currentResidualValueUsd, 0),
+      isInRange,
+      status: ranges.length > 0 ? (isInRange ? "active" : "inactive") : row.status,
+      positions: {
+        manualDeposits: deposits.map((deposit) => {
+          const position = manualLive ? live.get(deposit.depositId.toLowerCase()) : undefined;
+          return position ? { ...deposit, valueUsd: position.valuation.principalUsd, isInRange: position.inRange } : deposit;
+        }),
+        automatedStrategies: entries.map((entry) => {
+          const match = strategyLive ? matched.get(entry.exposureId) : undefined;
+          return match ? { ...entry, valueUsd: match.valueUsd } : entry;
+        }),
+      },
+    };
+  });
+}

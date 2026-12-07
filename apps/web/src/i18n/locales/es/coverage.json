@@ -91,7 +91,10 @@
     "governanceEvidencePartial": "La clasificación de gobernanza es parcial",
     "governanceEpochUnresolved": "El contexto de epoch de gobernanza no está resuelto",
     "governancePoolAssociationMissing": "Falta asociación de pool para gobernanza",
-    "governanceRewardExcluded": "Reward con forma de gobernanza excluido de los totales"
+    "governanceRewardExcluded": "Reward con forma de gobernanza excluido de los totales",
+    "live_current_value": "Valor actual leído en vivo on-chain.",
+    "live_value_stale": "La lectura en vivo falló; este es el último valor leído on-chain.",
+    "live_value_unavailable": "No se pudo leer el valor actual en vivo; se muestra el último valor analizado."
   },
   "confidence": {
     "high": "Confianza alta",

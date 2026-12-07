@@ -1,9 +1,12 @@
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
+import { applyLiveStrategyValues } from "@/server/live/overlay";
+import { getLiveSnapshot } from "@/server/live/snapshot";
 import {
   findAvailableStrategyPools,
   findStrategyDetail,
+  findStrategyExposures,
   findStrategySummaries,
 } from "@/server/strategies/strategies.repository";
 import type {
@@ -157,17 +160,21 @@ export function buildStrategiesListResponse(input: {
 
 export async function getStrategiesList(input: StrategiesListRequest) {
   const { analysisStatus } = await assertStrategiesAccessible(input);
+  const liveSnapshot = await getLiveSnapshot({ chainId: input.chainId, walletAddress: input.walletAddress }).catch(() => null);
   const [listResult, availablePools] = await Promise.all([
-    findStrategySummaries(input),
+    findStrategySummaries(input, (rows) => applyLiveStrategyValues(rows, liveSnapshot)),
     findAvailableStrategyPools(input),
   ]);
-  const selectedStrategy = listResult.selectedStrategyId
+  const detail = listResult.selectedStrategyId
     ? await findStrategyDetail({
         walletAddress: input.walletAddress,
         chainId: input.chainId,
         strategyId: listResult.selectedStrategyId,
       })
     : null;
+  // Current state comes from the overlaid row; history and accounting stay as persisted.
+  const current = listResult.allItems.find((row) => row.strategyExposureId === detail?.strategyExposureId);
+  const selectedStrategy = detail && current ? { ...detail, ...current } : detail;
 
   return buildStrategiesListResponse({
     walletAddress: input.walletAddress,
@@ -213,10 +220,16 @@ export function buildStrategyDetailResponse(input: {
 
 export async function getStrategyDetail(input: StrategyDetailRequest) {
   await assertStrategiesAccessible(input);
-  const strategy = await findStrategyDetail(input);
-  if (!strategy) {
+  const persisted = await findStrategyDetail(input);
+  if (!persisted) {
     throw new Error("STRATEGIES_REQUEST_FAILED:STRATEGY_NOT_FOUND");
   }
+  const [liveSnapshot, exposures] = await Promise.all([
+    getLiveSnapshot({ chainId: input.chainId, walletAddress: input.walletAddress }).catch(() => null),
+    findStrategyExposures(input),
+  ]);
+  const strategy = applyLiveStrategyValues(exposures, liveSnapshot)
+    .find((row) => row.strategyExposureId === persisted.strategyExposureId) ?? persisted;
   return buildStrategyDetailResponse({
     walletAddress: input.walletAddress,
     chainId: input.chainId,

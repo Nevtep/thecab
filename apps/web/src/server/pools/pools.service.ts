@@ -1,8 +1,11 @@
+import { applyLivePoolValues } from "@/server/live/overlay";
+import { getLiveSnapshot } from "@/server/live/snapshot";
+import { findStrategyExposures } from "@/server/strategies/strategies.repository";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import { listPoolSummaries, readPoolHistory, readPoolPositions, readPoolSummarySeries, readPoolTimeline } from "@/server/pools/pools.repository";
-import type { PoolDetailRequest, PoolDetailResponse, PoolsListRequest, PoolsListResponse } from "@/server/pools/pools.types";
+import type { PoolDetailRequest, PoolDetailResponse, PoolPositions, PoolsListRequest, PoolsListResponse } from "@/server/pools/pools.types";
 
 function dedupe(values: string[]) {
   return Array.from(new Set(values));
@@ -49,12 +52,32 @@ async function assertPoolsAccessible(input: {
   };
 }
 
+/** The listed positions take the values already overlaid on the pool row. */
+function withCurrentValues(positions: PoolPositions, summary: { positions?: { manualDeposits?: unknown[]; automatedStrategies?: unknown[] } }): PoolPositions {
+  const deposits = new Map(((summary.positions?.manualDeposits ?? []) as PoolPositions["manualDeposits"]).map((item) => [item.depositId, item]));
+  const strategies = new Map(((summary.positions?.automatedStrategies ?? []) as PoolPositions["automatedStrategies"]).map((item) => [item.exposureId, item]));
+  return {
+    manualDeposits: positions.manualDeposits.map((item) => deposits.get(item.depositId) ?? item),
+    automatedStrategies: positions.automatedStrategies.map((item) => strategies.get(item.exposureId) ?? item),
+  };
+}
+
+/** Persisted pool rows with their current value, range and status read live. */
+async function listCurrentPoolSummaries(input: { walletAddress: string; chainId: number }) {
+  const [rows, exposures, liveSnapshot] = await Promise.all([
+    listPoolSummaries(input),
+    findStrategyExposures(input),
+    getLiveSnapshot(input).catch(() => null),
+  ]);
+  return applyLivePoolValues(rows, liveSnapshot, exposures);
+}
+
 export async function getPoolsList(input: PoolsListRequest): Promise<PoolsListResponse> {
   const access = await assertPoolsAccessible({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
   });
-  const summaryRows = await listPoolSummaries({
+  const summaryRows = await listCurrentPoolSummaries({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
   });
@@ -173,7 +196,7 @@ export async function getPoolDetail(input: PoolDetailRequest): Promise<PoolDetai
     walletAddress: input.walletAddress,
     chainId: input.chainId,
   });
-  const summaryRows = await listPoolSummaries({
+  const summaryRows = await listCurrentPoolSummaries({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
   });
@@ -291,7 +314,7 @@ export async function getPoolDetail(input: PoolDetailRequest): Promise<PoolDetai
       nextCursor: nextOffset < timelineRows.length ? String(nextOffset) : null,
       hasMore: nextOffset < timelineRows.length,
     },
-    positions,
+    positions: withCurrentValues(positions, summary),
     related: {
       deposits: timelineItems
         .filter((row) => row.relatedDepositId)
