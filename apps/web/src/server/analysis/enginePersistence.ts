@@ -32,6 +32,9 @@ import {
   classifyGovernanceSurface,
   type GovernanceClassification,
 } from "@/server/analysis/governance-classification";
+import { knownPositionManager } from "@/server/analysis/engine-v2/accounting/deposit-identity";
+import { knownPositionManagers } from "@/server/protocols/aerodrome/token-id-identity";
+import { AERODROME_CL_POSITION_MANAGER_ADDRESS } from "@/server/protocol-positions/protocolMetadata";
 import type { OverviewProtocolPosition } from "@/server/protocol-positions/protocolPositions.types";
 
 type ManualPositionArtifacts = {
@@ -181,6 +184,85 @@ export function resolvePersistedManualDepositStatus(input: {
   }
 
   return "closed" as const;
+}
+
+/**
+ * One group per manual deposit to persist. A tokenId stays a single group while
+ * at most one registered position manager is seen for it; otherwise it splits
+ * per manager and evidence without a known manager is left out (`ambiguous`).
+ */
+export function groupManualDepositsByIdentity<TManual extends { tokenId: string }>(input: {
+  chainId: number;
+  positions: OverviewProtocolPosition[];
+  manualPositions: TManual[];
+  lifecycle: ManualDepositLifecycleRecord[];
+}) {
+  const manualByTokenId = new Map(input.manualPositions.map((item) => [item.tokenId, item] as const));
+  const positions = input.positions.filter((position) =>
+    (position.family === "manual_deposit" || position.family === "staked_lp") && position.tokenId);
+  const lifecycle = input.lifecycle.filter((record) => record.tokenId);
+  // Current-state artifacts are only ever read from the Aerodrome position manager.
+  const artifactManager = knownPositionManager(input.chainId, AERODROME_CL_POSITION_MANAGER_ADDRESS[input.chainId]);
+  const tokenIds = Array.from(new Set([
+    ...positions.map((position) => position.tokenId as string),
+    ...manualByTokenId.keys(),
+    ...lifecycle.map((record) => record.tokenId as string),
+  ]));
+
+  return tokenIds.flatMap((tokenId) => {
+    const tokenPositions = positions.filter((position) => position.tokenId === tokenId);
+    const tokenLifecycle = lifecycle.filter((record) => record.tokenId === tokenId);
+    const manual = manualByTokenId.get(tokenId) ?? null;
+    const managers = knownPositionManagers(input.chainId, [
+      ...tokenLifecycle.map((record) => record.positionManagerAddress),
+      ...tokenPositions.map((position) => position.metadata.positionContractAddress),
+      manual ? artifactManager : null,
+    ]);
+
+    if (managers.length <= 1) {
+      return [{
+        tokenId,
+        positionManagerAddress: null as string | null,
+        positions: tokenPositions,
+        lifecycle: tokenLifecycle,
+        manual,
+        ambiguous: false,
+      }];
+    }
+
+    const ambiguous = [
+      ...tokenLifecycle.map((record) => record.positionManagerAddress),
+      ...tokenPositions.map((position) => position.metadata.positionContractAddress),
+    ].some((address) => !knownPositionManager(input.chainId, address));
+
+    return managers.map((manager) => ({
+      tokenId,
+      positionManagerAddress: manager as string | null,
+      positions: tokenPositions.filter((position) =>
+        knownPositionManager(input.chainId, position.metadata.positionContractAddress) === manager),
+      lifecycle: tokenLifecycle.filter((record) =>
+        knownPositionManager(input.chainId, record.positionManagerAddress) === manager),
+      manual: manager === artifactManager ? manual : null,
+      ambiguous,
+    }));
+  });
+}
+
+/** Stored metadata to merge with, never taken from another position manager's deposit. */
+export function selectExistingManualDepositMetadata(input: {
+  chainId: number;
+  tokenId: string;
+  positionManagerAddress: string | null;
+  rows: Array<{ tokenId: string | null; positionManagerAddress: string | null; metadataJson: unknown }>;
+}) {
+  const rows = input.rows.filter((row) => row.tokenId === input.tokenId);
+  const manager = knownPositionManager(input.chainId, input.positionManagerAddress);
+  const managers = knownPositionManagers(input.chainId, [manager, ...rows.map((row) => row.positionManagerAddress)]);
+  const owned = managers.length <= 1
+    ? rows
+    : rows.filter((row) => manager && knownPositionManager(input.chainId, row.positionManagerAddress) === manager);
+  const row = owned.at(-1);
+  return row ? asRecord(row.metadataJson) : null;
 }
 
 function asRecordArray(value: unknown) {
@@ -774,59 +856,22 @@ export async function persistProtocolPositions(input: {
 }) {
   const db = getDb();
   const normalizedWalletAddress = input.walletAddress.toLowerCase();
-  const manualByTokenId = new Map((input.manualArtifacts?.positions ?? []).map((item) => [item.tokenId, item] as const));
   const mellowByWrapper = new Map(
     (input.mellowArtifacts?.wrappers ?? []).map((item) => [item.wrapperAddress.toLowerCase(), item] as const),
   );
-  const manualLifecycleByTokenId = new Map<string, ManualDepositLifecycleRecord[]>();
-  for (const record of input.manualLifecycle ?? []) {
-    if (!record.tokenId) {
-      continue;
-    }
-
-    const bucket = manualLifecycleByTokenId.get(record.tokenId) ?? [];
-    bucket.push(record);
-    manualLifecycleByTokenId.set(record.tokenId, bucket);
-  }
-  for (const bucket of manualLifecycleByTokenId.values()) {
-    bucket.sort((left, right) => {
-      const leftTime = left.occurredAt?.getTime() ?? 0;
-      const rightTime = right.occurredAt?.getTime() ?? 0;
-      return leftTime - rightTime;
-    });
-  }
-
-  const manualPositionByTokenId = new Map<string, {
-    primaryPosition: OverviewProtocolPosition;
-    hasManualPosition: boolean;
-    hasStakedPosition: boolean;
-  }>();
-  for (const position of input.positions) {
-    if ((position.family !== "manual_deposit" && position.family !== "staked_lp") || !position.tokenId) {
-      continue;
-    }
-
-    const existing = manualPositionByTokenId.get(position.tokenId) ?? null;
-    const currentPrimary = existing?.primaryPosition ?? null;
-    const shouldReplacePrimary = !currentPrimary
-      || (currentPrimary.valueUsd === null && position.valueUsd !== null)
-      || (currentPrimary.family === "staked_lp" && position.family === "manual_deposit");
-
-    manualPositionByTokenId.set(position.tokenId, {
-      primaryPosition: shouldReplacePrimary ? position : (currentPrimary ?? position),
-      hasManualPosition: (existing?.hasManualPosition ?? false) || position.family === "manual_deposit",
-      hasStakedPosition: (existing?.hasStakedPosition ?? false) || position.family === "staked_lp",
-    });
-  }
+  const manualGroups = groupManualDepositsByIdentity({
+    chainId: input.chainId,
+    positions: input.positions,
+    manualPositions: input.manualArtifacts?.positions ?? [],
+    lifecycle: [...(input.manualLifecycle ?? [])].sort(
+      (left, right) => (left.occurredAt?.getTime() ?? 0) - (right.occurredAt?.getTime() ?? 0),
+    ),
+  });
   const poolTotals = new Map<string, { poolId: string; valueUsd: number }>();
   const depositIds: string[] = [];
   const strategyIds: string[] = [];
 
-  const manualTokenIds = Array.from(new Set([
-    ...manualPositionByTokenId.keys(),
-    ...manualByTokenId.keys(),
-    ...manualLifecycleByTokenId.keys(),
-  ]));
+  const manualTokenIds = Array.from(new Set(manualGroups.map((group) => group.tokenId)));
   const strategyWrapperAddresses = Array.from(new Set(
     input.positions
       .filter((position) => position.family === "strategy_exposure" && typeof position.metadata.wrapperAddress === "string")
@@ -837,7 +882,11 @@ export async function persistProtocolPositions(input: {
   const [existingManualDeposits, existingStrategies, existingStrategyExposureRows] = await Promise.all([
     manualTokenIds.length > 0
       ? db
-        .select({ tokenId: deposits.tokenId, metadataJson: deposits.metadataJson })
+        .select({
+          tokenId: deposits.tokenId,
+          positionManagerAddress: deposits.positionManagerAddress,
+          metadataJson: deposits.metadataJson,
+        })
         .from(deposits)
         .where(and(
           eq(deposits.chainId, input.chainId),
@@ -866,11 +915,6 @@ export async function persistProtocolPositions(input: {
       : Promise.resolve([]),
   ]);
 
-  const existingManualMetadataByTokenId = new Map(
-    existingManualDeposits
-      .filter((row) => typeof row.tokenId === "string" && row.tokenId.length > 0)
-      .map((row) => [row.tokenId as string, asRecord(row.metadataJson)] as const),
-  );
   const existingStrategyMetadataByWrapperAddress = new Map(
     existingStrategies
       .filter((row) => typeof row.wrapperAddress === "string" && row.wrapperAddress.length > 0)
@@ -882,15 +926,29 @@ export async function persistProtocolPositions(input: {
       .map((row) => [row.wrapperAddress as string, asRecord(row.metadataJson)] as const),
   );
 
-  for (const tokenId of manualTokenIds) {
-    const positionState = manualPositionByTokenId.get(tokenId) ?? null;
-    const position = positionState?.primaryPosition ?? null;
-    const manual = manualByTokenId.get(tokenId) ?? null;
-    const lifecycle = manualLifecycleByTokenId.get(tokenId) ?? [];
+  for (const group of manualGroups) {
+    const { tokenId, lifecycle, manual } = group;
+    let primaryPosition: OverviewProtocolPosition | null = null;
+    for (const candidate of group.positions) {
+      if (
+        !primaryPosition
+        || (primaryPosition.valueUsd === null && candidate.valueUsd !== null)
+        || (primaryPosition.family === "staked_lp" && candidate.family === "manual_deposit")
+      ) {
+        primaryPosition = candidate;
+      }
+    }
+    const position = primaryPosition;
+    const hasManualPosition = group.positions.some((item) => item.family === "manual_deposit");
+    const hasStakedPosition = group.positions.some((item) => item.family === "staked_lp");
+    const coverageStatusFor = (poolId: string | null) => {
+      const coverageStatus = position?.coverageStatus ?? (poolId ? "partial" : "unknown");
+      return group.ambiguous && coverageStatus === "full" ? "partial" : coverageStatus;
+    };
     const mintTxHash = resolveManualDepositMintTxHash({ tokenId, lifecycle });
     const firstLifecycleRecord = lifecycle.find((record) => record.occurredAt instanceof Date) ?? lifecycle[0] ?? null;
     const lastLifecycleRecord = lifecycle.at(-1) ?? null;
-    const positionManagerAddress = (
+    const positionManagerAddress = group.positionManagerAddress ?? (
       lifecycle.find((record) => typeof record.positionManagerAddress === "string" && record.positionManagerAddress.length > 0)?.positionManagerAddress
       ?? (position?.family === "manual_deposit" ? position.metadata.positionContractAddress : null)
       ?? null
@@ -967,12 +1025,17 @@ export async function persistProtocolPositions(input: {
     }
 
     const status = resolvePersistedManualDepositStatus({
-      hasManualPosition: positionState?.hasManualPosition ?? false,
-      hasStakedPosition: positionState?.hasStakedPosition ?? false,
+      hasManualPosition,
+      hasStakedPosition,
       lifecycle,
     });
     const metadataJson = mergePersistedPositionMetadataJson({
-      existing: existingManualMetadataByTokenId.get(tokenId) ?? null,
+      existing: selectExistingManualDepositMetadata({
+        chainId: input.chainId,
+        tokenId,
+        positionManagerAddress,
+        rows: existingManualDeposits,
+      }),
       next: {
       label: displayMetadata.label ?? position?.label ?? `Aerodrome CL position #${tokenId}`,
       protocol: "aerodrome",
@@ -1002,7 +1065,7 @@ export async function persistProtocolPositions(input: {
         tokenId,
         mintTxHash,
         status,
-        coverageStatus: position?.coverageStatus ?? (poolId ? "partial" : "unknown"),
+        coverageStatus: coverageStatusFor(poolId),
         metadataJson,
         createdAt: firstLifecycleRecord?.occurredAt ?? new Date(),
         updatedAt: lastLifecycleRecord?.occurredAt ?? parseOptionalDate(position?.valueUpdatedAt) ?? new Date(),
@@ -1014,14 +1077,13 @@ export async function persistProtocolPositions(input: {
           poolId,
           mintTxHash: sql`coalesce(${mintTxHash}, ${deposits.mintTxHash})`,
           status,
-          coverageStatus: position?.coverageStatus ?? (poolId ? "partial" : "unknown"),
+          coverageStatus: coverageStatusFor(poolId),
           metadataJson,
           updatedAt: lastLifecycleRecord?.occurredAt ?? parseOptionalDate(position?.valueUpdatedAt) ?? new Date(),
         },
       })
       .returning();
 
-    existingManualMetadataByTokenId.set(tokenId, metadataJson);
     depositIds.push(deposit.id);
   }
 

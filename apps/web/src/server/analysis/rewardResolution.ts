@@ -1,4 +1,5 @@
 import type { EconomicComponentKind, SurfaceKind } from "@/server/analysis/txClassification";
+import { matchDepositByTokenId } from "@/server/protocols/aerodrome/token-id-identity";
 
 export type RewardCandidateInput = {
   txHash: string;
@@ -8,6 +9,9 @@ export type RewardCandidateInput = {
   protocol: string | null;
   targetType: "deposit" | "strategy" | null;
   targetTokenId: string | null;
+  /** Needed to recognise `targetPositionManagerAddress` as a registered position manager. */
+  chainId?: number;
+  targetPositionManagerAddress?: string | null;
   targetPoolAddress?: string | null;
   targetPoolId?: string | null;
   targetWrapperAddress: string | null;
@@ -29,6 +33,7 @@ export type RewardDepositTarget = {
   depositId: string;
   poolId: string | null;
   tokenId: string | null;
+  positionManagerAddress?: string | null;
   protocol: string | null;
   createdAt?: Date;
 };
@@ -217,12 +222,20 @@ export function resolveRewardOwnership(input: {
   const shareLifecycleWrapperAddress = normalizeAddress(input.candidate.shareLifecycleWrapperAddress);
   const targetStakingRewardsAddress = normalizeAddress(input.candidate.targetStakingRewardsAddress);
 
-  const matchingDepositFromExplicit = explicitTokenId
-    ? input.depositTargets.find((target) => target.tokenId === explicitTokenId) ?? null
-    : null;
-  const matchingDepositFromSameTx = !matchingDepositFromExplicit && sameTxTokenId
-    ? input.depositTargets.find((target) => target.tokenId === sameTxTokenId) ?? null
-    : null;
+  const matchByTokenId = (tokenId: string | null) => matchDepositByTokenId({
+    chainId: input.candidate.chainId,
+    matches: tokenId ? input.depositTargets.filter((target) => target.tokenId === tokenId) : [],
+    managerAddressOf: (target) => target.positionManagerAddress,
+    positionManagerAddress: input.candidate.targetPositionManagerAddress,
+  });
+  const explicitMatch = matchByTokenId(explicitTokenId);
+  // A token id that matched deposits but could not be resolved never falls back to another proof.
+  const sameTxMatch = explicitMatch.match || explicitMatch.reasonCode
+    ? { match: null, reasonCode: null }
+    : matchByTokenId(sameTxTokenId);
+  const matchingDepositFromExplicit = explicitMatch.match;
+  const matchingDepositFromSameTx = sameTxMatch.match;
+  const tokenIdReasonCode = explicitMatch.reasonCode ?? sameTxMatch.reasonCode;
 
   const matchingStrategyFromWrapper = targetWrapperAddress
     ? input.strategyTargets.find((target) => normalizeAddress(target.wrapperAddress) === targetWrapperAddress) ?? null
@@ -239,7 +252,7 @@ export function resolveRewardOwnership(input: {
   const matchingStrategy =
     matchingStrategyFromWrapper ?? matchingStrategyFromStaking ?? matchingStrategyFromShareLifecycle;
 
-  if (matchingDeposit && matchingStrategy) {
+  if ((matchingDeposit || tokenIdReasonCode) && matchingStrategy) {
     return {
       resolutionStatus: "unresolved",
       ownerType: input.candidate.targetType,
@@ -279,6 +292,21 @@ export function resolveRewardOwnership(input: {
       resolvedPoolId: matchingDepositFromSameTx.poolId,
       resolutionBasis: "same_tx_token_context",
       resolutionReasonCodes: [],
+      externalStrategyPositionReference: null,
+      externalStrategyPositionReferenceStatus: "unresolved",
+    };
+  }
+
+  if (tokenIdReasonCode && !matchingStrategy) {
+    return {
+      resolutionStatus: "unresolved",
+      ownerType: input.candidate.targetType,
+      depositId: null,
+      strategyId: null,
+      strategyExposureId: null,
+      resolvedPoolId: null,
+      resolutionBasis: "unresolved",
+      resolutionReasonCodes: [tokenIdReasonCode],
       externalStrategyPositionReference: null,
       externalStrategyPositionReferenceStatus: "unresolved",
     };

@@ -355,3 +355,64 @@ test("mergePersistedPositionMetadataJson preserves existing range metadata when 
     rangeDisplayFractionDigits: 4,
   });
 });
+
+const LEGACY_MANAGER = "0x827922686190790b37229fd06084350e74485b72";
+const AERO_MANAGER = "0x4857db576ee0e45f10525ec59527bfd10beec60b";
+
+function lifecycleRecord(txHash: string, positionManagerAddress: string | null) {
+  return { txHash, tokenId: "123", action: "mint" as const, positionManagerAddress };
+}
+
+test("groupManualDepositsByIdentity splits a token id used by two position managers", async () => {
+  const { groupManualDepositsByIdentity } = await import("@/server/analysis/enginePersistence");
+
+  const groups = groupManualDepositsByIdentity({
+    chainId: 8453,
+    positions: [],
+    manualPositions: [{ tokenId: "123" }],
+    lifecycle: [
+      lifecycleRecord("0xlegacy", LEGACY_MANAGER),
+      lifecycleRecord("0xaero", AERO_MANAGER),
+      lifecycleRecord("0xunknown", null),
+    ],
+  });
+
+  assert.deepEqual(
+    groups.map((group) => [group.positionManagerAddress, group.lifecycle.map((record) => record.txHash), Boolean(group.manual), group.ambiguous]),
+    [
+      [LEGACY_MANAGER, ["0xlegacy"], true, true],
+      [AERO_MANAGER, ["0xaero"], false, true],
+    ],
+  );
+});
+
+test("groupManualDepositsByIdentity keeps one group while only one position manager is known", async () => {
+  const { groupManualDepositsByIdentity } = await import("@/server/analysis/enginePersistence");
+
+  const groups = groupManualDepositsByIdentity({
+    chainId: 8453,
+    positions: [],
+    manualPositions: [{ tokenId: "123" }],
+    lifecycle: [lifecycleRecord("0xmint", LEGACY_MANAGER), lifecycleRecord("0xclaim", null)],
+  });
+
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0]?.positionManagerAddress, null);
+  assert.equal(groups[0]?.lifecycle.length, 2);
+  assert.equal(groups[0]?.ambiguous, false);
+});
+
+test("selectExistingManualDepositMetadata never reuses another position manager's deposit", async () => {
+  const { selectExistingManualDepositMetadata } = await import("@/server/analysis/enginePersistence");
+  const rows = [{ tokenId: "123", positionManagerAddress: LEGACY_MANAGER, metadataJson: { label: "legacy" } }];
+
+  assert.equal(selectExistingManualDepositMetadata({ chainId: 8453, tokenId: "123", positionManagerAddress: AERO_MANAGER, rows }), null);
+  assert.deepEqual(
+    selectExistingManualDepositMetadata({ chainId: 8453, tokenId: "123", positionManagerAddress: LEGACY_MANAGER, rows }),
+    { label: "legacy" },
+  );
+  assert.deepEqual(
+    selectExistingManualDepositMetadata({ chainId: 8453, tokenId: "123", positionManagerAddress: null, rows }),
+    { label: "legacy" },
+  );
+});
