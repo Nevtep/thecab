@@ -562,13 +562,38 @@ function investedDaysBetween(start: Date | null, end: Date | null) {
   return Math.max(Math.ceil((end.getTime() - start.getTime()) / MILLISECONDS_PER_DAY), 1);
 }
 
-function annualizedRewardReturnPct(input: {
-  investedUsd: number;
-  rewardsUsd: number;
-  investedDays: number | null;
-}) {
-  if (input.investedUsd <= 0 || !input.investedDays) return null;
-  return (input.rewardsUsd / input.investedUsd) * 100 * (365 / input.investedDays);
+/**
+ * Capital multiplied by the days it stayed in the pool. Capital that rolls from
+ * one position into the next counts once per unit of time. Returns null when a
+ * position's capital or opening date is unknown, because its rewards would then
+ * be divided by the other positions' capital only.
+ */
+function poolCapitalDays(
+  deposits: EngineV2AccountingOutput["deposits"],
+  strategies: EngineV2AccountingOutput["strategies"],
+  now: Date,
+) {
+  const positions = [
+    // A migrated deposit hands its opening date and capital to its successor.
+    ...deposits.filter((deposit) => !deposit.migratedToDepositId).map((deposit) => ({
+      capitalUsd: toNumber(deposit.openedValueUsd),
+      start: deposit.openedAt ?? null,
+      end: deposit.closedAt ?? now,
+    })),
+    ...strategies.map((strategy) => {
+      const dates = strategy.lifecycle.map((event) => event.occurredAt).sort((left, right) => left.getTime() - right.getTime());
+      return {
+        capitalUsd: toNumber(strategy.depositedValueUsd),
+        start: dates[0] ?? null,
+        end: isActiveStrategyExposure(strategy) ? now : dates.at(-1) ?? now,
+      };
+    }),
+  ];
+  if (positions.length === 0 || positions.some((position) => position.capitalUsd <= 0 || !position.start)) return null;
+  return positions.reduce(
+    (sum, position) => sum + position.capitalUsd * (Math.max(position.end.getTime() - position.start!.getTime(), 0) / MILLISECONDS_PER_DAY),
+    0,
+  );
 }
 
 function strategyDisplayLabel(input: {
@@ -1434,13 +1459,17 @@ export function materializePoolRows(
         const firstActivityAt = activityDates[0] ?? null;
         const lastActivityAt = activityDates.at(-1) ?? null;
         const investedDays = investedDaysBetween(firstActivityAt, hasCurrentExposure ? new Date() : lastActivityAt ?? null);
-        const investedBasisUsd = capitalInvestedUsd > 0 ? capitalInvestedUsd : currentAttributedValueUsd;
-        const totalReturnPct = investedBasisUsd > 0 ? (totalRewardsUsd / investedBasisUsd) * 100 : null;
-        const annualizedReturnPct = annualizedRewardReturnPct({
-          investedUsd: investedBasisUsd,
-          rewardsUsd: totalRewardsUsd,
-          investedDays,
-        });
+        const capitalDays = poolCapitalDays(
+          accounting.deposits.filter((deposit) => deposit.poolId === pool.poolId),
+          poolStrategies,
+          new Date(),
+        );
+        const hasCapitalBasis = capitalDays !== null && capitalDays > 0;
+        // Plan F3: return over the time-weighted average capital of the period.
+        const totalReturnPct = hasCapitalBasis && investedDays
+          ? (totalRewardsUsd / (capitalDays / investedDays)) * 100
+          : null;
+        const annualizedReturnPct = hasCapitalBasis ? (totalRewardsUsd / capitalDays) * 365 * 100 : null;
         const exposureMix = currentManualValueUsd > 0 && currentStrategyValueUsd > 0
           ? "mixed"
           : currentStrategyValueUsd > 0

@@ -1412,3 +1412,28 @@ test("materializeStrategyRows keeps a redeemed exposure closed despite an older 
   assert.equal((row?.rowJson as { status?: string }).status, "closed");
   assert.equal((row?.rowJson as { currentEstimatedValueUsd?: number }).currentEstimatedValueUsd, 1250);
 });
+
+test("materializePoolRows annualizes rewards over time-weighted capital, not over entered minus withdrawn", () => {
+  const poolId = "8453:0xpool";
+  const base = { chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "deposit", coverageStatus: "full", confidence: "high", reasonCodes: [] };
+  const event = (id: string, eventType: string, day: string, depositId: string, valueUsd: string) => ({
+    ...base, id, eventType, occurredAt: new Date(`${day}T00:00:00.000Z`), txHash: `0x${id}`, sequenceIndex: 0,
+    metadataJson: { depositId, tokenId: depositId, poolId, valueUsd },
+  });
+  // The same 1000 USD rolls through two positions of ten days each.
+  const accounting = runChronologicalAccounting({
+    events: [
+      event("a1", "manual_position_created", "2026-01-01", "1", "1000"),
+      event("a2", "manual_position_withdraw", "2026-01-11", "1", "999"),
+      event("b1", "manual_position_created", "2026-01-11", "2", "1000"),
+      event("b2", "manual_position_withdraw", "2026-01-21", "2", "999"),
+    ],
+  });
+  accounting.pools[0]!.rewardValueUsd = "10";
+
+  const [row] = materializePoolRows(accounting, buildContext());
+  const pool = row?.rowJson as { totalReturnPct?: number; annualizedReturnPct?: number };
+
+  assert.equal(pool.totalReturnPct?.toFixed(4), "1.0000");
+  assert.equal(pool.annualizedReturnPct?.toFixed(2), "18.25");
+});
