@@ -107,6 +107,7 @@
     "unknown_deposit_for_position_manager": "No known deposit matches this position manager",
     "ambiguous_voting_escrow_token_id": "The lock ID exists in more than one voting escrow",
     "missing_gauge_position_evidence": "There is no evidence of which staked position earned this claim",
+    "gauge_claim_source_unresolved": "The claim does not identify which gauge paid it",
     "multiple_claims_not_separable": "Several claims in one transaction cannot be separated",
     "no_aero_received_by_wallet": "The wallet received no AERO in this claim",
     "no_fees_received_by_wallet": "The wallet received no fees in this claim",

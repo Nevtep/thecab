@@ -133,6 +133,30 @@ export function readPositions(input: { tx: MoralisDecodedTransaction; chainId: n
   return [...positions.values()];
 }
 
+/**
+ * `EmissionsClaimed(address,uint256,address,uint256)` of a CL gauge: topics are
+ * account, token id and recipient, data is the amount. The gauges are not source
+ * verified, so only this exact layout, observed in real claims where the amount
+ * is the AERO minted to the wallet and the id is the claimed position, is read.
+ */
+const CL_EMISSIONS_CLAIMED_TOPIC = "0x7b6bd720815adbeaaaed4fc759e1a535705901f33709fbb33e62ee9a89427bb1";
+
+export type GaugeClaim = { gauge: string; tokenId: string; amount: bigint; order: number };
+
+/** Non-zero claims that registered gauges logged for this wallet. */
+export function readGaugeClaims(input: { tx: MoralisDecodedTransaction; chainId: number; wallet: string }): GaugeClaim[] {
+  const walletTopic = `0x${input.wallet.slice(2).padStart(64, "0")}`;
+  return (input.tx.logs ?? []).flatMap((log, index) => {
+    const gauge = log.address?.toLowerCase();
+    const data = log.data ?? "0x";
+    if (!gauge || log.topic0?.toLowerCase() !== CL_EMISSIONS_CLAIMED_TOPIC || !log.topic2 || data.length !== 66
+      || log.topic1?.toLowerCase() !== walletTopic || log.topic3?.toLowerCase() !== walletTopic
+      || lookupProtocolContract(input.chainId, gauge)?.role !== "gauge") return [];
+    const amount = BigInt(data);
+    return amount > 0n ? [{ gauge, tokenId: BigInt(log.topic2).toString(), amount, order: Number(log.log_index ?? index) }] : [];
+  });
+}
+
 export type PositionFlow = {
   /** Token of `amount0` and of `amount1`; null when the logs do not identify it. */
   tokens: [string | null, string | null];

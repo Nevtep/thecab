@@ -7,7 +7,8 @@
  * - positions: NonfungiblePositionManager events and the pool transfers right
  *   before them (fees are Collect minus Decrease, once the opening is known);
  * - claims: new AERO that reached the wallet (xAERO is an intermediate step and
- *   the Splitter share is not the wallet's);
+ *   the Splitter share is not the wallet's), whether a claim was requested or an
+ *   unstake paid it; the gauge's own claim log names the position;
  * - swaps: what is left of the wallet's net flows after the other operations.
  * - migrations (here or by calling a migrator): see aero-migration-classifier.ts.
  * - basic pool liquidity: see aero-v2-liquidity.ts;
@@ -31,10 +32,12 @@ import {
   logIndexOf,
   positionFlow,
   quantity,
+  readGaugeClaims,
   readPositions,
   toClassification,
   toEventMovement,
   type Draft,
+  type GaugeClaim,
   type Movement,
   type Position,
 } from "./aero-draft";
@@ -57,31 +60,111 @@ const newAeroAddress = (chainId: number) =>
 
 function claimDraft(input: {
   tx: MoralisDecodedTransaction;
-  received: Movement[];
+  amount: bigint;
+  order: number;
   aero: string | null;
   gauges: string[];
   tokenIds: string[];
+  /** Tells apart several claims of one transaction. */
+  rewardKey?: string;
+  /** Deposit identity, when the transaction itself shows the position's custody. */
+  identity?: Record<string, unknown>;
 }): Draft {
-  const amount = input.received.reduce((total, movement) => total + BigInt(movement.amountRaw ?? "0"), 0n);
+  const { amount } = input;
   const gauge = input.gauges.length === 1 ? input.gauges[0]! : null;
   return {
     eventType: "manual_gauge_reward_claim",
     eventFamily: "deposit",
-    order: input.received.length ? logIndexOf(input.received[0]!) : Number.MAX_SAFE_INTEGER,
+    order: input.order,
     reasons: [
       ...(amount === 0n ? ["no_aero_received_by_wallet"] : []),
-      ...(gauge ? [] : ["multiple_claims_not_separable"]),
+      ...(gauge ? [] : [input.gauges.length === 0 ? "gauge_claim_source_unresolved" : "multiple_claims_not_separable"]),
     ],
     movements: amount > 0n && input.aero ? [quantity("in", input.aero, amount)] : [],
     metadata: {
       sourceSurface: "deposit",
-      rewardId: `${input.tx.hash.toLowerCase()}:manual_gauge_reward_claim`,
+      rewardId: `${input.tx.hash.toLowerCase()}:manual_gauge_reward_claim${input.rewardKey ? `:${input.rewardKey}` : ""}`,
       claimGauges: input.gauges,
       claimTokenIds: input.tokenIds,
       ...(gauge ? { claimContract: gauge, toAddress: gauge, gaugeAddress: gauge } : {}),
       ...(amount > 0n && input.aero ? { tokenAddress: input.aero, amountRaw: amount.toString() } : {}),
+      ...input.identity,
     },
   };
+}
+
+const totalOf = (movements: Movement[]) => movements.reduce((total, movement) => total + BigInt(movement.amountRaw ?? "0"), 0n);
+const firstOrderOf = (movements: Movement[]) => (movements.length ? logIndexOf(movements[0]!) : Number.MAX_SAFE_INTEGER);
+
+/**
+ * The deposit a gauge claim log refers to, only when this transaction also moves
+ * that NFT into or out of the same gauge, which names its position manager.
+ * Otherwise the owner is left to the stake evidence of the history.
+ */
+function claimedDeposit(chainId: number, movements: Movement[], claim: GaugeClaim) {
+  const managers = new Set(movements
+    .filter((movement) => movement.assetType === "erc721" && movement.tokenId === claim.tokenId
+      && (movement.fromAddress === claim.gauge || movement.toAddress === claim.gauge)
+      && lookupProtocolContract(chainId, movement.tokenAddress)?.role === "position_manager")
+    .map((movement) => movement.tokenAddress!));
+  if (managers.size !== 1) return undefined;
+  const manager = [...managers][0]!;
+  return { tokenId: claim.tokenId, positionManagerAddress: manager, depositId: `${chainId}:${manager}:${claim.tokenId}` };
+}
+
+/**
+ * The emissions of one batch, counted once from the AERO minted to the wallet.
+ * When the gauges' claim logs add up to that mint, each log is one reward of its
+ * own position. Otherwise the mint stays one reward, owned only if a claim
+ * command is its sole possible source.
+ */
+function batchClaimDrafts(input: {
+  tx: MoralisDecodedTransaction;
+  wallet: string;
+  chainId: number;
+  movements: Movement[];
+  claims: MetarouterOperation[];
+  unstakes: boolean;
+  migrates: boolean;
+}): Draft[] {
+  const aero = newAeroAddress(input.chainId);
+  const received = input.movements.filter((movement) => movement.direction === "in" && movement.movementKind === "mint"
+    && movement.assetType === "erc20" && movement.tokenAddress === aero);
+  const minted = totalOf(received);
+  const logged = readGaugeClaims(input);
+
+  if (logged.length > 0 && logged.reduce((total, claim) => total + claim.amount, 0n) === minted) {
+    return logged.map((claim) => claimDraft({
+      tx: input.tx,
+      amount: claim.amount,
+      order: claim.order,
+      aero,
+      gauges: [claim.gauge],
+      tokenIds: [claim.tokenId],
+      rewardKey: logged.length > 1 ? String(claim.order) : undefined,
+      identity: claimedDeposit(input.chainId, input.movements, claim),
+    }));
+  }
+
+  const requested = input.claims.length > 0
+    && (received.length > 0 || input.claims.some((operation) => !operation.mayHaveReverted));
+  // A migration mints new AERO too, so an unstake or a log next to it proves nothing about the mint.
+  const paidByUnstake = !input.migrates && minted > 0n && (input.unstakes || logged.length > 0);
+  if (!requested && !paidByUnstake) return [];
+  const onlyRequested = !input.unstakes && logged.length === 0;
+  return [claimDraft({
+    tx: input.tx,
+    amount: minted,
+    order: firstOrderOf(received),
+    aero,
+    gauges: [...new Set([
+      ...input.claims.map((operation) => String(operation.args!.gauge).toLowerCase()),
+      ...logged.map((claim) => claim.gauge),
+    ])],
+    tokenIds: onlyRequested
+      ? [...new Set(input.claims.flatMap((operation) => (operation.args!.tokenIds as readonly bigint[]).map(String)))]
+      : [],
+  })];
 }
 
 function classifyClaimEmissions(input: {
@@ -103,7 +186,7 @@ function classifyClaimEmissions(input: {
   const received = extractCanonicalMovements({ walletAddress: input.wallet, transaction: input.tx })
     .filter((movement) => movement.direction === "in" && movement.assetType === "erc20" && movement.tokenAddress === aero);
   return [toClassification(
-    claimDraft({ tx: input.tx, received, aero, gauges: [input.gauge], tokenIds }),
+    claimDraft({ tx: input.tx, amount: totalOf(received), order: firstOrderOf(received), aero, gauges: [input.gauge], tokenIds }),
     { sourceClassifier: "aero-claim-emissions", selector: data.slice(0, 10).toLowerCase() },
   )];
 }
@@ -376,19 +459,15 @@ function classifyMetarouterExecute(input: {
     ...relay.drafts,
   ];
 
-  const claims = named("CLAIM_GAUGE_REWARDS");
-  const aero = newAeroAddress(input.chainId);
-  const received = movements.filter((movement) => movement.direction === "in" && movement.movementKind === "mint"
-    && movement.assetType === "erc20" && movement.tokenAddress === aero);
-  if (claims.length > 0 && (received.length > 0 || required("CLAIM_GAUGE_REWARDS").length > 0)) {
-    drafts.push(claimDraft({
-      tx: input.tx,
-      received,
-      aero,
-      gauges: [...new Set(claims.map((operation) => String(operation.args!.gauge).toLowerCase()))],
-      tokenIds: [...new Set(claims.flatMap((operation) => (operation.args!.tokenIds as readonly bigint[]).map(String)))],
-    }));
-  }
+  drafts.push(...batchClaimDrafts({
+    tx: input.tx,
+    wallet: input.wallet,
+    chainId: input.chainId,
+    movements,
+    claims: named("CLAIM_GAUGE_REWARDS"),
+    unstakes: named("UNSTAKE_GAUGE").length > 0,
+    migrates: migration.drafts.length > 0,
+  }));
 
   for (const pool of new Set(named("CLAIM_V2_POOL_FEES").map((operation) => String(operation.args!.pool).toLowerCase()))) {
     const fees = movements.filter((movement) => movement.direction === "in" && movement.fromAddress === pool);

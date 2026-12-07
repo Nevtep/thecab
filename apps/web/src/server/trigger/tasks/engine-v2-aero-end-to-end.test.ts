@@ -1,19 +1,21 @@
 /**
  * Aero events end to end: classification task, price hydration, accounting and
- * materializers. Metarouter inputs are SYNTHETIC (protocols/aero/syntheticMetarouterTx.ts);
- * the LP migration is the real fixture.
+ * materializers. Metarouter inputs are SYNTHETIC (protocols/aero/syntheticMetarouterTx.ts)
+ * unless a test says real; real inputs are the fixtures. Prices are invented.
  */
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 
 import { getTableName, type Table } from "drizzle-orm";
+import { encodeFunctionData, parseAbi } from "viem";
 
 import type { MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "@/server/analysis/engine-v2/accounting";
+import { METAROUTER_FIXTURE_WALLET, metarouterTx } from "@/server/protocols/aero/metarouterFixtureTx";
 import { MIGRATION_WALLET, migrationRegistry, migrationTx } from "@/server/protocols/aero/migrationFixtureTx";
 import {
-  NPM, POOL, ROUTER, THIRD_PARTY, TOKEN_A, TOKEN_B, WALLET,
-  buildTx, burnErc20, commandInput, erc20, executeData, nftMint, npmEvent, registry,
+  AERO, NPM, POOL, ROUTER, THIRD_PARTY, TOKEN_A, TOKEN_B, WALLET,
+  buildTx, burnErc20, commandInput, emissionsClaimed, erc20, executeData, mintErc20, nftMint, npmEvent, registry,
 } from "@/server/protocols/aero/syntheticMetarouterTx";
 
 type Row = Record<string, unknown>;
@@ -319,4 +321,67 @@ test("with the opening in history, a same-transaction decrease and collect is fu
   const { events } = await classified({ transactions: [decreaseAndCollect()], history });
 
   assert.deepEqual(events.map((event) => event.coverageStatus), ["full", "full"]);
+});
+
+const CBBTC = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
+const CBBTC_POOL_ID = "8453:0x42609aa1e58c5dd7e5a012dc74118fff975f0eac";
+const WETH_POOL_ID = "8453:0x4a7af46bc8abc00048c6c7920a1488daf568366c";
+const GAUGE_CBBTC = "0x74a30b3357121a822adb91a539f4b11b5fb7cb3f";
+const REAL_PRICES: Prices = { ...LP_PRICES, [CBBTC]: { decimals: 8, priceUsd: "100000" }, [AERO]: { decimals: 18, priceUsd: "0.5" } };
+const near = (actual: unknown, expected: number) => assert.ok(Math.abs(Number(actual) - expected) < 1e-6, `${actual} != ${expected}`);
+
+test("the four real Metarouter transactions give consistent deposit, reward and pool figures", async () => {
+  const classification = await classified({
+    transactions: (["mint-b", "withdraw", "mint-a", "swap"] as const).map(metarouterTx),
+    wallet: METAROUTER_FIXTURE_WALLET,
+  });
+  const accounting = await accounted(classification, REAL_PRICES);
+  const deposit = (tokenId: string) => accounting.deposits.find((item) => item.depositId === `8453:${NPM}:${tokenId}`)!;
+  const claimedUsd = Number(2939576053993901143148n) / 1e18 * 0.5;
+
+  assert.equal(accounting.deposits.length, 3);
+  near(deposit("6730644").capitalInUsd, 9009.1055 + 120_071.725);
+  near(deposit("6729897").capitalInUsd, Number(17052146340953203653n) / 1e18 * 2500 + 10474.221546);
+  near(deposit("6338802").capitalOutUsd, 121_545.81);
+  assert.equal(deposit("6338802").status, "closed");
+  // The reward belongs to the claimed position, not to the other deposit of the same pool.
+  near(deposit("6338802").rewardsUsd, claimedUsd);
+  assert.equal(deposit("6730644").rewardsUsd, "0");
+  assert.deepEqual(accounting.rewards.map((reward) => [reward.ownerStatus, reward.linkedEntityId, reward.amountRaw, reward.coverageStatus]), [
+    ["manual_deposit", `8453:${NPM}:6338802`, "2939576053993901143148", "full"],
+  ]);
+  const rows = await materialized(accounting);
+  const poolRewards = Object.fromEntries(accounting.pools.map((pool) => [pool.poolId, Number(pool.rewardValueUsd)]));
+  assert.deepEqual(Object.keys(poolRewards).sort(), [CBBTC_POOL_ID, WETH_POOL_ID]);
+  near(poolRewards[CBBTC_POOL_ID], claimedUsd);
+  near(poolRewards[WETH_POOL_ID], 0);
+  near(rows.pools.reduce((total, row) => total + Number(row.totalRewardsUsd), 0), claimedUsd);
+  assert.equal(rows.rewards.length, 1);
+});
+
+test("a later direct claim finds the stake made through the real Metarouter deposit", async () => {
+  const amount = 5_000_000_000_000_000_000n;
+  const claim = {
+    ...buildTx({
+      hash: "0x0c1a",
+      from: METAROUTER_FIXTURE_WALLET,
+      to: GAUGE_CBBTC,
+      // SYNTHETIC `claimEmissions(wallet, wallet, [6730644])`, shaped like the real claim fixture.
+      data: encodeFunctionData({
+        abi: parseAbi(["function claimEmissions(address, address, uint256[])"]),
+        args: [METAROUTER_FIXTURE_WALLET, METAROUTER_FIXTURE_WALLET, [6730644n]],
+      }),
+      logs: [emissionsClaimed(GAUGE_CBBTC, METAROUTER_FIXTURE_WALLET, 6730644n, amount), mintErc20(AERO, METAROUTER_FIXTURE_WALLET, amount)],
+    }),
+    block_number: "66920000",
+    block_timestamp: "2026-12-08T00:00:00.000Z",
+  };
+  const accounting = await accounted(
+    await classified({ transactions: [metarouterTx("mint-a"), claim], wallet: METAROUTER_FIXTURE_WALLET }),
+    REAL_PRICES,
+  );
+
+  assert.deepEqual(accounting.rewards.map((reward) => [reward.ownerStatus, reward.linkedEntityId, reward.amountUsd, reward.poolId]), [
+    ["manual_deposit", `8453:${NPM}:6730644`, "2.5", CBBTC_POOL_ID],
+  ]);
 });

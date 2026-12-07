@@ -2,7 +2,7 @@
  * SYNTHETIC transaction builders for tests. Nothing here is real chain evidence:
  * calldata follows the verified command table and logs follow the NonfungiblePositionManager
  * ABI and the standard Transfer layout, with invented amounts, pools and wallet.
- * Real Metarouter log fixtures are still missing (see odd/tasks).
+ * Real Metarouter transactions live in __fixtures__ (see metarouterFixtureTx.ts).
  */
 import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, parseAbi, toHex, type Abi, type Hex } from "viem";
 
@@ -45,6 +45,20 @@ export const nftMint = (to: string, tokenId: bigint) => nft(ZERO, to, tokenId);
 export const nftBurn = (from: string, tokenId: bigint) => nft(from, ZERO, tokenId);
 export const mintErc20 = (token: string, to: string, amount: bigint) => erc20(token, ZERO, to, amount);
 export const burnErc20 = (token: string, from: string, amount: bigint) => erc20(token, from, ZERO, amount);
+
+/** `EmissionsClaimed(address,uint256,address,uint256)` as the unverified CL gauges emit it. */
+export function emissionsClaimed(gauge: string, wallet: string, tokenId: bigint, amount: bigint): SyntheticLog {
+  return {
+    address: gauge,
+    topics: [
+      "0x7b6bd720815adbeaaaed4fc759e1a535705901f33709fbb33e62ee9a89427bb1",
+      addressTopic(wallet),
+      toHex(tokenId, { size: 32 }),
+      addressTopic(wallet),
+    ],
+    data: toHex(amount, { size: 32 }),
+  };
+}
 
 /** MaxiRelay implementation: Relays are clones of it and share its events. */
 const RELAY_IMPLEMENTATION = "0x3909f8b833a8beba57cef8c6e713e885b6c359ce";

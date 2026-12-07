@@ -41,7 +41,7 @@
 - **Tests**: una tx real por selector, ambas versiones; comparar contra el resultado on-chain.
 
 ## Criterios de aceptación
-- [ ] Todas las tx de F0-T1 se clasifican con su categoría y versión. *Parcial: claims y migraciones probados con logs reales; el Metarouter solo con transacciones sintéticas.*
+- [ ] Todas las tx de F0-T1 se clasifican con su categoría y versión. *Parcial: claims, migraciones y Metarouter (mint, swap, retiro) probados con logs reales; increase, pools básicos y Relay solo con transacciones sintéticas.*
 - [x] Historial de Aerodrome idéntico a la baseline salvo diferencias explicadas por un bug (ID). *Las 534 tx: solo se agrega `protocolVersion`; contabilidad y filas sin cambios.*
 - [x] Ningún enlace de migración sin evidencia.
 
@@ -61,7 +61,7 @@
 ## Resultado de la fase (2026-12-07)
 
 Pendientes que siguen abiertos:
-- Fixtures reales del Metarouter (mint, swap, add/remove de pools básicos, depósitos en Relay): el RPC público respondió 429.
+- Fixtures reales del Metarouter: hay mint, swap y retiro; faltan add/remove de pools básicos y depósitos en Relay.
 - Autopilot: los Relays son una foto de 9 direcciones; el estado en vivo (`relayRewards`, `delegateTokenId`, votos por gauge) todavía no lo consume ninguna pantalla.
 - LeafVoter: hay votos por gauge, falta el vínculo gauge → pool; los votos no se clasifican en el historial.
 - sAERO `createStake`, `increaseStakeAmount`, `increaseStakingPeriod` y `delegate` quedan sin clasificar.
