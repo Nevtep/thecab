@@ -1,3 +1,4 @@
+import { SUPPORTED_CHAIN_ID } from "@/chains/chains";
 import { assertSupportedChain } from "@/server/chains";
 import { hasReadableAnalysis } from "@/analysis/analysisStatus";
 import { getLatestAnalysisRunWithLastSuccess } from "@/server/analysis/analysis-run.repository";
@@ -13,6 +14,7 @@ import {
   getCurrentTokenPricesByAddress,
   getHistoricalTokenPricesByAddress,
 } from "@/server/providers/alchemy";
+import { lookupProtocolContract } from "@/server/protocols/registry";
 import { buildHistoricalComponentValueLookup } from "@/server/valuation/historicalValueLookup";
 import { getAlchemyWalletTokens } from "@/server/providers/alchemy/getWalletTokens";
 import { detectProtocolPositions } from "@/server/protocol-positions/detectProtocolPositions";
@@ -2713,7 +2715,11 @@ async function getRecentOverviewCurrentStateFallback(input: OverviewRequest): Pr
   return response;
 }
 
-function resolveAlchemyPricingAddress(
+function isAeroToken(chainId: number, address: string | null) {
+  return lookupProtocolContract(chainId, address)?.role === "aero_token";
+}
+
+export function resolveAlchemyPricingAddress(
   chainId: number,
   tokenAddress: string | null,
   symbol: string | null,
@@ -2728,6 +2734,11 @@ function resolveAlchemyPricingAddress(
   const normalizedName = normalizeTokenMetadata(options?.name ?? null);
   const nativeToken = options?.nativeToken === true;
   const trustedToken = nativeToken || options?.verifiedContract === true;
+
+  // Each AERO generation is priced by its own token (FR-009), never through the symbol fallback.
+  if (isAeroToken(chainId, normalizedAddress)) {
+    return normalizedAddress;
+  }
 
   if (chainId === 8453) {
     if (
@@ -2769,11 +2780,11 @@ function resolveAlchemyPricingAddress(
   return normalizedAddress;
 }
 
-function isPriorityPricingAsset(pricingAddress: string | null) {
+export function isPriorityPricingAsset(pricingAddress: string | null) {
   return pricingAddress === BASE_WETH_ADDRESS ||
     pricingAddress === BASE_USDC_ADDRESS ||
     pricingAddress === BASE_CBBTC_ADDRESS ||
-    pricingAddress === BASE_AERO_ADDRESS;
+    isAeroToken(SUPPORTED_CHAIN_ID, pricingAddress);
 }
 
 function getHistoricalBaselinePrice(

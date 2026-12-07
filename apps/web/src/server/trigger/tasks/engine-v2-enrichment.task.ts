@@ -249,17 +249,21 @@ export function planNeedsFromDomainEventRows(rows: Array<typeof engineV2DomainEv
 
     const lockTokenId = asString(metadata.lockTokenId) ?? asString(metadata.tokenId);
     if (event.eventFamily === "governance" && lockTokenId) {
+      // Token ids repeat across voting escrows, so a need is identified by chainId:escrow:tokenId.
+      const votingEscrowAddress = asString(metadata.votingEscrowAddress);
       appendNeed(needs, {
         chainId: event.chainId,
         walletAddress: event.walletAddress,
         sourceDomainEventId: event.id,
         needType: "lock_identity",
         targetType: "governance_lock",
-        targetId: lockTokenId,
+        targetId: votingEscrowAddress
+          ? `${event.chainId}:${votingEscrowAddress.toLowerCase()}:${lockTokenId}`
+          : lockTokenId,
         reasonCodes: ["missing_lock_identity"],
         requestJson: {
           lockTokenId,
-          votingEscrowAddress: asString(metadata.votingEscrowAddress),
+          votingEscrowAddress,
           txHash: event.txHash,
         },
       });

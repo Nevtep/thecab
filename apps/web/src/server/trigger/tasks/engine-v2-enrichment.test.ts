@@ -7,6 +7,7 @@ import {
   planNeedsFromDomainEventRows,
   runEngineV2RunEnrichmentBatch,
 } from "./engine-v2-enrichment.task";
+import { enrichmentNeedNaturalKey } from "@/server/analysis/engine-v2/enrichment";
 
 const walletAddress = "0x0000000000000000000000000000000000000001";
 
@@ -197,4 +198,97 @@ test("planNeedsFromDomainEventRows plans no provider needs for excluded events",
   assert.ok(needs.length > 0);
   assert.ok(needs.every((need) => need.sourceDomainEventId === "f1"));
   assert.ok(!needs.some((need) => need.targetId.includes("0x00000000000000000000000000000000000000e1")));
+});
+
+const LEGACY_ESCROW = "0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4";
+const AERO_ESCROW = "0xbf7977e1521e9a3032bf7243ee4712f311f13915";
+const LEGACY_AERO = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+const NEW_AERO = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
+
+function domainEvent(input: {
+  id: string;
+  eventType: string;
+  eventFamily: string;
+  metadataJson?: Record<string, unknown>;
+  movements?: Array<Record<string, unknown>>;
+}) {
+  return {
+    id: input.id,
+    chainId: 8453,
+    walletAddress,
+    txHash: "0xaaa",
+    sequenceIndex: 0,
+    occurredAt: new Date("2026-11-01T00:00:00.000Z"),
+    eventType: input.eventType,
+    eventFamily: input.eventFamily,
+    coverageStatus: "full",
+    confidence: "high",
+    reasonCodes: [],
+    evidenceJson: { movements: input.movements ?? [] },
+    metadataJson: input.metadataJson ?? {},
+  } as never;
+}
+
+const lockEvent = (id: string, votingEscrowAddress: string | null) => domainEvent({
+  id,
+  eventType: "governance_vote",
+  eventFamily: "governance",
+  metadataJson: { lockTokenId: "7", ...(votingEscrowAddress ? { votingEscrowAddress } : {}) },
+});
+
+test("legacy veNFT #7 and sAERO #7 stay two lock identity needs", () => {
+  const needs = planNeedsFromDomainEventRows([
+    lockEvent("legacy", LEGACY_ESCROW),
+    lockEvent("aero", AERO_ESCROW),
+    lockEvent("legacy-again", LEGACY_ESCROW.toUpperCase().replace("0X", "0x")),
+  ]).filter((need) => need.needType === "lock_identity");
+
+  assert.deepEqual(needs.map((need) => need.targetId), [
+    `8453:${LEGACY_ESCROW}:7`,
+    `8453:${AERO_ESCROW}:7`,
+  ]);
+  assert.deepEqual(
+    needs.map((need) => [need.requestJson?.lockTokenId, String(need.requestJson?.votingEscrowAddress).toLowerCase()]),
+    [["7", LEGACY_ESCROW], ["7", AERO_ESCROW]],
+  );
+  assert.notEqual(enrichmentNeedNaturalKey(needs[0]!), enrichmentNeedNaturalKey(needs[1]!));
+});
+
+test("a lock event without an escrow never replaces the need that names one", () => {
+  const needs = planNeedsFromDomainEventRows([
+    lockEvent("legacy", LEGACY_ESCROW),
+    lockEvent("no-escrow", null),
+  ]).filter((need) => need.needType === "lock_identity");
+
+  assert.deepEqual(needs.map((need) => [need.targetId, need.requestJson?.votingEscrowAddress]), [
+    [`8453:${LEGACY_ESCROW}:7`, LEGACY_ESCROW],
+    ["7", null],
+  ]);
+});
+
+test("legacy AERO and new AERO are priced and described by their own token", () => {
+  const needs = planNeedsFromDomainEventRows([
+    domainEvent({
+      id: "liquid",
+      eventType: "liquid_migrated",
+      eventFamily: "activity",
+      metadataJson: { fromTokenAddress: LEGACY_AERO, toTokenAddress: NEW_AERO },
+      movements: [
+        { tokenAddress: LEGACY_AERO, direction: "out", amountRaw: "5" },
+        { tokenAddress: NEW_AERO, direction: "in", amountRaw: "5" },
+      ],
+    }),
+    // A second operation of the same transaction asks for the same prices only once.
+    domainEvent({
+      id: "second",
+      eventType: "swap",
+      eventFamily: "swap",
+      movements: [{ tokenAddress: NEW_AERO, direction: "out", amountRaw: "5" }],
+    }),
+  ]);
+
+  for (const needType of ["historical_price", "token_metadata"]) {
+    const targets = needs.filter((need) => need.needType === needType).map((need) => need.targetId.split(":")[0]);
+    assert.deepEqual(targets, [LEGACY_AERO, NEW_AERO]);
+  }
 });
