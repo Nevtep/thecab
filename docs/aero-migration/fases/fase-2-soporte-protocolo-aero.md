@@ -33,7 +33,8 @@
 - Workers de pool/token/lock-state/estrategia usan el registro versionado (no direcciones fijas de Aerodrome).
 - **Tests**: workers con direcciones de ambas versiones.
 
-### F2-T6 (nice to have, fuera del camino crítico) Interacciones directas (NPM y gauges) además del Metarouter
+### F2-T6 Interacciones directas (NPM y gauges) además del Metarouter
+- En alcance desde 2026-12-07 (decisión del usuario): la wallet analizada opera directo y se perdían rewards y retiros.
 - Motivo: CryptoRange rebalancea llamando directo a NPM/gauges; la wallet vieja también (`0xb6b55f25`, `0x2e1a7d4d`, `0x1c4b774b`) y la nueva (`0x09902477`). Sin esto, esas tx quedan `unresolved`.
 - Alcance: ABIs verificados de NPM y gauges nuevos y legacy en el registro; índice de selectores `(contrato, selector) → clase`; NPM `multicall` se decodifica por sus subllamadas; gauge `deposit`/`withdraw`/`getReward`/`claimEmissions`; el efecto contable sale de los logs, igual que el Metarouter.
 - Costo estimado (orden de magnitud, no compromiso): selectores directos 2–3 días (el pipeline ya clasifica por ABI para Aerodrome); `multicall` anidado 1–2 días; tests 1–2 días. Total ≈ 4–7 días, **sin contar F2-T0**. Aviso: ninguna de las wallets conocidas hace interacciones directas post-migración, así que los tests de las directas de Aero requieren una wallet que las use (o tx de CryptoRange); las directas legacy sí tienen tx reales.
