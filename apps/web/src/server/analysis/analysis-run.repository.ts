@@ -418,11 +418,11 @@ export async function mergeAnalysisRunMetadata(runId: string, metadataPatch: Rec
   const [row] = await db
     .update(analysisRuns)
     .set({
+      // Metadata is not progress: updatedAt stays untouched so it cannot revive an idle run.
       metadataJson: {
         ...(existing.metadataJson ?? {}),
         ...metadataPatch,
       },
-      updatedAt: new Date(),
     })
     .where(eq(analysisRuns.id, runId))
     .returning();

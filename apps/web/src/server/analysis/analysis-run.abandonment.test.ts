@@ -146,3 +146,14 @@ test("finalizing a live run still supersedes same-day complete runs", async () =
   assert.equal(writes[0]?.set.cancelledReason, "superseded_by_newer_complete_run");
   assert.deepEqual(toQuery(writes[0]!.where).params, ["0xabc", 8453, "2026-06-01", "complete", "run-2"]);
 });
+
+test("writing metadata does not restart the abandonment clock", async () => {
+  const { mergeAnalysisRunMetadata } = await import("@/server/analysis/analysis-run.repository");
+  writes.length = 0;
+  storedRun = { id: "run-1", status: "running", metadataJson: {} };
+
+  await mergeAnalysisRunMetadata("run-1", { plannedSliceCount: 1 });
+
+  assert.equal(writes.length, 1);
+  assert.equal("updatedAt" in writes[0]!.set, false);
+});
