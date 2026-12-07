@@ -1390,3 +1390,25 @@ test("materializeAllDataViewRows uses the primary direct lock in governance summ
   assert.equal(metricSnapshot.summary.lockedAero, "2203245000000000000000");
   assert.equal(metricSnapshot.summary.veAeroExposure, "1845.771");
 });
+
+test("materializeStrategyRows keeps a redeemed exposure closed despite an older stored value", () => {
+  const wrapperAddress = "0x00000000000000000000000000000000000000dd";
+  const base = { chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "strategy", coverageStatus: "full", confidence: "high", reasonCodes: [] };
+  const metadataJson = { strategyExposureId: "strategy-1", poolId: "8453:0xpool", wrapperAddress, sharesRaw: "1000", valueUsd: "1250" };
+  const accounting = runChronologicalAccounting({
+    events: [
+      { ...base, id: "open", eventType: "strategy_deposit", occurredAt: new Date("2026-01-02T00:00:00.000Z"), txHash: "0xa", sequenceIndex: 0, metadataJson },
+      { ...base, id: "close", eventType: "strategy_withdraw", occurredAt: new Date("2026-02-02T00:00:00.000Z"), txHash: "0xb", sequenceIndex: 1, metadataJson },
+    ],
+    links: [],
+  });
+  const context = buildContext();
+  context.strategyStateByExposureId.set("strategy-1", {
+    strategyExposureId: "strategy-1", wrapperAddress, underlyingPoolAddress: null, currentSharesRaw: "1000", currentEstimatedValueUsd: 45659,
+  });
+
+  const [row] = materializeStrategyRows(accounting, context);
+
+  assert.equal((row?.rowJson as { status?: string }).status, "closed");
+  assert.equal((row?.rowJson as { currentEstimatedValueUsd?: number }).currentEstimatedValueUsd, 1250);
+});

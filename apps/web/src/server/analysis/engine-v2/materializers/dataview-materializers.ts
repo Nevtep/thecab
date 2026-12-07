@@ -513,15 +513,8 @@ function isOpenManualDeposit(deposit: EngineV2AccountingOutput["deposits"][numbe
   return deposit.status !== "closed";
 }
 
-function isActiveStrategyExposure(
-  strategy: EngineV2AccountingOutput["strategies"][number],
-  context: EngineV2MaterializationContext,
-) {
-  const persistedStrategyState = getStrategyState(context, strategy);
-  if (persistedStrategyState) {
-    return (persistedStrategyState.currentEstimatedValueUsd ?? 0) > 0 || hasPositiveRawAmount(strategy.currentSharesRaw);
-  }
-
+// Only held shares make an exposure active: a stored value can be older than the redemption.
+function isActiveStrategyExposure(strategy: EngineV2AccountingOutput["strategies"][number]) {
   return hasPositiveRawAmount(strategy.currentSharesRaw);
 }
 
@@ -1201,7 +1194,7 @@ export function materializeStrategyRows(
         const depositedValueUsd = toNumber(strategy.depositedValueUsd);
         const withdrawnValueUsd = toNumber(strategy.withdrawnValueUsd);
         const totalRewardsUsd = toNumber(strategy.rewardsUsd);
-        const strategyIsActive = isActiveStrategyExposure(strategy, context);
+        const strategyIsActive = isActiveStrategyExposure(strategy);
         const closeValueUsd = strategyIsActive ? null : withdrawnValueUsd;
         const currentEstimatedValueUsd = strategyIsActive
           ? strategyCurrentEstimatedValueUsd(strategy, context)
@@ -1405,7 +1398,7 @@ export function materializePoolRows(
         const currentManualDeposits = manualDeposits.filter((deposit) => deposit.status !== "closed");
         const currentManualValueUsd = currentManualDeposits.reduce((sum, deposit) => sum + (deposit.valueUsd ?? 0), 0);
         const poolStrategies = accounting.strategies.filter((strategy) => strategy.poolId === pool.poolId);
-        const activePoolStrategies = poolStrategies.filter((strategy) => isActiveStrategyExposure(strategy, context));
+        const activePoolStrategies = poolStrategies.filter((strategy) => isActiveStrategyExposure(strategy));
         const automatedStrategies = activePoolStrategies
           .map((strategy) => {
             const poolLabel = resolvedPoolLabel(strategy.poolId, context);
