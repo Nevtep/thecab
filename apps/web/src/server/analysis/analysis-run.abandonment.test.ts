@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import test, { mock } from "node:test";
+
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
+
+type Write = { set: Record<string, unknown>; where: SQL };
+
+const writes: Write[] = [];
+let storedRun: Record<string, unknown> = {};
+
+function createFakeDb() {
+  const update = () => ({
+    set: (set: Record<string, unknown>) => ({
+      where: (where: SQL) => {
+        writes.push({ set, where });
+        const result = Promise.resolve([]);
+        return Object.assign(result, { returning: async () => [] });
+      },
+    }),
+  });
+  const select = () => ({
+    from: () => ({
+      where: () => ({
+        orderBy: () => ({ limit: async () => [storedRun] }),
+        limit: () => Object.assign(Promise.resolve([storedRun]), { for: async () => [storedRun] }),
+      }),
+    }),
+  });
+  const db = {
+    update,
+    select,
+    transaction: async <T>(run: (tx: unknown) => Promise<T>) => run(db),
+  };
+
+  return db;
+}
+
+mock.module("@/server/db/client", { namedExports: { getDb: createFakeDb } });
+
+const toQuery = (where: SQL) => new PgDialect().sqlToQuery(where);
+const NOW = new Date("2026-06-01T12:00:00.000Z");
+const hoursBefore = (hours: number) => new Date(NOW.getTime() - hours * 60 * 60 * 1000);
+
+test("a queued or running run is abandoned only after 2 hours without updates", async () => {
+  const { isAbandonedAnalysisRun } = await import("@/server/analysis/start-policy");
+
+  for (const status of ["queued", "running"]) {
+    assert.equal(isAbandonedAnalysisRun({ status, updatedAt: hoursBefore(2.01) }, NOW), true);
+    assert.equal(isAbandonedAnalysisRun({ status, updatedAt: hoursBefore(2) }, NOW), false);
+  }
+  for (const status of ["complete", "failed", "cancelled"]) {
+    assert.equal(isAbandonedAnalysisRun({ status, updatedAt: hoursBefore(48) }, NOW), false);
+  }
+});
+
+test("cancelAbandonedAnalysisRuns cancels only idle queued or running runs of the wallet", async () => {
+  const { cancelAbandonedAnalysisRuns } = await import("@/server/analysis/analysis-run.repository");
+  writes.length = 0;
+
+  await cancelAbandonedAnalysisRuns({ walletAddress: "0xABC", chainId: 8453, now: NOW });
+
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0]?.set.status, "cancelled");
+  assert.equal(writes[0]?.set.cancelledReason, "abandoned");
+  const query = toQuery(writes[0]!.where);
+  assert.match(query.sql, /"updated_at" < /);
+  assert.deepEqual(query.params, ["0xabc", 8453, "queued", "running", hoursBefore(2).toISOString()]);
+});
+
+test("progress updates never reopen a cancelled run", async () => {
+  const { updateAnalysisRunProgress } = await import("@/server/analysis/analysis-run.repository");
+  writes.length = 0;
+
+  await updateAnalysisRunProgress("run-1", { status: "running", stage: "engine_v2_collection", progressPct: 5 });
+
+  const query = toQuery(writes[0]!.where);
+  assert.match(query.sql, /"status" <> /);
+  assert.deepEqual(query.params, ["run-1", "cancelled"]);
+});
+
+test("finalizing a cancelled run writes nothing", async () => {
+  const { finalizeAnalysisRun } = await import("@/server/analysis/analysis-run.repository");
+  writes.length = 0;
+  storedRun = { id: "run-1", status: "cancelled", walletAddress: "0xabc", chainId: 8453, utcDayBucket: "2026-06-01" };
+
+  const row = await finalizeAnalysisRun({ runId: "run-1", coverage: "full", coverageReasonsJson: [] });
+
+  assert.equal(writes.length, 0);
+  assert.equal(row?.status, "cancelled");
+});
+
+test("reading the latest run reports an abandoned run as cancelled without writing", async () => {
+  const { getLatestAnalysisRun } = await import("@/server/analysis/analysis-run.repository");
+  writes.length = 0;
+  storedRun = { id: "run-1", status: "queued", stage: "queued", updatedAt: new Date(Date.now() - 3 * 60 * 60 * 1000) };
+
+  const run = await getLatestAnalysisRun("0xabc", 8453);
+
+  assert.equal(run?.status, "cancelled");
+  assert.equal(writes.length, 0);
+});

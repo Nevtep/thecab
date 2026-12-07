@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 
 import type { AnalysisSliceProgressRow } from "@/server/analysis/analysis-slice.repository";
+import { ANALYSIS_RUN_ABANDONED_AFTER_MS, isAbandonedAnalysisRun } from "@/server/analysis/start-policy";
 import { getDb } from "@/server/db/client";
 import { analysisRuns, analysisSlices, walletContexts } from "@/server/db/schema";
 
@@ -36,6 +37,33 @@ type AnalysisRunInput = {
 
 function toUtcDayBucket(date: Date) {
   return date.toISOString().slice(0, 10);
+}
+
+// Read paths report an abandoned run as cancelled; the row is only written on the next start.
+function withEffectiveStatus<T extends { status: string; stage: string; updatedAt: Date }>(run: T): T {
+  return isAbandonedAnalysisRun(run, new Date()) ? { ...run, status: "cancelled", stage: "cancelled" } : run;
+}
+
+export async function cancelAbandonedAnalysisRuns(input: { walletAddress: string; chainId: number; now: Date }) {
+  const db = getDb();
+  return db
+    .update(analysisRuns)
+    .set({
+      status: "cancelled",
+      stage: "cancelled",
+      cancelledAt: input.now,
+      cancelledReason: "abandoned",
+      updatedAt: input.now,
+    })
+    .where(
+      and(
+        eq(analysisRuns.walletAddress, input.walletAddress.toLowerCase()),
+        eq(analysisRuns.chainId, input.chainId),
+        inArray(analysisRuns.status, ["queued", "running"]),
+        lt(analysisRuns.updatedAt, new Date(input.now.getTime() - ANALYSIS_RUN_ABANDONED_AFTER_MS)),
+      ),
+    )
+    .returning();
 }
 
 export async function createAnalysisRun(input: AnalysisRunInput) {
@@ -139,7 +167,7 @@ export async function getLatestAnalysisRun(walletAddress: string, chainId: numbe
     .orderBy(desc(analysisRuns.createdAt))
     .limit(1);
 
-  return rows[0] ?? null;
+  return rows[0] ? withEffectiveStatus(rows[0]) : null;
 }
 
 export async function readAnalysisStatusContext(input: {
@@ -271,7 +299,7 @@ export async function readAnalysisStatusContext(input: {
 
   const firstRow = rows[0];
   const run: AnalysisStatusContextRun | null = firstRow?.runId
-    ? {
+    ? withEffectiveStatus({
         id: firstRow.runId,
         walletAddress: firstRow.runWalletAddress,
         chainId: firstRow.runChainId,
@@ -284,7 +312,7 @@ export async function readAnalysisStatusContext(input: {
         updatedAt: firstRow.runUpdatedAt,
         coverageReasonsJson: firstRow.runCoverageReasonsJson ?? [],
         lastError: firstRow.runLastError,
-      }
+      })
     : null;
   const freshness: AnalysisStatusContextFreshness | null = firstRow
     ? {
@@ -348,7 +376,7 @@ export async function updateAnalysisRunProgress(
             : undefined,
       updatedAt: new Date(),
     })
-    .where(eq(analysisRuns.id, runId))
+    .where(and(eq(analysisRuns.id, runId), ne(analysisRuns.status, "cancelled")))
     .returning();
 
   return row;
@@ -431,11 +459,18 @@ export async function finalizeAnalysisRun(input: {
   const now = new Date();
 
   const row = await db.transaction(async (tx) => {
-    if (status === "complete") {
-      const current = await tx.query.analysisRuns.findFirst({
-        where: eq(analysisRuns.id, input.runId),
-      });
+    const [current] = await tx
+      .select()
+      .from(analysisRuns)
+      .where(eq(analysisRuns.id, input.runId))
+      .limit(1)
+      .for("update");
 
+    if (current?.status === "cancelled") {
+      return current;
+    }
+
+    if (status === "complete") {
       if (current) {
         await tx
           .update(analysisRuns)

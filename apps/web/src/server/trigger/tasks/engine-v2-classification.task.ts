@@ -27,7 +27,8 @@ import {
   engineV2DomainEventLinks,
   engineV2DomainEvents,
 } from "@/server/db/schema";
-import { taskInfo, withTaskLogging } from "@/server/trigger/tasks/task-logging";
+import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
+import { taskInfo } from "@/server/trigger/tasks/task-logging";
 
 export type EngineV2ClassificationDeps = {
   loadTransactions?: (input: { chainId: number; walletAddress: string }) => Promise<MoralisDecodedTransaction[]>;
@@ -557,7 +558,7 @@ export async function runEngineV2ClassifyChronological(
 
 export const engineV2ClassifyChronologicalTask = task({
   id: "engine-v2-classify-chronological",
-  run: async (payload: unknown) => withTaskLogging(
+  run: async (payload: unknown) => withPipelineTask(
     "engine-v2-classify-chronological",
     payload,
     () => runEngineV2ClassifyChronological(payload),

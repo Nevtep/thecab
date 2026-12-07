@@ -31,7 +31,8 @@ import {
   engineV2TokenMetadata,
   protocolContracts,
 } from "@/server/db/schema";
-import { taskInfo, taskWarn, withTaskLogging } from "@/server/trigger/tasks/task-logging";
+import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
+import { taskInfo, taskWarn } from "@/server/trigger/tasks/task-logging";
 
 export type EngineV2MaterializationDeps = {
   loadAccountingInput?: (input: { chainId: number; walletAddress: string }) => Promise<EngineV2AccountingInput>;
@@ -1059,7 +1060,7 @@ function eventToDomainLike(
 
 export const engineV2AccountChronologicalTask = task({
   id: "engine-v2-account-chronological",
-  run: async (payload: unknown) => withTaskLogging(
+  run: async (payload: unknown) => withPipelineTask(
     "engine-v2-account-chronological",
     payload,
     () => runEngineV2AccountChronological(payload),
@@ -1068,7 +1069,7 @@ export const engineV2AccountChronologicalTask = task({
 
 export const engineV2MaterializeReadModelsTask = task({
   id: "engine-v2-materialize-read-models",
-  run: async (payload: unknown) => withTaskLogging(
+  run: async (payload: unknown) => withPipelineTask(
     "engine-v2-materialize-read-models",
     payload,
     () => runEngineV2MaterializeReadModels(payload),
