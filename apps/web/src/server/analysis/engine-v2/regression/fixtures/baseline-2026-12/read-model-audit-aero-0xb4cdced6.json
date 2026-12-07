@@ -1,0 +1,685 @@
+{
+  "status": "passed",
+  "walletAddress": "0xb4cdced602d0cf229996dd2055147e145e0f7a10",
+  "chainId": 8453,
+  "surfaceCounts": {
+    "activity": 457,
+    "deposits": 10,
+    "governance": 26,
+    "pools": 3,
+    "residuals": 19,
+    "rewards": 24,
+    "strategies": 5
+  },
+  "pools": {
+    "totalPools": 3,
+    "openPools": 1,
+    "closedPools": 2,
+    "byStatus": {
+      "active": 1,
+      "closed": 2
+    },
+    "totals": {
+      "currentValueUsd": 0,
+      "manualValueUsd": 0,
+      "strategyValueUsd": 0,
+      "residualValueUsd": 0
+    },
+    "topPoolsByCurrentValue": [
+      {
+        "rowKey": "8453:0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee",
+        "label": "Unresolved pool",
+        "status": "closed",
+        "currentValueUsd": 0,
+        "manualValueUsd": 0,
+        "strategyValueUsd": 0,
+        "residualValueUsd": 0
+      },
+      {
+        "rowKey": "8453:0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d",
+        "label": "USDC / AERO Volatile",
+        "status": "active",
+        "currentValueUsd": 0,
+        "manualValueUsd": 0,
+        "strategyValueUsd": 0,
+        "residualValueUsd": 0
+      },
+      {
+        "rowKey": "8453:0x940181a94a35a4569e4529a3cdfb74e38fd98631",
+        "label": "Unresolved pool",
+        "status": "closed",
+        "currentValueUsd": 0,
+        "manualValueUsd": 0,
+        "strategyValueUsd": 0,
+        "residualValueUsd": 0
+      }
+    ]
+  },
+  "deposits": {
+    "totalDeposits": 10,
+    "zeroRewardDepositCount": 8,
+    "zeroRewardDeposits": [
+      {
+        "rowKey": "8453:0x827922686190790b37229fd06084350e74485b72:72928284",
+        "depositId": "8453:0x827922686190790b37229fd06084350e74485b72:72928284",
+        "poolLabel": "Unresolved pool",
+        "status": "closed",
+        "openedAt": "2026-07-09T05:06:41.000Z",
+        "closedAt": "2026-07-15T14:51:09.000Z",
+        "totalRewardsUsd": 0,
+        "coverageStatus": "partial",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ]
+      },
+      {
+        "rowKey": "8453:0x827922686190790b37229fd06084350e74485b72:72975921",
+        "depositId": "8453:0x827922686190790b37229fd06084350e74485b72:72975921",
+        "poolLabel": "Unresolved pool",
+        "status": "closed",
+        "openedAt": "2026-07-10T19:03:47.000Z",
+        "closedAt": "2026-07-14T22:59:51.000Z",
+        "totalRewardsUsd": 0,
+        "coverageStatus": "partial",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ]
+      },
+      {
+        "rowKey": "8453:0x827922686190790b37229fd06084350e74485b72:75165197",
+        "depositId": "8453:0x827922686190790b37229fd06084350e74485b72:75165197",
+        "poolLabel": "Unresolved pool",
+        "status": "closed",
+        "openedAt": "2026-08-20T21:14:17.000Z",
+        "closedAt": "2026-08-27T18:44:59.000Z",
+        "totalRewardsUsd": 0,
+        "coverageStatus": "partial",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ]
+      },
+      {
+        "rowKey": "8453:0x827922686190790b37229fd06084350e74485b72:75745993",
+        "depositId": "8453:0x827922686190790b37229fd06084350e74485b72:75745993",
+        "poolLabel": "Unresolved pool",
+        "status": "closed",
+        "openedAt": "2026-08-27T18:50:51.000Z",
+        "closedAt": "2026-09-11T19:24:33.000Z",
+        "totalRewardsUsd": 0,
+        "coverageStatus": "partial",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ]
+      },
+      {
+        "rowKey": "8453:0x827922686190790b37229fd06084350e74485b72:78321351",
+        "depositId": "8453:0x827922686190790b37229fd06084350e74485b72:78321351",
+        "poolLabel": "Unresolved pool",
+        "status": "closed",
+        "openedAt": "2026-10-15T20:38:19.000Z",
+        "closedAt": "2026-10-22T17:14:05.000Z",
+        "totalRewardsUsd": 0,
+        "coverageStatus": "partial",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ]
+      },
+      {
+        "rowKey": "8453:0x827922686190790b37229fd06084350e74485b72:78321668",
+        "depositId": "8453:0x827922686190790b37229fd06084350e74485b72:78321668",
+        "poolLabel": "Unresolved pool",
+        "status": "closed",
+        "openedAt": "2026-10-15T20:41:01.000Z",
+        "closedAt": "2026-10-22T17:15:51.000Z",
+        "totalRewardsUsd": 0,
+        "coverageStatus": "partial",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ]
+      },
+      {
+        "rowKey": "8453:0x827922686190790b37229fd06084350e74485b72:78321973",
+        "depositId": "8453:0x827922686190790b37229fd06084350e74485b72:78321973",
+        "poolLabel": "Unresolved pool",
+        "status": "open_active",
+        "openedAt": "2026-10-15T20:43:25.000Z",
+        "closedAt": null,
+        "totalRewardsUsd": 0,
+        "coverageStatus": "partial",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ]
+      },
+      {
+        "rowKey": "8453:basic_amm:0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee",
+        "depositId": "8453:basic_amm:0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee",
+        "poolLabel": "Unresolved pool",
+        "status": "closed",
+        "openedAt": "2026-12-03T18:19:14.000Z",
+        "closedAt": "2026-12-03T18:19:38.000Z",
+        "totalRewardsUsd": 0,
+        "coverageStatus": "partial",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ]
+      }
+    ]
+  },
+  "rewards": {
+    "totalRewards": 24,
+    "byOwner": {
+      "governance": {
+        "count": 4,
+        "valueUsd": 351.8341765372301
+      },
+      "manual_deposit": {
+        "count": 9,
+        "valueUsd": 4091.3316459327943
+      },
+      "strategy": {
+        "count": 11,
+        "valueUsd": 18949.70010689919
+      }
+    },
+    "byToken": {
+      "AERO": {
+        "count": 21,
+        "valueUsd": 23120.963737567155
+      },
+      "USDC": {
+        "count": 3,
+        "valueUsd": 271.90219180206014
+      }
+    },
+    "unresolvedOrExcluded": [
+      {
+        "rowKey": "0x1da8328188f734ae90684e3e91b4d0b50e8b5c772e062ee121d2c10326460096:strategy_reward_claim",
+        "rewardType": "strategy_reward",
+        "owner": "strategy",
+        "token": "AERO",
+        "valueUsd": 3980.346979791744,
+        "coverageState": "full",
+        "reasonCodes": [],
+        "poolContribution": {
+          "route": null,
+          "poolId": null,
+          "status": "unresolved",
+          "poolLabel": null,
+          "countingRule": "unresolved"
+        }
+      },
+      {
+        "rowKey": "0x214cd827d8747f9a98caae74f0288a64144b61afdc39e0ff569061c4a7f78cab:governance_fee_claim",
+        "rewardType": "governance_fee",
+        "owner": "governance",
+        "token": "AERO",
+        "valueUsd": 16.95716535543789,
+        "coverageState": "partial",
+        "reasonCodes": [
+          "missing_distributor_pool_link"
+        ],
+        "poolContribution": {
+          "route": null,
+          "poolId": null,
+          "status": "unresolved",
+          "poolLabel": null,
+          "countingRule": "unresolved"
+        }
+      },
+      {
+        "rowKey": "0x291a45b7325cc69c14e0467615e36aee350d15cb556220b15da62570c4099103:strategy_reward_claim",
+        "rewardType": "strategy_reward",
+        "owner": "strategy",
+        "token": "AERO",
+        "valueUsd": 1278.898547364368,
+        "coverageState": "full",
+        "reasonCodes": [],
+        "poolContribution": {
+          "route": null,
+          "poolId": null,
+          "status": "unresolved",
+          "poolLabel": null,
+          "countingRule": "unresolved"
+        }
+      },
+      {
+        "rowKey": "0x29f93912455d2d53daca9d98bee068ea4782a3e0d6197a68339a6aaa07e27f49:strategy_reward_claim",
+        "rewardType": "strategy_reward",
+        "owner": "strategy",
+        "token": "AERO",
+        "valueUsd": 3521.9635078740835,
+        "coverageState": "full",
+        "reasonCodes": [],
+        "poolContribution": {
+          "route": null,
+          "poolId": null,
+          "status": "unresolved",
+          "poolLabel": null,
+          "countingRule": "unresolved"
+        }
+      },
+      {
+        "rowKey": "0x2f758a66ea83d7c1497617c7177847625634fc40acd4d8a6cb3cb27521e1736e:strategy_reward_claim",
+        "rewardType": "strategy_reward",
+        "owner": "strategy",
+        "token": "AERO",
+        "valueUsd": 1552.2839246125209,
+        "coverageState": "full",
+        "reasonCodes": [],
+        "poolContribution": {
+          "route": null,
+          "poolId": null,
+          "status": "unresolved",
+          "poolLabel": null,
+          "countingRule": "unresolved"
+        }
+      },
+      {
+        "rowKey": "0x3446b3836ca25dfee0ee290e8d098770fa76a95bdc216f6ed492570eeba2c754:manual_gauge_reward_claim",
+        "rewardType": "reward_claim",
+        "owner": "manual_deposit",
+        "token": "AERO",
+        "valueUsd": 1245.0606685577166,
+        "coverageState": "partial",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "poolContribution": {
+          "route": "/pools/8453:0x940181a94a35a4569e4529a3cdfb74e38fd98631",
+          "poolId": "8453:0x940181a94a35a4569e4529a3cdfb74e38fd98631",
+          "status": "contributes",
+          "poolLabel": "Unresolved pool",
+          "countingRule": "owner_resolved_pool"
+        }
+      },
+      {
+        "rowKey": "0x360992d5a3de7467f024ad1a9aa60a8455d401744e45598639bd222d13c04942:governance_bribe_claim",
+        "rewardType": "governance_bribe",
+        "owner": "governance",
+        "token": "USDC",
+        "valueUsd": 26.30394612984658,
+        "coverageState": "partial",
+        "reasonCodes": [
+          "missing_distributor_pool_link"
+        ],
+        "poolContribution": {
+          "route": null,
+          "poolId": null,
+          "status": "unresolved",
+          "poolLabel": null,
+          "countingRule": "unresolved"
+        }
+      },
+      {
+        "rowKey": "0x3c78cbf6ad7b32c14000bb0eea07c62c25f7dc4ba52fd96cbb2d79934950ea20:strategy_reward_claim",
+        "rewardType": "strategy_reward",
+        "owner": "strategy",
+        "token": "AERO",
+        "valueUsd": 1244.801377167865,
+        "coverageState": "full",
+        "reasonCodes": [],
+        "poolContribution": {
+          "route": null,
+          "poolId": null,
+          "status": "unresolved",
+          "poolLabel": null,
+          "countingRule": "unresolved"
+        }
+      },
+      {
+        "rowKey": "0x4e08307ad78e413f9626f51a0bd8501cb948b74d649fde111157bc6d50923754:manual_gauge_reward_claim",
+        "rewardType": "reward_claim",
+        "owner": "manual_deposit",
+        "token": "AERO",
+        "valueUsd": 656.1908414466147,
+        "coverageState": "partial",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "poolContribution": {
+          "route": "/pools/8453:0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d",
+          "poolId": "8453:0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d",
+          "status": "contributes",
+          "poolLabel": "USDC / AERO Volatile",
+          "countingRule": "owner_resolved_pool"
+        }
+      },
+      {
+        "rowKey": "0x72749c086a9c4ad21916b581debdd13f1f4b826ac7b38e250e76b173e5fc0f39:manual_gauge_reward_claim",
+        "rewardType": "reward_claim",
+        "owner": "manual_deposit",
+        "token": "AERO",
+        "valueUsd": 311.58744651986956,
+        "coverageState": "partial",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "poolContribution": {
+          "route": "/pools/8453:0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d",
+          "poolId": "8453:0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d",
+          "status": "contributes",
+          "poolLabel": "USDC / AERO Volatile",
+          "countingRule": "owner_resolved_pool"
+        }
+      },
+      {
+        "rowKey": "0x8dbc4611fc815175becd1cc20da41290abe349c60bf37411aed899a629f9f79e:manual_gauge_reward_claim",
+        "rewardType": "reward_claim",
+        "owner": "manual_deposit",
+        "token": "AERO",
+        "valueUsd": 191.27847355907048,
+        "coverageState": "partial",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "poolContribution": {
+          "route": "/pools/8453:0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d",
+          "poolId": "8453:0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d",
+          "status": "contributes",
+          "poolLabel": "USDC / AERO Volatile",
+          "countingRule": "owner_resolved_pool"
+        }
+      },
+      {
+        "rowKey": "0x92ad84f4851c60389dbae531717efa1a750755d272602676689a80bb471b5f55:manual_pool_fee_claim:0",
+        "rewardType": "fee_claim",
+        "owner": "manual_deposit",
+        "token": "USDC",
+        "valueUsd": 0.0004218361465996,
+        "coverageState": "partial",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "poolContribution": {
+          "route": "/pools/8453:0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d",
+          "poolId": "8453:0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d",
+          "status": "contributes",
+          "poolLabel": "USDC / AERO Volatile",
+          "countingRule": "owner_resolved_pool"
+        }
+      },
+      {
+        "rowKey": "0x92ad84f4851c60389dbae531717efa1a750755d272602676689a80bb471b5f55:manual_pool_fee_claim:1",
+        "rewardType": "fee_claim",
+        "owner": "manual_deposit",
+        "token": "AERO",
+        "valueUsd": 0.019452708028197308,
+        "coverageState": "partial",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "poolContribution": {
+          "route": "/pools/8453:0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d",
+          "poolId": "8453:0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d",
+          "status": "contributes",
+          "poolLabel": "USDC / AERO Volatile",
+          "countingRule": "owner_resolved_pool"
+        }
+      },
+      {
+        "rowKey": "0x93888117fa1ab744e121a9c1fc677853dec1f10db5e7b971b44125e7309e7cff:manual_gauge_reward_claim",
+        "rewardType": "reward_claim",
+        "owner": "manual_deposit",
+        "token": "AERO",
+        "valueUsd": 169.37554828900673,
+        "coverageState": "partial",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "poolContribution": {
+          "route": "/pools/8453:0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d",
+          "poolId": "8453:0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d",
+          "status": "contributes",
+          "poolLabel": "USDC / AERO Volatile",
+          "countingRule": "owner_resolved_pool"
+        }
+      },
+      {
+        "rowKey": "0x9bdb6d8dfe46560989c84227381f95228eba2d15a50cbbaba645be63ce8c273b:strategy_reward_claim",
+        "rewardType": "strategy_reward",
+        "owner": "strategy",
+        "token": "AERO",
+        "valueUsd": 1464.71044161399,
+        "coverageState": "full",
+        "reasonCodes": [],
+        "poolContribution": {
+          "route": null,
+          "poolId": null,
+          "status": "unresolved",
+          "poolLabel": null,
+          "countingRule": "unresolved"
+        }
+      },
+      {
+        "rowKey": "0xaafb0daedb9518bec104117f7e901471a192e04ba3edca8a0399e4e1f3dac35e:governance_bribe_claim",
+        "rewardType": "governance_bribe",
+        "owner": "governance",
+        "token": "USDC",
+        "valueUsd": 245.59782383606696,
+        "coverageState": "partial",
+        "reasonCodes": [
+          "missing_distributor_pool_link"
+        ],
+        "poolContribution": {
+          "route": null,
+          "poolId": null,
+          "status": "unresolved",
+          "poolLabel": null,
+          "countingRule": "unresolved"
+        }
+      },
+      {
+        "rowKey": "0xbfa3db126d6de5ab164bc89df930948ec60f2eb24781e60cbe28f3ea34adabcf:strategy_reward_claim",
+        "rewardType": "strategy_reward",
+        "owner": "strategy",
+        "token": "AERO",
+        "valueUsd": 1068.3697784667988,
+        "coverageState": "full",
+        "reasonCodes": [],
+        "poolContribution": {
+          "route": null,
+          "poolId": null,
+          "status": "unresolved",
+          "poolLabel": null,
+          "countingRule": "unresolved"
+        }
+      },
+      {
+        "rowKey": "0xcdbd90baba2268261bca6c1d0827719c0c380921d692161abaa3df77ba1cc94d:strategy_reward_claim",
+        "rewardType": "strategy_reward",
+        "owner": "strategy",
+        "token": "AERO",
+        "valueUsd": 1104.751768518828,
+        "coverageState": "full",
+        "reasonCodes": [],
+        "poolContribution": {
+          "route": null,
+          "poolId": null,
+          "status": "unresolved",
+          "poolLabel": null,
+          "countingRule": "unresolved"
+        }
+      },
+      {
+        "rowKey": "0xe078f408bda5ebf2efd8103bbeab035e64ff97fe6e199e5151ae2765db7daf7c:strategy_reward_claim",
+        "rewardType": "strategy_reward",
+        "owner": "strategy",
+        "token": "AERO",
+        "valueUsd": 398.9548995295402,
+        "coverageState": "full",
+        "reasonCodes": [],
+        "poolContribution": {
+          "route": null,
+          "poolId": null,
+          "status": "unresolved",
+          "poolLabel": null,
+          "countingRule": "unresolved"
+        }
+      },
+      {
+        "rowKey": "0xe11d60f2ca487299bc349163e929aec072770c737ccb6f893dcdc84a15e6d15e:manual_gauge_reward_claim",
+        "rewardType": "reward_claim",
+        "owner": "manual_deposit",
+        "token": "AERO",
+        "valueUsd": 1101.2747142541762,
+        "coverageState": "partial",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "poolContribution": {
+          "route": "/pools/8453:0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d",
+          "poolId": "8453:0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d",
+          "status": "contributes",
+          "poolLabel": "USDC / AERO Volatile",
+          "countingRule": "owner_resolved_pool"
+        }
+      }
+    ]
+  },
+  "activity": {
+    "totalActivities": 457,
+    "byAction": {
+      "approval_position_manager": 18,
+      "approval_protocol_contract": 156,
+      "approval_router": 11,
+      "approval_strategy_wrapper": 6,
+      "approval_unknown_spender": 5,
+      "cash_in_native": 1,
+      "cash_out_token_transfer": 9,
+      "failed_transaction": 7,
+      "governance_bribe_claim": 2,
+      "governance_fee_claim": 1,
+      "governance_rebase_claim": 1,
+      "governance_vote": 7,
+      "manual_gauge_reward_claim": 7,
+      "manual_gauge_stake": 7,
+      "manual_gauge_unstake": 7,
+      "manual_pool_deposit_router": 1,
+      "manual_pool_fee_claim": 1,
+      "manual_pool_withdraw_router": 1,
+      "manual_position_approval": 8,
+      "manual_position_created": 8,
+      "manual_position_withdraw": 8,
+      "protocol_contract_call_unmapped": 105,
+      "strategy_deposit": 2,
+      "strategy_reward_claim": 11,
+      "strategy_withdraw": 5,
+      "swap": 61,
+      "unclassified_transaction": 1
+    },
+    "bySurface": {
+      "activity": 113,
+      "approval": 196,
+      "cashflow": 10,
+      "deposit": 48,
+      "governance": 11,
+      "strategy": 18,
+      "swap": 61
+    },
+    "deterministicRowsAtRisk": {
+      "approval_position_manager": 18,
+      "approval_protocol_contract": 156,
+      "approval_router": 11,
+      "approval_strategy_wrapper": 6,
+      "approval_unknown_spender": 5,
+      "failed_transaction": 7,
+      "manual_position_created": 8
+    }
+  },
+  "governance": {
+    "totalGovernanceRows": 26,
+    "byKind": {
+      "epoch": 9,
+      "event": 11,
+      "lock": 1,
+      "metric": 1,
+      "reward": 4
+    },
+    "byCoverage": {
+      "full": 10,
+      "partial": 16
+    },
+    "lockRows": [
+      {
+        "rowKey": "lock:8453:0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4:110971",
+        "lockId": "110971",
+        "status": "active",
+        "lockedAeroAmount": null,
+        "veAeroExposure": null
+      }
+    ]
+  },
+  "checks": [
+    {
+      "name": "engine_v2_read_models_exist",
+      "passed": true,
+      "details": {
+        "totalRows": 544
+      }
+    },
+    {
+      "name": "reviewed_wallet_open_closed_pool_counts_match_expected",
+      "passed": true,
+      "skipped": true,
+      "details": {
+        "expected": {
+          "openPools": 5,
+          "closedPools": 2
+        },
+        "actual": {
+          "openPools": 1,
+          "closedPools": 2
+        },
+        "byStatus": {
+          "active": 1,
+          "closed": 2
+        }
+      }
+    },
+    {
+      "name": "deterministic_activity_rows_are_present_for_mapper_regression",
+      "passed": true,
+      "details": {
+        "approval_position_manager": 18,
+        "approval_protocol_contract": 156,
+        "approval_router": 11,
+        "approval_strategy_wrapper": 6,
+        "approval_unknown_spender": 5,
+        "failed_transaction": 7,
+        "manual_position_created": 8
+      }
+    },
+    {
+      "name": "zero_reward_deposits_are_reported_for_reward_reconciliation",
+      "passed": true,
+      "details": {
+        "totalDeposits": 10,
+        "zeroRewardDepositCount": 8
+      }
+    },
+    {
+      "name": "governance_lock_rows_are_materialized",
+      "passed": true,
+      "details": [
+        {
+          "rowKey": "lock:8453:0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4:110971",
+          "lockId": "110971",
+          "status": "active",
+          "lockedAeroAmount": null,
+          "veAeroExposure": null
+        }
+      ]
+    },
+    {
+      "name": "governance_epoch_rows_are_materialized_when_votes_exist",
+      "passed": true,
+      "details": {
+        "epoch": 9,
+        "event": 11,
+        "lock": 1,
+        "metric": 1,
+        "reward": 4
+      }
+    }
+  ]
+}

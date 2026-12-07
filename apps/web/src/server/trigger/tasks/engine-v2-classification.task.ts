@@ -4,10 +4,14 @@ import { and, eq } from "drizzle-orm";
 import { updateAnalysisRunProgress } from "@/server/analysis/analysis-run.repository";
 import { normalizeAddress } from "@/server/analysis/decoded-history/address";
 import { decodeTransactionInput } from "@/server/analysis/decoded-history";
-import { parseMoralisDecodedHistoryPage } from "@/server/analysis/engine-v2/collection";
+import { parseStoredHistoryPage } from "@/server/history-source";
+import { decodeTransactionLogs } from "@/server/history-source/decode-logs";
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization";
 import {
   classifyTransactionsChronologically,
+  DOMAIN_EVENT_IDENTITY_COLUMNS,
+  isThirdPartyTransaction,
+  thirdPartyEventMovements,
   toClassifiedTransactionValues,
   toClassificationTraceValues,
   toDomainEventValues,
@@ -38,7 +42,7 @@ async function loadTransactionsFromProviderPages(input: { collectionRunId?: stri
     where: (table, { eq }) => eq(table.collectionRunId, input.collectionRunId as string),
     orderBy: (table, { asc }) => [asc(table.pageIndex)],
   });
-  return pages.flatMap((page) => parseMoralisDecodedHistoryPage(page.rawJson).transactions);
+  return pages.flatMap((page) => parseStoredHistoryPage(page.rawJson).transactions);
 }
 
 async function loadAbiRegistryFromDb(input: { chainId: number }) {
@@ -99,7 +103,8 @@ async function persistClassificationsToDb(input: {
     if (!canonicalTransactionId) {
       throw new Error(`ENGINE_V2_CANONICAL_TRANSACTION_REQUIRED_FOR_CLASSIFIED_TX:${txHash}`);
     }
-    const movements = extractCanonicalMovements({
+    const isThirdParty = isThirdPartyTransaction(item.tx, input.walletAddress as Address);
+    const allMovements = extractCanonicalMovements({
       walletAddress: input.walletAddress,
       transaction: item.tx,
     }).map((movement) => ({
@@ -111,6 +116,9 @@ async function persistClassificationsToDb(input: {
       movementKind: movement.movementKind,
       assetType: movement.assetType,
     }));
+    const movements = isThirdParty
+      ? thirdPartyEventMovements(allMovements, item.classification.coverageStatus)
+      : allMovements;
     const classification = {
       ...item.classification,
       evidence: {
@@ -139,13 +147,12 @@ async function persistClassificationsToDb(input: {
       classification,
     });
     const [event] = await db.insert(engineV2DomainEvents).values(values).onConflictDoUpdate({
-      target: [
-        engineV2DomainEvents.chainId,
-        engineV2DomainEvents.walletAddress,
-        engineV2DomainEvents.txHash,
-        engineV2DomainEvents.sequenceIndex,
-      ],
+      target: DOMAIN_EVENT_IDENTITY_COLUMNS,
       set: {
+        // The wallet-wide position shifts when history grows; the event keeps its identity.
+        sequenceIndex: values.sequenceIndex,
+        occurredAt: values.occurredAt,
+        canonicalTransactionId: values.canonicalTransactionId,
         eventType: values.eventType,
         eventFamily: values.eventFamily,
         coverageStatus: values.coverageStatus,
@@ -162,6 +169,7 @@ async function persistClassificationsToDb(input: {
       tx: item.tx,
       registry: input.registry,
       sequenceIndex: item.sequenceIndex,
+      thirdPartyClassification: isThirdParty ? item.classification : undefined,
     });
     const {
       canonicalTransactionId: _classifiedCanonicalTransactionId,
@@ -185,6 +193,11 @@ async function persistClassificationsToDb(input: {
       eventType: classification.eventType,
       evidence: classification.evidence,
     }) : [];
+    // An event keeps its identity across runs, so its links are replaced with
+    // the ones of the current classification instead of accumulating.
+    if (event) {
+      await db.delete(engineV2DomainEventLinks).where(eq(engineV2DomainEventLinks.domainEventId, event.id));
+    }
     if (event && links.length > 0) {
       await db.insert(engineV2DomainEventLinks).values(links.map((link) => ({
         domainEventId: event.id,
@@ -489,8 +502,11 @@ export async function runEngineV2ClassifyChronological(
       progressPct: 56,
     });
   }
-  const transactions = await (deps.loadTransactions?.(payload) ?? loadTransactionsFromProviderPages(payload));
+  const loadedTransactions = await (deps.loadTransactions?.(payload) ?? loadTransactionsFromProviderPages(payload));
   const registry = await (deps.loadRegistry?.(payload) ?? loadAbiRegistryFromDb(payload));
+  // History normalization only decodes standard Transfer/Approval logs; every
+  // other event is decoded here with the persisted ABI of its emitter.
+  const transactions = loadedTransactions.map((tx) => decodeTransactionLogs(tx, registry));
   taskInfo("engine-v2-classify-chronological", "classifying transactions chronologically", {
     chainId: payload.chainId,
     walletAddress: payload.walletAddress,
@@ -500,6 +516,7 @@ export async function runEngineV2ClassifyChronological(
   const classified = classifyTransactionsChronologically({
     transactions,
     walletAddress: payload.walletAddress as Address,
+    chainId: payload.chainId,
     registry,
   });
   if (deps.persistClassifications) {

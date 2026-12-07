@@ -606,7 +606,7 @@ async function loadAccountingInputFromDb(input: { chainId: number; walletAddress
   const events = await db.select().from(engineV2DomainEvents).where(and(
     eq(engineV2DomainEvents.chainId, input.chainId),
     eq(engineV2DomainEvents.walletAddress, input.walletAddress.toLowerCase()),
-  )).orderBy(asc(engineV2DomainEvents.occurredAt), asc(engineV2DomainEvents.sequenceIndex));
+  )).orderBy(asc(engineV2DomainEvents.occurredAt), asc(engineV2DomainEvents.sequenceIndex), asc(engineV2DomainEvents.txEventIndex));
   const eventIds = events.map((event) => event.id);
   const links = eventIds.length > 0
     ? await db.select().from(engineV2DomainEventLinks).where(and(

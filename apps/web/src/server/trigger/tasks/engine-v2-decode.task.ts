@@ -1,5 +1,5 @@
 import { task, tasks } from "@trigger.dev/sdk/v3";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { updateAnalysisRunProgress } from "@/server/analysis/analysis-run.repository";
 import {
@@ -12,10 +12,16 @@ import { approvalLogs, transferLogs } from "@/server/analysis/decoded-history";
 import type { AbiRegistryEntry, Address, ContractSeed, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { ERC20_APPROVAL_TOPIC, ERC20_TRANSFER_TOPIC } from "@/server/analysis/decoded-history/constants";
 import { normalizeAddress } from "@/server/analysis/decoded-history/address";
-import { parseMoralisDecodedHistoryPage } from "@/server/analysis/engine-v2/collection";
+import { parseStoredHistoryPage } from "@/server/history-source";
 import { engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { getDb } from "@/server/db/client";
-import { canonicalCalls, canonicalTransactions, contractAbis } from "@/server/db/schema";
+import { canonicalCalls, canonicalTransactionLogs, canonicalTransactions, contractAbis } from "@/server/db/schema";
+import {
+  canonicalLogDecodeUpdates,
+  canonicalLogKey,
+  planCanonicalLogDecodeWrites,
+  type CanonicalLogDecodeUpdate,
+} from "@/server/history-source/decode-logs";
 import { taskInfo, taskLog, taskWarn, withTaskLogging } from "@/server/trigger/tasks/task-logging";
 
 type AbiRegistryRepositoryLike = {
@@ -36,6 +42,7 @@ export type EngineV2DecodeDeps = {
   loadTransactions?: (input: { chainId: number; walletAddress: string }) => Promise<MoralisDecodedTransaction[]>;
   loadRegistry?: (input: { chainId: number; walletAddress: string }) => Promise<Map<Address, AbiRegistryEntry>>;
   persistDecodedCalls?: (calls: ReturnType<typeof decodeCanonicalTransactionCalls>) => Promise<void>;
+  persistDecodedLogs?: (input: { chainId: number; updates: CanonicalLogDecodeUpdate[] }) => Promise<void>;
   trigger?: (taskId: string, payload: Record<string, unknown>, options: { idempotencyKey: string }) => Promise<unknown>;
   apiKey?: string | null;
 };
@@ -48,7 +55,7 @@ async function loadTransactionsFromProviderPages(input: {
     where: (table, { eq }) => eq(table.collectionRunId, input.collectionRunId as string),
     orderBy: (table, { asc }) => [asc(table.pageIndex)],
   });
-  return pages.flatMap((page) => parseMoralisDecodedHistoryPage(page.rawJson).transactions);
+  return pages.flatMap((page) => parseStoredHistoryPage(page.rawJson).transactions);
 }
 
 async function loadAbiRegistryFromDb(input: { chainId: number }): Promise<Map<Address, AbiRegistryEntry>> {
@@ -163,6 +170,48 @@ async function persistDecodedCallsForTransaction(input: {
   }
 
   return { decodedCallCount: input.calls.length };
+}
+
+const LOG_LOOKUP_CHUNK = 500;
+const LOG_WRITE_BATCH = 200;
+
+/**
+ * Fills `decoded_event_json` only where it is still empty (never overwrites a
+ * decode). Reads the undecoded identities first so reanalysis skips decoded
+ * rows, then writes in batched `UPDATE ... FROM (VALUES ...)` statements.
+ */
+async function persistDecodedLogsToCanonical(input: { chainId: number; updates: CanonicalLogDecodeUpdate[] }) {
+  if (input.updates.length === 0) return;
+  const db = getDb();
+  const txHashes = [...new Set(input.updates.map((update) => update.txHash))];
+  const undecodedKeys = new Set<string>();
+  for (let offset = 0; offset < txHashes.length; offset += LOG_LOOKUP_CHUNK) {
+    const rows = await db
+      .select({ txHash: canonicalTransactionLogs.txHash, logIndex: canonicalTransactionLogs.logIndex })
+      .from(canonicalTransactionLogs)
+      .where(and(
+        eq(canonicalTransactionLogs.chainId, input.chainId),
+        inArray(canonicalTransactionLogs.txHash, txHashes.slice(offset, offset + LOG_LOOKUP_CHUNK)),
+        isNull(canonicalTransactionLogs.decodedEventJson),
+      ));
+    for (const row of rows) undecodedKeys.add(canonicalLogKey(row.txHash, row.logIndex));
+  }
+
+  for (const batch of planCanonicalLogDecodeWrites(input.updates, undecodedKeys, LOG_WRITE_BATCH)) {
+    const values = sql.join(
+      batch.map((update) => sql`(${update.txHash}::text, ${update.logIndex}::integer, ${JSON.stringify(update.decodedEventJson)}::jsonb)`),
+      sql`, `,
+    );
+    await db.execute(sql`
+      UPDATE canonical_transaction_logs AS target
+      SET decoded_event_json = decoded.event, decode_status = 'decoded', decode_confidence = 'high'
+      FROM (VALUES ${values}) AS decoded(tx_hash, log_index, event)
+      WHERE target.chain_id = ${input.chainId}
+        AND target.tx_hash = decoded.tx_hash
+        AND target.log_index = decoded.log_index
+        AND target.decoded_event_json IS NULL
+    `);
+  }
 }
 
 function observedContractSeeds(input: {
@@ -363,6 +412,11 @@ export async function runEngineV2DecodeCanonicalCalls(rawPayload: unknown, deps:
       });
     }
   }
+  // Canonical logs were stored before the ABI registry existed; decode the
+  // non-standard events now so DB-based enrichment (e.g. GaugeCreated) sees them.
+  const logUpdates = canonicalLogDecodeUpdates(transactions, registry);
+  await (deps.persistDecodedLogs ?? persistDecodedLogsToCanonical)({ chainId: payload.chainId, updates: logUpdates });
+  taskInfo("engine-v2-decode-canonical-calls", "decoded canonical logs", { decodedLogCount: logUpdates.length });
   const triggerTask = deps.trigger ?? ((taskId, taskPayload, options) => tasks.trigger(taskId, taskPayload, options));
   taskInfo("engine-v2-decode-canonical-calls", "queueing chronological classification", {
     chainId: payload.chainId,

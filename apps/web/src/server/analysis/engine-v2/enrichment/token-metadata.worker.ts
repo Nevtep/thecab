@@ -9,6 +9,7 @@ export type TokenMetadataResult = {
   verified?: boolean;
   possibleSpam?: boolean;
   rawJson?: Record<string, unknown>;
+  sourceProvider?: string;
 };
 
 export function toTokenMetadataValues(input: {
@@ -24,7 +25,7 @@ export function toTokenMetadataValues(input: {
     category: input.metadata.category ?? null,
     verified: input.metadata.verified ?? false,
     possibleSpam: input.metadata.possibleSpam ?? false,
-    sourceProvider: "moralis",
+    sourceProvider: input.metadata.sourceProvider ?? "alchemy",
     rawJson: input.metadata.rawJson ?? {},
   };
 }

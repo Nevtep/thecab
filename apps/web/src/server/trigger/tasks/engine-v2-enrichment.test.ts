@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   knownAddressKindToLockProvenance,
   pickClosestHistoricalPricePoint,
+  planNeedsFromDomainEventRows,
   runEngineV2RunEnrichmentBatch,
 } from "./engine-v2-enrichment.task";
 
@@ -171,4 +172,29 @@ test("pickClosestHistoricalPricePoint chooses the nearest provider point", () =>
 test("knownAddressKindToLockProvenance promotes protocol-grants style addresses", () => {
   assert.equal(knownAddressKindToLockProvenance("protocol-grants"), "protocol_grant");
   assert.equal(knownAddressKindToLockProvenance("governance-voter"), "unknown");
+});
+
+test("planNeedsFromDomainEventRows plans no provider needs for excluded events", () => {
+  const event = (id: string, coverageStatus: string, tokenAddress: string) => ({
+    id,
+    chainId: 8453,
+    walletAddress,
+    txHash: `0x${id}`,
+    sequenceIndex: 0,
+    occurredAt: new Date("2026-01-01T00:00:00.000Z"),
+    eventType: coverageStatus === "excluded" ? "excluded_unrecognized_asset_transfer" : "cash_in_token_transfer",
+    eventFamily: coverageStatus === "excluded" ? "activity" : "cashflow",
+    coverageStatus,
+    confidence: "high",
+    reasonCodes: ["third_party_transaction"],
+    evidenceJson: { movements: [{ tokenAddress, direction: "in", amountRaw: "1" }] },
+    metadataJson: { poolAddress: "0x00000000000000000000000000000000000000d1" },
+  }) as never;
+  const needs = planNeedsFromDomainEventRows([
+    event("e1", "excluded", "0x00000000000000000000000000000000000000e1"),
+    event("f1", "full", "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"),
+  ]);
+  assert.ok(needs.length > 0);
+  assert.ok(needs.every((need) => need.sourceDomainEventId === "f1"));
+  assert.ok(!needs.some((need) => need.targetId.includes("0x00000000000000000000000000000000000000e1")));
 });

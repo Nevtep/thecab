@@ -1563,7 +1563,10 @@ export const engineV2DomainEvents = pgTable(
     eventFamily: varchar("event_family", { length: 32 }).notNull(),
     occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
     txHash: varchar("tx_hash", { length: 66 }).notNull(),
+    /** Chronological position of the transaction in the wallet history; ordering only, it shifts when history grows. */
     sequenceIndex: integer("sequence_index").notNull(),
+    /** Position of the event inside its transaction (a Metarouter `execute` can yield several); stable identity. */
+    txEventIndex: integer("tx_event_index").notNull().default(0),
     coverageStatus: varchar("coverage_status", { length: 24 }).notNull().default("unknown"),
     confidence: varchar("confidence", { length: 16 }).notNull().default("unknown"),
     reasonCodes: text("reason_codes").array().notNull().default(sql`'{}'::text[]`),
@@ -1573,7 +1576,7 @@ export const engineV2DomainEvents = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).$defaultFn(now).notNull(),
   },
   (table) => [
-    uniqueIndex("engine_v2_domain_events_identity_uidx").on(table.chainId, table.walletAddress, table.txHash, table.sequenceIndex),
+    uniqueIndex("engine_v2_domain_events_tx_identity_uidx").on(table.chainId, table.walletAddress, table.txHash, table.txEventIndex),
     index("engine_v2_domain_events_wallet_idx").on(table.chainId, table.walletAddress, table.occurredAt),
     index("engine_v2_domain_events_parent_idx").on(table.parentEventId),
   ],

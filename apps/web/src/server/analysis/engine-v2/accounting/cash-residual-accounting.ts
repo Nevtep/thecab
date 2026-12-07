@@ -82,6 +82,12 @@ function asSignedBigInt(value: string | null, direction: "in" | "out") {
   }
 }
 
+function movementDirection(item: Record<string, unknown>): "in" | "out" | null {
+  if (item.direction === "in" || item.direction === "out") return item.direction;
+  if (item.direction === undefined && typeof item.directionIn === "boolean") return item.directionIn ? "in" : "out";
+  return null;
+}
+
 function movementEntries(event: EngineV2DomainEventLike): Array<{
   direction: "in" | "out";
   tokenAddress: string | null;
@@ -93,12 +99,18 @@ function movementEntries(event: EngineV2DomainEventLike): Array<{
   const movements = Array.isArray(evidence.movements) ? evidence.movements : Array.isArray(metadata.movements) ? metadata.movements : [];
   return movements
     .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object" && !Array.isArray(item))
-    .map((item) => ({
-      direction: item.direction === "out" || item.directionIn === false ? "out" : "in",
-      tokenAddress: asString(item.tokenAddress),
-      amountRaw: asString(item.amountRaw) ?? asString(item.amount),
-      valueUsdAtEvent: asString(item.valueUsdAtEvent) ?? asString(item.amountUsd),
-    }));
+    .flatMap((item) => {
+      const direction = movementDirection(item);
+      // `internal` (value moving between two other addresses) and unknown
+      // directions are evidence only; they never count as wallet flows.
+      if (!direction) return [];
+      return [{
+        direction,
+        tokenAddress: asString(item.tokenAddress),
+        amountRaw: asString(item.amountRaw) ?? asString(item.amount),
+        valueUsdAtEvent: asString(item.valueUsdAtEvent) ?? asString(item.amountUsd),
+      }];
+    });
 }
 
 function metadataPoolId(event: EngineV2DomainEventLike) {
@@ -257,7 +269,12 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
     const movements = movementEntries(event);
     const eventPoolIds = poolIdsForEvent(input.links ?? [], event);
     if (event.eventType.startsWith("cash_in") || event.eventType === "native_transfer_in") {
-      for (const movement of movements.length ? movements : [{ direction: "in" as const, tokenAddress: null, amountRaw: null, valueUsdAtEvent: null }]) {
+      // A cash-in only credits inbound movements; an outbound leg in the same
+      // transaction is never turned into an inflow.
+      const inbound = movements.length
+        ? movements.filter((movement) => movement.direction === "in")
+        : [{ direction: "in" as const, tokenAddress: null, amountRaw: null, valueUsdAtEvent: null }];
+      for (const movement of inbound) {
         cashFlows.push({
           eventId: event.id ?? null,
           flowKind: "cash_in",
@@ -274,7 +291,10 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
       continue;
     }
     if (event.eventType.startsWith("cash_out") || event.eventType === "native_transfer_out") {
-      for (const movement of movements.length ? movements : [{ direction: "out" as const, tokenAddress: null, amountRaw: null, valueUsdAtEvent: null }]) {
+      const outbound = movements.length
+        ? movements.filter((movement) => movement.direction === "out")
+        : [{ direction: "out" as const, tokenAddress: null, amountRaw: null, valueUsdAtEvent: null }];
+      for (const movement of outbound) {
         cashFlows.push({
           eventId: event.id ?? null,
           flowKind: "cash_out",

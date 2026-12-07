@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   createProviderPageIdentity,
   hashProviderResponse,
+  upsertProviderPage,
 } from "@/server/analysis/engine-v2/collection/collection.repository";
 import { summarizeCanonicalTransactions } from "@/server/analysis/engine-v2/canonicalization/canonical-transactions";
 
@@ -42,4 +43,34 @@ test("summarizeCanonicalTransactions reports provider rows and duplicates", () =
 
 test("hashProviderResponse is deterministic for persisted raw evidence", () => {
   assert.equal(hashProviderResponse({ a: 1 }), hashProviderResponse({ a: 1 }));
+});
+
+test("upsertProviderPage retries within a run refresh the page without moving it between runs", async () => {
+  const captured: { set?: Record<string, unknown> } = {};
+  const db = {
+    insert: () => ({
+      values: () => ({
+        onConflictDoUpdate: (config: { set: Record<string, unknown> }) => {
+          captured.set = config.set;
+          return { returning: async () => [{}] };
+        },
+      }),
+    }),
+  };
+  await upsertProviderPage({
+    db: db as never,
+    collectionRunId: "run-2",
+    chainId: 8453,
+    walletAddress: "0xAbC",
+    sourceProvider: "hypersync",
+    sourceEndpoint: "e",
+    requestHash: "h",
+    pageIndex: 3,
+    cursorIn: "10",
+    cursorOut: "20",
+    rawJson: {},
+  });
+  assert.equal("collectionRunId" in (captured.set ?? {}), false);
+  assert.equal(captured.set?.pageIndex, 3);
+  assert.equal(captured.set?.cursorIn, "10");
 });

@@ -1,0 +1,825 @@
+{
+  "activity": {
+    "byAction": {
+      "approval_governance_lock": 1,
+      "approval_position_manager": 64,
+      "approval_protocol_contract": 3,
+      "approval_router": 62,
+      "approval_strategy_wrapper": 57,
+      "cash_in_native": 14,
+      "cash_out_native": 1,
+      "cash_out_token_transfer": 6,
+      "failed_transaction": 49,
+      "governance_bribe_claim": 8,
+      "governance_deposit_managed": 1,
+      "governance_lock_created": 1,
+      "governance_poke": 8,
+      "governance_rebase_claim": 12,
+      "governance_vote": 16,
+      "manual_gauge_reward_claim": 35,
+      "manual_gauge_stake": 36,
+      "manual_gauge_unstake": 32,
+      "manual_pool_deposit_router": 3,
+      "manual_pool_fee_claim": 2,
+      "manual_pool_withdraw_router": 2,
+      "manual_position_approval": 35,
+      "manual_position_created": 32,
+      "manual_position_fee_claim": 8,
+      "manual_position_withdraw": 30,
+      "strategy_deposit": 13,
+      "strategy_reward_claim": 48,
+      "strategy_withdraw": 1,
+      "swap": 48,
+      "zero_value_external_noop": 1
+    },
+    "bySurface": {
+      "activity": 50,
+      "approval": 187,
+      "cashflow": 21,
+      "deposit": 215,
+      "governance": 46,
+      "strategy": 62,
+      "swap": 48
+    },
+    "deterministicRowsAtRisk": {
+      "approval_governance_lock": 1,
+      "approval_position_manager": 64,
+      "approval_protocol_contract": 3,
+      "approval_router": 62,
+      "approval_strategy_wrapper": 57,
+      "failed_transaction": 49,
+      "manual_position_created": 32
+    },
+    "totalActivities": 629
+  },
+  "chainId": 8453,
+  "checks": [
+    {
+      "details": {
+        "totalRows": 862
+      },
+      "name": "engine_v2_read_models_exist",
+      "passed": true
+    },
+    {
+      "details": {
+        "actual": {
+          "closedPools": 0,
+          "openPools": 8
+        },
+        "byStatus": {
+          "active": 8
+        },
+        "expected": {
+          "closedPools": 2,
+          "openPools": 5
+        }
+      },
+      "name": "reviewed_wallet_open_closed_pool_counts_match_expected",
+      "passed": false,
+      "skipped": false
+    },
+    {
+      "details": {
+        "approval_governance_lock": 1,
+        "approval_position_manager": 64,
+        "approval_protocol_contract": 3,
+        "approval_router": 62,
+        "approval_strategy_wrapper": 57,
+        "failed_transaction": 49,
+        "manual_position_created": 32
+      },
+      "name": "deterministic_activity_rows_are_present_for_mapper_regression",
+      "passed": true
+    },
+    {
+      "details": {
+        "totalDeposits": 35,
+        "zeroRewardDepositCount": 11
+      },
+      "name": "zero_reward_deposits_are_reported_for_reward_reconciliation",
+      "passed": true
+    },
+    {
+      "details": [
+        {
+          "lockId": "10879930269062516265282",
+          "lockedAeroAmount": null,
+          "rowKey": "lock:8453:0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4:10879930269062516265282",
+          "status": "active",
+          "veAeroExposure": null
+        },
+        {
+          "lockId": "110971",
+          "lockedAeroAmount": null,
+          "rowKey": "lock:8453:0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4:110971",
+          "status": "active",
+          "veAeroExposure": null
+        },
+        {
+          "lockId": "113464",
+          "lockedAeroAmount": null,
+          "rowKey": "lock:8453:0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4:113464",
+          "status": "partial",
+          "veAeroExposure": null
+        }
+      ],
+      "name": "governance_lock_rows_are_materialized",
+      "passed": true
+    },
+    {
+      "details": {
+        "event": 47,
+        "lock": 3,
+        "metric": 1,
+        "reward": 20
+      },
+      "name": "governance_epoch_rows_are_materialized_when_votes_exist",
+      "passed": false
+    }
+  ],
+  "deposits": {
+    "totalDeposits": 35,
+    "zeroRewardDepositCount": 11,
+    "zeroRewardDeposits": [
+      {
+        "closedAt": "2026-03-05T17:43:47.000Z",
+        "coverageStatus": "partial",
+        "depositId": "8453:0x827922686190790b37229fd06084350e74485b72:56113878",
+        "openedAt": "2026-03-05T16:55:37.000Z",
+        "poolLabel": "WETH / cbBTC 100",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rowKey": "8453:0x827922686190790b37229fd06084350e74485b72:56113878",
+        "status": "closed",
+        "totalRewardsUsd": 0
+      },
+      {
+        "closedAt": "2026-04-27T14:46:49.000Z",
+        "coverageStatus": "partial",
+        "depositId": "8453:0x827922686190790b37229fd06084350e74485b72:67225133",
+        "openedAt": "2026-04-17T15:36:45.000Z",
+        "poolLabel": "USDC / cbBTC 100",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rowKey": "8453:0x827922686190790b37229fd06084350e74485b72:67225133",
+        "status": "closed",
+        "totalRewardsUsd": 0
+      },
+      {
+        "closedAt": "2026-05-12T22:47:21.000Z",
+        "coverageStatus": "partial",
+        "depositId": "8453:0x827922686190790b37229fd06084350e74485b72:69784258",
+        "openedAt": "2026-05-07T15:25:03.000Z",
+        "poolLabel": "WETH / cbBTC 100",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rowKey": "8453:0x827922686190790b37229fd06084350e74485b72:69784258",
+        "status": "closed",
+        "totalRewardsUsd": 0
+      },
+      {
+        "closedAt": "2026-05-20T22:45:55.000Z",
+        "coverageStatus": "partial",
+        "depositId": "8453:0x827922686190790b37229fd06084350e74485b72:70406529",
+        "openedAt": "2026-05-12T23:00:43.000Z",
+        "poolLabel": "WETH / cbBTC 100",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rowKey": "8453:0x827922686190790b37229fd06084350e74485b72:70406529",
+        "status": "closed",
+        "totalRewardsUsd": 0
+      },
+      {
+        "closedAt": "2026-05-28T04:49:45.000Z",
+        "coverageStatus": "partial",
+        "depositId": "8453:0x827922686190790b37229fd06084350e74485b72:71251309",
+        "openedAt": "2026-05-23T01:47:17.000Z",
+        "poolLabel": "USDC / cbBTC 100",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rowKey": "8453:0x827922686190790b37229fd06084350e74485b72:71251309",
+        "status": "closed",
+        "totalRewardsUsd": 0
+      },
+      {
+        "closedAt": "2026-05-28T04:58:45.000Z",
+        "coverageStatus": "partial",
+        "depositId": "8453:0x827922686190790b37229fd06084350e74485b72:71272831",
+        "openedAt": "2026-05-23T21:32:37.000Z",
+        "poolLabel": "WETH / USDC 100",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rowKey": "8453:0x827922686190790b37229fd06084350e74485b72:71272831",
+        "status": "closed",
+        "totalRewardsUsd": 0
+      },
+      {
+        "closedAt": "2026-06-02T15:30:13.000Z",
+        "coverageStatus": "partial",
+        "depositId": "8453:0x827922686190790b37229fd06084350e74485b72:71498850",
+        "openedAt": "2026-05-28T04:55:53.000Z",
+        "poolLabel": "USDC / cbBTC 100",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rowKey": "8453:0x827922686190790b37229fd06084350e74485b72:71498850",
+        "status": "closed",
+        "totalRewardsUsd": 0
+      },
+      {
+        "closedAt": "2026-06-04T03:34:13.000Z",
+        "coverageStatus": "partial",
+        "depositId": "8453:0x827922686190790b37229fd06084350e74485b72:71663509",
+        "openedAt": "2026-06-02T15:37:31.000Z",
+        "poolLabel": "USDC / cbBTC 100",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rowKey": "8453:0x827922686190790b37229fd06084350e74485b72:71663509",
+        "status": "closed",
+        "totalRewardsUsd": 0
+      },
+      {
+        "closedAt": "2026-06-08T14:24:23.000Z",
+        "coverageStatus": "partial",
+        "depositId": "8453:0x827922686190790b37229fd06084350e74485b72:71746344",
+        "openedAt": "2026-06-05T15:58:13.000Z",
+        "poolLabel": "USDC / cbBTC 100",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rowKey": "8453:0x827922686190790b37229fd06084350e74485b72:71746344",
+        "status": "closed",
+        "totalRewardsUsd": 0
+      },
+      {
+        "closedAt": null,
+        "coverageStatus": "partial",
+        "depositId": "8453:0x827922686190790b37229fd06084350e74485b72:71847780",
+        "openedAt": "2026-06-08T14:30:15.000Z",
+        "poolLabel": "USDC / cbBTC 100",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rowKey": "8453:0x827922686190790b37229fd06084350e74485b72:71847780",
+        "status": "open_active",
+        "totalRewardsUsd": 0
+      },
+      {
+        "closedAt": null,
+        "coverageStatus": "partial",
+        "depositId": "8453:basic_amm:0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d:2",
+        "openedAt": "2026-06-08T14:40:15.000Z",
+        "poolLabel": "USDC / AERO Volatile",
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rowKey": "8453:basic_amm:0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d:2",
+        "status": "open_active",
+        "totalRewardsUsd": 0
+      }
+    ]
+  },
+  "governance": {
+    "byCoverage": {
+      "full": 54,
+      "partial": 17
+    },
+    "byKind": {
+      "event": 47,
+      "lock": 3,
+      "metric": 1,
+      "reward": 20
+    },
+    "lockRows": [
+      {
+        "lockId": "10879930269062516265282",
+        "lockedAeroAmount": null,
+        "rowKey": "lock:8453:0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4:10879930269062516265282",
+        "status": "active",
+        "veAeroExposure": null
+      },
+      {
+        "lockId": "110971",
+        "lockedAeroAmount": null,
+        "rowKey": "lock:8453:0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4:110971",
+        "status": "active",
+        "veAeroExposure": null
+      },
+      {
+        "lockId": "113464",
+        "lockedAeroAmount": null,
+        "rowKey": "lock:8453:0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4:113464",
+        "status": "partial",
+        "veAeroExposure": null
+      }
+    ],
+    "totalGovernanceRows": 71
+  },
+  "pools": {
+    "byStatus": {
+      "active": 8
+    },
+    "closedPools": 0,
+    "openPools": 8,
+    "topPoolsByCurrentValue": [
+      {
+        "currentValueUsd": 1389337.1304659592,
+        "label": "WETH / cbBTC 100",
+        "manualValueUsd": 1372244.1364167372,
+        "residualValueUsd": 0,
+        "rowKey": "8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+        "status": "active",
+        "strategyValueUsd": 17092.994049221932
+      },
+      {
+        "currentValueUsd": 386592.50237861654,
+        "label": "USDC / cbBTC 100",
+        "manualValueUsd": 330173.7657372956,
+        "residualValueUsd": 0,
+        "rowKey": "8453:0x4e962bb3889bf030368f56810a9c96b83cb3e778",
+        "status": "active",
+        "strategyValueUsd": 56418.736641320946
+      },
+      {
+        "currentValueUsd": 179783.26827784683,
+        "label": "WETH / USDC 100",
+        "manualValueUsd": 97981.52017289208,
+        "residualValueUsd": 0,
+        "rowKey": "8453:0xb2cc224c1c9fee385f8ad6a55b4d94e92359dc59",
+        "status": "active",
+        "strategyValueUsd": 81801.74810495475
+      },
+      {
+        "currentValueUsd": 14833.87814979835,
+        "label": "EURC / USDC 50",
+        "manualValueUsd": 0,
+        "residualValueUsd": 0,
+        "rowKey": "8453:0xe846373c1a92b167b4e9cd5d8e4d6b1db9e90ec7",
+        "status": "active",
+        "strategyValueUsd": 14833.87814979835
+      },
+      {
+        "currentValueUsd": 14506.549700702113,
+        "label": "WETH / USDC Volatile",
+        "manualValueUsd": 14506.549700702113,
+        "residualValueUsd": 0,
+        "rowKey": "8453:0xcdac0d6c6c59727a65f871236188350531885c43",
+        "status": "active",
+        "strategyValueUsd": 0
+      },
+      {
+        "currentValueUsd": 9458.742828677676,
+        "label": "USDC / AERO Volatile",
+        "manualValueUsd": 9458.742828677676,
+        "residualValueUsd": 0,
+        "rowKey": "8453:0x6cdcb1c4a4d1c3c6d054b27ac5b77e89eafb971d",
+        "status": "active",
+        "strategyValueUsd": 0
+      },
+      {
+        "currentValueUsd": 2014.4416220550092,
+        "label": "USDC / cbBTC 2000",
+        "manualValueUsd": 0,
+        "residualValueUsd": 0,
+        "rowKey": "8453:0x3e66e55e97ce60096f74b7c475e8249f2d31a9fb",
+        "status": "active",
+        "strategyValueUsd": 2014.4416220550092
+      },
+      {
+        "currentValueUsd": 0,
+        "label": "Unresolved pool",
+        "manualValueUsd": 0,
+        "residualValueUsd": 0,
+        "rowKey": "8453:0x940181a94a35a4569e4529a3cdfb74e38fd98631",
+        "status": "active",
+        "strategyValueUsd": 0
+      }
+    ],
+    "totalPools": 8,
+    "totals": {
+      "currentValueUsd": 1996526.5134236556,
+      "manualValueUsd": 1824364.7148563047,
+      "residualValueUsd": 0,
+      "strategyValueUsd": 172161.79856735098
+    }
+  },
+  "rewards": {
+    "byOwner": {
+      "governance": {
+        "count": 20,
+        "valueUsd": 308.0062378647563
+      },
+      "manual_deposit": {
+        "count": 46,
+        "valueUsd": 12008.437239406698
+      },
+      "strategy": {
+        "count": 48,
+        "valueUsd": 31498.515555788097
+      }
+    },
+    "byToken": {
+      "AERO": {
+        "count": 97,
+        "valueUsd": 43066.607275506634
+      },
+      "USDC": {
+        "count": 11,
+        "valueUsd": 170.14502458344415
+      },
+      "WETH": {
+        "count": 5,
+        "valueUsd": 578.206732969459
+      },
+      "unknown": {
+        "count": 1,
+        "valueUsd": 0
+      }
+    },
+    "totalRewards": 114,
+    "unresolvedOrExcluded": [
+      {
+        "coverageState": "partial",
+        "owner": "manual_deposit",
+        "poolContribution": {
+          "countingRule": "owner_resolved_pool",
+          "poolId": "8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+          "poolLabel": "WETH / cbBTC 100",
+          "route": "/pools/8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+          "status": "contributes"
+        },
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rewardType": "reward_claim",
+        "rowKey": "0x01c4d754abe2037b25b7d880a1f3a4000983b1064f83d86081c52fc9679a4a01:manual_gauge_reward_claim",
+        "token": "AERO",
+        "valueUsd": 951.5221592613551
+      },
+      {
+        "coverageState": "partial",
+        "owner": "manual_deposit",
+        "poolContribution": {
+          "countingRule": "owner_resolved_pool",
+          "poolId": "8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+          "poolLabel": "WETH / cbBTC 100",
+          "route": "/pools/8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+          "status": "contributes"
+        },
+        "reasonCodes": [
+          "missing_explicit_evidence",
+          "ambiguous_active_basic_deposit"
+        ],
+        "rewardType": "reward_claim",
+        "rowKey": "0x0864fa2404de600b0b64c7df29110dad4469b280f6b96da867a8b382f7fc4e66:manual_gauge_reward_claim",
+        "token": "AERO",
+        "valueUsd": 894.2792797791076
+      },
+      {
+        "coverageState": "partial",
+        "owner": "manual_deposit",
+        "poolContribution": {
+          "countingRule": "owner_resolved_pool",
+          "poolId": "8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+          "poolLabel": "WETH / cbBTC 100",
+          "route": "/pools/8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+          "status": "contributes"
+        },
+        "reasonCodes": [
+          "missing_explicit_evidence",
+          "ambiguous_active_basic_deposit"
+        ],
+        "rewardType": "reward_claim",
+        "rowKey": "0x088a12c455ee5e58e94b619f262742b419da2803833f144930975fe8a8e8d7c7:manual_gauge_reward_claim",
+        "token": "AERO",
+        "valueUsd": 418.24518134625094
+      },
+      {
+        "coverageState": "partial",
+        "owner": "manual_deposit",
+        "poolContribution": {
+          "countingRule": "owner_resolved_pool",
+          "poolId": "8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+          "poolLabel": "WETH / cbBTC 100",
+          "route": "/pools/8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+          "status": "contributes"
+        },
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rewardType": "reward_claim",
+        "rowKey": "0x08bfac6e4b67231d0edc3bf3f8c6d0635edb49199eb7abe9d4190db8cc5fc5da:manual_gauge_reward_claim",
+        "token": "AERO",
+        "valueUsd": 355.0509545894746
+      },
+      {
+        "coverageState": "partial",
+        "owner": "manual_deposit",
+        "poolContribution": {
+          "countingRule": "owner_resolved_pool",
+          "poolId": "8453:0xb2cc224c1c9fee385f8ad6a55b4d94e92359dc59",
+          "poolLabel": "WETH / USDC 100",
+          "route": "/pools/8453:0xb2cc224c1c9fee385f8ad6a55b4d94e92359dc59",
+          "status": "contributes"
+        },
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rewardType": "reward_claim",
+        "rowKey": "0x0b9e0ea063cce6bd5c4c5952df3786b0ffa16fce749c50dc6ab14b6f51f6cb0f:manual_gauge_reward_claim",
+        "token": "AERO",
+        "valueUsd": 453.2122455218904
+      },
+      {
+        "coverageState": "partial",
+        "owner": "manual_deposit",
+        "poolContribution": {
+          "countingRule": "owner_resolved_pool",
+          "poolId": "8453:0x4e962bb3889bf030368f56810a9c96b83cb3e778",
+          "poolLabel": "USDC / cbBTC 100",
+          "route": "/pools/8453:0x4e962bb3889bf030368f56810a9c96b83cb3e778",
+          "status": "contributes"
+        },
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rewardType": "fee_claim",
+        "rowKey": "0x0d6727c1b99cf96e20fb5462601706d96b1021024db63020158d5cc23a13cb6b:manual_position_fee_claim",
+        "token": "USDC",
+        "valueUsd": 0.06827048054132966
+      },
+      {
+        "coverageState": "partial",
+        "owner": "governance",
+        "poolContribution": {
+          "countingRule": "unresolved",
+          "poolId": null,
+          "poolLabel": null,
+          "route": null,
+          "status": "unresolved"
+        },
+        "reasonCodes": [
+          "missing_distributor_pool_link"
+        ],
+        "rewardType": "governance_bribe",
+        "rowKey": "0x1dc8e266ae104182ab491b6e85c2996b3bd8c803e501fb05e99004e40980156e:governance_bribe_claim",
+        "token": "USDC",
+        "valueUsd": 47.34411923326845
+      },
+      {
+        "coverageState": "partial",
+        "owner": "governance",
+        "poolContribution": {
+          "countingRule": "unresolved",
+          "poolId": null,
+          "poolLabel": null,
+          "route": null,
+          "status": "unresolved"
+        },
+        "reasonCodes": [
+          "missing_distributor_pool_link"
+        ],
+        "rewardType": "governance_bribe",
+        "rowKey": "0x23f1f251ab4f41495fab927542827a65d25b9c6bec7a4d169bd625768cbc44a7:governance_bribe_claim",
+        "token": "USDC",
+        "valueUsd": 12.435539681604805
+      },
+      {
+        "coverageState": "partial",
+        "owner": "manual_deposit",
+        "poolContribution": {
+          "countingRule": "owner_resolved_pool",
+          "poolId": "8453:0x4e962bb3889bf030368f56810a9c96b83cb3e778",
+          "poolLabel": "USDC / cbBTC 100",
+          "route": "/pools/8453:0x4e962bb3889bf030368f56810a9c96b83cb3e778",
+          "status": "contributes"
+        },
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rewardType": "reward_claim",
+        "rowKey": "0x28fde304e73245984c6290affc6eff1ae805162109f38e5f2d31312eab299a3d:manual_gauge_reward_claim",
+        "token": "AERO",
+        "valueUsd": 122.08809704596975
+      },
+      {
+        "coverageState": "partial",
+        "owner": "manual_deposit",
+        "poolContribution": {
+          "countingRule": "owner_resolved_pool",
+          "poolId": "8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+          "poolLabel": "WETH / cbBTC 100",
+          "route": "/pools/8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+          "status": "contributes"
+        },
+        "reasonCodes": [
+          "missing_explicit_evidence",
+          "ambiguous_active_basic_deposit"
+        ],
+        "rewardType": "reward_claim",
+        "rowKey": "0x2fa30d05207317475a552d4a34f7426472903904de6d0f69ed9caa014f770527:manual_gauge_reward_claim",
+        "token": "AERO",
+        "valueUsd": 741.1443820094322
+      },
+      {
+        "coverageState": "partial",
+        "owner": "manual_deposit",
+        "poolContribution": {
+          "countingRule": "owner_resolved_pool",
+          "poolId": "8453:0x4e962bb3889bf030368f56810a9c96b83cb3e778",
+          "poolLabel": "USDC / cbBTC 100",
+          "route": "/pools/8453:0x4e962bb3889bf030368f56810a9c96b83cb3e778",
+          "status": "contributes"
+        },
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rewardType": "reward_claim",
+        "rowKey": "0x358ef3ac8fb50223b9441bdba61d8967e18d410753f033e9330f032b3d56354a:manual_gauge_reward_claim",
+        "token": "AERO",
+        "valueUsd": 51.752929754654645
+      },
+      {
+        "coverageState": "partial",
+        "owner": "governance",
+        "poolContribution": {
+          "countingRule": "unresolved",
+          "poolId": null,
+          "poolLabel": null,
+          "route": null,
+          "status": "unresolved"
+        },
+        "reasonCodes": [
+          "missing_distributor_pool_link"
+        ],
+        "rewardType": "governance_bribe",
+        "rowKey": "0x3633e51f76cc2265c806461e6309268ebe49d153811ebe7f3268c179f419f451:governance_bribe_claim",
+        "token": "AERO",
+        "valueUsd": 16.397897219664483
+      },
+      {
+        "coverageState": "partial",
+        "owner": "manual_deposit",
+        "poolContribution": {
+          "countingRule": "owner_resolved_pool",
+          "poolId": "8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+          "poolLabel": "WETH / cbBTC 100",
+          "route": "/pools/8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+          "status": "contributes"
+        },
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rewardType": "fee_claim",
+        "rowKey": "0x36da80d8c77d8292d2cd6f5ca6b2b9e45e0da0660febdf924ea603cc0096d651:manual_position_fee_claim",
+        "token": "WETH",
+        "valueUsd": 1.2947013559221414
+      },
+      {
+        "coverageState": "partial",
+        "owner": "manual_deposit",
+        "poolContribution": {
+          "countingRule": "owner_resolved_pool",
+          "poolId": "8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+          "poolLabel": "WETH / cbBTC 100",
+          "route": "/pools/8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+          "status": "contributes"
+        },
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rewardType": "reward_claim",
+        "rowKey": "0x44907e8064540197814fe513c59b71518a7fdd50ed4b7b7ec76d4f3fd4507b82:manual_gauge_reward_claim",
+        "token": "AERO",
+        "valueUsd": 225.6436347974853
+      },
+      {
+        "coverageState": "partial",
+        "owner": "manual_deposit",
+        "poolContribution": {
+          "countingRule": "owner_resolved_pool",
+          "poolId": "8453:0x4e962bb3889bf030368f56810a9c96b83cb3e778",
+          "poolLabel": "USDC / cbBTC 100",
+          "route": "/pools/8453:0x4e962bb3889bf030368f56810a9c96b83cb3e778",
+          "status": "contributes"
+        },
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rewardType": "reward_claim",
+        "rowKey": "0x4b4f6a8fa30a4aebc1caebd72a5602d86798dc0af01c6f3fdb0ee54f52e8d8f7:manual_gauge_reward_claim",
+        "token": "AERO",
+        "valueUsd": 254.64432844850973
+      },
+      {
+        "coverageState": "partial",
+        "owner": "manual_deposit",
+        "poolContribution": {
+          "countingRule": "owner_resolved_pool",
+          "poolId": "8453:0xb2cc224c1c9fee385f8ad6a55b4d94e92359dc59",
+          "poolLabel": "WETH / USDC 100",
+          "route": "/pools/8453:0xb2cc224c1c9fee385f8ad6a55b4d94e92359dc59",
+          "status": "contributes"
+        },
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rewardType": "reward_claim",
+        "rowKey": "0x5582e26c9e2a00ebf1a88a9801d7bfac5ef3c0c9ec8c29791f9eda61abe2d018:manual_gauge_reward_claim",
+        "token": "AERO",
+        "valueUsd": 508.2977491551523
+      },
+      {
+        "coverageState": "partial",
+        "owner": "manual_deposit",
+        "poolContribution": {
+          "countingRule": "owner_resolved_pool",
+          "poolId": "8453:0xcdac0d6c6c59727a65f871236188350531885c43",
+          "poolLabel": "WETH / USDC Volatile",
+          "route": "/pools/8453:0xcdac0d6c6c59727a65f871236188350531885c43",
+          "status": "contributes"
+        },
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rewardType": "reward_claim",
+        "rowKey": "0x5668e82188a25c0cc7866431a648db31a871f39c1ccb770fb87af002c6418e8e:manual_gauge_reward_claim",
+        "token": "AERO",
+        "valueUsd": 0.1439082843221849
+      },
+      {
+        "coverageState": "partial",
+        "owner": "governance",
+        "poolContribution": {
+          "countingRule": "unresolved",
+          "poolId": null,
+          "poolLabel": null,
+          "route": null,
+          "status": "unresolved"
+        },
+        "reasonCodes": [
+          "missing_distributor_pool_link"
+        ],
+        "rewardType": "governance_bribe",
+        "rowKey": "0x58490d8b78d0626e1cd008dd8870c3e8667aa27ee11d8d12f8da118394cb324f:governance_bribe_claim",
+        "token": "AERO",
+        "valueUsd": 70.36049127517079
+      },
+      {
+        "coverageState": "partial",
+        "owner": "manual_deposit",
+        "poolContribution": {
+          "countingRule": "owner_resolved_pool",
+          "poolId": "8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+          "poolLabel": "WETH / cbBTC 100",
+          "route": "/pools/8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+          "status": "contributes"
+        },
+        "reasonCodes": [
+          "missing_explicit_evidence"
+        ],
+        "rewardType": "fee_claim",
+        "rowKey": "0x6a337583bc866339549ab3f347f99fff5dbe0d0a5ba3ddd96fa0555865ecdc05:manual_position_fee_claim",
+        "token": "WETH",
+        "valueUsd": 0.008670225029286618
+      },
+      {
+        "coverageState": "partial",
+        "owner": "manual_deposit",
+        "poolContribution": {
+          "countingRule": "owner_resolved_pool",
+          "poolId": "8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+          "poolLabel": "WETH / cbBTC 100",
+          "route": "/pools/8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
+          "status": "contributes"
+        },
+        "reasonCodes": [
+          "missing_explicit_evidence",
+          "ambiguous_active_basic_deposit"
+        ],
+        "rewardType": "reward_claim",
+        "rowKey": "0x78636ad1176a8dfa6cec906d6e9fc1c5be906a232d1376261e3348cdc2a074b0:manual_gauge_reward_claim",
+        "token": "AERO",
+        "valueUsd": 846.4683925504321
+      }
+    ]
+  },
+  "status": "failed",
+  "surfaceCounts": {
+    "activity": 629,
+    "deposits": 35,
+    "governance": 71,
+    "pools": 8,
+    "rewards": 114,
+    "strategies": 5
+  },
+  "walletAddress": "0x0ecd939b7fca4dc4a0675d8d28bad12cefae0954"
+}

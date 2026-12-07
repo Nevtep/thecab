@@ -1,9 +1,9 @@
+import { parseStoredHistoryPage } from "@/server/history-source";
 import { task, tasks } from "@trigger.dev/sdk/v3";
 
 import { updateAnalysisRunProgress } from "@/server/analysis/analysis-run.repository";
 import {
   dedupeDecodedTransactions,
-  parseMoralisDecodedHistoryPage,
   sortDecodedTransactionsChronologically,
 } from "@/server/analysis/engine-v2/collection";
 import {
@@ -72,7 +72,7 @@ export async function runEngineV2CanonicalizeHistory(
   const pages = await loadProviderPages({ db, collectionRunId: payload.collectionRunId });
   const normalizedTransactions = sortDecodedTransactionsChronologically(
     dedupeDecodedTransactions(
-      pages.flatMap((page) => parseMoralisDecodedHistoryPage(page.rawJson).transactions),
+      pages.flatMap((page) => parseStoredHistoryPage(page.rawJson).transactions),
     ),
   );
   taskInfo("engine-v2-canonicalize-history", "loaded provider pages for canonicalization", {

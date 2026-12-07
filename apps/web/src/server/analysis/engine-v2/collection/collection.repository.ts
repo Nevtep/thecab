@@ -87,6 +87,10 @@ export async function upsertProviderPage(input: {
         engineV2ProviderPages.requestHash,
       ],
       set: {
+        // Request hashes are run-scoped by the caller, so a conflict is always a
+        // retry within the same run; pages never move between runs.
+        pageIndex: input.pageIndex,
+        cursorIn: input.cursorIn ?? null,
         responseHash,
         cursorOut: input.cursorOut ?? null,
         rawJson: input.rawJson,

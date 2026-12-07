@@ -31,7 +31,7 @@ This specification is written to be consumed by AI-assisted development tools su
 
 ## 1.1 Product definition
 
-**The Cab** is a web analytics application for users participating in **Aerodrome Finance** on Base.
+**The Cab** is an analysis cockpit for the **Aero** platform (the merger of Aerodrome and Velodrome; Aerodrome Finance history on Base is kept). Everything it collects, classifies, and accounts for exists to explain the user's activity on Aero. Activity outside Aero matters only as far as it funds, withdraws from, or swaps around Aero positions; generic DeFi activity is out of scope.
 
 It provides:
 
@@ -61,6 +61,13 @@ The user should be able to answer:
 - Which swaps were normal swaps and which were likely rebalance operations?
 - How much of my return came from rewards versus asset price movement?
 - What is my estimated annualized return overall, per pool, per deposit, and per strategy?
+- Did I gain, keep, or lose **quantities** of each underlying asset (for example BTC via cbBTC, ETH via WETH, stablecoins) over time, independently of its USD price? A drop in USD value with stable or growing quantities is a market move, not a loss caused by the platform.
+
+### Underlying asset quantity accounting
+
+Accounting tracks the quantity of every underlying asset the user holds through Aero, not only its USD value. Deposits add quantities, withdrawals return them, swaps convert one asset into another, and a rebalance is a withdrawal, a swap, and a re-deposit seen together. Quantities are tracked per asset across all of these steps so the existing screens that show underlying assets (the Overview capital distribution chart, whose inner ring shows the underlying asset mix of the selected hour or day, and the Pools underlying assets view) can show, per asset and over time, whether the quantity went up, down, or stayed flat, separately from USD valuation. This restates for Aero the existing "asset price effect" metric (§9.5, Stage 9). Wrapped and native forms of one asset are reported under that asset only when the mapping is explicit (for example WETH and ETH, cbBTC as BTC exposure); unmapped tokens are shown as themselves.
+
+To make this reconstructable, wallet history must include every movement of an asset into or out of the wallet, including transfers inside transactions the wallet did not send (for example tokens sent from another address). A history that misses a movement understates or overstates quantities and must surface as partial coverage, never as a confident total.
 
 ## 1.3 Product non-goals
 

@@ -162,7 +162,7 @@ test("resolveRewardOwnership short-circuits gauge_reward_unknown_surface to unre
   assert.equal(resolution.strategyId, null);
 });
 
-test("resolveRewardOwnership short-circuits airdrop_spam surfaceKind to unresolved + excludedAirdrop", () => {
+test("resolveRewardOwnership short-circuits airdrop_spam surfaceKind to excluded + excludedAirdrop", () => {
   const resolution = resolveRewardOwnership({
     candidate: {
       txHash: "0xca23a1618b416be4f082ae26e59dd9bfcea5e028f00a2cd9f1b8dd95fbff77ea",
@@ -179,7 +179,7 @@ test("resolveRewardOwnership short-circuits airdrop_spam surfaceKind to unresolv
     strategyTargets: [],
   });
 
-  assert.equal(resolution.resolutionStatus, "unresolved");
+  assert.equal(resolution.resolutionStatus, "excluded");
   assert.deepEqual(resolution.resolutionReasonCodes, ["excludedAirdrop"]);
 });
 

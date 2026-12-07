@@ -1,0 +1,195 @@
+/**
+ * Versioned protocol contract registry (Aerodrome legacy and Aero).
+ *
+ * Every entry is backed by on-chain evidence recorded in
+ * docs/aero-migration/contratos-y-tx-aero.md. Contracts whose role is not
+ * proven are NOT listed here; they stay as blocking TODOs in that document.
+ */
+
+export type ProtocolVersion = "aerodrome" | "aero";
+
+export type ProtocolContractRole =
+  | "aero_token"
+  | "voting_escrow"
+  | "position_manager"
+  | "metarouter"
+  | "migration_lock"
+  | "migration_lp"
+  | "emissions_splitter"
+  | "voter"
+  | "rewards_distributor";
+
+export type ProtocolContractEntry = {
+  chainId: number;
+  /** Lowercase 0x address. */
+  address: string;
+  role: ProtocolContractRole;
+  /** Protocol generation the contract belongs to; `shared` contracts are used by both. */
+  protocolVersion: ProtocolVersion | "shared";
+  label: string;
+  /** Whether source code is verified on Blockscout (drives ABI sourcing in F2-T0). */
+  sourceVerified: boolean;
+  /**
+   * First block where we observed the contract in use. This is evidence of
+   * first use, NOT the deployment block. Null when not observed yet.
+   */
+  firstObservedBlock: number | null;
+  /** Evidence reference (document section or tx hash prefix). */
+  evidence: string;
+};
+
+const BASE_CHAIN_ID = 8453;
+
+function entry(
+  input: Omit<ProtocolContractEntry, "chainId" | "address"> & { address: string },
+): ProtocolContractEntry {
+  return { ...input, chainId: BASE_CHAIN_ID, address: input.address.toLowerCase() };
+}
+
+export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
+  entry({
+    address: "0x940181a94A35A4569E4529A3CDfB74e38FD98631",
+    role: "aero_token",
+    protocolVersion: "aerodrome",
+    label: "AERO (legacy)",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "contratos-y-tx-aero.md §2",
+  }),
+  entry({
+    address: "0x3f5bF3EdAc59d650D8fDf9657a71F2f904A3a4Ee",
+    role: "aero_token",
+    protocolVersion: "aero",
+    label: "AERO (new)",
+    sourceVerified: true,
+    firstObservedBlock: 52949848,
+    evidence: "tx 0x6ac5c603 depositLiquid, 1:1 via LiquidMigrated",
+  }),
+  entry({
+    address: "0xeBf418Fe2512e7E6bd9b87a8F0f294aCDC67e6B4",
+    role: "voting_escrow",
+    protocolVersion: "aerodrome",
+    label: "VotingEscrow (legacy)",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "contratos-y-tx-aero.md §2",
+  }),
+  entry({
+    address: "0xBF7977E1521e9a3032bf7243Ee4712f311f13915",
+    role: "voting_escrow",
+    protocolVersion: "aero",
+    label: "VotingEscrow (new, sAERO)",
+    sourceVerified: true,
+    firstObservedBlock: 52949817,
+    evidence: "tx 0xa6664b6d depositVeNFT",
+  }),
+  entry({
+    address: "0x827922686190790b37229fd06084350E74485b72",
+    role: "position_manager",
+    protocolVersion: "aerodrome",
+    label: "NonfungiblePositionManager (legacy)",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "contratos-y-tx-aero.md §2",
+  }),
+  entry({
+    address: "0x4857DB576eE0e45F10525eC59527BfD10beeC60b",
+    role: "position_manager",
+    protocolVersion: "aero",
+    label: "NonfungiblePositionManager (new)",
+    sourceVerified: true,
+    firstObservedBlock: 52950129,
+    evidence: "tx 0x4f9f08ec migrateSlipstreamToSlipstream",
+  }),
+  entry({
+    address: "0x0fEf9e88A7b76BCDBF451780C6774FE32965Ee98",
+    role: "metarouter",
+    protocolVersion: "aero",
+    label: "Metarouter",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "contratos-y-tx-aero.md §4; command table pending (Q2)",
+  }),
+  entry({
+    address: "0x22a2F7340a3fB4C7C389D91eE954766B12476721",
+    role: "migration_lock",
+    protocolVersion: "aero",
+    label: "AerodromeMigration",
+    sourceVerified: true,
+    firstObservedBlock: 52949817,
+    evidence: "tx 0xa6664b6d depositVeNFT, tx 0x6ac5c603 depositLiquid",
+  }),
+  entry({
+    address: "0x293Ba185d875B5c562B552082cfef630dab57baD",
+    role: "migration_lp",
+    protocolVersion: "aero",
+    label: "LpMigrator",
+    sourceVerified: true,
+    firstObservedBlock: 52950129,
+    evidence: "tx 0x4f9f08ec migrateSlipstreamToSlipstream",
+  }),
+  entry({
+    address: "0x9Beb95ccED809C0667bbb6577EE4066aC5cC1156",
+    role: "emissions_splitter",
+    protocolVersion: "aero",
+    label: "Splitter (team emissions share, not the user's)",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "contratos-y-tx-aero.md Q3",
+  }),
+  entry({
+    address: "0x16613524e02ad97eDfeF371bC883F2F5d6C480A5",
+    role: "voter",
+    protocolVersion: "aerodrome",
+    label: "Voter",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "legacy Aerodrome Voter; reuse by Aero is NOT verified (calls seen are pre-migration preparation); Q4 open",
+  }),
+  entry({
+    address: "0x227f65131A261548b057215bB1D5Ab2997964C7d",
+    role: "rewards_distributor",
+    protocolVersion: "aerodrome",
+    label: "RewardsDistributor",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "legacy Aerodrome RewardsDistributor; reuse by Aero is NOT verified (the 2026-10-22 claim is legacy preparation); Q4 open",
+  }),
+];
+
+const BY_ADDRESS = new Map(
+  PROTOCOL_CONTRACT_REGISTRY.map((item) => [`${item.chainId}:${item.address}`, item] as const),
+);
+
+const ADDRESS_PATTERN = /^0x[a-fA-F0-9]{40}$/;
+
+/** Looks a contract up by chain and address; unknown addresses return null (never guessed). */
+export function lookupProtocolContract(chainId: number, address: string | null | undefined) {
+  const candidate = address?.trim();
+  if (!candidate || !ADDRESS_PATTERN.test(candidate)) {
+    return null;
+  }
+
+  return BY_ADDRESS.get(`${chainId}:${candidate.toLowerCase()}`) ?? null;
+}
+
+/**
+ * Returns the protocol version of a contract. `shared` contracts need the
+ * caller to decide from block/evidence, so they resolve to `shared` here.
+ */
+export function resolveProtocolVersion(chainId: number, address: string | null | undefined) {
+  return lookupProtocolContract(chainId, address)?.protocolVersion ?? null;
+}
+
+export function listProtocolContracts(filter: {
+  chainId: number;
+  role?: ProtocolContractRole;
+  protocolVersion?: ProtocolVersion | "shared";
+}) {
+  return PROTOCOL_CONTRACT_REGISTRY.filter(
+    (item) =>
+      item.chainId === filter.chainId &&
+      (!filter.role || item.role === filter.role) &&
+      (!filter.protocolVersion || item.protocolVersion === filter.protocolVersion),
+  );
+}
