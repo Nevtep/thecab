@@ -22,3 +22,4 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - L1 2026-12-07 Request in S7. Diagnosis from read-only queries of the local development database.
 - L2 Strategy root cause: shares received by third-party transfer are classified as cash-in only, so accounting goes negative; the state refresh skips negative balances and a stale 2026-06-05 value keeps the exposure "active".
 - L3 Observed, not part of this change: strategy state snapshots are keyed by wrapper, not by wallet.
+- L4 (2026-12-07): all tasks pushed to PR #4. Review assessment from 4e3911c: medium, under budget, no review due. Read models are recomputed and replaced on a new analysis (strategies, rewards, APR); not yet verified against the real wallet.
