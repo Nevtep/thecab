@@ -39,8 +39,13 @@ En Aero el destinatario es la misma wallet en la otra cadena: la pantalla de tra
 
 Tx en Base `0x9caa2ab4c874d6b27d36c96e7a32e0718ae7983b6a8dd9e5ad4621774870fd23` (2026-11-12): swap de 0,54 cbBTC (más 0,000176 ETH) a unos 38.543 USDC y `BRIDGE_TOKEN`, por el Metarouter. Hoy no se contabiliza ningún movimiento, así que el cbBTC sigue figurando en el saldo. Decodificado: el destinatario es la propia wallet y el dominio de destino es `1` (en la numeración de Hyperlane, Ethereum; el contrato de bridge informa `localDomain` 8453 en Base). Falta confirmar la entrada en la cadena de destino.
 
+### Vuelta a Base
+
+Según el usuario, ese bridge se hizo por error y después hubo un bridge de USDC de Ethereum a Base, que terminó entrando en la wallet. Falta verificar las transacciones (hashes pendientes). Es el caso de prueba completo de ida y vuelta: el cbBTC sale por el swap, el USDC va y vuelve como traspaso interno y la única diferencia entre ida y vuelta son los costos. La entrada en Base no debe contar como capital nuevo.
+
 ## Criterios de salida
 - [ ] Lista de cadenas y contratos con evidencia.
 - [ ] Posiciones y locks de todas las cadenas soportadas visibles en la wallet de referencia.
 - [ ] La tx de bridge de partida cuadra: sale en Base y entra en la cadena de destino, sin cambiar el capital aportado.
+- [ ] La ida y vuelta Base → Ethereum → Base cuadra: no queda cbBTC y el USDC que vuelve no suma capital aportado.
 - [ ] Los totales por cadena suman el total de la wallet.
