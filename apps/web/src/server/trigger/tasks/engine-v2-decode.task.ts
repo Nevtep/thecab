@@ -1,5 +1,5 @@
 import { task, tasks } from "@trigger.dev/sdk/v3";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { updateAnalysisRunProgress } from "@/server/analysis/analysis-run.repository";
 import {
@@ -16,7 +16,12 @@ import { parseStoredHistoryPage } from "@/server/history-source";
 import { engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { getDb } from "@/server/db/client";
 import { canonicalCalls, canonicalTransactionLogs, canonicalTransactions, contractAbis } from "@/server/db/schema";
-import { canonicalLogDecodeUpdates, type CanonicalLogDecodeUpdate } from "@/server/history-source/decode-logs";
+import {
+  canonicalLogDecodeUpdates,
+  canonicalLogKey,
+  planCanonicalLogDecodeWrites,
+  type CanonicalLogDecodeUpdate,
+} from "@/server/history-source/decode-logs";
 import { taskInfo, taskLog, taskWarn, withTaskLogging } from "@/server/trigger/tasks/task-logging";
 
 type AbiRegistryRepositoryLike = {
@@ -167,20 +172,45 @@ async function persistDecodedCallsForTransaction(input: {
   return { decodedCallCount: input.calls.length };
 }
 
-/** Fills `decoded_event_json` only where it is still empty (never overwrites a decode). */
+const LOG_LOOKUP_CHUNK = 500;
+const LOG_WRITE_BATCH = 200;
+
+/**
+ * Fills `decoded_event_json` only where it is still empty (never overwrites a
+ * decode). Reads the undecoded identities first so reanalysis skips decoded
+ * rows, then writes in batched `UPDATE ... FROM (VALUES ...)` statements.
+ */
 async function persistDecodedLogsToCanonical(input: { chainId: number; updates: CanonicalLogDecodeUpdate[] }) {
   if (input.updates.length === 0) return;
   const db = getDb();
-  for (const update of input.updates) {
-    await db
-      .update(canonicalTransactionLogs)
-      .set({ decodedEventJson: update.decodedEventJson, decodeStatus: "decoded", decodeConfidence: "high" })
+  const txHashes = [...new Set(input.updates.map((update) => update.txHash))];
+  const undecodedKeys = new Set<string>();
+  for (let offset = 0; offset < txHashes.length; offset += LOG_LOOKUP_CHUNK) {
+    const rows = await db
+      .select({ txHash: canonicalTransactionLogs.txHash, logIndex: canonicalTransactionLogs.logIndex })
+      .from(canonicalTransactionLogs)
       .where(and(
         eq(canonicalTransactionLogs.chainId, input.chainId),
-        eq(canonicalTransactionLogs.txHash, update.txHash),
-        eq(canonicalTransactionLogs.logIndex, update.logIndex),
+        inArray(canonicalTransactionLogs.txHash, txHashes.slice(offset, offset + LOG_LOOKUP_CHUNK)),
         isNull(canonicalTransactionLogs.decodedEventJson),
       ));
+    for (const row of rows) undecodedKeys.add(canonicalLogKey(row.txHash, row.logIndex));
+  }
+
+  for (const batch of planCanonicalLogDecodeWrites(input.updates, undecodedKeys, LOG_WRITE_BATCH)) {
+    const values = sql.join(
+      batch.map((update) => sql`(${update.txHash}::text, ${update.logIndex}::integer, ${JSON.stringify(update.decodedEventJson)}::jsonb)`),
+      sql`, `,
+    );
+    await db.execute(sql`
+      UPDATE canonical_transaction_logs AS target
+      SET decoded_event_json = decoded.event, decode_status = 'decoded', decode_confidence = 'high'
+      FROM (VALUES ${values}) AS decoded(tx_hash, log_index, event)
+      WHERE target.chain_id = ${input.chainId}
+        AND target.tx_hash = decoded.tx_hash
+        AND target.log_index = decoded.log_index
+        AND target.decoded_event_json IS NULL
+    `);
   }
 }
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { decodeTransactionLogs } from "./decode-logs";
+import { decodeTransactionLogs, planCanonicalLogDecodeWrites } from "./decode-logs";
 
 const abi = [{
   type: "event",
@@ -53,4 +53,12 @@ test("overloaded events are matched by selector, not by name", () => {
   } as never, new Map([[pool, { abi: overloaded }]]) as never) as { logs: Array<{ decoded_event: { signature: string; params: Array<{ name: string; value: string }> } }> };
   assert.equal(out.logs[0].decoded_event.signature, "Deposit(address,uint256)");
   assert.deepEqual(out.logs[0].decoded_event.params.map((param) => param.name), ["owner", "amount"]);
+});
+
+test("planCanonicalLogDecodeWrites skips already-decoded rows and batches the rest", () => {
+  const update = (txHash: string, logIndex: number) => ({ txHash, logIndex, decodedEventJson: { label: "X" } });
+  const updates = [update("0xa", 1), update("0xa", 2), update("0xb", 0), update("0xc", 5)];
+  const batches = planCanonicalLogDecodeWrites(updates, new Set(["0xa:1", "0xb:0", "0xc:5"]), 2);
+  assert.deepEqual(batches.map((batch) => batch.map((item) => `${item.txHash}:${item.logIndex}`)), [["0xa:1", "0xb:0"], ["0xc:5"]]);
+  assert.deepEqual(planCanonicalLogDecodeWrites(updates, new Set(), 2), []);
 });

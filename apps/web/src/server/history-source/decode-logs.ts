@@ -87,3 +87,24 @@ export function canonicalLogDecodeUpdates(
   }
   return updates;
 }
+
+export function canonicalLogKey(txHash: string, logIndex: number) {
+  return `${txHash.toLowerCase()}:${logIndex}`;
+}
+
+/**
+ * Keeps only the updates whose canonical row is still undecoded and splits them
+ * into write batches, so reanalysis does not re-issue writes for decoded rows.
+ */
+export function planCanonicalLogDecodeWrites(
+  updates: CanonicalLogDecodeUpdate[],
+  undecodedKeys: Set<string>,
+  batchSize: number,
+): CanonicalLogDecodeUpdate[][] {
+  const pending = updates.filter((update) => undecodedKeys.has(canonicalLogKey(update.txHash, update.logIndex)));
+  const batches: CanonicalLogDecodeUpdate[][] = [];
+  for (let offset = 0; offset < pending.length; offset += batchSize) {
+    batches.push(pending.slice(offset, offset + batchSize));
+  }
+  return batches;
+}
