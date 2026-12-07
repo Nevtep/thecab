@@ -212,3 +212,19 @@ test("pending fees are what collect returns minus the principal the simulated de
   const fees = await simulatePendingFees({ chainId: 8453, block: 1n, owner: WALLET, positionManager: NPM_LEGACY, tokenId: 1n, rpc });
   assert.deepEqual(fees, { amount0: "100", amount1: "200" });
 });
+
+// New Aero CL gauges have no rewardToken(): on-chain claims mint the new AERO to the wallet for
+// exactly the earned(wallet) amount (txs 0x53bd1521…, 0xe6993633…).
+test("emissions of a new Aero gauge without rewardToken() are denominated in the new AERO", async () => {
+  clearGaugeCacheForTests();
+  const result = await read(override({ staked: [22n], walletLevelEarnedOnly: true }, (c, r) => {
+    if (c.functionName === "nft") return ok(NPM_NEW);
+    if (c.functionName === "rewardToken") return fail;
+    return r;
+  }));
+  const staked = result.positions.find((p) => p.protocolVersion === "aero" && p.tokenId === "22");
+  assert.equal(staked?.pendingEmissionsRaw, (7n * 10n ** 18n).toString());
+  assert.equal(staked?.rewardToken?.toLowerCase(), "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee");
+  assert.deepEqual(staked?.reasonCodes, []);
+  assert.ok(!result.reasonCodes.includes("reward_token_unavailable:aero"));
+});

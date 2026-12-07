@@ -280,7 +280,12 @@ export async function readLivePositions(input: {
 
     const stakedGauges = [...idsByGauge.keys()];
     const rewardResults = await mc({ chainId, block, calls: stakedGauges.map((gauge) => ({ target: gauge, abi: clGaugeAbi, functionName: "rewardToken" })) });
-    const rewardTokens = new Map(stakedGauges.map((gauge, i) => [gauge, value<Address>(rewardResults[i])]));
+    // New Aero CL gauges expose no rewardToken(): claims mint the new AERO to the wallet for exactly
+    // the earned amount, so that token comes from the registry. Other versions stay unresolved.
+    const defaultRewardToken = family.version === "aero"
+      ? (listProtocolContracts({ chainId }).find((entry) => entry.role === "aero_token" && entry.protocolVersion === "aero")?.address as Address | undefined) ?? null
+      : null;
+    const rewardTokens = new Map(stakedGauges.map((gauge, i) => [gauge, value<Address>(rewardResults[i]) ?? defaultRewardToken]));
     const sharedGauges = new Set<Address>();
 
     for (const p of readable) {
