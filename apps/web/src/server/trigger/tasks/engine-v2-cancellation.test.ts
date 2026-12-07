@@ -24,7 +24,7 @@ mock.module(pathToFileURL(require.resolve("@trigger.dev/sdk/v3")).href, {
 });
 mock.module("@/server/analysis/analysis-run.repository", {
   namedExports: {
-    getAnalysisRunById: async (id: string) => ({ id, status: "cancelled" }),
+    admitAnalysisRun: async (id: string) => ({ id, status: "cancelled" }),
     updateAnalysisRunProgress: async () => assert.fail("a cancelled run must not be updated"),
     finalizeAnalysisRun: async () => assert.fail("a cancelled run must not be finalized"),
   },

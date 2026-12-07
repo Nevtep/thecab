@@ -76,7 +76,41 @@ test("progress updates never reopen a cancelled run", async () => {
 
   const query = toQuery(writes[0]!.where);
   assert.match(query.sql, /"status" <> /);
-  assert.deepEqual(query.params, ["run-1", "cancelled"]);
+  // The same statement refuses an idle queued or running run, so a late worker cannot revive it.
+  assert.match(query.sql, /not \(.*"status" in .*"updated_at" < /);
+  assert.deepEqual(query.params.slice(0, 4), ["run-1", "cancelled", "queued", "running"]);
+});
+
+test("admitting a stage cancels an abandoned run in a single conditional write", async () => {
+  const { admitAnalysisRun } = await import("@/server/analysis/analysis-run.repository");
+  writes.length = 0;
+  storedRun = { id: "run-1", status: "cancelled" };
+
+  const run = await admitAnalysisRun("run-1", NOW);
+
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0]?.set.cancelledReason, "abandoned");
+  assert.match(toQuery(writes[0]!.where).sql, /"updated_at" < /);
+  assert.deepEqual(toQuery(writes[0]!.where).params, ["run-1", "queued", "running", hoursBefore(2).toISOString()]);
+  assert.equal(run?.status, "cancelled");
+});
+
+test("finalizing an abandoned run cancels it instead of completing it", async () => {
+  const { finalizeAnalysisRun } = await import("@/server/analysis/analysis-run.repository");
+  writes.length = 0;
+  storedRun = {
+    id: "run-1",
+    status: "running",
+    updatedAt: new Date(Date.now() - 3 * 60 * 60 * 1000),
+    walletAddress: "0xabc",
+    chainId: 8453,
+    utcDayBucket: "2026-06-01",
+  };
+
+  await finalizeAnalysisRun({ runId: "run-1", coverage: "full", coverageReasonsJson: [] });
+
+  assert.deepEqual(writes.map((write) => write.set.status), ["cancelled"]);
+  assert.equal(writes[0]?.set.cancelledReason, "abandoned");
 });
 
 test("finalizing a cancelled run writes nothing", async () => {
@@ -104,7 +138,7 @@ test("reading the latest run reports an abandoned run as cancelled without writi
 test("finalizing a live run still supersedes same-day complete runs", async () => {
   const { finalizeAnalysisRun } = await import("@/server/analysis/analysis-run.repository");
   writes.length = 0;
-  storedRun = { id: "run-2", status: "running", walletAddress: "0xabc", chainId: 8453, utcDayBucket: "2026-06-01" };
+  storedRun = { id: "run-2", status: "running", updatedAt: new Date(), walletAddress: "0xabc", chainId: 8453, utcDayBucket: "2026-06-01" };
 
   await finalizeAnalysisRun({ runId: "run-2", coverage: "full", coverageReasonsJson: [] });
 

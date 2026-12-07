@@ -36,7 +36,7 @@ function createDeps(overrides: Partial<Parameters<typeof runAnalysisRunTask>[1]>
     finalizeAnalysisRun: async (input: Record<string, unknown>) => {
       finalizeCalls.push(input);
     },
-    getAnalysisRunById: async () => ({
+    admitAnalysisRun: async () => ({
       id: "run-1",
       status: "running",
       triggeredAtUtc: new Date("2026-05-28T00:00:00.000Z"),
@@ -83,7 +83,7 @@ test("runAnalysisRunTask starts the Engine V2 collection chain", async () => {
 
 test("runAnalysisRunTask throws when the analysis run does not exist", async () => {
   const { deps } = createDeps({
-    getAnalysisRunById: async () => null,
+    admitAnalysisRun: async () => null,
   });
 
   await assert.rejects(() => runAnalysisRunTask(createPayload(), deps), /ANALYSIS_RUN_NOT_FOUND:run-1/);
@@ -91,7 +91,7 @@ test("runAnalysisRunTask throws when the analysis run does not exist", async () 
 
 test("runAnalysisRunTask exits early when the analysis run is already cancelled", async () => {
   const { deps, updateRunProgressCalls, triggeredTasks } = createDeps({
-    getAnalysisRunById: async () => ({
+    admitAnalysisRun: async () => ({
       id: "run-1",
       status: "cancelled",
       triggeredAtUtc: new Date("2026-05-28T00:00:00.000Z"),

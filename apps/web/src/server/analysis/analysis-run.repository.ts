@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, ne, not, sql } from "drizzle-orm";
 
 import type { AnalysisSliceProgressRow } from "@/server/analysis/analysis-slice.repository";
 import { ANALYSIS_RUN_ABANDONED_AFTER_MS, isAbandonedAnalysisRun } from "@/server/analysis/start-policy";
@@ -44,26 +44,48 @@ function withEffectiveStatus<T extends { status: string; stage: string; updatedA
   return isAbandonedAnalysisRun(run, new Date()) ? { ...run, status: "cancelled", stage: "cancelled" } : run;
 }
 
+// SQL form of isAbandonedAnalysisRun, so writes can check it in the same statement.
+function abandonedRunCondition(now: Date) {
+  return and(
+    inArray(analysisRuns.status, ["queued", "running"]),
+    lt(analysisRuns.updatedAt, new Date(now.getTime() - ANALYSIS_RUN_ABANDONED_AFTER_MS)),
+  )!;
+}
+
+function abandonedRunValues(now: Date) {
+  return {
+    status: "cancelled",
+    stage: "cancelled",
+    cancelledAt: now,
+    cancelledReason: "abandoned",
+    updatedAt: now,
+  };
+}
+
 export async function cancelAbandonedAnalysisRuns(input: { walletAddress: string; chainId: number; now: Date }) {
   const db = getDb();
   return db
     .update(analysisRuns)
-    .set({
-      status: "cancelled",
-      stage: "cancelled",
-      cancelledAt: input.now,
-      cancelledReason: "abandoned",
-      updatedAt: input.now,
-    })
+    .set(abandonedRunValues(input.now))
     .where(
       and(
         eq(analysisRuns.walletAddress, input.walletAddress.toLowerCase()),
         eq(analysisRuns.chainId, input.chainId),
-        inArray(analysisRuns.status, ["queued", "running"]),
-        lt(analysisRuns.updatedAt, new Date(input.now.getTime() - ANALYSIS_RUN_ABANDONED_AFTER_MS)),
+        abandonedRunCondition(input.now),
       ),
     )
     .returning();
+}
+
+// Pipeline admission: a worker that resumes an abandoned run cancels it before doing any work.
+export async function admitAnalysisRun(runId: string, now = new Date()) {
+  const db = getDb();
+  await db
+    .update(analysisRuns)
+    .set(abandonedRunValues(now))
+    .where(and(eq(analysisRuns.id, runId), abandonedRunCondition(now)));
+
+  return getAnalysisRunById(runId);
 }
 
 export async function createAnalysisRun(input: AnalysisRunInput) {
@@ -376,7 +398,11 @@ export async function updateAnalysisRunProgress(
             : undefined,
       updatedAt: new Date(),
     })
-    .where(and(eq(analysisRuns.id, runId), ne(analysisRuns.status, "cancelled")))
+    .where(and(
+      eq(analysisRuns.id, runId),
+      ne(analysisRuns.status, "cancelled"),
+      not(abandonedRunCondition(new Date())),
+    ))
     .returning();
 
   return row;
@@ -468,6 +494,16 @@ export async function finalizeAnalysisRun(input: {
 
     if (current?.status === "cancelled") {
       return current;
+    }
+
+    if (current && isAbandonedAnalysisRun(current, now)) {
+      const [cancelled] = await tx
+        .update(analysisRuns)
+        .set(abandonedRunValues(now))
+        .where(eq(analysisRuns.id, input.runId))
+        .returning();
+
+      return cancelled;
     }
 
     if (status === "complete") {
