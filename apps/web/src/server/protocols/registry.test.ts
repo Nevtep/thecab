@@ -54,9 +54,16 @@ test("Aero emission contracts carry their evidence and verification state", () =
     lookupProtocolContract(8453, "0x6cdda0e730744dc6ff67654b35350adad05ecee7")?.role,
     "emissions_receipt_token",
   );
-  const gauges = listProtocolContracts({ chainId: 8453, role: "gauge" });
-  assert.deepEqual(gauges.map((item) => item.address.slice(0, 10)).sort(), ["0x14018f5a", "0x4262b2d1", "0x46a9dca7", "0x5b14d6d1", "0x74a30b33", "0xd424ba8c"]);
-  assert.ok(gauges.every((item) => !item.sourceVerified && item.protocolVersion === "aero"));
+});
+
+test("no Aero pool, gauge or pool factory is listed by hand: the registry contract is the only anchor", () => {
+  for (const role of ["gauge", "basic_pool"] as const) {
+    assert.deepEqual(listProtocolContracts({ chainId: 8453, role }), []);
+  }
+  assert.deepEqual(
+    listProtocolContracts({ chainId: 8453, role: "factory_registry" }).map((item) => [item.address, item.firstObservedBlock]),
+    [["0x7b2a2c12dc5ea2a31455952a05031c3e4bb28f3e", 52688310]],
+  );
 });
 
 const LEGACY_ESCROW = "0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4";

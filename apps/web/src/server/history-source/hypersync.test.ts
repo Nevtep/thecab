@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { assembleNftTransfers, buildHyperSyncQuery, buildNftTransferQuery, buildTransactionsByHashQuery, assembleTransactions, createHyperSyncHistorySource, HistorySourceError } from "./hypersync";
+import { assembleNftTransfers, buildContractLogsQuery, buildHyperSyncQuery, buildNftTransferQuery, buildTransactionsByHashQuery, assembleTransactions, createHyperSyncHistorySource, HistorySourceError } from "./hypersync";
 import { normalizeLog } from "./normalize";
 
 const WALLET = "0x0ecd939b7fca4dc4a0675d8d28bad12cefae0954";
@@ -255,4 +255,67 @@ test("by-hash query matches only the requested hashes", () => {
   const query = buildTransactionsByHashQuery({ hashes: ["0xABC"], fromBlock: 1n, toBlock: 9n });
   assert.deepEqual(query.transactions, [{ hash: ["0xabc"] }]);
   assert.deepEqual(query.logs, []);
+});
+
+/** SYNTHETIC log rows of one contract, in the HyperSync response shape. */
+const contractLog = (block: number, topic1: string) => ({
+  block_number: block, log_index: 0, transaction_hash: "0xAA", address: "0x7B2A2C12DC5EA2A31455952A05031C3E4BB28F3E",
+  data: "0x", topic0: TRANSFER, topic1, topic2: null, topic3: null,
+});
+const CONTRACT = "0x7b2a2c12dc5ea2a31455952a05031c3e4bb28f3e";
+const logRequest = { chainId: 8453, address: CONTRACT.toUpperCase().replace("0X", "0x"), topic0s: [TRANSFER], fromBlock: 52688310n };
+
+test("buildContractLogsQuery filters one contract and its event topics from a block", () => {
+  assert.deepEqual(buildContractLogsQuery(logRequest), {
+    from_block: 52688310,
+    logs: [{ address: [CONTRACT], topics: [[TRANSFER]] }],
+    field_selection: { log: ["block_number", "log_index", "transaction_hash", "address", "data", "topic0", "topic1", "topic2", "topic3"] },
+  });
+});
+
+test("findContractLogs reads every page up to the archive tip and says the last block it covered", async () => {
+  const from: number[] = [];
+  const pages = [
+    { data: [{ logs: [contractLog(52688400, pad(WALLET))] }], next_block: 52700000, archive_height: 52800000 },
+    { data: [{ logs: [contractLog(52700001, pad(CONTRACT))] }], next_block: 52800001, archive_height: 52800000 },
+  ];
+  const source = createHyperSyncHistorySource({
+    token: "t",
+    fetchImpl: (async (_url: string, init: { body: string }) => {
+      from.push(JSON.parse(init.body).from_block);
+      return jsonResponse(pages[from.length - 1]);
+    }) as unknown as typeof fetch,
+  });
+
+  const result = await source.findContractLogs(logRequest);
+
+  assert.deepEqual(from, [52688310, 52700000]);
+  assert.equal(result.scannedToBlock, 52800000n);
+  assert.deepEqual(result.logs.map((log) => [log.blockNumber, log.address, log.topics, log.data]), [
+    [52688400n, CONTRACT, [TRANSFER, pad(WALLET)], "0x"],
+    [52700001n, CONTRACT, [TRANSFER, pad(CONTRACT)], "0x"],
+  ]);
+});
+
+test("findContractLogs fails instead of returning a truncated or malformed answer", async () => {
+  const sourceOf = (response: (call: number) => unknown) => {
+    let calls = 0;
+    return createHyperSyncHistorySource({
+      token: "t", sleep: async () => undefined,
+      fetchImpl: (async () => jsonResponse(response(calls += 1))) as unknown as typeof fetch,
+    });
+  };
+  await assert.rejects(
+    () => sourceOf((call) => ({ data: [], next_block: 52688310 + call, archive_height: 60_000_000 })).findContractLogs(logRequest),
+    /stopped before reaching the archive tip/,
+  );
+  await assert.rejects(
+    () => sourceOf(() => ({ data: [], next_block: 52688310, archive_height: 60_000_000 })).findContractLogs(logRequest),
+    /did not advance/,
+  );
+  await assert.rejects(
+    () => sourceOf(() => ({ data: [{ logs: [{ ...contractLog(1, pad(WALLET)), topic0: null }] }], next_block: 60_000_001, archive_height: 60_000_000 }))
+      .findContractLogs(logRequest),
+    /HYPERSYNC_MALFORMED_LOG/,
+  );
 });

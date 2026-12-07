@@ -11,7 +11,10 @@ import {
   type RawInternalTransfer,
 } from "./normalize";
 import { ERC_TRANSFER_TOPIC0 } from "./normalize";
-import type { HistorySource, HistorySourcePage, HistorySourceRequest, NftTransfer, NftTransferRequest } from "./types";
+import type {
+  ContractLog, ContractLogRequest, ContractLogResult, HistorySource, HistorySourcePage, HistorySourceRequest, NftTransfer,
+  NftTransferRequest,
+} from "./types";
 
 export const HYPERSYNC_SOURCE_ID = "hypersync";
 export const HISTORY_PAGE_LIMIT = 100;
@@ -24,6 +27,8 @@ const MAX_ATTEMPTS = 5;
 const HASH_LOOKUP_BATCH = 100;
 /** Safety cap only: the by-hash scan must cover the whole page range (next_block always advances). */
 const MAX_HASH_LOOKUP_REQUESTS = 500;
+/** Safety cap only, as above: a contract scan must reach the tip. */
+const MAX_CONTRACT_LOG_REQUESTS = 500;
 
 type HyperSyncChunk = {
   blocks?: Array<Record<string, unknown>>;
@@ -104,6 +109,31 @@ export function buildNftTransferQuery(input: { contractAddress: string; tokenIdT
       block: ["number", "timestamp"],
       log: ["block_number", "transaction_hash", "topic1", "topic2"],
     },
+  };
+}
+
+export function buildContractLogsQuery(input: { address: string; topic0s: string[]; fromBlock: bigint }) {
+  return {
+    from_block: Number(input.fromBlock),
+    logs: [{ address: [input.address.toLowerCase()], topics: [input.topic0s] }],
+    field_selection: {
+      log: ["block_number", "log_index", "transaction_hash", "address", "data", "topic0", "topic1", "topic2", "topic3"],
+    },
+  };
+}
+
+function toContractLog(row: Record<string, unknown>): ContractLog {
+  const blockNumber = parseQuantity(row.block_number);
+  const address = str(row.address);
+  const topic0 = str(row.topic0);
+  if (blockNumber === null || !address || !topic0) throw new Error(`HYPERSYNC_MALFORMED_LOG:${str(row.transaction_hash) ?? "unknown"}`);
+  const rest = [str(row.topic1), str(row.topic2), str(row.topic3)];
+  const end = rest.indexOf(null);
+  return {
+    blockNumber,
+    address: address.toLowerCase(),
+    topics: [topic0, ...rest.slice(0, end === -1 ? rest.length : end) as string[]],
+    data: str(row.data) ?? "0x",
   };
 }
 
@@ -376,6 +406,24 @@ export function createHyperSyncHistorySource(options: HyperSyncHistorySourceOpti
     },
 
     parsePage: parseStoredHistoryPage,
+
+    async findContractLogs(request: ContractLogRequest): Promise<ContractLogResult> {
+      const host = HYPERSYNC_HOSTS[request.chainId];
+      if (!host) throw new HistorySourceError(`HyperSync has no endpoint configured for chain ${request.chainId}`);
+      const logs: ContractLog[] = [];
+      let cursorBlock = request.fromBlock;
+      for (let i = 0; i < MAX_CONTRACT_LOG_REQUESTS; i += 1) {
+        const response = await post(host, buildContractLogsQuery({ ...request, fromBlock: cursorBlock }));
+        for (const chunk of response.data ?? []) logs.push(...(chunk.logs ?? []).map(toContractLog));
+        const next = BigInt(response.next_block ?? 0);
+        if (next <= cursorBlock) throw new HistorySourceError("HyperSync did not advance next_block; refusing to loop");
+        cursorBlock = next;
+        if (response.archive_height !== undefined && cursorBlock > BigInt(response.archive_height)) {
+          return { logs, scannedToBlock: cursorBlock - 1n };
+        }
+      }
+      throw new HistorySourceError("HyperSync contract log scan stopped before reaching the archive tip");
+    },
 
     async findNftTransfers(request: NftTransferRequest): Promise<NftTransfer[]> {
       const host = HYPERSYNC_HOSTS[request.chainId];

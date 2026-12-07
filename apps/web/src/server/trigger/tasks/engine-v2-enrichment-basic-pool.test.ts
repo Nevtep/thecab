@@ -1,19 +1,36 @@
-/** Pool-definition enrichment of Aero basic pools (S13). RPC answers are SYNTHETIC. */
+/** Pool-definition enrichment of Aero basic pools (S13). Registry logs and RPC answers are SYNTHETIC. */
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 
-import { encodeFunctionResult, parseAbi, decodeFunctionData, type Hex } from "viem";
+import { encodeFunctionResult, parseAbi, decodeFunctionData, toFunctionSelector, type Hex } from "viem";
 
-import { AERO_USDC_POOL, basicPoolChain } from "@/server/protocols/aero/basicPoolChain";
+import { AERO_USDC_POOL, CL_POOLS, STABLE_FACTORY, basicPoolChain, type ChainPool } from "@/server/protocols/aero/basicPoolChain";
 
 type Row = Record<string, unknown>;
 
 const inserted: Row[] = [];
 let ethCall: (chainId: number, to: string, data: Hex) => Promise<Hex>;
+/** The deployment whose registry logs and persisted catalog the worker sees. */
+let deployment = basicPoolChain();
+/** Stored transaction of the need, if any. */
+let needBlock: string | null = null;
+mock.module("@/server/history-source", {
+  namedExports: { getHistorySource: () => ({ findContractLogs: deployment.findLogs }) },
+});
+mock.module("@/server/protocols/aero/catalogStore", {
+  namedExports: {
+    aeroCatalogDbStore: Object.fromEntries(["readSync", "readCatalog", "save", "savePoolType", "trySync"].map((name) => [
+      name, (...args: unknown[]) => (deployment.catalog.store as unknown as Record<string, (...input: unknown[]) => unknown>)[name]!(...args),
+    ])),
+  },
+});
 mock.module("@/server/db/client", {
   namedExports: {
     getDb: () => ({
-      select: () => ({ from: () => ({ where: () => ({ orderBy: () => ({ limit: async () => [] }) }) }) }),
+      select: () => ({ from: () => ({ where: () => ({
+        orderBy: () => ({ limit: async () => [] }),
+        limit: async () => (needBlock ? [{ blockNumber: needBlock }] : []),
+      }) }) }),
       insert: () => ({ values: (rows: Row[]) => ({ onConflictDoNothing: async () => { inserted.push(...rows); } }) }),
       update: () => ({ set: () => ({ where: async () => undefined }) }),
     }),
@@ -34,7 +51,7 @@ async function resolve(poolAddress: string) {
   try {
     return await resolveEnrichmentNeed({
       id: "need", chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001",
-      needType: "pool_definition", targetType: "pool", targetId: poolAddress, requestJson: { poolAddress },
+      needType: "pool_definition", targetType: "pool", targetId: poolAddress, requestJson: { poolAddress, txHash: "0xabc" },
     });
   } finally {
     spies.forEach((spy) => spy.mock.restore());
@@ -46,10 +63,11 @@ for (const [type, poolType] of [["V2_VOLATILE", "volatile"], ["V2_STABLE", "stab
     const pool = type === "V2_VOLATILE" ? AERO_USDC_POOL : {
       ...AERO_USDC_POOL,
       address: "0x5a5a000000000000000000000000000000000001",
-      factory: "0x78589e876edcebdce72ee3436ab3c9ad3a7cef2d",
+      factory: STABLE_FACTORY,
       type,
     };
-    ethCall = basicPoolChain({ pools: [pool] }).ethCall;
+    deployment = basicPoolChain({ pools: [pool] });
+    ethCall = deployment.ethCall;
 
     assert.equal(await resolve(pool.address), "resolved");
     assert.deepEqual(inserted.map((row) => row.stateJson), [{
@@ -58,19 +76,20 @@ for (const [type, poolType] of [["V2_VOLATILE", "volatile"], ["V2_STABLE", "stab
   });
 }
 
-test("a pool that no verified factory recorded stays unresolved", async () => {
-  const chain = basicPoolChain({ pools: [{ ...AERO_USDC_POOL, factory: "0x9a9a000000000000000000000000000000000005" }] });
-  ethCall = chain.ethCall;
+test("a pool the registry never recorded stays unresolved", async () => {
+  // The pool answers its own reads, but the registry logs name another one.
+  deployment = basicPoolChain({ pools: [CL_POOLS[0]!] });
+  ethCall = basicPoolChain().ethCall;
 
   assert.equal(await resolve(AERO_USDC_POOL.address), "unresolved");
   assert.deepEqual(inserted, []);
 });
 
-test("a pool whose verification cannot be read fails the need instead of resolving it", async () => {
-  const chain = basicPoolChain();
+test("a pool whose type cannot be read fails the need instead of resolving it", async () => {
+  deployment = basicPoolChain();
   ethCall = async (chainId, to, data) => {
-    if (to.toLowerCase() !== AERO_USDC_POOL.address) throw new Error("RPC_UNAVAILABLE");
-    return chain.ethCall(chainId, to, data);
+    if (data.startsWith(toFunctionSelector("function POOL_TYPE()"))) throw new Error("RPC_UNAVAILABLE");
+    return deployment.ethCall(chainId, to, data);
   };
 
   assert.equal(await resolve(AERO_USDC_POOL.address), "failed");
@@ -80,6 +99,7 @@ test("a pool whose verification cannot be read fails the need instead of resolvi
 test("a pool that answers tickSpacing() is resolved as before, without Aero reads", async () => {
   const abi = parseAbi(["function tickSpacing() view returns (int24)"]);
   const chain = basicPoolChain();
+  deployment = chain;
   ethCall = async (chainId, to, data) => {
     try {
       decodeFunctionData({ abi, data });
@@ -92,4 +112,28 @@ test("a pool that answers tickSpacing() is resolved as before, without Aero read
   assert.equal(await resolve(AERO_USDC_POOL.address), "resolved");
   assert.equal((inserted[0]!.stateJson as Row).tickSpacing, 100);
   assert.ok(chain.reads.every((read) => /:token[01]$/.test(read)));
+  assert.deepEqual(chain.scans, []);
+});
+
+test("a pool newer than the catalog refreshes it an hour after the last sync, as classification does", async () => {
+  const pools: ChainPool[] = [CL_POOLS[0]!];
+  deployment = basicPoolChain({ pools, tip: 70_000_000n });
+  ethCall = basicPoolChain().ethCall;
+  needBlock = "70000010";
+  const synced = (age: number) => { deployment.memory.state.sync = { ...deployment.memory.state.sync!, syncedAt: new Date(Date.now() - age) }; };
+
+  assert.equal(await resolve(AERO_USDC_POOL.address), "unresolved");
+  pools.push({ ...AERO_USDC_POOL, block: 70_000_005n });
+  assert.equal(await resolve(AERO_USDC_POOL.address), "unresolved");
+  assert.equal(deployment.scans.length, 1);
+
+  synced(60 * 60 * 1000);
+  needBlock = "70000000";
+  assert.equal(await resolve(AERO_USDC_POOL.address), "unresolved");
+  assert.equal(deployment.scans.length, 1);
+
+  needBlock = "70000010";
+  assert.equal(await resolve(AERO_USDC_POOL.address), "resolved");
+  assert.deepEqual(deployment.scans.map((scan) => scan.fromBlock), [52688310n, 70_000_001n]);
+  needBlock = null;
 });

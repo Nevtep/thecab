@@ -152,14 +152,19 @@ const CL_EMISSIONS_CLAIMED_TOPIC = "0x7b6bd720815adbeaaaed4fc759e1a535705901f337
 export type GaugeClaim = { gauge: string; tokenId: string; amount: bigint; order: number };
 
 /** Non-zero claims that registered gauges logged for this wallet. */
-export function readGaugeClaims(input: { tx: MoralisDecodedTransaction; chainId: number; wallet: string }): GaugeClaim[] {
+export function readGaugeClaims(input: {
+  tx: MoralisDecodedTransaction;
+  wallet: string;
+  /** Every gauge of the Aero catalog. */
+  gauges: ReadonlyMap<string, string>;
+}): GaugeClaim[] {
   const walletTopic = `0x${input.wallet.slice(2).padStart(64, "0")}`;
   return (input.tx.logs ?? []).flatMap((log, index) => {
     const gauge = log.address?.toLowerCase();
     const data = log.data ?? "0x";
     if (!gauge || log.topic0?.toLowerCase() !== CL_EMISSIONS_CLAIMED_TOPIC || !log.topic2 || data.length !== 66
       || log.topic1?.toLowerCase() !== walletTopic || log.topic3?.toLowerCase() !== walletTopic
-      || lookupProtocolContract(input.chainId, gauge)?.role !== "gauge") return [];
+      || !input.gauges.has(gauge)) return [];
     const amount = BigInt(data);
     return amount > 0n ? [{ gauge, tokenId: BigInt(log.topic2).toString(), amount, order: Number(log.log_index ?? index) }] : [];
   });

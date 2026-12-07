@@ -28,8 +28,7 @@ export type ProtocolContractRole =
   | "relay_implementation"
   | "basic_pool"
   | "pool_implementation"
-  | "factory_registry"
-  | "basic_pool_factory";
+  | "factory_registry";
 
 export type ProtocolContractEntry = {
   chainId: number;
@@ -105,16 +104,6 @@ export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
     evidence: "RelayFactory.PROTOCOL_IMPLEMENTATION(), read 2026-12-07; verified on Sourcify",
   }),
   entry({
-    address: "0xf634058dc94e6bf8e828e27621320c423bc8b18e",
-    role: "basic_pool",
-    protocolVersion: "aero",
-    label: "Volatile pool AERO/USDC (vAMMV2-AERO/USDC)",
-    // A clone of the verified implementation below.
-    sourceVerified: false,
-    firstObservedBlock: 63991363,
-    evidence: "tx 0x214cd827 claimFees; EIP-1167 bytecode, token0/token1/poolFees() read 2026-12-07",
-  }),
-  entry({
     address: "0x0526cf035c1156b5c598b0d3c2445e38af2e8bde",
     role: "pool_implementation",
     protocolVersion: "aero",
@@ -138,27 +127,11 @@ export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
     protocolVersion: "aero",
     label: "FactoryRegistry (Base)",
     sourceVerified: true,
-    // First block with code, so no basic pool or gauge is recorded before it.
+    // The deployment block: first block with code. Every Aero pool and gauge is
+    // read from this contract's logs from here (protocols/aero/catalog.ts), so
+    // none of them is listed by hand.
     firstObservedBlock: 52688310,
     evidence: "FACTORY_REGISTRY() of the LeafVoter; verified on Sourcify; eth_getCode search read 2026-12-07",
-  }),
-  entry({
-    address: "0x8e6a9fcd1d638cc760ffba397605fe3355de76d2",
-    role: "basic_pool_factory",
-    protocolVersion: "aero",
-    label: "VolatilePoolFactory",
-    sourceVerified: true,
-    firstObservedBlock: null,
-    evidence: "targetFactories() of the FactoryRegistry, read 2026-12-07; verified on Sourcify",
-  }),
-  entry({
-    address: "0x78589e876edcebdce72ee3436ab3c9ad3a7cef2d",
-    role: "basic_pool_factory",
-    protocolVersion: "aero",
-    label: "StablePoolFactory",
-    sourceVerified: true,
-    firstObservedBlock: null,
-    evidence: "targetFactories() of the FactoryRegistry, read 2026-12-07; verified on Sourcify",
   }),
   entry({
     address: "0x49d7d4f17Ec56Ef8fA04E464AF5D1A4942CC31e6",
@@ -303,60 +276,6 @@ export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
     sourceVerified: true,
     firstObservedBlock: 53034356,
     evidence: "tx 0x26420338 claimEmissions mint and burn",
-  }),
-  entry({
-    address: "0x14018f5AFaeCA44BB49d5036267d836723B57c91",
-    role: "gauge",
-    protocolVersion: "aero",
-    label: "CLGauge (explorer label, source not verified)",
-    sourceVerified: false,
-    firstObservedBlock: 53215842,
-    evidence: "tx 0xac13a4ff claimEmissions",
-  }),
-  entry({
-    address: "0x4262b2d1415345b98E656a56c2f12cDBb1118539",
-    role: "gauge",
-    protocolVersion: "aero",
-    label: "CLGauge (explorer label, source not verified)",
-    sourceVerified: false,
-    firstObservedBlock: null,
-    evidence: "contratos-y-tx-aero.md section 8: claimEmissions observed",
-  }),
-  entry({
-    address: "0x74a30B3357121a822aDB91A539F4B11b5fb7cb3F",
-    role: "gauge",
-    protocolVersion: "aero",
-    label: "CLGauge (explorer label, source not verified)",
-    sourceVerified: false,
-    firstObservedBlock: 66906948,
-    evidence: "tx 0x53bd1521 returns position NFT 6338802 and emits its emissions claim; tx 0x15572693 receives NFT 6730644 on stake",
-  }),
-  entry({
-    address: "0x46a9dCa72D78366571bE583aa69C1DC16E6889fB",
-    role: "gauge",
-    protocolVersion: "aero",
-    label: "CLGauge (explorer label, source not verified)",
-    sourceVerified: false,
-    firstObservedBlock: 66906668,
-    evidence: "tx 0x200ba44f receives position NFT 6729897 on stake",
-  }),
-  entry({
-    address: "0x5b14d6D194e49330647EB4717010adE1b1b3f8B5",
-    role: "gauge",
-    protocolVersion: "aero",
-    label: "CLGauge (identified by its logs, source not verified)",
-    sourceVerified: false,
-    firstObservedBlock: 65657894,
-    evidence: "tx 0xd2d92c11 and tx 0x7285c654 return position NFTs 5768774 and 6339882 and emit their emissions claims",
-  }),
-  entry({
-    address: "0xd424BA8ca9d4E278753DE76651a0095451e65cD1",
-    role: "gauge",
-    protocolVersion: "aero",
-    label: "V2Gauge (explorer label, source not verified)",
-    sourceVerified: false,
-    firstObservedBlock: 53034356,
-    evidence: "tx 0x26420338 claimEmissions",
   }),
 ];
 

@@ -2,11 +2,11 @@ import type { AbiRegistryEntry, Address, MoralisDecodedTransaction } from "@/ser
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization/canonical-movements";
 import { isCoreChainToken } from "@/chains/chains";
 import { resolveKnownProtocolAssetMatch } from "@/server/asset-trust/knownProtocolAssets";
-import { NO_AERO_BASIC_FACTS, type AeroBasicFacts } from "@/server/protocols/aero/basicPools";
+import { NO_AERO_BASIC_FACTS, type AeroBasicFacts } from "@/server/protocols/aero/catalog";
 import { lookupProtocolContract, resolveTransactionProtocolVersions, type ProtocolVersion } from "@/server/protocols/registry";
 import { dedupeDecodedTransactions, sortDecodedTransactionsChronologically } from "@/server/analysis/engine-v2/collection";
 
-import { lookupAeroContract } from "./aero-basic-contracts";
+import { isPoolShareTokenCall, lookupAeroContract } from "./aero-basic-contracts";
 import { classifyAeroTransaction } from "./aero-classifier";
 import { classifyAeroDirectTransaction } from "./aero-direct-classifier";
 import { toEventMovement } from "./aero-draft";
@@ -196,12 +196,12 @@ function isZeroAmount(amountRaw: string | null | undefined) {
   }
 }
 
-/** Registry evidence, plus the basic pools and gauges verified on chain, which are Aero's. */
+/** Registry evidence, plus the pools and gauges of the Aero catalog, which are Aero's. */
 function protocolVersionsOf(chainId: number, tx: MoralisDecodedTransaction, facts: AeroBasicFacts): ProtocolVersion[] {
   const versions = resolveTransactionProtocolVersions(chainId, tx);
   const verified = [tx.to_address, ...(tx.logs ?? []).map((log) => log.address)]
     .map((address) => address?.toLowerCase() ?? "")
-    .some((address) => facts.pools.has(address) || facts.gauges.has(address));
+    .some((address) => facts.catalog.pools.has(address) || facts.catalog.gauges.has(address));
   return verified && !versions.includes("aero") ? [...versions, "aero" as const].sort() : versions;
 }
 
@@ -233,14 +233,22 @@ function unresolvedAeroCall(
   classification: EngineV2Classification,
   input: { tx: MoralisDecodedTransaction; walletAddress: Address; chainId: number; basicFacts: AeroBasicFacts },
 ): EngineV2Classification {
-  if (classification.eventType !== "protocol_contract_call_unmapped"
-    || lookupAeroContract(input.chainId, input.tx.to_address, input.basicFacts)?.protocolVersion !== "aero") return classification;
+  if (isPoolShareTokenCall(input.tx, input.basicFacts)) return classification;
+  const target = lookupAeroContract(input.chainId, input.tx.to_address, input.basicFacts);
+  // The base fallbacks only know registry entries: for a catalog contract, tokens
+  // that went into it must not read as capital leaving the wallet either (S3).
+  const fallback = target && !lookupProtocolContract(input.chainId, input.tx.to_address)
+    && (classification.eventType === "cash_out_token_transfer" || classification.eventType === "unclassified_transaction");
+  if (target?.protocolVersion !== "aero"
+    || (classification.eventType !== "protocol_contract_call_unmapped" && !fallback)) return classification;
   const walletMovements = extractCanonicalMovements({ walletAddress: input.walletAddress, transaction: input.tx })
     .filter((movement) => (movement.direction === "in" || movement.direction === "out")
       && movement.movementKind !== "failed_internal_transfer")
     .map(toEventMovement);
   return {
     ...classification,
+    eventType: "protocol_contract_call_unmapped",
+    eventFamily: "activity",
     coverageStatus: "unresolved",
     confidence: "none",
     movements: [],
@@ -255,7 +263,7 @@ export function classifyTransactionsChronologically(input: {
   registry?: Map<Address, AbiRegistryEntry>;
   /** Earlier transactions of the wallet: context for position state, never classified. */
   historyTransactions?: MoralisDecodedTransaction[];
-  /** Basic pools and gauges the caller verified on chain. */
+  /** The Aero catalog and the basic pools the wallet touched, as the caller read them. */
   basicFacts?: AeroBasicFacts;
 }) {
   const registry = input.registry ?? new Map();
@@ -267,6 +275,7 @@ export function classifyTransactionsChronologically(input: {
     walletAddress: input.walletAddress,
     chainId: input.chainId,
     registry,
+    gauges: basicFacts.catalog.gauges,
   });
   const classify = (tx: MoralisDecodedTransaction): EngineV2Classification[] => {
     if (isThirdPartyTransaction(tx, input.walletAddress)) {

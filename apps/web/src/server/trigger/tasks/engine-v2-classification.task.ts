@@ -4,7 +4,8 @@ import { and, eq, gte } from "drizzle-orm";
 import { updateAnalysisRunProgress } from "@/server/analysis/analysis-run.repository";
 import { normalizeAddress } from "@/server/analysis/decoded-history/address";
 import { decodeTransactionInput } from "@/server/analysis/decoded-history";
-import { parseStoredHistoryPage } from "@/server/history-source";
+import { getHistorySource, parseStoredHistoryPage } from "@/server/history-source";
+import type { ContractLogRequest } from "@/server/history-source/types";
 import { decodeTransactionLogs } from "@/server/history-source/decode-logs";
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization";
 import {
@@ -17,7 +18,7 @@ import {
   toDomainEventValues,
   type EngineV2Classification,
 } from "@/server/analysis/engine-v2/classification";
-import { aeroBasicCandidates } from "@/server/analysis/engine-v2/classification/aero-basic-contracts";
+import { aeroTouchedContracts, mayInvolveAeroContracts } from "@/server/analysis/engine-v2/classification/aero-basic-contracts";
 import { basicAmmIdentity } from "@/server/analysis/engine-v2/classification/basic-amm-identity";
 import type { AbiRegistryEntry, Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
@@ -30,7 +31,8 @@ import {
   engineV2DomainEventLinks,
   engineV2DomainEvents,
 } from "@/server/db/schema";
-import { resolveAeroBasicFacts, type EthCall } from "@/server/protocols/aero/basicPools";
+import { loadAeroCatalog, resolveAeroFacts, type AeroCatalogSource, type EthCall } from "@/server/protocols/aero/catalog";
+import { aeroCatalogDbStore } from "@/server/protocols/aero/catalogStore";
 import { withBundledAbis } from "@/server/protocols/aero/bundledAbis";
 import { lookupProtocolContract, resolveVotingEscrowAddress } from "@/server/protocols/registry";
 import { alchemyRpc } from "@/server/providers/alchemy";
@@ -45,6 +47,7 @@ export type EngineV2ClassificationDeps = {
   trigger?: (taskId: string, payload: Record<string, unknown>, options: { idempotencyKey: string }) => Promise<unknown>;
   /** Reads that verify basic pools and gauges on chain. */
   ethCall?: EthCall;
+  aeroCatalog?: AeroCatalogSource;
 };
 
 const alchemyEthCall: EthCall = (chainId, to, data) =>
@@ -566,23 +569,31 @@ export async function runEngineV2ClassifyChronological(
     ? await (deps.loadPositionHistory?.(payload)
       ?? (deps.loadTransactions ? Promise.resolve([]) : loadWalletHistoryFromProviderPages(payload)))
     : [];
-  // Like the stored history, the chain is only read for the stored transactions or when a reader is given.
+  // Like the stored history, Aero is only read for the stored transactions or when readers are given.
   const ethCall = deps.ethCall ?? (deps.loadTransactions ? null : alchemyEthCall);
-  const candidates = transactions.map((tx) => aeroBasicCandidates({
+  const aeroCatalog = deps.aeroCatalog ?? (deps.loadTransactions ? null : {
+    store: aeroCatalogDbStore,
+    findLogs: (request: ContractLogRequest) => getHistorySource().findContractLogs(request),
+  });
+  const historyTransactions = history.map((tx) => decodeTransactionLogs(tx, registry));
+  // What this run needs recognized: it can refresh a catalog that is behind it.
+  const references = transactions.flatMap((tx) => aeroTouchedContracts({
     tx, walletAddress: payload.walletAddress as Address, chainId: payload.chainId,
-  }));
-  // A failed read throws here, before anything is persisted, so the task is retried.
-  const basicFacts = ethCall
-    ? await resolveAeroBasicFacts({
+  }).map((address) => ({ address, blockNumber: tx.block_number ? BigInt(tx.block_number) : null })));
+  // A failed scan or read throws here, before anything is persisted, so the task is retried.
+  const basicFacts = ethCall && aeroCatalog
+    && [...transactions, ...historyTransactions].some((tx) => mayInvolveAeroContracts(payload.chainId, tx))
+    ? await resolveAeroFacts({
       chainId: payload.chainId,
-      pools: candidates.flatMap((item) => item.pools),
-      gauges: candidates.flatMap((item) => item.gauges),
+      catalog: await loadAeroCatalog({ chainId: payload.chainId, references, ...aeroCatalog }),
+      touched: references.map((reference) => reference.address),
       ethCall,
+      store: aeroCatalog.store,
     })
     : undefined;
   const classified = classifyTransactionsChronologically({
     basicFacts,
-    historyTransactions: history.map((tx) => decodeTransactionLogs(tx, registry)),
+    historyTransactions,
     transactions,
     walletAddress: payload.walletAddress as Address,
     chainId: payload.chainId,

@@ -15,6 +15,7 @@ import {
   AERO, GAUGE, NPM, POOL, ROUTER, SWAP_POOL, THIRD_PARTY, TOKEN_A, TOKEN_B, WALLET,
   buildTx, commandInput, erc20, executeData, mintErc20, nft, nftBurn, nftMint, npmEvent, poolClaimed, registry,
 } from "@/server/protocols/aero/syntheticMetarouterTx";
+import { aeroFacts } from "@/server/protocols/aero/basicPoolChain";
 
 import { classifyTransactionsChronologically } from "./chronological-classifier";
 
@@ -22,7 +23,7 @@ const DEPOSIT = (tokenId: bigint) => `8453:${NPM}:${tokenId}`;
 
 function classify(tx: MoralisDecodedTransaction, walletAddress = WALLET, historyTransactions: MoralisDecodedTransaction[] = []) {
   const [item] = classifyTransactionsChronologically({
-    transactions: [tx], historyTransactions, walletAddress: walletAddress as Address, chainId: 8453, registry: registry(),
+    transactions: [tx], historyTransactions, walletAddress: walletAddress as Address, chainId: 8453, registry: registry(), basicFacts: aeroFacts(),
   });
   return [item!.classification, ...(item!.additionalClassifications ?? [])];
 }
@@ -455,7 +456,7 @@ test("principal owed before a custody gap is not booked as principal after it", 
   assert.deepEqual(events[0]!.reasonCodes, ["position_collect_split_unresolved"]);
 });
 
-test("the wallet's own stake in a registered gauge is not a custody gap", () => {
+test("the wallet's own stake in a catalog gauge is not a custody gap", () => {
   const events = laterCollect([
     earlier("0x0911", 1, [nftMint(ROUTER, 5n), nft(ROUTER, GAUGE, 5n)]),
     earlier("0x0912", 2, [nft(GAUGE, ROUTER, 5n), nft(ROUTER, WALLET, 5n)]),

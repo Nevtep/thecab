@@ -65,25 +65,19 @@ const BUNDLED = new Map<string, BundledAbiEntry>(
 );
 
 /**
- * Relays and basic pools are clones, so they have no ABI of their own: each
- * listed one takes the ABI of its implementation. Both Relay implementations
- * declare the same events and the same deposit, withdrawal and claim calls, so
- * the MaxiRelay ABI stands for every listed Relay. The one listed basic pool was
- * read to be a clone of the VolatilePool implementation.
+ * Relays are clones, so they have no ABI of their own: each listed one takes the
+ * ABI of its implementation. Both Relay implementations declare the same events
+ * and the same deposit, withdrawal and claim calls, so the MaxiRelay ABI stands
+ * for every listed Relay.
  */
-for (const [role, implementationAddress] of [
-  ["relay", "0x3909f8b833a8beba57cef8c6e713e885b6c359ce"],
-  ["basic_pool", "0x0526cf035c1156b5c598b0d3c2445e38af2e8bde"],
-] as const) {
-  for (const clone of listProtocolContracts({ chainId: manifest.chainId, role })) {
-    const implementation = BUNDLED.get(`${clone.chainId}:${implementationAddress}`)!;
-    BUNDLED.set(`${clone.chainId}:${clone.address}`, {
-      ...implementation,
-      address: clone.address as Address,
-      label: clone.label,
-      evidence: clone.evidence,
-    });
-  }
+for (const clone of listProtocolContracts({ chainId: manifest.chainId, role: "relay" })) {
+  const implementation = BUNDLED.get(`${clone.chainId}:0x3909f8b833a8beba57cef8c6e713e885b6c359ce`)!;
+  BUNDLED.set(`${clone.chainId}:${clone.address}`, {
+    ...implementation,
+    address: clone.address as Address,
+    label: clone.label,
+    evidence: clone.evidence,
+  });
 }
 
 export function getBundledAbi(chainId: number, address: string): BundledAbiEntry | null {

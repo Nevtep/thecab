@@ -13,7 +13,6 @@
 import { ZERO_ADDRESS, type AbiRegistryEntry, type Address, type MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { registryKind } from "@/server/analysis/decoded-history/abi-registry";
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization/canonical-movements";
-import { lookupProtocolContract } from "@/server/protocols/registry";
 
 import { readPositions, type Amounts, type Position } from "./aero-draft";
 
@@ -85,20 +84,20 @@ export function splitCollect(position: Position, before: PositionState) {
  * this transaction. Only where the NFT ends up matters: transit through a router or
  * migrator is covered by the logs of the same transaction. A gauge counts only when
  * the wallet itself sent the transaction that staked there, and only if it is known
- * as one: in the protocol registry, or by the verified ABI that already classifies
+ * as one: in the Aero catalog, or by the verified ABI that already classifies
  * its stake calls (legacy gauges).
  */
 function keepsCustody(input: {
   position: Position;
   tx: MoralisDecodedTransaction;
   wallet: string;
-  chainId: number;
   registry: Map<Address, AbiRegistryEntry>;
+  gauges: ReadonlyMap<string, string>;
 }) {
   const { owner } = input.position;
   if (owner === null || owner === input.wallet || owner === ZERO_ADDRESS) return true;
   return input.tx.from_address?.toLowerCase() === input.wallet && (
-    lookupProtocolContract(input.chainId, owner)?.role === "gauge"
+    input.gauges.has(owner)
     || registryKind(input.registry.get(owner as Address) ?? null) === "gauge"
   );
 }
@@ -109,8 +108,11 @@ export function buildPositionLedger(input: {
   walletAddress: string;
   chainId: number;
   registry: Map<Address, AbiRegistryEntry>;
+  /** Every gauge of the Aero catalog. */
+  gauges?: ReadonlyMap<string, string>;
 }) {
   const wallet = input.walletAddress.toLowerCase();
+  const gauges = input.gauges ?? new Map<string, string>();
   const current = new Map<string, PositionState>();
   const beforeByHash = new Map<string, Map<string, PositionState>>();
   for (const tx of input.transactions) {
@@ -121,7 +123,7 @@ export function buildPositionLedger(input: {
       const key = `${position.manager}:${position.tokenId}`;
       const state = current.get(key) ?? UNKNOWN_STATE;
       before.set(key, state);
-      current.set(key, keepsCustody({ position, tx, wallet, chainId: input.chainId, registry: input.registry })
+      current.set(key, keepsCustody({ position, tx, wallet, registry: input.registry, gauges })
         ? {
           owed: splitCollect(position, state).owedAfter,
           openingKnown: state.openingKnown || Boolean(position.minted),

@@ -66,7 +66,7 @@ Pendientes que siguen abiertos:
 - Autopilot: los Relays son una foto de 9 direcciones; el estado en vivo (`relayRewards`, `delegateTokenId`, votos por gauge) todavía no lo consume ninguna pantalla.
 - LeafVoter: hay votos por gauge, falta el vínculo gauge → pool; los votos no se clasifican en el historial.
 - sAERO `createStake`, `increaseStakeAmount`, `increaseStakingPeriod` y `delegate` quedan sin clasificar.
-- `claimEmissions` se reconoce en gauges registrados y en gauges básicos verificados on-chain; sin evidencia de stake propio el reward queda sin dueño y no suma.
+- `claimEmissions` se reconoce en todo gauge del catálogo (ver abajo); sin evidencia de stake propio el reward queda sin dueño y no suma.
 - Locks: `engine_v2_managed_lock_links` y los items de claims de gobernanza no guardan el escrow (requiere cambio de esquema).
 - Aero: una posición solo se cierra por burn o retiro total; sin la apertura en el historial queda `unknown` (se muestra como abierta, cobertura parcial). Aerodrome sigue cerrando ante un decrease parcial (lo cubre F3, B-4).
 - Las filas de depósito no suman fees en `totalRewardsUsd` y los totales de pool sí (comportamiento previo; requiere decisión).
@@ -76,16 +76,32 @@ F2-T6 (2026-12-07): interacciones directas implementadas. Con tx real: retiro en
 - Mint o increase pagados en ETH nativo quedan parciales (sin probar).
 - Pre-existente (Aerodrome): 9 retiros de gauge del fixture envían AERO que no se cuenta como reward.
 
-Pools básicos verificados on-chain (2026-12-07, S13):
-- Evidencia: `FactoryRegistry` del LeafVoter (`targetToFactory`, `gaugeToTarget`), factories verificadas `VolatilePoolFactory` y `StablePoolFactory` (`isPool`), `POOL_TYPE()` y `stakingToken()`. Se resuelve en el worker; nunca en requests.
+Catálogo de pools y gauges Aero (2026-12-07, S13):
+- Fuente: logs `TargetCreated` y `GaugeRegistered` del `FactoryRegistry` del LeafVoter (`0x7b2a2c12…`) desde su bloque de despliegue 52688310, leídos por HyperSync. La dirección y ese bloque son el único ancla: no hay pools, gauges ni factories de pools escritos a mano. Cubre volátiles, estables y concentrados, presentes y pasados.
+- Por qué alcanza: solo una factory registrada puede registrar un pool, solo el GaugeManager puede registrar un gauge con su pool, y ninguno de los dos registros se borra. Por eso no se consulta `isPool`, `targetToFactory`, `gaugeToTarget` ni `stakingToken()`.
+- Tipo de pool: `POOL_TYPE()` (`V2_VOLATILE`, `V2_STABLE`, `CL`), solo para los pools que la wallet toca; se lee una vez por pool y queda guardado.
+- Cache compartido entre wallets en `engine_v2_protocol_known_addresses` (sin migración). Durante 24 h desde un sync exitoso no se consulta HyperSync, salvo el refresco anticipado; en todos los casos posteriores al primero se leen solo los bloques posteriores al último leído. El cursor se escribe al final y nunca retrocede. `db:purge` no borra estos datos.
+- Refresco anticipado (dentro de las 24 h): solo si pasó al menos una hora desde el último sync exitoso (límite global, compartido) y una tx exitosa de la corrida, en un bloque posterior al último leído, referencia un contrato (destino de la llamada, o gauge/pool de un comando del Metarouter) que no está en el catálogo ni en el registro de protocolo. Como un add por Metarouter nombra solo tokens, enrichment aplica la misma regla al definir el pool, con el bloque de la tx que originó el need. A lo sumo un sync por corrida si sale bien; si falla, se trata como un sync vencido fallido. Las corridas con solo txs anteriores nunca lo disparan.
+- Un solo sync a la vez entre procesos: `pg_try_advisory_xact_lock` por cadena. Quien no lo obtiene cierra su transacción, espera 1 s sin retener conexión y vuelve a leer el estado; quien lo obtiene relee el estado antes de escanear y escribe en esa misma transacción. Un sync fallido hace rollback: libera el lock y no marca nada como fresco. Sin migración.
+- Las llamadas ERC-20 sobre las shares de un pool (`transfer`, `transferFrom`, `approve`) se clasifican como cualquier llamada a un token; una llamada no reconocida que mete tokens en un pool o gauge del catálogo sigue sin resolver.
+- Solo workers: nunca en requests. Las corridas sin llamadas a contratos posteriores al despliegue no lo cargan.
 - Stake, unstake, claim del gauge V2 y `claimFees` pertenecen al episodio abierto del depósito básico de la wallet; sin episodio abierto quedan sin dueño (`basic_deposit_not_open`).
-- Con tx real: dos adds, claim del gauge y `claimFees` del pool AERO/USDC. Stake y unstake directos, pools estables y el resto de los pools: sintético.
+- Con tx real: dos adds, claim del gauge y `claimFees` del pool AERO/USDC. Stake y unstake directos, pools estables y el resto de los pools: sintético. Los logs del registro en los tests son sintéticos (codificados con las firmas verificadas): falta una prueba con logs reales y contra HyperSync.
 - Límites:
+  - Un pool o gauge creado después del último sync no se reconoce durante la primera hora posterior a ese sync, y lo clasificado así queda guardado.
+  - Un token o contrato ajeno a Aero tampoco está en el catálogo: casi cualquier tx nueva de la wallet habilita el refresco, así que con tráfico el sync es de hecho a lo sumo uno por hora, no uno por día.
+  - El lock del sync no se probó contra Postgres real ni detrás de un pooler. Quien sincroniza mantiene una transacción abierta mientras lee HyperSync (cuyas llamadas no tienen timeout propio): un `idle_in_transaction_session_timeout` corto del servidor haría fallar ese sync, y un sync colgado retiene el lock hasta que la tarea termine.
+  - Quien espera más de 120 s falla con `AERO_CATALOG_SYNC_BUSY`. Si el sync falla, los que esperaban lo reintentan de a uno.
+  - En enrichment un sync fallido marca el need como `failed` y la tanda sigue; cada need posterior que cumpla la regla vuelve a intentarlo.
+  - Con el cache vencido o en un refresco anticipado, si el sync falla la clasificación falla: no se usa el catálogo viejo.
+  - El cursor llega a la punta del archivo de HyperSync, sin margen ante un reorg.
+  - Un target del registro sin `POOL_TYPE()` (no existe hoy) haría fallar las corridas que lo toquen.
+  - Las shares de un pool básico no cuentan como activo conocido en transferencias de terceros (cualquiera puede crear un pool).
   - Un depósito básico Aero se cierra solo cuando las shares quemadas alcanzan a las minteadas. Si se retira más de lo que muestra el historial o falta una cantidad, queda `unknown` (cobertura parcial, `position_remaining_liquidity_unknown`; las filas lo muestran como abierto). Los eventos guardados sin `poolShareAmountRaw` requieren reclasificación.
   - Las shares que entran o salen de la wallet por transferencia, o un add que no se pudo clasificar, no se cuentan: el saldo puede no reflejar la tenencia real.
   - Un unstake por Metarouter que paga emisiones sin comando de claim queda `gauge_claim_source_unresolved`.
-  - Un contrato que el registro no reconoce se lee como cualquier contrato desconocido (enviarle shares figura como salida).
-  - Si falla una lectura de verificación, la clasificación falla sin guardar nada y Trigger reintenta (5 intentos). Si todos fallan, la corrida no avanza; como en cualquier fallo de clasificación, una corrida incremental posterior no vuelve a leer esas páginas (sin probar contra un worker).
+  - Un contrato que el catálogo no tiene se lee como cualquier contrato desconocido (enviarle shares figura como salida).
+  - Si falla el sync o una lectura de `POOL_TYPE()`, la clasificación falla sin guardar nada y Trigger reintenta (5 intentos). Si todos fallan, la corrida no avanza; como en cualquier fallo de clasificación, una corrida incremental posterior no vuelve a leer esas páginas (sin probar contra un worker).
   - Los needs de definición de pool ya marcados sin resolver no se reintentan solos (sin probar contra una base).
   - El estado en vivo de posiciones básicas queda para F5-T7.
 

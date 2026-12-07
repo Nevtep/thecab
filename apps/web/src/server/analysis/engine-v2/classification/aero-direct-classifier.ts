@@ -17,8 +17,7 @@ import { decodeFunctionData, toFunctionSelector, type Abi, type Hex } from "viem
 import { ZERO_ADDRESS, type Address, type MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization/canonical-movements";
 import { getBundledAbi } from "@/server/protocols/aero/bundledAbis";
-import { NO_AERO_BASIC_FACTS, type AeroBasicFacts } from "@/server/protocols/aero/basicPools";
-import { listProtocolContracts } from "@/server/protocols/registry";
+import { NO_AERO_BASIC_FACTS, type AeroBasicFacts } from "@/server/protocols/aero/catalog";
 
 import { CLAIM_FEES_SELECTORS, lookupAeroContract } from "./aero-basic-contracts";
 import { batchClaimDrafts, gaugeDrafts, netByAsset, positionDrafts } from "./aero-classifier";
@@ -196,9 +195,8 @@ function classifyGaugeStakeCall(input: DirectInput) {
     args: { gauge: input.target },
     mayHaveReverted: false,
   };
-  const basicPools = new Set(listProtocolContracts({ chainId: input.chainId, role: "basic_pool" }).map((item) => item.address));
   const gauges = gaugeDrafts({
-    chainId: input.chainId, movements: input.movements, operations: [operation], basicPools, gaugePools: input.basicFacts.gauges,
+    chainId: input.chainId, movements: input.movements, operations: [operation], basicPools: new Set(), gaugePools: input.basicFacts.gauges,
   });
   const drafts = [
     // The gauge collects the position's fees on the way in or out.

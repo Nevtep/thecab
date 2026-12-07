@@ -17,7 +17,7 @@ import {
   AERO, GAUGE, NPM, WALLET,
   buildTx, commandInput, emissionsClaimed, erc20, executeData, mintErc20, nft, npmEvent, registry,
 } from "@/server/protocols/aero/syntheticMetarouterTx";
-import { lookupProtocolContract } from "@/server/protocols/registry";
+import { aeroFacts } from "@/server/protocols/aero/basicPoolChain";
 
 import { classifyTransactionsChronologically } from "./chronological-classifier";
 
@@ -32,7 +32,7 @@ const CLAIMED = 2939576053993901143148n;
 
 function classify(tx: MoralisDecodedTransaction, walletAddress: string = METAROUTER_FIXTURE_WALLET) {
   const [item] = classifyTransactionsChronologically({
-    transactions: [tx], walletAddress: walletAddress as Address, chainId: 8453, registry: registry(),
+    transactions: [tx], walletAddress: walletAddress as Address, chainId: 8453, registry: registry(), basicFacts: aeroFacts(),
   });
   return [item!.classification, ...(item!.additionalClassifications ?? [])];
 }
@@ -60,13 +60,6 @@ for (const [name, commands] of [
     assert.ok(operations.every((operation) => operation.status === "decoded" && !operation.allowRevert));
   });
 }
-
-test("the gauges that took custody of the positions are registered as unverified gauges", () => {
-  for (const gauge of [GAUGE_CBBTC, GAUGE_WETH]) {
-    const entry = lookupProtocolContract(8453, gauge);
-    assert.deepEqual([entry?.role, entry?.protocolVersion, entry?.sourceVerified], ["gauge", "aero", false]);
-  }
-});
 
 for (const [name, tokenId, gauge, pool, out] of [
   ["mint-a", "6730644", GAUGE_CBBTC, CBBTC_POOL, [`out:${USDC}:9009105500`, `out:${CBBTC}:120071725`]],
@@ -163,7 +156,7 @@ test("the real mint staked through the router keeps the position's fee split kno
     // The SYNTHETIC collect is dated after the real mint.
     transactions: [{ ...collect, block_number: "66999999", block_timestamp: "2027-01-01T00:00:00.000Z" }],
     historyTransactions: [metarouterTx("mint-a")],
-    walletAddress: METAROUTER_FIXTURE_WALLET as Address, chainId: 8453, registry: registry(),
+    walletAddress: METAROUTER_FIXTURE_WALLET as Address, chainId: 8453, registry: registry(), basicFacts: aeroFacts(),
   });
 
   assert.equal(item!.classification.eventType, "manual_position_fee_claim");

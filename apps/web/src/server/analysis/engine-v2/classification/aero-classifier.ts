@@ -28,7 +28,7 @@ import {
   flattenMetarouterOperations,
   type MetarouterOperation,
 } from "@/server/protocols/aero/metarouterDecoder";
-import { NO_AERO_BASIC_FACTS, type AeroBasicFacts } from "@/server/protocols/aero/basicPools";
+import { NO_AERO_BASIC_FACTS, type AeroBasicFacts } from "@/server/protocols/aero/catalog";
 import { listProtocolContracts, lookupProtocolContract } from "@/server/protocols/registry";
 
 import { claimsForWalletOnly, lookupAeroContract } from "./aero-basic-contracts";
@@ -155,7 +155,8 @@ export function batchClaimDrafts(input: {
   const received = input.movements.filter((movement) => movement.direction === "in" && movement.movementKind === "mint"
     && movement.assetType === "erc20" && movement.tokenAddress === aero);
   const minted = totalOf(received);
-  const logged = readGaugeClaims(input);
+  const facts = input.basicFacts ?? NO_AERO_BASIC_FACTS;
+  const logged = readGaugeClaims({ tx: input.tx, wallet: input.wallet, gauges: facts.catalog.gauges });
 
   if (logged.length > 0 && logged.reduce((total, claim) => total + claim.amount, 0n) === minted) {
     return logged.map((claim) => claimDraft({
@@ -190,7 +191,7 @@ export function batchClaimDrafts(input: {
     aero,
     gauges,
     identity: oneSource && claimsForWalletOnly(input.tx.input, input.wallet)
-      ? claimedBasicPool(input.chainId, gauges, minted, input.basicFacts ?? NO_AERO_BASIC_FACTS)
+      ? claimedBasicPool(input.chainId, gauges, minted, facts)
       : undefined,
     tokenIds: onlyRequested
       ? [...new Set(input.claims.flatMap((operation) => (operation.args!.tokenIds as readonly bigint[]).map(String)))]

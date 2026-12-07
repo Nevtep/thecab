@@ -8,7 +8,7 @@
 import { decodeEventLog, parseAbi, toEventSelector, type Hex } from "viem";
 
 import type { MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
-import { NO_AERO_BASIC_FACTS, type AeroBasicFacts } from "@/server/protocols/aero/basicPools";
+import { NO_AERO_BASIC_FACTS, type AeroBasicFacts } from "@/server/protocols/aero/catalog";
 
 import { logIndexOf, positionFlow, quantity, type Draft, type Movement } from "./aero-draft";
 import { basicAmmIdentity } from "./basic-amm-identity";

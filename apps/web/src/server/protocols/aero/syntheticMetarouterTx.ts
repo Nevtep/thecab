@@ -84,11 +84,13 @@ export const stakeRebalance = (
   destinations: Array<{ tokenId: bigint; amount: bigint; recipient: string }>,
 ) => abiEvent(SAERO, SAERO, "Rebalance", { sources, destinations });
 
-/** The one registered basic pool, a clone of the verified `VolatilePool` implementation. */
+/** The real AERO/USDC volatile pool of the fixtures. */
 export const BASIC_POOL = "0xf634058dc94e6bf8e828e27621320c423bc8b18e";
+/** Pools are clones of this verified implementation. */
+const POOL_IMPLEMENTATION = "0x0526cf035c1156b5c598b0d3c2445e38af2e8bde";
 
 export const poolClaimed = (account: string, recipient: string, amount0: bigint, amount1: bigint) =>
-  abiEvent(BASIC_POOL, BASIC_POOL, "Claim", { caller: account, account, recipient, amount0, amount1 });
+  abiEvent(BASIC_POOL, POOL_IMPLEMENTATION, "Claim", { caller: account, account, recipient, amount0, amount1 });
 
 export function npmEvent(
   eventName: "IncreaseLiquidity" | "DecreaseLiquidity" | "Collect",

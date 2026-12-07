@@ -21,6 +21,7 @@ import {
   buildTx, burnErc20, commandInput, emissionsClaimed, erc20, executeData, mintErc20, nft, nftBurn, nftMint, npmEvent, poolClaimed, registry,
 } from "@/server/protocols/aero/syntheticMetarouterTx";
 import { lookupProtocolContract } from "@/server/protocols/registry";
+import { AERO_USDC_POOL, CL_POOLS, aeroFacts } from "@/server/protocols/aero/basicPoolChain";
 
 import { classifyAeroDirectTransaction } from "./aero-direct-classifier";
 import { classifyTransactionsChronologically } from "./chronological-classifier";
@@ -38,9 +39,11 @@ const received = (name: DirectFixtureName, token: string) => fixture(name).logs
   .filter((log) => log.address === token && log.topics[0] === TRANSFER && log.topics[2]?.endsWith(FIXTURE_WALLET.slice(2)))
   .map((log) => BigInt(log.data).toString());
 
+const POOL_IMPLEMENTATION = "0x0526cf035c1156b5c598b0d3c2445e38af2e8bde";
+
 function classify(tx: MoralisDecodedTransaction, walletAddress: string = WALLET, history: MoralisDecodedTransaction[] = []) {
   const [item] = classifyTransactionsChronologically({
-    transactions: [tx], historyTransactions: history, walletAddress: walletAddress as Address, chainId: 8453, registry: registry(),
+    transactions: [tx], historyTransactions: history, walletAddress: walletAddress as Address, chainId: 8453, registry: registry(), basicFacts: aeroFacts(),
   });
   return [item!.classification, ...(item!.additionalClassifications ?? [])];
 }
@@ -107,19 +110,18 @@ test("real direct position manager multicall withdraws the principal and burns t
   );
 });
 
-test("the real pool call is claimFees on a clone of the verified volatile pool", () => {
+test("the real pool call is claimFees as the verified volatile pool implementation declares it", () => {
   const tx = fixture("basic-volatile-pool-call");
-  const entry = lookupProtocolContract(8453, tx.to);
 
-  assert.deepEqual([tx.to, entry?.role, entry?.protocolVersion], [BASIC_POOL, "basic_pool", "aero"]);
-  assert.equal(getBundledAbi(8453, BASIC_POOL)!.source.contractName, "VolatilePool");
+  assert.deepEqual([tx.to, lookupProtocolContract(8453, tx.to)], [BASIC_POOL, null]);
+  assert.equal(getBundledAbi(8453, POOL_IMPLEMENTATION)!.source.contractName, "VolatilePool");
   const data = encodeFunctionData({
-    abi: getBundledAbi(8453, BASIC_POOL)!.abi as Abi, functionName: "claimFees", args: [FIXTURE_WALLET, FIXTURE_WALLET],
+    abi: getBundledAbi(8453, POOL_IMPLEMENTATION)!.abi as Abi, functionName: "claimFees", args: [FIXTURE_WALLET, FIXTURE_WALLET],
   });
   assert.equal(data, tx.input);
 });
 
-test("real basic pool fee claim books both tokens to the pool and to no deposit", () => {
+test("real basic pool fee claim books both tokens to the pool and names its basic deposit", () => {
   const tx = fixtureTx("basic-volatile-pool-call");
   const events = classify(tx, FIXTURE_WALLET);
   const [aero] = received("basic-volatile-pool-call", AERO);
@@ -130,7 +132,11 @@ test("real basic pool fee claim books both tokens to the pool and to no deposit"
     ["manual_pool_fee_claim", "full", [], [`in:${AERO}:${aero}`, `in:${USDC}:${usdc}`].sort()],
   ]);
   const metadata = events[0]!.metadataJson!;
-  assert.deepEqual([metadata.poolId, metadata.claimContract, metadata.depositId], [`8453:${BASIC_POOL}`, BASIC_POOL, undefined]);
+  // Accounting decides whether the wallet has that deposit open.
+  assert.deepEqual(
+    [metadata.poolId, metadata.claimContract, metadata.depositId],
+    [`8453:${BASIC_POOL}`, BASIC_POOL, `8453:basic_amm:${BASIC_POOL}`],
+  );
 
   const rewards = accountRewards({ events: asDomainEvents(events, tx) });
   assert.deepEqual(rewards.map((reward) => [reward.tokenAddress, reward.amountRaw, reward.ownerStatus, reward.affectsTotals]), [
@@ -270,15 +276,16 @@ test("synthetic direct gauge deposit stakes the position and books fees collecte
   assert.ok(events.every((event) => event.metadataJson!.depositId === deposit7));
 });
 
-test("synthetic V2 gauge withdrawal of registered pool shares names the basic deposit; its emissions stay unowned", () => {
-  const events = classify(toGauge("withdraw", 50n, [erc20(BASIC_POOL, GAUGE, WALLET, 50n), mintErc20(AERO, WALLET, 9n)]));
+test("synthetic V2 gauge withdrawal of its pool shares names the basic deposit; and so do its emissions", () => {
+  const gauge = AERO_USDC_POOL.gauge!;
+  const events = classify({ ...toGauge("withdraw", 50n, [erc20(BASIC_POOL, gauge, WALLET, 50n), mintErc20(AERO, WALLET, 9n)]), to_address: gauge });
 
   assert.deepEqual(summary(events), [
     ["manual_gauge_unstake", "full", [], [`in:${BASIC_POOL}:50`]],
     ["manual_gauge_reward_claim", "full", [], [`in:${AERO}:9`]],
   ]);
   assert.equal(events[0]!.metadataJson!.depositId, `8453:basic_amm:${BASIC_POOL}`);
-  assert.deepEqual([events[1]!.metadataJson!.claimContract, events[1]!.metadataJson!.depositId], [GAUGE, undefined]);
+  assert.deepEqual([events[1]!.metadataJson!.claimContract, events[1]!.metadataJson!.depositId], [gauge, `8453:basic_amm:${BASIC_POOL}`]);
 });
 
 test("synthetic gauge withdrawal without any log is unresolved", () => {
@@ -296,7 +303,7 @@ for (const [label, arg, tokenIds] of [["getReward(uint256)", 7n, ["7"]], ["getRe
   });
 }
 
-const claimFees = (args: string[]) => encodeFunctionData({ abi: getBundledAbi(8453, BASIC_POOL)!.abi as Abi, functionName: "claimFees", args });
+const claimFees = (args: string[]) => encodeFunctionData({ abi: getBundledAbi(8453, POOL_IMPLEMENTATION)!.abi as Abi, functionName: "claimFees", args });
 const toPool = (args: string[], logs: Parameters<typeof buildTx>[0]["logs"]) => buildTx({ to: BASIC_POOL, data: claimFees(args), logs });
 const POOL_FEES = "0x00000000000000000000000000000000000000fe";
 
@@ -345,12 +352,14 @@ const OTHER_POOL = "0x00000000000000000000000000000000000000ad";
 const routerClaim = (commands: Array<ReturnType<typeof claimPoolFees>>, logs: Parameters<typeof buildTx>[0]["logs"]) =>
   classify(buildTx({ data: executeData(commands), logs }));
 
-for (const [label, pool] of [["registered", BASIC_POOL], ["unregistered", OTHER_POOL]] as const) {
+for (const [label, pool, depositId] of [
+  ["catalog", BASIC_POOL, `8453:basic_amm:${BASIC_POOL}`], ["unknown", OTHER_POOL, undefined],
+] as const) {
   test(`synthetic router fee claim of a ${label} pool books what the Claim log paid the wallet`, () => {
     const events = routerClaim([claimPoolFees(pool, WALLET)], feePayment(pool, WALLET));
 
     assert.deepEqual(summary(events), [["manual_pool_fee_claim", "full", [], [`in:${TOKEN_A}:4`, `in:${TOKEN_B}:6`]]]);
-    assert.deepEqual([events[0]!.metadataJson!.poolId, events[0]!.metadataJson!.depositId], [`8453:${pool}`, undefined]);
+    assert.deepEqual([events[0]!.metadataJson!.poolId, events[0]!.metadataJson!.depositId], [`8453:${pool}`, depositId]);
   });
 }
 
@@ -374,4 +383,35 @@ test("synthetic router fee claim without a Claim log is unresolved", () => {
   assert.deepEqual(summary(routerClaim([claimPoolFees(BASIC_POOL, WALLET)], [erc20(TOKEN_A, BASIC_POOL, WALLET, 4n)])), [
     ["router_execute", "unresolved", ["metarouter_operation_without_evidence"], []],
   ]);
+});
+
+const SHARE_ABI = parseAbi([
+  "function transfer(address, uint256)", "function transferFrom(address, address, uint256)", "function approve(address, uint256)",
+]);
+/** A pool is the ERC-20 of its own shares; these calls are token calls, not Aero operations. */
+const shareCall = (pool: string, functionName: "transfer" | "transferFrom" | "approve", args: unknown[], logs: Parameters<typeof buildTx>[0]["logs"]) =>
+  classify(buildTx({ to: pool, data: encodeFunctionData({ abi: SHARE_ABI, functionName, args: args as never }), logs }))
+    .map((event) => [event.eventType, event.coverageStatus, event.movements]);
+
+for (const pool of [BASIC_POOL, CL_POOLS[0]!.address]) {
+  test(`synthetic plain share-token calls on catalog pool ${pool} are classified as any token call`, () => {
+    const out = [erc20(pool, WALLET, THIRD_PARTY, 100n)];
+
+    // `movements` left undefined: the worker books what the transaction moved.
+    assert.deepEqual(shareCall(pool, "transfer", [THIRD_PARTY, 100n], out), [["cash_out_token_transfer", "full", undefined]]);
+    assert.deepEqual(shareCall(pool, "transferFrom", [WALLET, THIRD_PARTY, 100n], out), [["cash_out_token_transfer", "partial", undefined]]);
+    assert.deepEqual(
+      shareCall(pool, "transferFrom", [THIRD_PARTY, WALLET, 100n], [erc20(pool, THIRD_PARTY, WALLET, 100n)]),
+      [["unclassified_transaction", "partial", undefined]],
+    );
+    assert.deepEqual(shareCall(pool, "approve", [THIRD_PARTY, 100n], []), [["unclassified_transaction", "partial", undefined]]);
+  });
+}
+
+test("synthetic unrecognized calls sending tokens into a catalog pool or gauge stay unresolved", () => {
+  for (const target of [BASIC_POOL, GAUGE]) {
+    const [event] = classify(buildTx({ to: target, data: "0x12345678", logs: [erc20(TOKEN_A, WALLET, target, 100n)] }));
+
+    assert.deepEqual([event!.eventType, event!.coverageStatus, event!.movements], ["protocol_contract_call_unmapped", "unresolved", []]);
+  }
 });

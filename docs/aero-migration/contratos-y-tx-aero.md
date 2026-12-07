@@ -186,3 +186,5 @@ Actualización F2 (2026-12-07): los ABIs verificados se obtuvieron de Sourcify. 
 Logs reales del Metarouter (2026-12-07): mint `0x15572693…` y `0x200ba44f…`, swap `0x36096207…`, retiro `0x53bd1521…`. El unstake paga las emisiones pendientes en la misma tx sin comando `CLAIM_GAUGE_REWARDS`, y el gauge registra `EmissionsClaimed` con el `tokenId`. Los gauges `0x46a9dCa7…` y `0x74a30B33…` quedan registrados (no verificados).
 
 Actualización (2026-12-07): la wallet **sí** hace interacciones directas después de la migración (retiro directo en gauge `0xd2d92c11…`, `multicall` en el NPM `0xa5321bd4…`, llamada directa a un pool básico `0x214cd827…`). `0x5b14d6D1…` es un CLGauge (no verificado), identificado por sus logs y registrado.
+
+Actualización (2026-12-07, S13): los gauges, el pool básico y las factories de pools ya no se listan a mano. Todo pool y gauge Aero sale de los logs del `FactoryRegistry` (ver `fases/fase-2-soporte-protocolo-aero.md`); las direcciones de esta sección quedan como evidencia histórica.
