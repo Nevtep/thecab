@@ -220,3 +220,23 @@ test("fetchPage keeps scanning by hash past the per-page request budget until th
   assert.equal(lookups, 10);
   assert.equal(page.result[0]?.hash, "0xabc");
 });
+
+test("assembleTransactions rejects a transaction missing its index or value instead of dropping or zeroing it", () => {
+  const [row] = chunk.transactions;
+  for (const broken of [{ ...row, transaction_index: null }, { ...row, value: undefined }]) {
+    assert.throws(
+      () => assembleTransactions({ chunks: [{ ...chunk, transactions: [broken] }] }),
+      /HYPERSYNC_MALFORMED_TRANSACTION:0xABC/,
+    );
+  }
+});
+
+test("assembleTransactions rejects a log missing its index or transaction hash instead of dropping it", () => {
+  const [log] = chunk.logs;
+  for (const broken of [{ ...log, log_index: null }, { ...log, transaction_hash: null }]) {
+    assert.throws(
+      () => assembleTransactions({ chunks: [{ ...chunk, logs: [broken] }] }),
+      /HYPERSYNC_MALFORMED_LOG/,
+    );
+  }
+});

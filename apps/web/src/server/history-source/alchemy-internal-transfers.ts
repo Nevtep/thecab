@@ -3,14 +3,16 @@ import { alchemyRpc } from "@/server/providers/alchemy/rpc";
 import { parseQuantity, type RawInternalTransfer } from "./normalize";
 import type { InternalTransferLoader } from "./hypersync";
 
+type AssetTransfer = {
+  hash?: string;
+  uniqueId?: string;
+  from?: string | null;
+  to?: string | null;
+  rawContract?: { value?: string | null };
+};
+
 type AssetTransfersResult = {
-  transfers: Array<{
-    hash?: string;
-    uniqueId?: string;
-    from?: string | null;
-    to?: string | null;
-    rawContract?: { value?: string | null };
-  }>;
+  transfers: AssetTransfer[];
   pageKey?: string;
 };
 
@@ -21,7 +23,8 @@ type AssetTransfersResult = {
  * supported source. Amounts come from `rawContract.value` (exact hex wei),
  * never from the float `value` field. Transfers are deduplicated by `uniqueId`
  * (the same transfer is returned by both direction queries); a transfer without
- * one is rejected instead of guessed.
+ * one is rejected instead of guessed. Only confirmed zero-value transfers are
+ * skipped: a transfer without a hash or an exact amount fails the collection.
  */
 export const loadAlchemyInternalTransfers: InternalTransferLoader = async ({
   chainId,
@@ -49,21 +52,29 @@ export const loadAlchemyInternalTransfers: InternalTransferLoader = async ({
         }],
         { chainId },
       );
-      for (const transfer of result.transfers ?? []) {
-        const value = parseQuantity(transfer.rawContract?.value);
-        if (!transfer.hash || value === null || value === 0n) continue;
-        // Two distinct internal transfers can share sender, recipient and amount;
-        // only Alchemy's per-transfer identity tells them apart.
-        if (!transfer.uniqueId) {
-          throw new Error(`ALCHEMY_INTERNAL_TRANSFER_MISSING_UNIQUE_ID:${transfer.hash}`);
-        }
-        const key = transfer.uniqueId.toLowerCase();
-        if (!collected.has(key)) {
-          collected.set(key, { transactionHash: transfer.hash, from: transfer.from ?? null, to: transfer.to ?? null, value });
-        }
-      }
+      collectInternalTransfers(collected, result.transfers ?? []);
       pageKey = result.pageKey;
     } while (pageKey);
   }
   return [...collected.values()];
 };
+
+/** Adds one page of internal transfers to `collected`, keyed by `uniqueId`. */
+export function collectInternalTransfers(collected: Map<string, RawInternalTransfer>, transfers: AssetTransfer[]) {
+  for (const transfer of transfers) {
+    const value = parseQuantity(transfer.rawContract?.value);
+    if (!transfer.hash || value === null) {
+      throw new Error(`ALCHEMY_INTERNAL_TRANSFER_MALFORMED:${transfer.hash ?? transfer.uniqueId ?? "unknown"}`);
+    }
+    if (value === 0n) continue;
+    // Two distinct internal transfers can share sender, recipient and amount;
+    // only Alchemy's per-transfer identity tells them apart.
+    if (!transfer.uniqueId) {
+      throw new Error(`ALCHEMY_INTERNAL_TRANSFER_MISSING_UNIQUE_ID:${transfer.hash}`);
+    }
+    const key = transfer.uniqueId.toLowerCase();
+    if (!collected.has(key)) {
+      collected.set(key, { transactionHash: transfer.hash, from: transfer.from ?? null, to: transfer.to ?? null, value });
+    }
+  }
+}

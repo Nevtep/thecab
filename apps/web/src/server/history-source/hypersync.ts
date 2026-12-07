@@ -132,11 +132,16 @@ function str(value: unknown) {
   return typeof value === "string" ? value : null;
 }
 
-function toRawTransaction(row: Record<string, unknown>, blocks: Map<string, { hash: string | null; timestamp: bigint | null }>): RawChainTransaction | null {
+// A row missing required identity or value fields is rejected, never skipped:
+// collection would otherwise advance past history it never recorded.
+function toRawTransaction(row: Record<string, unknown>, blocks: Map<string, { hash: string | null; timestamp: bigint | null }>): RawChainTransaction {
   const hash = str(row.hash);
   const blockNumber = parseQuantity(row.block_number);
   const transactionIndex = parseQuantity(row.transaction_index);
-  if (!hash || blockNumber === null || transactionIndex === null) return null;
+  const value = parseQuantity(row.value);
+  if (!hash || blockNumber === null || transactionIndex === null || value === null) {
+    throw new Error(`HYPERSYNC_MALFORMED_TRANSACTION:${hash ?? "unknown"}`);
+  }
   const block = blocks.get(blockNumber.toString());
   return {
     hash,
@@ -144,7 +149,7 @@ function toRawTransaction(row: Record<string, unknown>, blocks: Map<string, { ha
     transactionIndex,
     from: str(row.from),
     to: str(row.to),
-    value: parseQuantity(row.value) ?? 0n,
+    value,
     gas: parseQuantity(row.gas),
     gasPrice: parseQuantity(row.gas_price),
     effectiveGasPrice: parseQuantity(row.effective_gas_price),
@@ -158,10 +163,12 @@ function toRawTransaction(row: Record<string, unknown>, blocks: Map<string, { ha
   };
 }
 
-function toRawLog(row: Record<string, unknown>): RawChainLog | null {
+function toRawLog(row: Record<string, unknown>): RawChainLog {
   const transactionHash = str(row.transaction_hash);
   const logIndex = parseQuantity(row.log_index);
-  if (!transactionHash || logIndex === null) return null;
+  if (!transactionHash || logIndex === null) {
+    throw new Error(`HYPERSYNC_MALFORMED_LOG:${transactionHash ?? "unknown"}`);
+  }
   return {
     transactionHash,
     logIndex,
@@ -189,7 +196,7 @@ export function assembleTransactions(input: {
   for (const chunk of input.chunks) {
     for (const row of chunk.transactions ?? []) {
       const tx = toRawTransaction(row, blocks);
-      if (tx) txs.set(tx.hash.toLowerCase(), tx);
+      txs.set(tx.hash.toLowerCase(), tx);
     }
   }
 
@@ -197,7 +204,6 @@ export function assembleTransactions(input: {
   for (const chunk of input.chunks) {
     for (const row of chunk.logs ?? []) {
       const log = toRawLog(row);
-      if (!log) continue;
       const key = log.transactionHash.toLowerCase();
       const bucket = logsByTx.get(key) ?? [];
       bucket.push(log);
