@@ -87,7 +87,9 @@ function flag<T extends Reasoned>(row: T, reason: string, partial: boolean): T {
 }
 
 /** Overlays the current value of active strategy exposures; accounting fields are untouched. */
-export function applyLiveStrategyValues<T extends PersistedExposure & Reasoned & { currentEstimatedValueUsd: number | null; displayValueUsd?: number | null }>(
+export function applyLiveStrategyValues<T extends PersistedExposure & Reasoned & {
+  currentEstimatedValueUsd: number | null; displayValueUsd?: number | null; coveredEndDayUtc?: string | null; currentValueAsOf?: string | null;
+}>(
   rows: T[],
   result: LiveSnapshotResult | null,
 ): T[] {
@@ -96,11 +98,12 @@ export function applyLiveStrategyValues<T extends PersistedExposure & Reasoned &
   return rows.map((row) => {
     if (row.status !== "active") return row;
     const live = matched.get(row.strategyExposureId);
-    if (!live) return flag(row, LIVE_VALUE_UNAVAILABLE_REASON, true);
+    if (!live) return { ...flag(row, LIVE_VALUE_UNAVAILABLE_REASON, true), currentValueAsOf: row.coveredEndDayUtc ?? null };
     return {
       ...flag(row, stale ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON, stale),
       currentEstimatedValueUsd: live.valueUsd,
       displayValueUsd: live.valueUsd,
+      currentValueAsOf: result && result.status !== "unavailable" ? result.snapshot.capturedAt : null,
     };
   });
 }
@@ -116,6 +119,8 @@ type PoolRow = Reasoned & {
   currentStrategyValueUsd: number;
   currentResidualValueUsd: number;
   currentAttributedValueUsd: number;
+  coveredEndDayUtc?: string | null;
+  currentValueAsOf?: string | null;
   positions?: { manualDeposits?: unknown[]; automatedStrategies?: unknown[] };
 };
 
@@ -123,8 +128,10 @@ type PoolDepositEntry = { depositId: string; status: string; valueUsd: number | 
 type PoolStrategyEntry = { exposureId: string; valueUsd: number | null };
 
 /**
- * Pool current value = open deposits and strategies read live, plus persisted residuals. Positions
- * join a pool by its address. A segment that cannot be read completely keeps its persisted value.
+ * Pool current value = open deposits and strategies read live. Positions join a pool by its address.
+ * A segment that cannot be read completely keeps its persisted value. A pool with residual inventory
+ * keeps every persisted value: the residual may already be inside a live position, and adding both
+ * would count it twice. Range and status do not depend on pricing, so they update on their own.
  */
 export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSnapshotResult | null, exposures: PersistedExposure[]): T[] {
   const snapshot = result && result.status !== "unavailable" ? result.snapshot : null;
@@ -151,31 +158,35 @@ export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSn
     const hasStrategy = entries.length > 0 || liveStrategies.length > 0;
     if (!hasManual && !hasStrategy) return row;
 
-    const manualLive = hasManual && !positionsIncomplete
-      && openDeposits.every((deposit) => live.has(deposit.depositId.toLowerCase()))
-      && [...live.values()].every((position) => position.valuation.principalUsd !== null);
-    const strategyLive = hasStrategy && !strategiesIncomplete
+    const positionsKnown = hasManual && !positionsIncomplete && openDeposits.every((deposit) => live.has(deposit.depositId.toLowerCase()));
+    const hasResidual = row.currentResidualValueUsd !== 0;
+    const manualLive = !hasResidual && positionsKnown && [...live.values()].every((position) => position.valuation.principalUsd !== null);
+    const strategyLive = !hasResidual && hasStrategy && !strategiesIncomplete
       && entries.every((entry) => matched.get(entry.exposureId)?.poolAddress?.toLowerCase() === pool)
       && liveStrategies.every((strategy) => strategy.valueUsd !== null);
 
     const manualUsd = manualLive ? [...live.values()].reduce((sum, position) => sum + (position.valuation.principalUsd ?? 0), 0) : row.currentManualValueUsd;
     const strategyUsd = strategyLive ? liveStrategies.reduce((sum, strategy) => sum + (strategy.valueUsd ?? 0), 0) : row.currentStrategyValueUsd;
-    const ranges = manualLive ? [...live.values()].flatMap((position) => (position.inRange === null ? [] : [position.inRange])) : [];
+    const ranges = positionsKnown ? [...live.values()].flatMap((position) => (position.inRange === null ? [] : [position.inRange])) : [];
     const isInRange = ranges.length > 0 ? ranges.every(Boolean) : row.isInRange;
-    const failed = (hasManual && !manualLive) || (hasStrategy && !strategyLive);
+    const failed = hasResidual || (hasManual && !manualLive) || (hasStrategy && !strategyLive);
     const reason = failed ? LIVE_VALUE_UNAVAILABLE_REASON : stale ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON;
 
     return {
       ...flag(row, reason, failed || stale),
       currentManualValueUsd: manualUsd,
       currentStrategyValueUsd: strategyUsd,
-      currentAttributedValueUsd: Math.max(manualUsd + strategyUsd + row.currentResidualValueUsd, 0),
+      currentAttributedValueUsd: hasResidual ? row.currentAttributedValueUsd : Math.max(manualUsd + strategyUsd, 0),
+      // Mixed segments are dated by the oldest one, the persisted value.
+      currentValueAsOf: failed || !snapshot ? row.coveredEndDayUtc ?? null : snapshot.capturedAt,
       isInRange,
       status: ranges.length > 0 ? (isInRange ? "active" : "inactive") : row.status,
       positions: {
         manualDeposits: deposits.map((deposit) => {
-          const position = manualLive ? live.get(deposit.depositId.toLowerCase()) : undefined;
-          return position ? { ...deposit, valueUsd: position.valuation.principalUsd, isInRange: position.inRange } : deposit;
+          const position = positionsKnown ? live.get(deposit.depositId.toLowerCase()) : undefined;
+          return position
+            ? { ...deposit, valueUsd: manualLive ? position.valuation.principalUsd : deposit.valueUsd, isInRange: position.inRange ?? deposit.isInRange }
+            : deposit;
         }),
         automatedStrategies: entries.map((entry) => {
           const match = strategyLive ? matched.get(entry.exposureId) : undefined;

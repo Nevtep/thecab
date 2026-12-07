@@ -38,3 +38,13 @@ test("Aero reports the allocation per chain, and an unreadable voter yields null
   const unreadable = await readLockVotes({ ...base, version: "aero", multicall: (async ({ calls }: { calls: LiveCall[] }) => calls.map(() => fail)) as never });
   assert.equal(unreadable, null);
 });
+
+test("a vote list with a gap or an undecodable entry is not reported as complete", async () => {
+  const broken = (index: number, reason: string) => async (args: { calls: LiveCall[] }) =>
+    (await voter(EPOCH_START + 5n, [POOL_A, POOL_B])(args)).map((r, i): LiveCallResult => {
+      const c = args.calls[i];
+      return c.functionName === "poolVote" && Number(c.args?.[1]) === index ? { status: "failure", reason } : r;
+    });
+  assert.equal(await readLockVotes({ ...base, version: "aerodrome", multicall: broken(0, "call_reverted") as never }), null);
+  assert.equal(await readLockVotes({ ...base, version: "aerodrome", multicall: broken(2, "decode_failed") as never }), null);
+});

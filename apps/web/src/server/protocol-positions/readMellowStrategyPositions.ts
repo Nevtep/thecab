@@ -644,7 +644,8 @@ export async function readMellowStrategyPositions(input: {
 
     return {
       rows,
-      providerPartial: priceResult === null || rows.some((row) => row.valueUsd === null),
+      // A held wrapper that could not be read is missing from the rows.
+      providerPartial: priceResult === null || wrapperStates.length !== strategyTokens.length || rows.some((row) => row.valueUsd === null),
       artifacts: {
         wrappers: wrapperStates.map((state, index) => ({
           wrapperAddress: state.wrapperAddress,

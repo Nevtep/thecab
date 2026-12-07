@@ -50,6 +50,8 @@ export async function readLockVotes(input: {
   for (let offset = 0; offset < MAX_POOL_VOTES; offset += POOL_VOTE_BATCH) {
     const batch = await read(Array.from({ length: POOL_VOTE_BATCH }, (_, i) => ({ functionName: "poolVote", args: [tokenId, BigInt(offset + i)] })), veVoterAbi);
     const end = batch.findIndex((item) => item.status !== "success");
+    // Only reverts all the way to the end mark the end of the array: anything else hides entries.
+    if (end >= 0 && batch.slice(end).some((item) => item.status === "success" || item.reason !== "call_reverted")) return null;
     pools.push(...batch.slice(0, end < 0 ? batch.length : end).map((item) => (item as { value: unknown }).value as Address));
     if (end >= 0) break;
   }
