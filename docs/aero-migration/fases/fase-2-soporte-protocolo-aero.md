@@ -90,7 +90,7 @@ Catálogo de pools y gauges Aero (2026-12-07, S13):
 - Límites:
   - Un pool o gauge creado después del último sync no se reconoce durante la primera hora posterior a ese sync, y lo clasificado así queda guardado.
   - Un token o contrato ajeno a Aero tampoco está en el catálogo: casi cualquier tx nueva de la wallet habilita el refresco, así que con tráfico el sync es de hecho a lo sumo uno por hora, no uno por día.
-  - El lock del sync no se probó contra Postgres real ni detrás de un pooler. Quien sincroniza mantiene una transacción abierta mientras lee HyperSync (cuyas llamadas no tienen timeout propio): un `idle_in_transaction_session_timeout` corto del servidor haría fallar ese sync, y un sync colgado retiene el lock hasta que la tarea termine.
+  - El lock del sync se probó contra un Postgres 16 descartable, pero no detrás de un pooler. Quien sincroniza mantiene una transacción abierta mientras lee HyperSync: un `idle_in_transaction_session_timeout` corto del servidor haría fallar ese sync. Cada pedido de logs del catálogo se abandona a los 30 s, así que un pedido colgado falla el sync y libera el lock.
   - Quien espera más de 120 s falla con `AERO_CATALOG_SYNC_BUSY`. Si el sync falla, los que esperaban lo reintentan de a uno.
   - En enrichment un sync fallido marca el need como `failed` y la tanda sigue; cada need posterior que cumpla la regla vuelve a intentarlo.
   - Con el cache vencido o en un refresco anticipado, si el sync falla la clasificación falla: no se usa el catálogo viejo.

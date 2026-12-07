@@ -319,3 +319,34 @@ test("findContractLogs fails instead of returning a truncated or malformed answe
     /HYPERSYNC_MALFORMED_LOG/,
   );
 });
+
+/** Never answers; settles only when the caller aborts the request. */
+const hangingFetch = (async (_url: unknown, init: RequestInit) => new Promise((_resolve, reject) => {
+  const keepAlive = setTimeout(() => reject(new Error("request was never aborted")), 1_000);
+  init.signal?.addEventListener("abort", () => {
+    clearTimeout(keepAlive);
+    reject(init.signal?.reason);
+  });
+})) as typeof fetch;
+
+test("findContractLogs abandons a request that does not answer in time", async () => {
+  const source = createHyperSyncHistorySource({ token: "secret-token", fetchImpl: hangingFetch, contractLogTimeoutMs: 20 });
+  await assert.rejects(
+    () => source.findContractLogs({ chainId: 8453, address: WALLET, topic0s: [TRANSFER], fromBlock: 1n }),
+    { message: "HyperSync contract log request timed out after 20 ms" },
+  );
+});
+
+test("wallet history requests carry no contract log timeout", async () => {
+  const signals: unknown[] = [];
+  const source = createHyperSyncHistorySource({
+    token: "secret-token",
+    contractLogTimeoutMs: 20,
+    fetchImpl: (async (_url: unknown, init: RequestInit) => {
+      signals.push(init.signal);
+      return jsonResponse({ data: [], next_block: 11, archive_height: 10 });
+    }) as typeof fetch,
+  });
+  await source.fetchPage({ chainId: 8453, walletAddress: WALLET });
+  assert.deepEqual(signals, [undefined]);
+});

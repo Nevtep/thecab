@@ -29,6 +29,7 @@ const HASH_LOOKUP_BATCH = 100;
 const MAX_HASH_LOOKUP_REQUESTS = 500;
 /** Safety cap only, as above: a contract scan must reach the tip. */
 const MAX_CONTRACT_LOG_REQUESTS = 500;
+const CONTRACT_LOG_TIMEOUT_MS = 30_000;
 
 type HyperSyncChunk = {
   blocks?: Array<Record<string, unknown>>;
@@ -54,6 +55,8 @@ export type HyperSyncHistorySourceOptions = {
   fetchImpl?: typeof fetch;
   loadInternalTransfers?: InternalTransferLoader;
   sleep?: (ms: number) => Promise<void>;
+  /** Limit per contract log request: the catalog sync holds a shared lock while it reads. */
+  contractLogTimeoutMs?: number;
 };
 
 export class HistorySourceError extends Error {
@@ -279,14 +282,16 @@ export function parseStoredHistoryPage(rawPage: unknown) {
 
 export function createHyperSyncHistorySource(options: HyperSyncHistorySourceOptions): HistorySource {
   const doFetch = options.fetchImpl ?? fetch;
+  const contractLogTimeoutMs = options.contractLogTimeoutMs ?? CONTRACT_LOG_TIMEOUT_MS;
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
-  async function post(host: string, body: unknown): Promise<HyperSyncResponse> {
+  async function post(host: string, body: unknown, signal?: AbortSignal): Promise<HyperSyncResponse> {
     for (let attempt = 1; ; attempt += 1) {
       const response = await doFetch(`${host}/query`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${options.token}` },
         body: JSON.stringify(body),
+        signal,
       });
       if (response.ok) return (await response.json()) as HyperSyncResponse;
       const retryable = response.status === 429 || response.status === 503 || response.status >= 500;
@@ -413,7 +418,13 @@ export function createHyperSyncHistorySource(options: HyperSyncHistorySourceOpti
       const logs: ContractLog[] = [];
       let cursorBlock = request.fromBlock;
       for (let i = 0; i < MAX_CONTRACT_LOG_REQUESTS; i += 1) {
-        const response = await post(host, buildContractLogsQuery({ ...request, fromBlock: cursorBlock }));
+        // One limit for the request, its retries and reading the answer.
+        const signal = AbortSignal.timeout(contractLogTimeoutMs);
+        const response = await post(host, buildContractLogsQuery({ ...request, fromBlock: cursorBlock }), signal)
+          .catch((error: unknown) => {
+            if (!signal.aborted) throw error;
+            throw new HistorySourceError(`HyperSync contract log request timed out after ${contractLogTimeoutMs} ms`);
+          });
         for (const chunk of response.data ?? []) logs.push(...(chunk.logs ?? []).map(toContractLog));
         const next = BigInt(response.next_block ?? 0);
         if (next <= cursorBlock) throw new HistorySourceError("HyperSync did not advance next_block; refusing to loop");
