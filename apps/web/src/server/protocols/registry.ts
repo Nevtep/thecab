@@ -290,6 +290,15 @@ export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
     evidence: "tx 0x200ba44f receives position NFT 6729897 on stake",
   }),
   entry({
+    address: "0x5b14d6D194e49330647EB4717010adE1b1b3f8B5",
+    role: "gauge",
+    protocolVersion: "aero",
+    label: "CLGauge (identified by its logs, source not verified)",
+    sourceVerified: false,
+    firstObservedBlock: 65657894,
+    evidence: "tx 0xd2d92c11 and tx 0x7285c654 return position NFTs 5768774 and 6339882 and emit their emissions claims",
+  }),
+  entry({
     address: "0xd424BA8ca9d4E278753DE76651a0095451e65cD1",
     role: "gauge",
     protocolVersion: "aero",

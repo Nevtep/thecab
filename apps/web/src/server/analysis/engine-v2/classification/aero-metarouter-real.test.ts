@@ -4,9 +4,13 @@
  * below them are SYNTHETIC.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import test from "node:test";
 
 import type { Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
+import { decodeTransactionLogs } from "@/server/history-source/decode-logs";
+import { normalizeLog } from "@/server/history-source/normalize";
 import { METAROUTER_FIXTURE_WALLET, metarouterFixture, metarouterTx, type MetarouterFixtureName } from "@/server/protocols/aero/metarouterFixtureTx";
 import { decodeMetarouterExecute, flattenMetarouterOperations } from "@/server/protocols/aero/metarouterDecoder";
 import {
@@ -165,3 +169,44 @@ test("the real mint staked through the router keeps the position's fee split kno
   assert.equal(item!.classification.eventType, "manual_position_fee_claim");
   assert.equal(item!.classification.coverageStatus, "full");
 });
+
+const fixtureNamed = (name: string) => {
+  const fixture = JSON.parse(readFileSync(resolve(process.cwd(), "src/server/protocols/aero/__fixtures__", `${name}.json`), "utf8"));
+  return decodeTransactionLogs({
+    hash: fixture.hash,
+    from_address: fixture.from,
+    to_address: fixture.to,
+    value: fixture.value,
+    input: fixture.input,
+    receipt_status: fixture.status === "success" ? "1" : "0",
+    block_timestamp: "2026-12-06T00:00:00.000Z",
+    logs: fixture.logs.map((log: { logIndex: number; address: string; data: `0x${string}`; topics: `0x${string}`[] }) =>
+      normalizeLog({ transactionHash: fixture.hash, logIndex: BigInt(log.logIndex), address: log.address, data: log.data, topics: log.topics })),
+  }, registry());
+};
+
+test("real unstake to earn fees: the emissions belong to the unstaked position", () => {
+  const events = classify(fixtureNamed("metarouter-unstake-to-fees"));
+
+  assert.deepEqual(events.map((event) => [event.eventType, event.coverageStatus, event.metadataJson!.depositId]), [
+    ["manual_gauge_reward_claim", "full", `8453:${NPM}:6339882`],
+    ["manual_gauge_unstake", "full", `8453:${NPM}:6339882`],
+  ]);
+  assert.deepEqual(flows(events[0]!.movements), [`in:${AERO}:3551996071846856958365`]);
+});
+
+test("real failed deposit has no effect", () => {
+  assert.deepEqual(classify(fixtureNamed("metarouter-failed-deposit")).map((event) => event.eventType), ["failed_transaction"]);
+});
+
+test("real profit transfer to another wallet is capital out", () => {
+  assert.deepEqual(classify(fixtureNamed("wallet-usdc-transfer-out")).map((event) => event.eventType), ["cash_out_token_transfer"]);
+});
+
+test("real V2 gauge claim counts only the AERO received by the wallet", () => {
+  const events = classify(fixtureNamed("claim-emissions-v2-gauge-b"));
+
+  assert.deepEqual(events.map((event) => event.eventType), ["manual_gauge_reward_claim"]);
+  assert.deepEqual(flows(events[0]!.movements), [`in:${AERO}:1066380001126093613136`]);
+});
+

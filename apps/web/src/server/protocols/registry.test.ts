@@ -55,7 +55,7 @@ test("Aero emission contracts carry their evidence and verification state", () =
     "emissions_receipt_token",
   );
   const gauges = listProtocolContracts({ chainId: 8453, role: "gauge" });
-  assert.deepEqual(gauges.map((item) => item.address.slice(0, 10)).sort(), ["0x14018f5a", "0x4262b2d1", "0x46a9dca7", "0x74a30b33", "0xd424ba8c"]);
+  assert.deepEqual(gauges.map((item) => item.address.slice(0, 10)).sort(), ["0x14018f5a", "0x4262b2d1", "0x46a9dca7", "0x5b14d6d1", "0x74a30b33", "0xd424ba8c"]);
   assert.ok(gauges.every((item) => !item.sourceVerified && item.protocolVersion === "aero"));
 });
 

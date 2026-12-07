@@ -178,3 +178,5 @@ Hallazgo F0-T2 (Blockscout `is_verified`): Metarouter, NPM nuevo, VotingEscrow n
 Actualización F2 (2026-12-07): los ABIs verificados se obtuvieron de Sourcify. Los gauges con un `claimEmissions` observado (`0x14018f5A…`, `0x4262b2d1…`, `0xd424BA8c…`) entraron al registro con rol `gauge`, sin ABI y marcados como no verificados. `0x46a9dCa7…`, `0x74a30B33…` y `0x5b14d6D1…` (solo `setApprovalForAll`) siguen fuera.
 
 Logs reales del Metarouter (2026-12-07): mint `0x15572693…` y `0x200ba44f…`, swap `0x36096207…`, retiro `0x53bd1521…`. El unstake paga las emisiones pendientes en la misma tx sin comando `CLAIM_GAUGE_REWARDS`, y el gauge registra `EmissionsClaimed` con el `tokenId`. Los gauges `0x46a9dCa7…` y `0x74a30B33…` quedan registrados (no verificados).
+
+Actualización (2026-12-07): la wallet **sí** hace interacciones directas después de la migración (retiro directo en gauge `0xd2d92c11…`, `multicall` en el NPM `0xa5321bd4…`, llamada directa a un pool básico `0x214cd827…`). `0x5b14d6D1…` es un CLGauge (no verificado), identificado por sus logs y registrado.
