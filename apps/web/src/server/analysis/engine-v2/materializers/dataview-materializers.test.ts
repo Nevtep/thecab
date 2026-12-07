@@ -1437,3 +1437,59 @@ test("materializePoolRows annualizes rewards over time-weighted capital, not ove
   assert.equal(pool.totalReturnPct?.toFixed(4), "1.0000");
   assert.equal(pool.annualizedReturnPct?.toFixed(2), "18.25");
 });
+
+const HELD_WETH = "0x00000000000000000000000000000000000000aa";
+const HELD_USDC = "0x00000000000000000000000000000000000000bb";
+
+test("materializeDepositRows exposes the quantities carried into a migrated position", () => {
+  const base = { chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "deposit", coverageStatus: "full", confidence: "high", reasonCodes: [] };
+  const accounting = runChronologicalAccounting({
+    events: [{
+      ...base, id: "migrated", eventType: "lp_migrated", occurredAt: new Date("2026-01-02T00:00:00.000Z"), txHash: "0xa", sequenceIndex: 0,
+      metadataJson: {
+        depositId: "deposit-2", tokenId: "2", poolId: "8453:0xpool", migrationSide: "destination",
+        carriedQuantities: [{ tokenAddress: HELD_WETH, amountRaw: "2000000000000000000" }, { tokenAddress: HELD_USDC, amountRaw: "5000000" }],
+      },
+    }],
+    links: [],
+  });
+
+  const [row] = materializeDepositRows(accounting, buildContext());
+  const lifecycle = (row?.rowJson as { lifecycle: Array<{ eventType: string; heldTokenDeltas?: unknown }> }).lifecycle;
+
+  assert.equal(lifecycle[0]?.eventType, "transfer_in");
+  assert.deepEqual(lifecycle[0]?.heldTokenDeltas, [
+    { tokenAddress: HELD_WETH, amountFormatted: "2" },
+    { tokenAddress: HELD_USDC, amountFormatted: "5" },
+  ]);
+});
+
+test("materializeStrategyRows exposes what transferred shares held when they arrived", () => {
+  const wrapperAddress = "0x00000000000000000000000000000000000000dd";
+  const accounting = runChronologicalAccounting({
+    events: [{
+      chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "cashflow", coverageStatus: "full", confidence: "high", reasonCodes: [],
+      id: "received", eventType: "cash_in_token_transfer", occurredAt: new Date("2026-01-02T00:00:00.000Z"), txHash: "0xa", sequenceIndex: 0, metadataJson: {},
+      evidenceJson: { movements: [{ assetType: "erc20", direction: "in", amountRaw: "30", tokenAddress: wrapperAddress, movementKind: "transfer" }] },
+    }, {
+      chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "strategy", coverageStatus: "full", confidence: "high", reasonCodes: [],
+      id: "withdraw", eventType: "strategy_withdraw", occurredAt: new Date("2026-02-02T00:00:00.000Z"), txHash: "0xb", sequenceIndex: 1,
+      metadataJson: { strategyExposureId: `8453:${wrapperAddress}`, wrapperAddress, sharesRaw: "30" },
+      evidenceJson: { movements: [{ assetType: "erc20", direction: "out", amountRaw: "30", tokenAddress: wrapperAddress, movementKind: "transfer" }] },
+    }],
+    links: [],
+  });
+  const context = buildContext();
+  context.shareContentsByEventId = new Map([[`received:${wrapperAddress}`, [{ tokenAddress: HELD_USDC, amountRaw: "7000000" }]]]);
+
+  const [row] = materializeStrategyRows(accounting, context);
+  const lifecycle = (row?.rowJson as { lifecycle: Array<{ eventType: string; heldTokenDeltas?: unknown }> }).lifecycle;
+
+  assert.deepEqual(
+    lifecycle.map((event) => [event.eventType, event.heldTokenDeltas]),
+    [
+      ["strategy_baseline_transfer_in", [{ tokenAddress: HELD_USDC, amountFormatted: "7" }]],
+      ["strategy_withdraw", undefined],
+    ],
+  );
+});

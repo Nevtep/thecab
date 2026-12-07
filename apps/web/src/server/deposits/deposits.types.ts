@@ -123,6 +123,8 @@ export type DepositLifecycleEventView = {
   blockNumber: number;
   usdValue: number | null;
   signedTokenDeltas: DepositLifecycleTokenDelta[];
+  /** What the position already held when it arrived by migration or share transfer. */
+  heldTokenDeltas?: Array<{ tokenAddress: string | null; amountFormatted: string | null }>;
   priceSource: DepositPriceSource | null;
   confidence: DepositConfidence;
   inferredActionId: string | null;

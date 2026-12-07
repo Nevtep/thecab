@@ -323,3 +323,30 @@ test("revalueAnalyzedSnapshotRows keeps a token's stored value when the chart ha
   assert.equal(Number(row?.deployedValueUsd), 40);
   assert.equal(Number(row?.idleValueUsd), 7);
 });
+
+test("buildOverviewDeployedSnapshotsFromEngineV2 counts what migrated positions and transferred shares hold", () => {
+  const usdc = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+  const held = (amountFormatted: string) => [{ tokenAddress: usdc, amountFormatted }];
+  const rows = buildOverviewDeployedSnapshotsFromEngineV2({
+    depositRows: [{
+      token0Address: usdc,
+      token1Address: usdc,
+      status: "open",
+      closedAt: null,
+      lifecycle: [{ eventType: "transfer_in", occurredAt: "2026-06-10T12:00:00.000Z", signedTokenDeltas: [], heldTokenDeltas: held("100") }],
+    }] as never,
+    strategyRows: [{
+      wrapperAddress: "0xwrapper",
+      status: "active",
+      lifecycle: [{
+        eventType: "strategy_baseline_transfer_in", occurredAt: "2026-06-11T12:00:00.000Z",
+        tokenDeltas: [{ tokenAddress: "0xwrapper", direction: "in", amountFormatted: "1" }], heldTokenDeltas: held("40"),
+      }],
+    }] as never,
+    priceRows: [{ tokenAddress: usdc, priceUsd: "1", pricedAt: new Date("2026-06-09T00:00:00.000Z") }],
+    startAt: new Date("2026-06-09T00:00:00.000Z"),
+    endAt: new Date("2026-06-11T23:59:59.999Z"),
+  });
+
+  assert.deepEqual(rows.map((row) => Number(row.deployedValueUsd)), [0, 100, 140]);
+});

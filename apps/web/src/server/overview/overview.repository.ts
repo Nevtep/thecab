@@ -222,9 +222,11 @@ type OverviewDepositHistoryRow = Pick<DepositDetailView, "token0Address" | "toke
 type OverviewStrategyHistoryRow = Pick<StrategyDetailView, "wrapperAddress" | "lifecycle">
   & Partial<Pick<StrategyDetailView, "status">>;
 
+// Events that bring a position what it already held: a migration or shares received by transfer.
+const HELD_ON_ARRIVAL_EVENTS = new Set(["transfer_in", "strategy_baseline_transfer_in"]);
 // Only these events move a position's principal; fee and reward claims do not.
-const DEPOSIT_PRINCIPAL_EVENTS = new Set(["mint_position", "increase_liquidity", "decrease_liquidity", "withdraw", "close", "burn"]);
-const STRATEGY_PRINCIPAL_EVENTS = new Set(["strategy_deposit", "strategy_withdraw", "strategy_share_redeem"]);
+const DEPOSIT_PRINCIPAL_EVENTS = new Set(["mint_position", "increase_liquidity", "decrease_liquidity", "withdraw", "close", "burn", "transfer_in"]);
+const STRATEGY_PRINCIPAL_EVENTS = new Set(["strategy_deposit", "strategy_withdraw", "strategy_share_redeem", "strategy_baseline_transfer_in"]);
 
 type PositionHistory = {
   closedDayUtc: string | null;
@@ -522,6 +524,11 @@ async function readOverviewIdleSnapshotsFromCurrentTokens(input: ScopedWalletInp
   });
 }
 
+// "out" of the wallet is into the position.
+function asArrival(held: Array<{ tokenAddress: string | null; amountFormatted: string | null }> | undefined) {
+  return (held ?? []).map((delta) => ({ ...delta, direction: "out" }));
+}
+
 export function buildOverviewDeployedSnapshotsFromEngineV2(input: {
   depositRows: OverviewDepositHistoryRow[];
   strategyRows: OverviewStrategyHistoryRow[];
@@ -579,7 +586,9 @@ export function buildOverviewDeployedSnapshotsFromEngineV2(input: {
       row.lifecycle,
       DEPOSIT_PRINCIPAL_EVENTS,
       closedDayUtc,
-      (index) => row.lifecycle[index].signedTokenDeltas,
+      (index) => HELD_ON_ARRIVAL_EVENTS.has(row.lifecycle[index].eventType)
+        ? asArrival(row.lifecycle[index].heldTokenDeltas)
+        : row.lifecycle[index].signedTokenDeltas,
       (tokenAddress) => allowedTokenAddresses.has(tokenAddress),
     );
   }
@@ -599,7 +608,9 @@ export function buildOverviewDeployedSnapshotsFromEngineV2(input: {
       row.lifecycle,
       STRATEGY_PRINCIPAL_EVENTS,
       lastExit ? lastExit.slice(0, 10) : null,
-      (index) => row.lifecycle[index].tokenDeltas,
+      (index) => HELD_ON_ARRIVAL_EVENTS.has(row.lifecycle[index].eventType)
+        ? asArrival(row.lifecycle[index].heldTokenDeltas)
+        : row.lifecycle[index].tokenDeltas,
       (tokenAddress) => tokenAddress !== wrapperAddress,
     );
   }

@@ -247,6 +247,22 @@ function formatTokenAmount(amountRaw: string | null, decimals: number | null, as
   return formatRawTokenAmount({ amountRaw, tokenDecimals: decimals, assetType });
 }
 
+/**
+ * Quantities a position already held when it reached the wallet's books (a
+ * migration, shares received by transfer). They are not movements of the wallet.
+ * Anything unreadable is left out, so the entry stays unknown.
+ */
+function heldTokenDeltas(quantities: unknown, context: EngineV2MaterializationContext) {
+  const deltas = movementRecords(quantities).flatMap((quantity) => {
+    const tokenAddress = normalizeAddress(asString(quantity.tokenAddress));
+    const amountRaw = asString(quantity.amountRaw);
+    if (!tokenAddress || !amountRaw) return [];
+    const decimals = getTokenMetadata(context, tokenAddress)?.decimals ?? null;
+    return [{ tokenAddress, amountFormatted: formatTokenAmount(amountRaw, decimals, "erc20") }];
+  });
+  return deltas.length > 0 ? { heldTokenDeltas: deltas } : {};
+}
+
 function buildDepositLifecycleTokenDeltas(input: {
   eventId: string | null;
   sourceEventsById: Map<string, EngineV2AccountingOutput["events"][number]>;
@@ -1172,6 +1188,9 @@ export function materializeDepositRows(
           sourceEventsById,
           context,
         }),
+        ...(event.eventType === "lp_migrated" && event.migrationSide !== "source" && event.eventId
+          ? heldTokenDeltas(asRecord(sourceEventsById.get(event.eventId)?.metadataJson).carriedQuantities, context)
+          : {}),
         priceSource: event.valueUsd ? "event" : "unavailable",
         confidence: confidence(deposit.confidence),
         inferredActionId: event.eventId,
@@ -1331,6 +1350,9 @@ export function materializeStrategyRows(
           sourceEventsById,
           context,
         }),
+        ...(event.eventType === "strategy_share_transfer_in"
+          ? heldTokenDeltas(context.shareContentsByEventId?.get(`${event.eventId}:${strategy.wrapperAddress?.toLowerCase()}`), context)
+          : {}),
         priceSource: event.valueUsd ? "alchemyHistorical" : "unavailable",
         confidence: confidence(strategy.confidence),
         coverageStatus: coverageStatus(strategy.coverageStatus),

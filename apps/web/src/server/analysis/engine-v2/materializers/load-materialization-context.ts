@@ -41,6 +41,8 @@ export type EngineV2MaterializationGovernanceLock = {
   metadataJson: Record<string, unknown>;
 };
 
+export type EngineV2MaterializationHeldQuantity = { tokenAddress: string; amountRaw: string };
+
 export type EngineV2MaterializationContext = {
   poolStateByPoolId: Map<string, EngineV2MaterializationPoolState>;
   tokenMetadataByAddress: Map<string, EngineV2MaterializationTokenMetadata>;
@@ -49,6 +51,8 @@ export type EngineV2MaterializationContext = {
   governanceLockByTokenId: Map<string, EngineV2MaterializationGovernanceLock | null>;
   strategyStateByExposureId: Map<string, EngineV2MaterializationStrategyState>;
   strategyStateByWrapperAddress: Map<string, EngineV2MaterializationStrategyState>;
+  /** What shares received by transfer held on arrival, keyed by `eventId:wrapperAddress`. */
+  shareContentsByEventId?: Map<string, EngineV2MaterializationHeldQuantity[]>;
 };
 
 function asRecord(value: unknown): Record<string, unknown> {

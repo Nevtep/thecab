@@ -57,6 +57,11 @@ function assertLpEvents(events: ReturnType<typeof classify>) {
   assert.equal(migrated!.metadataJson!.migratedFromDepositId, OLD_DEPOSIT);
   assert.equal(migrated!.metadataJson!.poolId, "8453:0x2a430bebd2082d8e05d56d64dede8944279bbc24");
   assert.deepEqual(flows(migrated!.movements), []);
+  // What the new position holds from the old one, for the value history.
+  assert.deepEqual(migrated!.metadataJson!.carriedQuantities, [
+    { tokenAddress: WETH, amountRaw: "15107385016924454848" },
+    { tokenAddress: USDC, amountRaw: "9274366100" },
+  ]);
 }
 
 test("an LP migration links old and new positions and separates fees from leftover principal", () => {

@@ -3,6 +3,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { decodeFunctionResult, encodeFunctionData, parseAbi } from "viem";
 
 import { backfillWalletDailyPrices } from "@/server/analysis/backfill-wallet-daily-prices";
+import { resolveTransferredShareContents } from "@/server/analysis/resolve-transferred-share-contents";
 import { finalizeAnalysisRun, updateAnalysisRunProgress, type AnalysisRunCoverage } from "@/server/analysis/analysis-run.repository";
 import { strategyStateSnapshot } from "@/server/analysis/engine-v2/enrichment";
 import { materializeDepositReadModels } from "@/server/analysis/deposit-read-models";
@@ -25,6 +26,7 @@ import { alchemyRpc, getCurrentTokenPricesByAddress } from "@/server/providers/a
 import { materializeStrategyReadModels } from "@/server/analysis/strategy-read-models";
 import { getDb } from "@/server/db/client";
 import {
+  canonicalTransactions,
   engineV2ClassifiedTransactions,
   engineV2DomainEventLinks,
   engineV2DomainEvents,
@@ -47,6 +49,7 @@ export type EngineV2MaterializationDeps = {
   materializePools?: typeof materializePoolReadModels;
   persistAccounting?: typeof persistAccountingOutputs;
   persistRows?: typeof persistReadModelRows;
+  resolveShareContents?: typeof resolveWalletShareContents;
   trigger?: (taskId: string, payload: Record<string, unknown>, options: { idempotencyKey: string }) => Promise<unknown>;
   updateRunProgress?: typeof updateAnalysisRunProgress;
   finalizeRun?: typeof finalizeAnalysisRun;
@@ -186,6 +189,7 @@ async function ethCall(input: {
   address: string;
   functionName: "token0" | "token1" | "previewMint" | "pool";
   args?: readonly [bigint];
+  blockNumber?: bigint;
 }) {
   const data = input.functionName === "previewMint"
     ? (() => {
@@ -205,7 +209,7 @@ async function ethCall(input: {
 
   const result = await alchemyRpc<`0x${string}`>(
     "eth_call",
-    [{ to: input.address, data }, "latest"],
+    [{ to: input.address, data }, input.blockNumber === undefined ? "latest" : `0x${input.blockNumber.toString(16)}`],
     { chainId: input.chainId },
   );
 
@@ -214,6 +218,61 @@ async function ethCall(input: {
     functionName: input.functionName,
     data: result,
   });
+}
+
+async function resolveWalletShareContents(
+  payload: { chainId: number; walletAddress: string },
+  accounting: ReturnType<typeof runChronologicalAccounting>,
+) {
+  return resolveTransferredShareContents({
+    events: accounting.events,
+    strategies: accounting.strategies,
+    readBlockNumbers: async (txHashes) => {
+      const rows = await getDb()
+        .select({ txHash: canonicalTransactions.txHash, blockNumber: canonicalTransactions.blockNumber })
+        .from(canonicalTransactions)
+        .where(and(
+          eq(canonicalTransactions.chainId, payload.chainId),
+          eq(canonicalTransactions.walletAddress, payload.walletAddress.toLowerCase()),
+          inArray(canonicalTransactions.txHash, txHashes),
+        ));
+      return new Map(rows.map((row) => [row.txHash, BigInt(row.blockNumber)]));
+    },
+    readContents: async ({ wrapperAddress, sharesRaw, blockNumber }) => {
+      const call = { chainId: payload.chainId, address: wrapperAddress, blockNumber };
+      const [token0, token1, amounts] = await Promise.all([
+        ethCall({ ...call, functionName: "token0" }),
+        ethCall({ ...call, functionName: "token1" }),
+        ethCall({ ...call, functionName: "previewMint", args: [BigInt(sharesRaw)] }),
+      ]);
+      const [amount0, amount1] = amounts as unknown as readonly [bigint, bigint];
+      return [
+        { tokenAddress: String(token0).toLowerCase(), amountRaw: amount0.toString() },
+        { tokenAddress: String(token1).toLowerCase(), amountRaw: amount1.toString() },
+      ];
+    },
+  });
+}
+
+async function buildMaterializationContext(
+  payload: { chainId: number; walletAddress: string },
+  accounting: ReturnType<typeof runChronologicalAccounting>,
+  deps: EngineV2MaterializationDeps,
+) {
+  const context = await (deps.loadMaterializationContext ?? loadMaterializationContext)({
+    chainId: payload.chainId,
+    accounting,
+  });
+  const resolveShareContents = deps.resolveShareContents ?? (deps.persistRows ? null : resolveWalletShareContents);
+  try {
+    context.shareContentsByEventId = await resolveShareContents?.(payload, accounting);
+  } catch (error) {
+    // The history of those shares stays unknown; the run itself does not fail.
+    taskWarn("engine-v2-materialization", "transferred share contents unavailable", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  return context;
 }
 
 function dividePow10(rawAmount: string, decimals: number) {
@@ -956,13 +1015,7 @@ export async function runEngineV2AccountChronological(rawPayload: unknown, deps:
     chainId: payload.chainId,
     accounting,
   });
-  const materializationContext = await (deps.loadMaterializationContext?.({
-    chainId: payload.chainId,
-    accounting,
-  }) ?? loadMaterializationContext({
-    chainId: payload.chainId,
-    accounting,
-  }));
+  const materializationContext = await buildMaterializationContext(payload, accounting, deps);
   const rows = materializeAllDataViewRows(accounting, materializationContext);
   const recomputed = recomputedReadModels(payload, accounting);
   if (deps.persistRows) {
@@ -1039,13 +1092,7 @@ export async function runEngineV2MaterializeReadModels(rawPayload: unknown, deps
         chainId: payload.chainId,
         accounting,
       });
-      const materializationContext = await (deps.loadMaterializationContext?.({
-        chainId: payload.chainId,
-        accounting,
-      }) ?? loadMaterializationContext({
-        chainId: payload.chainId,
-        accounting,
-      }));
+      const materializationContext = await buildMaterializationContext(payload, accounting, deps);
       const rows = materializeAllDataViewRows(accounting, materializationContext);
       const recomputed = recomputedReadModels(payload, accounting);
       if (deps.persistRows) {

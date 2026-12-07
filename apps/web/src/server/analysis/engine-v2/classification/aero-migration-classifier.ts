@@ -223,6 +223,9 @@ function lpDrafts(input: MigrationInput): MigrationDrafts {
   const separable = Boolean(source) && (targets.length === 0 || target !== null);
   let unreconciled = sources.length > 0 && !separable;
 
+  // Reinvested fees are booked as an increase, so they are not carried principal.
+  const reinvested = new Map<string, bigint>();
+
   if (source && separable) {
     const split = splitCollect(source, input.positionsBefore(keyOf(source)));
     const collectedTokens = sourceFlow(source).tokens;
@@ -259,7 +262,10 @@ function lpDrafts(input: MigrationInput): MigrationDrafts {
       }
       if (amounts.fees > 0n) fees.push(quantity("in", token, amounts.fees));
       if (net > 0n) returned.push(quantity("in", token, net));
-      if (net < 0n) added.push(quantity("out", token, -net));
+      if (net < 0n) {
+        added.push(quantity("out", token, -net));
+        reinvested.set(token, -net);
+      }
     }
 
     const pool = sourcePools.get(keyOf(source)) ?? null;
@@ -328,7 +334,13 @@ function lpDrafts(input: MigrationInput): MigrationDrafts {
         : [],
       pool: targetPool(pair.target),
       movements: [nftMove(pair.source, "out"), nftMove(pair.target, "in")],
-      metadata: { migratedFromDepositId: `${input.chainId}:${pair.source.manager}:${pair.source.tokenId}` },
+      metadata: {
+        migratedFromDepositId: `${input.chainId}:${pair.source.manager}:${pair.source.tokenId}`,
+        carriedQuantities: targetFlow(pair.target).tokens.flatMap((token, index) => {
+          const amount = token ? (pair.target.increase?.[index] ?? 0n) - (reinvested.get(token) ?? 0n) : 0n;
+          return token && amount > 0n ? [{ tokenAddress: token, amountRaw: String(amount) }] : [];
+        }),
+      },
     }));
   }
   for (const source of sources.filter((position) => !paired.has(keyOf(position)))) {
