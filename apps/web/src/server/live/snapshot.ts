@@ -11,6 +11,8 @@ import { loadTokenInfo, valuePositions, type PositionValuation, type TokenInfo }
 
 export const LIVE_SNAPSHOT_TTL_MS = 45_000;
 const LAST_GOOD_TTL_SECONDS = 24 * 60 * 60;
+/** How long a fallback copy is protected from a read that fails in ways it did not. */
+export const LAST_GOOD_PROTECT_MS = 60 * 60 * 1000;
 
 export type LiveSnapshot = {
   chainId: number;
@@ -169,7 +171,13 @@ export async function getLiveSnapshot(input: { chainId: number; walletAddress: s
     try {
       const snapshot = await compute(input, deps, now());
       const stored = { storedAt: now(), snapshot };
-      await Promise.all([cache.set(key, stored), lastGood.set(key, stored)]);
+      // A read can succeed with sections missing; it must not replace a more complete fallback.
+      // The protection is time-bound so the fallback cannot drift arbitrarily far from reality.
+      const previous = await lastGood.get(key);
+      const degraded = previous !== null
+        && stored.storedAt - previous.storedAt < LAST_GOOD_PROTECT_MS
+        && snapshot.reasonCodes.some((code) => !(previous.snapshot.reasonCodes ?? []).includes(code));
+      await Promise.all([cache.set(key, stored), degraded ? null : lastGood.set(key, stored)]);
       return { status: "ok", source: "live", snapshot, ageSeconds: 0 };
     } catch (error) {
       const message = error instanceof Error ? error.message.slice(0, 120) : "live_read_failed";

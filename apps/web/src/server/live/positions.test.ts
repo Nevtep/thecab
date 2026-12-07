@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { encodeFunctionResult, parseAbi } from "viem";
+
 import { getSqrtRatioAtTick } from "./clMath";
-import { clearGaugeCacheForTests, readLivePositions } from "./positions";
+import { clearGaugeCacheForTests, readLivePositions, simulatePendingFees } from "./positions";
 import type { LiveCall, LiveCallResult } from "./multicall";
 
 const WALLET = "0x00000000000000000000000000000000000000aa";
@@ -195,4 +197,18 @@ test("emissions are still read when the pool cannot be resolved, and range needs
   clearGaugeCacheForTests();
   const noFeeGrowth = await read(override({ staked: [22n] }, (c, r) => (c.functionName.startsWith("feeGrowth") ? fail : r)));
   assert.equal(noFeeGrowth.positions.find((p) => p.tokenId === "22")?.inRange, true);
+});
+
+test("pending fees are what collect returns minus the principal the simulated decrease reports", async () => {
+  const abi = parseAbi([
+    "function collect((uint256 tokenId,address recipient,uint128 amount0Max,uint128 amount1Max)) returns (uint256 amount0,uint256 amount1)",
+    "function decreaseLiquidity((uint256 tokenId,uint128 liquidity,uint256 amount0Min,uint256 amount1Min,uint256 deadline)) returns (uint256 amount0,uint256 amount1)",
+    "function multicall(bytes[] data) returns (bytes[] results)",
+  ]);
+  const rpc = (async () => encodeFunctionResult({ abi, functionName: "multicall", result: [
+    encodeFunctionResult({ abi, functionName: "decreaseLiquidity", result: [30n, 40n] }),
+    encodeFunctionResult({ abi, functionName: "collect", result: [130n, 240n] }),
+  ] })) as never;
+  const fees = await simulatePendingFees({ chainId: 8453, block: 1n, owner: WALLET, positionManager: NPM_LEGACY, tokenId: 1n, rpc });
+  assert.deepEqual(fees, { amount0: "100", amount1: "200" });
 });

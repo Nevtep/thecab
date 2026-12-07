@@ -89,12 +89,12 @@ const MAX_UINT128 = (1n << 128n) - 1n;
  * `collect` alone only returns `tokensOwed`; fee growth is credited when the position is poked, and
  * the Uniswap V3 feeGrowthInside formula does NOT reproduce Slipstream's NPM accounting (verified
  * against the chain: 7 of 10 sampled in-range positions disagreed). So the owner's call
- * `multicall([decreaseLiquidity(1 unit), collect])` is simulated with `eth_call`; the 1 liquidity
- * unit's principal is subtracted, leaving at most a few wei of rounding.
+ * `multicall([decreaseLiquidity(1 unit), collect])` is simulated with `eth_call`; the principal that
+ * `decreaseLiquidity` itself reports for that unit is subtracted from what `collect` returns.
  */
 export async function simulatePendingFees(input: {
   chainId: number; block: bigint; owner: Address; positionManager: Address; tokenId: bigint;
-  tickLower: number; tickUpper: number; sqrtRatioX96: bigint | null; rpc: typeof alchemyRpc;
+  rpc: typeof alchemyRpc;
 }) {
   try {
     const poke = encodeFunctionData({ abi: feeOracleAbi, functionName: "decreaseLiquidity", args: [{ tokenId: input.tokenId, liquidity: 1n, amount0Min: 0n, amount1Min: 0n, deadline: 1n << 40n }] });
@@ -103,9 +103,9 @@ export async function simulatePendingFees(input: {
     const raw = await input.rpc<Hex>("eth_call", [{ from: input.owner, to: input.positionManager, data }, `0x${input.block.toString(16)}`], { chainId: input.chainId, cacheTtlMs: 0 });
     const results = decodeFunctionResult({ abi: feeOracleAbi, functionName: "multicall", data: raw }) as readonly Hex[];
     const [collected0, collected1] = decodeFunctionResult({ abi: feeOracleAbi, functionName: "collect", data: results[1] }) as readonly [bigint, bigint];
-    const dust = input.sqrtRatioX96 === null ? { amount0: 0n, amount1: 0n } : getAmountsForLiquidity({ sqrtRatioX96: input.sqrtRatioX96, tickLower: input.tickLower, tickUpper: input.tickUpper, liquidity: 1n });
+    const [principal0, principal1] = decodeFunctionResult({ abi: feeOracleAbi, functionName: "decreaseLiquidity", data: results[0] }) as readonly [bigint, bigint];
     const clamp = (v: bigint) => (v < 0n ? 0n : v);
-    return { amount0: clamp(collected0 - dust.amount0).toString(), amount1: clamp(collected1 - dust.amount1).toString() };
+    return { amount0: clamp(collected0 - principal0).toString(), amount1: clamp(collected1 - principal1).toString() };
   } catch {
     return null;
   }
@@ -294,7 +294,7 @@ export async function readLivePositions(input: {
       const amounts = state ? getAmountsForLiquidity({ sqrtRatioX96: state.sqrt, tickLower: Number(tickLower), tickUpper: Number(tickUpper), liquidity }) : null;
       let pendingFees: LivePosition["pendingFees"] = null;
       if (!p.gauge && liquidity > 0n) {
-        pendingFees = await simulatePendingFees({ chainId, block, owner: wallet, positionManager: family.npm, tokenId: p.id, tickLower: Number(tickLower), tickUpper: Number(tickUpper), sqrtRatioX96: state?.sqrt ?? null, rpc: input.rpc ?? alchemyRpc });
+        pendingFees = await simulatePendingFees({ chainId, block, owner: wallet, positionManager: family.npm, tokenId: p.id, rpc: input.rpc ?? alchemyRpc });
         if (!pendingFees) codes.push("pending_fees_unavailable");
       }
       let earnedValue = p.gauge ? earned.get(String(p.id)) ?? null : null;

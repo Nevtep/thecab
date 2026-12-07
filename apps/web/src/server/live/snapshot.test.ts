@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { clearLiveSnapshotMemoryForTests, createDefaultStore, getLiveSnapshot, MAX_LOCAL_SNAPSHOTS, type LiveSnapshotDeps, type SnapshotStore } from "./snapshot";
+import { clearLiveSnapshotMemoryForTests, createDefaultStore, getLiveSnapshot, LAST_GOOD_PROTECT_MS, MAX_LOCAL_SNAPSHOTS, type LiveSnapshotDeps, type SnapshotStore } from "./snapshot";
 
 const WALLET = "0x00000000000000000000000000000000000000AA";
 
@@ -96,4 +96,31 @@ test("local copies expire with their TTL and are capped", async (t) => {
   for (let i = 0; i <= MAX_LOCAL_SNAPSHOTS; i += 1) await local.set(`w${i}`, entry);
   assert.equal(await local.get("w0"), null);
   assert.ok(await local.get(`w${MAX_LOCAL_SNAPSHOTS}`));
+});
+
+test("a partially failed read does not replace a more complete fallback until it ages out", async () => {
+  clearLiveSnapshotMemoryForTests();
+  let clock = 1_000_000;
+  let failure: string[] = [];
+  let down = false;
+  const d = deps({
+    cache: store(), lastGood: store(), now: () => clock,
+    readBlock: async () => { if (down) throw new Error("rpc down"); return { number: 5n, timestamp: null }; },
+    readPositions: async () => ({ positions: [], coverage: failure.length ? "partial" : "full", reasonCodes: failure }),
+  });
+  const read = () => getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d);
+  const fallbackReasons = async () => {
+    down = true; clock += 60_000;
+    const r = await read();
+    down = false; clock += 60_000;
+    return r.status === "stale" ? r.snapshot.reasonCodes : null;
+  };
+
+  await read();
+  failure = ["staked_enumeration_incomplete:aero"]; clock += 60_000;
+  await read();
+  assert.deepEqual(await fallbackReasons(), []);
+  clock += LAST_GOOD_PROTECT_MS;
+  await read();
+  assert.deepEqual(await fallbackReasons(), ["staked_enumeration_incomplete:aero"]);
 });

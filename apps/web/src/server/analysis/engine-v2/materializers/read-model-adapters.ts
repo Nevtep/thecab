@@ -27,6 +27,7 @@ export type EngineV2ReadModelDb = {
   delete?(table: unknown): {
     where(condition: unknown): Promise<unknown>;
   };
+  transaction?(run: (tx: EngineV2ReadModelDb) => Promise<void>): Promise<void>;
   insert(table: unknown): {
     values(values: unknown[]): {
       onConflictDoUpdate(config: unknown): Promise<unknown>;
@@ -34,11 +35,25 @@ export type EngineV2ReadModelDb = {
   };
 };
 
+/**
+ * Replaces a wallet's read model rows. Views stay readable while a refresh runs, so the delete and
+ * upsert are published together: a reader sees the previous dataset or the new one, never a mix.
+ */
 export async function persistReadModelRows(input: {
   db: EngineV2ReadModelDb;
   rows: EngineV2ReadModelRowInput[];
-}) {
+}): Promise<void> {
   if (input.rows.length === 0) return;
+  if (typeof input.db.transaction === "function") {
+    return input.db.transaction((tx) => replaceReadModelRows({ db: tx, rows: input.rows }));
+  }
+  return replaceReadModelRows(input);
+}
+
+async function replaceReadModelRows(input: {
+  db: EngineV2ReadModelDb;
+  rows: EngineV2ReadModelRowInput[];
+}) {
 
   if (typeof input.db.delete === "function") {
     const rowKeysBySurface = input.rows.reduce<Map<string, string[]>>((acc, row) => {
