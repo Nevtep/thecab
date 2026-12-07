@@ -9,6 +9,7 @@ import { decodeTransactionLogs } from "@/server/history-source/decode-logs";
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization";
 import {
   classifyTransactionsChronologically,
+  isThirdPartyTransaction,
   toClassifiedTransactionValues,
   toClassificationTraceValues,
   toDomainEventValues,
@@ -163,6 +164,9 @@ async function persistClassificationsToDb(input: {
       tx: item.tx,
       registry: input.registry,
       sequenceIndex: item.sequenceIndex,
+      thirdPartyClassification: isThirdPartyTransaction(item.tx, input.walletAddress as Address)
+        ? item.classification
+        : undefined,
     });
     const {
       canonicalTransactionId: _classifiedCanonicalTransactionId,

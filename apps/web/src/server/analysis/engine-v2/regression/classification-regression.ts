@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { SUPPORTED_CHAIN_ID } from "@/chains/chains";
 import { buildRegistryMap, type ContractAbiRecord } from "@/server/analysis/decoded-history";
 import { classifyTransactionsChronologically } from "@/server/analysis/engine-v2/classification";
 import { parseStoredHistoryPage } from "@/server/history-source";
@@ -40,7 +41,7 @@ export function runClassificationRegression(input: {
   const classified = classifyTransactionsChronologically({
     transactions,
     walletAddress: walletAddress as `0x${string}`,
-    chainId: 8453,
+    chainId: SUPPORTED_CHAIN_ID,
     registry,
   });
   const byClassification = countByClassification(classified.map((item) => item.classification.eventType));

@@ -7,6 +7,19 @@ function getDecodedParam(log: MoralisDecodedLog, name: string) {
   return log.decoded_event?.params?.find((param) => param.name === name)?.value ?? null;
 }
 
+/**
+ * Direction of a movement relative to the wallet. A wallet-to-wallet movement
+ * changes no balance, so it is recorded as internal (kept as evidence, no
+ * economic effect) instead of an inflow.
+ */
+function movementDirection(from: string | null | undefined, to: string | null | undefined, walletAddress: string) {
+  const sender = from?.toLowerCase() ?? null;
+  const recipient = to?.toLowerCase() ?? null;
+  if (sender === walletAddress && recipient === walletAddress) return "internal";
+  if (recipient === walletAddress) return "in";
+  return sender === walletAddress ? "out" : "internal";
+}
+
 export function extractCanonicalMovements(input: {
   walletAddress: string;
   transaction: MoralisDecodedTransaction;
@@ -28,9 +41,7 @@ export function extractCanonicalMovements(input: {
       amountRaw: tx.value,
       // A transaction fetched only for its internal transfers can move value
       // between two unrelated addresses; that is never a wallet outflow.
-      direction: tx.to_address?.toLowerCase() === walletAddress
-        ? "in"
-        : tx.from_address?.toLowerCase() === walletAddress ? "out" : "internal",
+      direction: movementDirection(tx.from_address, tx.to_address, walletAddress),
       movementKind: "native_transfer",
       evidenceJson: { source: "transaction.value" },
     });
@@ -53,7 +64,7 @@ export function extractCanonicalMovements(input: {
       fromAddress: from || null,
       toAddress: to || null,
       amountRaw: amount ?? (isErc721 ? "1" : null),
-      direction: to === walletAddress ? "in" : from === walletAddress ? "out" : "internal",
+      direction: movementDirection(from, to, walletAddress),
       movementKind: from === ZERO_ADDRESS ? "mint" : to === ZERO_ADDRESS ? "burn" : "transfer",
       evidenceJson: { logIndex: log.log_index ?? null, decodedEvent: log.decoded_event },
     });
@@ -68,7 +79,7 @@ export function extractCanonicalMovements(input: {
       fromAddress: internalTx.from?.toLowerCase() ?? null,
       toAddress: internalTx.to?.toLowerCase() ?? null,
       amountRaw: internalTx.value,
-      direction: internalTx.to?.toLowerCase() === walletAddress ? "in" : internalTx.from?.toLowerCase() === walletAddress ? "out" : "internal",
+      direction: movementDirection(internalTx.from, internalTx.to, walletAddress),
       movementKind: internalTx.error ? "failed_internal_transfer" : "internal_transfer",
       evidenceJson: { source: "internal_transaction", error: internalTx.error ?? null },
     });

@@ -113,6 +113,8 @@ async function main() {
       const from = `0x${log.topics[1].slice(-40)}`;
       const to = `0x${log.topics[2].slice(-40)}`;
       if (from !== wallet && to !== wallet) continue;
+      // A wallet-to-wallet transfer changes no balance and moves no holding.
+      if (from === to) continue;
       const direction = to === wallet ? "in" : "out";
       if (log.topics[3]) { nftMoves.push({ contract: log.address.toLowerCase(), tokenId: BigInt(log.topics[3]).toString(), direction }); continue; }
       const amount = BigInt(log.data);

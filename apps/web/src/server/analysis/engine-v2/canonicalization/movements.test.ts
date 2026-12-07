@@ -70,3 +70,26 @@ test("extractCanonicalMovements keeps wallet-sent top-level value as an outflow"
   });
   assert.equal(movement.direction, "out");
 });
+
+test("extractCanonicalMovements records wallet-to-wallet transfers as internal, never as an inflow", () => {
+  const wallet = "0x00000000000000000000000000000000000000aa";
+  const movements = extractCanonicalMovements({
+    walletAddress: wallet,
+    transaction: {
+      hash: "0xabe",
+      from_address: "0x00000000000000000000000000000000000000b1",
+      to_address: "0x00000000000000000000000000000000000000c1",
+      value: "0",
+      logs: [{
+        address: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        log_index: "1",
+        decoded_event: {
+          label: "Transfer",
+          params: [{ name: "from", value: wallet }, { name: "to", value: wallet }, { name: "amount", value: "50" }],
+        },
+      }],
+      internal_transactions: [{ from: wallet, to: wallet, value: "3" }],
+    } as never,
+  });
+  assert.deepEqual(movements.map((movement) => movement.direction), ["internal", "internal"]);
+});

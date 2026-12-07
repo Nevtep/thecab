@@ -169,8 +169,18 @@ async function planNeedsFromDomainEvents(input: { chainId: number; walletAddress
     eq(engineV2DomainEvents.chainId, input.chainId),
     eq(engineV2DomainEvents.walletAddress, input.walletAddress.toLowerCase()),
   ));
+  return planNeedsFromDomainEventRows(rows);
+}
+
+/**
+ * Enrichment needs of stored domain events. Excluded events stay visible in
+ * Activity but are out of accounting, so they never spend provider quota on
+ * metadata, prices, pools or locks (same rule as the classification planner).
+ */
+export function planNeedsFromDomainEventRows(rows: Array<typeof engineV2DomainEvents.$inferSelect>) {
   const needs = new Map<string, EngineV2EnrichmentNeedInput>();
   for (const event of rows) {
+    if (event.coverageStatus === "excluded") continue;
     for (const planned of planEnrichmentNeedsForClassification({
       chainId: event.chainId,
       walletAddress: event.walletAddress,
