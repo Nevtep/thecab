@@ -563,17 +563,26 @@ export function hydrateAccountingInputWithPersistedPrices(input: {
         return acc;
       }, {});
 
-      const derivedEventValueUsd = sumDecimalStrings(
-        preferredMovementDirectionsForEvent(event)
-          .flatMap((direction) => movementValuesByDirection[direction] ?? []),
-      );
-      const derivedRewardUsd = sumDecimalStrings(movementValuesByDirection.in ?? [])
-        ?? metadataTokenUsdValue({
-          metadata,
-          occurredAt: event.occurredAt,
-          tokenDecimalsByAddress,
-          pricePointsByToken,
-        });
+      // A reward that names its token is worth that token and amount only: the
+      // same transaction can also return principal or other assets.
+      const namesRewardToken = isRewardLikeEvent(event)
+        && normalizeAddress(metadata.tokenAddress) !== null
+        && asString(metadata.amountRaw) !== null;
+      const ownTokenUsd = metadataTokenUsdValue({
+        metadata,
+        occurredAt: event.occurredAt,
+        tokenDecimalsByAddress,
+        pricePointsByToken,
+      });
+      const derivedRewardUsd = namesRewardToken
+        ? ownTokenUsd
+        : sumDecimalStrings(movementValuesByDirection.in ?? []) ?? ownTokenUsd;
+      const derivedEventValueUsd = namesRewardToken
+        ? derivedRewardUsd
+        : sumDecimalStrings(
+          preferredMovementDirectionsForEvent(event)
+            .flatMap((direction) => movementValuesByDirection[direction] ?? []),
+        );
 
       const nextMetadata = { ...metadata };
       // Listed reward items are priced like the wallet movements they are.

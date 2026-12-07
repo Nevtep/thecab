@@ -13,7 +13,7 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 
 ## Tasks
 - [x] T1 S2 strategy shares and status (inline): RED 2026-12-07 shares received "0" expected "30"; GREEN
-- [ ] T2 S3 reward valuation (inline)
+- [x] T2 S3 reward valuation (inline): RED 3500.4 expected 0.4; GREEN
 - [ ] T3 S1 deployed history (inline)
 - [ ] T4 S4 pool annualized return (inline)
 - [ ] T5 S5 range rewards (inline)

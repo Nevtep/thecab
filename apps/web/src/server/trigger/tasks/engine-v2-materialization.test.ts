@@ -370,3 +370,37 @@ test("both publications declare every surface they recomputed for the wallet", a
 test("a run that loaded no events declares nothing to clear", async () => {
   assert.deepEqual(await publishedScopes([]), [undefined, undefined]);
 });
+
+test("hydrateAccountingInputWithPersistedPrices values a reward from its own token, not from other inflows", () => {
+  const occurredAt = new Date("2026-09-11T00:00:00.000Z");
+  const aero = "0x00000000000000000000000000000000000000aa";
+  const usdc = "0x00000000000000000000000000000000000000bb";
+  const one = "1000000000000000000";
+  const event = (id: string, tokenAddress: string) => ({
+    id, chainId: 8453, walletAddress: payload.walletAddress, eventType: "strategy_reward_claim", eventFamily: "strategy",
+    occurredAt, txHash: id, sequenceIndex: 0, coverageStatus: "full", confidence: "high", reasonCodes: [],
+    metadataJson: { tokenAddress, amountRaw: one },
+    evidenceJson: { movements: [
+      { assetType: "erc20", direction: "in", tokenAddress: aero, amountRaw: one },
+      { assetType: "erc20", direction: "in", tokenAddress: usdc, amountRaw: "3500000000" },
+    ] },
+  });
+  const hydrated = hydrateAccountingInputWithPersistedPrices({
+    accountingInput: { events: [event("priced", aero), event("unpriced", "0x00000000000000000000000000000000000000cc")], links: [] },
+    tokenMetadataRows: [
+      { tokenAddress: aero, decimals: 18 },
+      { tokenAddress: usdc, decimals: 6 },
+    ] as never,
+    pricePointRows: [
+      { tokenAddress: aero, priceUsd: "0.4", pricedAt: occurredAt },
+      { tokenAddress: usdc, priceUsd: "1", pricedAt: occurredAt },
+    ] as never,
+  });
+  const [priced, unpriced] = hydrated.events.map((item) => item.metadataJson as Record<string, unknown>);
+
+  assert.equal(Number(priced?.amountUsd), 0.4);
+  assert.equal(Number(priced?.valueUsd), 0.4);
+  assert.equal(Number(priced?.valueUsdAtEvent), 0.4);
+  assert.equal(unpriced?.amountUsd, undefined);
+  assert.equal(unpriced?.valueUsd, undefined);
+});
