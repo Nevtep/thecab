@@ -17,7 +17,8 @@ export type ProtocolContractRole =
   | "migration_lp"
   | "emissions_splitter"
   | "voter"
-  | "rewards_distributor";
+  | "rewards_distributor"
+  | "relay_factory";
 
 export type ProtocolContractEntry = {
   chainId: number;
@@ -47,6 +48,15 @@ function entry(
 }
 
 export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
+  entry({
+    address: "0xA5283582951ae0cF72bE4BEA54dA63D199264B78",
+    role: "relay_factory",
+    protocolVersion: "aero",
+    label: "RelayFactory (Autopilot)",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "factory() of the MaxiRelay holding sAERO #20366 (tx 0xf29a981d); VOTING_ESCROW is the new sAERO",
+  }),
   entry({
     address: "0x940181a94A35A4569E4529A3CDfB74e38FD98631",
     role: "aero_token",

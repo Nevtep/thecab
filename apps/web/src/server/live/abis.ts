@@ -34,10 +34,36 @@ export const clGaugeAbi = parseAbi([
   "function earned(address) view returns (uint256)",
 ]);
 export const erc20Abi = parseAbi(["function balanceOf(address) view returns (uint256)", "function decimals() view returns (uint8)"]);
+/** Aerodrome (legacy) VotingEscrow. */
 export const veAbi = parseAbi([
   "function balanceOf(address) view returns (uint256)",
   "function tokenOfOwnerByIndex(address,uint256) view returns (uint256)",
   "function locked(uint256) view returns (int128 amount,uint256 end,bool isPermanent)",
   "function balanceOfNFT(uint256) view returns (uint256)",
   "function escrowType(uint256) view returns (uint8)",
+]);
+
+/** Aero sAERO VotingEscrow (verified source): no `locked`/`escrowType`; a stake is read with `staked`. */
+export const stakedVeAbi = parseAbi([
+  "function balanceOf(address) view returns (uint256)",
+  "function tokenOfOwnerByIndex(address,uint256) view returns (uint256)",
+  "function staked(uint256) view returns (uint128 amount,uint48 end,bool isPermanent)",
+  "function balanceOfNFT(uint256) view returns (uint256)",
+]);
+
+/** Autopilot Relays pool sAERO stakes; holders own a principal token (PT) share of the backing. */
+export const relayFactoryAbi = parseAbi([
+  "function allRelaysLength() view returns (uint256)",
+  "function allRelays(uint256,uint256) view returns (address[])",
+]);
+
+export const relayAbi = parseAbi([
+  "function principalToken() view returns (address)",
+  "function totalBacking() view returns (uint256)",
+  "function relayConfig() view returns ((uint256 tokenId, uint256 minDeposit, uint256 keeperWindow, uint256 entrypointTimelock, uint48 lockWeeks, uint48 evacuationWindow, string name, string symbol))",
+]);
+
+export const shareTokenAbi = parseAbi([
+  "function balanceOf(address) view returns (uint256)",
+  "function totalSupply() view returns (uint256)",
 ]);

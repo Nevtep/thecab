@@ -26,7 +26,7 @@ function liveFailureReasons(codes: string[]): ProtocolPositionCoverageReasonCode
   return reasons;
 }
 
-const DISCOVERY_FAILURE = /^(wallet_enumeration|staked_enumeration|lock_enumeration|gauge_discovery|enumeration_limit|position_read_failed)/;
+const DISCOVERY_FAILURE = /^(wallet_enumeration|staked_enumeration|lock_enumeration|relay_enumeration|gauge_discovery|enumeration_limit|position_read_failed)/;
 
 export type LiveTokenMetadata = { symbol: string | null; decimals: number | null };
 
@@ -215,10 +215,15 @@ export function buildLiveProtocolPositions(input: {
     const info = aero ? tokenInfo(aero) : undefined;
     const amount = lock.lockedAmountRaw !== null && info && info.decimals !== null ? toDecimalNumber(BigInt(lock.lockedAmountRaw), info.decimals) : null;
     const lockValueUsd = amount !== null && info?.price ? amount * info.price.usd : null;
+    // A Relay stake is identified by the Relay; the escrow NFT it names is shared by all holders.
+    const positionContract = lock.relay?.address ?? lock.votingEscrow;
+    const governanceLabel = lock.relay
+      ? lock.relay.name ?? "Autopilot"
+      : lock.protocolVersion === "aero" ? "sAERO stake" : "veAERO lock";
     const reasonCodes = buildMetadataReasonCodes({
       family: "governance_lock",
       valueUsd: lockValueUsd,
-      positionContractAddress: lock.votingEscrow,
+      positionContractAddress: positionContract,
       wrapperAddress: null,
       tokenId: lock.tokenId,
     });
@@ -231,7 +236,7 @@ export function buildLiveProtocolPositions(input: {
         protocol: "aerodrome",
         family: "governance_lock",
         walletAddress: wallet,
-        positionContractAddress: lock.votingEscrow,
+        positionContractAddress: positionContract,
         tokenId: lock.tokenId,
       }),
       chainId: snapshot.chainId,
@@ -244,7 +249,7 @@ export function buildLiveProtocolPositions(input: {
         primaryTokenSymbol: null,
         secondaryTokenSymbol: null,
         strategyLabel: null,
-        governanceLabel: "veAERO lock",
+        governanceLabel,
       }),
       // `normal` is a regular veNFT lock; `locked` is one deposited into a managed NFT.
       status: lock.state === "normal" || lock.state === "locked" ? "locked" : "unknown",
@@ -261,12 +266,12 @@ export function buildLiveProtocolPositions(input: {
       secondaryTokenAmount: null,
       poolLabel: null,
       strategyLabel: null,
-      governanceLabel: "veAERO lock",
+      governanceLabel,
       tokenId: lock.tokenId,
       metadata: {
         protocolSurface: buildProtocolSurface("aerodrome", "governance_lock"),
         wrapperAddress: null,
-        positionContractAddress: lock.votingEscrow.toLowerCase(),
+        positionContractAddress: positionContract.toLowerCase(),
         poolAddress: null,
         lockEndAt: lock.endTimestamp && lock.endTimestamp !== "0" ? new Date(Number(lock.endTimestamp) * 1000).toISOString() : null,
         feeTierLabel: null,
