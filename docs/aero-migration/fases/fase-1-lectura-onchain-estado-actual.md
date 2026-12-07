@@ -55,6 +55,6 @@
 
 ## Pendientes registrados (2026-12-07)
 - [x] Stake sAERO: se lee con `staked(tokenId)` (el escrow nuevo no tiene `locked`/`escrowType`); un stake en Autopilot se lee por la participación PT de la wallet en el Relay (`RelayFactory` `0xA528…4B78`).
-- [ ] F1-T6: las cabeceras de valor actual de Pools y Strategies siguen saliendo de la DB (se solapa con la fórmula de F3-T2).
-- [ ] F1-T5: no se leen los votos del epoch.
-- [ ] F1-T6: `getLiveSnapshot().strategies` está vacío; el Overview lee Mellow con el lector anterior.
+- [x] F1-T6: las cabeceras de Pools y Strategies toman el valor actual del snapshot; lo que no se puede leer conserva el persistido y queda marcado.
+- [x] F1-T5: votos en el snapshot (Aerodrome: pools del epoch; Aero: asignación por cadena). Su presentación es F3-T7.
+- [x] F1-T6: `getLiveSnapshot().strategies` trae las exposiciones; el Overview las lee de ahí.

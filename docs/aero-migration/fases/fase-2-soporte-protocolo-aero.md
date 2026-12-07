@@ -56,3 +56,4 @@
 - [ ] `accountManualDeposits` identifica depósitos conocidos solo por `tokenId`; debe incluir el position manager antes de contabilizar el NPM nuevo.
 - [ ] Pools básicos/volátiles de Aero.
 - [ ] Previo a la fase (fix aparte): un análisis en cola no vence nunca y bloquea los siguientes (`findActiveAnalysisRun` sin límite de antigüedad).
+- [ ] Votos por pool en Aero: viven en el LeafVoter de cada cadena (en Base `0x382409fa…`), sin ABI cargada; el Voter raíz solo expone la asignación por cadena.

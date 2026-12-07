@@ -62,3 +62,5 @@
 
 ## Pendientes registrados (2026-12-07)
 - [ ] Mover un stake a Autopilot no es un retiro: los AERO pasan del sAERO de la wallet al del Relay a cambio de PT/YT.
+- [ ] Shares de estrategia transferidos entre wallets: la wallet de origen sigue con la exposición "activa" y la de destino queda con shares **negativos** y también "activa" (evidencia 2026-12-07: `0x0eCD…0954` y `0xB4cD…7a10`, 4 wrappers Mellow con montos idénticos de signo opuesto y saldo on-chain 0 en ambas; suman ~USD 94k que no existen en esas wallets).
+- [ ] Revisar depósitos manuales que figuran abiertos y la wallet ya no posee (pool `0x70acdf…` en `0x0eCD…0954`).

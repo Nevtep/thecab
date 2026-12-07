@@ -28,9 +28,9 @@ Branch: `aero/fase-1-lectura-en-vivo` (stacked on `claude/the-cab-aero-migration
 - [x] T11 Review round 1: non-blocking refresh and read access (findings 1,4) — S8 — inline
 - [x] T12 Review round 1: Overview lock value/status, activity kinds, balance completeness, stale block, DB fallback, pending AERO/fees visible (findings 16-23) — S3,S6,S7 — inline
 
-- [ ] T13 Strategy exposures inside `getLiveSnapshot`, addresses from the registry, pinned block, no stored-price fallback — S6,S7 — inline
-- [ ] T14 Live current value on Pools and Strategies headers (explicit pool/wrapper identity, no accounting changes, persisted value kept when live is incomplete) — S4,S7,S10 — inline
-- [ ] T15 Current epoch votes per lock in the snapshot (display stays in F3-T7) — S6 — inline
+- [x] T13 Strategy exposures inside `getLiveSnapshot`, addresses from the registry, pinned block, no stored-price fallback — S6,S7 — inline
+- [x] T14 Live current value on Pools and Strategies headers (explicit pool/wrapper identity, no accounting changes, persisted value kept when live is incomplete) — S4,S7,S10 — inline
+- [x] T15 Current epoch votes per lock in the snapshot (display stays in F3-T7) — S6 — inline
 Route: all inline (no Writer trigger: units are sequential and share the reader types). Gauge ABIs for Aero are unverified until F2-T0; reads use the Slipstream ABI with `allowFailure` and report `unavailable` on revert.
 
 ## Log
@@ -51,3 +51,4 @@ Route: all inline (no Writer trigger: units are sequential and share the reader 
 - L11 (2026-12-07): Copilot review cycles closed. Cycle 1: 11 findings (1d7c5f8). Cycle 2: 3 findings (8c753dc). Cycle 3: 1 finding (afb79e6). All valid, fixed and resolved. Checks at afb79e6: tsc clean, 623 tests, i18n parity; lint keeps 3 pre-existing errors in untouched engine-v2 files. The cycle 3 fix has no further review. Not verified: browser behavior and live RPC after these changes. Follow-ups outside this PR: `accountManualDeposits` keys known deposits by tokenId only; queued runs have no age limit; disconnect button reported as not working.
 - L12 (2026-12-07, user): "si corresponde a fase 1 arreglalo si corresponde a fase 2 no". The sAERO stake amount is F1-T5/S6: fixed. The user's stake sits in the Autopilot MaxiRelay (sAERO #20366), the wallet's own NFT #10137 is empty. Verified on Base (block 67149883): 12742.737717594777746486 AERO, coverage full, matching the Aero UI. Autopilot rewards stay in Phase 2. Open Phase 1 items (Pools/Strategies headers, epoch votes, snapshot strategies) are listed in the phase doc. Checks: tsc clean, 625 tests, i18n parity; lint unchanged. Not verified: browser.
 - L13 (2026-12-07, user): "Sí, cerralos" → close the three open Phase 1 items in PR #2.
+- L14 (2026-12-07): T13-T15 done (a407100, 31c2862 and the votes commit). Overlay tests were written together with the code, without a separate RED run. Checks: tsc clean, 633 tests, i18n parity; lint unchanged (3 pre-existing errors). Real data check: snapshot reads for both reference wallets; no live strategies are held, and every pool/strategy row with current exposure is flagged live_value_unavailable (accounting issue recorded in F3; Aero deposits not classified until F2). First snapshot in a cold process took 18-21 s. Not verified: browser.
