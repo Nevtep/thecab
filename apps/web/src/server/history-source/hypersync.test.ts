@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { assembleNftTransfers, buildNftTransferQuery, assembleTransactions, createHyperSyncHistorySource, HistorySourceError } from "./hypersync";
+import { assembleNftTransfers, buildHyperSyncQuery, buildNftTransferQuery, buildTransactionsByHashQuery, assembleTransactions, createHyperSyncHistorySource, HistorySourceError } from "./hypersync";
 import { normalizeLog } from "./normalize";
 
 const WALLET = "0x0ecd939b7fca4dc4a0675d8d28bad12cefae0954";
@@ -239,4 +239,20 @@ test("assembleTransactions rejects a log missing its index or transaction hash i
       /HYPERSYNC_MALFORMED_LOG/,
     );
   }
+});
+
+test("history query matches Transfer logs that move assets from or to the wallet, not only its own transactions", () => {
+  const query = buildHyperSyncQuery({ walletAddress: WALLET.toUpperCase().replace("0X", "0x"), fromBlock: 5n });
+  assert.deepEqual(query.transactions, [{ from: [WALLET] }, { to: [WALLET] }]);
+  assert.deepEqual(query.logs, [
+    { topics: [[TRANSFER], [pad(WALLET)]] },
+    { topics: [[TRANSFER], [], [pad(WALLET)]] },
+  ]);
+  assert.equal(query.join_mode, "JoinAll");
+});
+
+test("by-hash query matches only the requested hashes", () => {
+  const query = buildTransactionsByHashQuery({ hashes: ["0xABC"], fromBlock: 1n, toBlock: 9n });
+  assert.deepEqual(query.transactions, [{ hash: ["0xabc"] }]);
+  assert.deepEqual(query.logs, []);
 });

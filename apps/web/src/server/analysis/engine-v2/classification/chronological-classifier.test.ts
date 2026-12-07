@@ -28,6 +28,7 @@ test("a third-party transaction only records the ETH the wallet received", () =>
   const [classified] = classifyTransactionsChronologically({
     transactions: [thirdPartyTx([{ from: contract, to: wallet, value: "1" }])],
     walletAddress: wallet as never,
+    chainId: 8453,
   });
   assert.equal(classified.classification.eventType, "cash_in_native_internal");
   assert.equal(classified.classification.eventFamily, "cashflow");
@@ -58,6 +59,7 @@ test("a third-party transaction without a payment to the wallet stays unattribut
   const [classified] = classifyTransactionsChronologically({
     transactions: [thirdPartyTx([{ from: contract, to: relayer, value: "1" }])],
     walletAddress: wallet as never,
+    chainId: 8453,
   });
   assert.equal(classified.classification.eventType, "third_party_transaction_unattributed");
   assert.equal(classified.classification.coverageStatus, "unresolved");
@@ -94,9 +96,9 @@ test("a third-party transaction that spends wallet tokens and refunds ETH stays 
       },
     }],
   } as never;
-  const [classified] = classifyTransactionsChronologically({ transactions: [tx], walletAddress: wallet as never });
+  const [classified] = classifyTransactionsChronologically({ transactions: [tx], walletAddress: wallet as never, chainId: 8453 });
   assert.equal(classified.classification.eventType, "third_party_transaction_unattributed");
-  assert.deepEqual(classified.classification.reasonCodes, ["third_party_transaction", "mixed_wallet_flows"]);
+  assert.deepEqual(classified.classification.reasonCodes, ["third_party_transaction", "known_asset_out"]);
 
   // Same movements the classification task persists as evidence.
   const movements = extractCanonicalMovements({ walletAddress: wallet, transaction: tx })
@@ -118,4 +120,163 @@ test("a third-party transaction that spends wallet tokens and refunds ETH stays 
     }],
   });
   assert.equal(result.cashFlows.some((flow) => flow.flowKind === "cash_in"), false);
+});
+
+const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+const padTopic = (address: string) => "0x" + "0".repeat(24) + address.slice(2);
+const sender = "0x00000000000000000000000000000000000000d1";
+
+const transferLog = (token: string, logIndex: number, amount: string) => ({
+  log_index: String(logIndex),
+  address: token,
+  topic0: TRANSFER_TOPIC,
+  topic1: padTopic(sender),
+  topic2: padTopic(wallet),
+  data: "0x" + BigInt(amount).toString(16).padStart(64, "0"),
+  decoded_event: {
+    label: "Transfer",
+    signature: "Transfer(address,address,uint256)",
+    type: "event",
+    params: [
+      { name: "from", value: sender, type: "address" },
+      { name: "to", value: wallet, type: "address" },
+      { name: "amount", value: amount, type: "uint256" },
+    ],
+  },
+});
+
+// Another address calls `transfer` on the token contract: the wallet is only in the Transfer log.
+const tokenSendTx = (logs: unknown[]) => ({
+  hash: "0xsend",
+  block_number: "11",
+  transaction_index: "0",
+  block_timestamp: "2026-01-02T00:00:00.000Z",
+  from_address: sender,
+  to_address: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+  value: "0",
+  input: "0xa9059cbb",
+  logs,
+  internal_transactions: [],
+}) as never;
+
+const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const SPAM = "0x00000000000000000000000000000000000000e5";
+
+test("tokens of a known asset sent by another address are capital in", () => {
+  const [classified] = classifyTransactionsChronologically({
+    transactions: [tokenSendTx([transferLog(USDC, 0, "2500000")])],
+    walletAddress: wallet as never,
+    chainId: 8453,
+  });
+  assert.equal(classified.classification.eventType, "cash_in_token_transfer");
+  assert.equal(classified.classification.eventFamily, "cashflow");
+  assert.equal(classified.classification.coverageStatus, "full");
+
+  const movements = extractCanonicalMovements({ walletAddress: wallet, transaction: classified.tx })
+    .map((movement) => ({ direction: movement.direction, tokenAddress: movement.tokenAddress ?? null, amountRaw: movement.amountRaw ?? null }));
+  const result = accountCashAndResidualInventory({
+    events: [{
+      id: "e3",
+      chainId: 8453,
+      walletAddress: wallet,
+      eventType: classified.classification.eventType,
+      eventFamily: classified.classification.eventFamily,
+      occurredAt: new Date("2026-01-02T00:00:00.000Z"),
+      txHash: "0xsend",
+      sequenceIndex: 0,
+      coverageStatus: "full",
+      confidence: "high",
+      reasonCodes: [],
+      evidenceJson: { movements },
+    }],
+  });
+  assert.deepEqual(result.cashFlows.map((flow) => [flow.flowKind, flow.tokenAddress, flow.amountRaw]), [["cash_in", USDC, "2500000"]]);
+});
+
+test("a token registered in the ABI registry as a pool counts as a known asset", () => {
+  const pool = "0x00000000000000000000000000000000000000f7";
+  const registry = new Map([[pool, { chainId: 8453, address: pool, expectedKind: "pool" }]]) as never;
+  const [classified] = classifyTransactionsChronologically({
+    transactions: [tokenSendTx([transferLog(pool, 0, "10")])],
+    walletAddress: wallet as never,
+    chainId: 8453,
+    registry,
+  });
+  assert.equal(classified.classification.eventType, "cash_in_token_transfer");
+});
+
+test("unknown tokens sent unsolicited by another address are excluded spam", () => {
+  const [classified] = classifyTransactionsChronologically({
+    transactions: [tokenSendTx([transferLog(SPAM, 0, "1000")])],
+    walletAddress: wallet as never,
+    chainId: 8453,
+  });
+  assert.equal(classified.classification.eventType, "excluded_spam");
+  assert.equal(classified.classification.coverageStatus, "excluded");
+  assert.deepEqual(classified.classification.reasonCodes, ["excluded_spam", "unsolicited_unknown_asset"]);
+});
+
+test("known and unknown assets arriving together stay unresolved", () => {
+  const [classified] = classifyTransactionsChronologically({
+    transactions: [tokenSendTx([transferLog(USDC, 0, "1"), transferLog(SPAM, 1, "1")])],
+    walletAddress: wallet as never,
+    chainId: 8453,
+  });
+  assert.equal(classified.classification.eventType, "third_party_transaction_unattributed");
+  assert.deepEqual(classified.classification.reasonCodes, ["third_party_transaction", "mixed_known_and_unknown_assets"]);
+});
+
+test("core tokens are only known on the chain they belong to", () => {
+  const [classified] = classifyTransactionsChronologically({
+    transactions: [tokenSendTx([transferLog(USDC, 0, "1")])],
+    walletAddress: wallet as never,
+    chainId: 10,
+  });
+  assert.equal(classified.classification.eventType, "excluded_spam");
+});
+
+const spoofedOutLog = (token: string, amount: string) => ({
+  ...transferLog(token, 0, amount),
+  topic1: padTopic(wallet),
+  topic2: padTopic(sender),
+  decoded_event: {
+    label: "Transfer",
+    signature: "Transfer(address,address,uint256)",
+    type: "event",
+    params: [
+      { name: "from", value: wallet, type: "address" },
+      { name: "to", value: sender, type: "address" },
+      { name: "amount", value: amount, type: "uint256" },
+    ],
+  },
+});
+
+test("address poisoning: an unknown token faking a transfer out of the wallet is excluded spam", () => {
+  const [classified] = classifyTransactionsChronologically({
+    transactions: [tokenSendTx([spoofedOutLog(SPAM, "9343576616")])],
+    walletAddress: wallet as never,
+    chainId: 8453,
+  });
+  assert.equal(classified.classification.eventType, "excluded_spam");
+  assert.deepEqual(classified.classification.reasonCodes, ["excluded_spam", "unsolicited_unknown_asset"]);
+});
+
+test("address poisoning: a zero-amount transferFrom of a known token is excluded spam", () => {
+  const [classified] = classifyTransactionsChronologically({
+    transactions: [tokenSendTx([spoofedOutLog(USDC, "0")])],
+    walletAddress: wallet as never,
+    chainId: 8453,
+  });
+  assert.equal(classified.classification.eventType, "excluded_spam");
+  assert.deepEqual(classified.classification.reasonCodes, ["excluded_spam", "no_economic_effect"]);
+});
+
+test("a non-zero known asset taken out of the wallet by a third party stays unresolved", () => {
+  const [classified] = classifyTransactionsChronologically({
+    transactions: [tokenSendTx([spoofedOutLog(USDC, "500")])],
+    walletAddress: wallet as never,
+    chainId: 8453,
+  });
+  assert.equal(classified.classification.eventType, "third_party_transaction_unattributed");
+  assert.deepEqual(classified.classification.reasonCodes, ["third_party_transaction", "known_asset_out"]);
 });

@@ -60,13 +60,20 @@ export class HistorySourceError extends Error {
 
 export function buildHyperSyncQuery(input: { walletAddress: string; fromBlock: bigint }) {
   const wallet = input.walletAddress.toLowerCase();
+  const walletTopic = `0x${"0".repeat(24)}${wallet.slice(2)}`;
   return {
     from_block: Number(input.fromBlock),
-    // JoinAll returns every log of the matched transactions, which is what the
-    // engine needs to classify them. Matching stays limited to transactions the
-    // wallet sent or received directly.
+    // A transaction belongs to the wallet's history when the wallet sends or
+    // receives it, or when one of its ERC-20/ERC-721 `Transfer` logs moves an
+    // asset from or to the wallet (for example tokens sent by another address,
+    // where the transaction goes to the token contract). JoinAll then returns
+    // every log of the matched transactions for classification.
     join_mode: "JoinAll",
     transactions: [{ from: [wallet] }, { to: [wallet] }],
+    logs: [
+      { topics: [[ERC_TRANSFER_TOPIC0], [walletTopic]] },
+      { topics: [[ERC_TRANSFER_TOPIC0], [], [walletTopic]] },
+    ],
     field_selection: {
       block: ["number", "hash", "timestamp"],
       transaction: [
@@ -85,6 +92,7 @@ export function buildTransactionsByHashQuery(input: { hashes: string[]; fromBloc
     ...base,
     to_block: Number(input.toBlock) + 1,
     transactions: [{ hash: input.hashes.map((hash) => hash.toLowerCase()) }],
+    logs: [],
   };
 }
 

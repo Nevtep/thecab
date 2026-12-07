@@ -504,6 +504,7 @@ export async function runEngineV2ClassifyChronological(
   const classified = classifyTransactionsChronologically({
     transactions,
     walletAddress: payload.walletAddress as Address,
+    chainId: payload.chainId,
     registry,
   });
   if (deps.persistClassifications) {

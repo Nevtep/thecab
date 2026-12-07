@@ -40,6 +40,7 @@ export function runClassificationRegression(input: {
   const classified = classifyTransactionsChronologically({
     transactions,
     walletAddress: walletAddress as `0x${string}`,
+    chainId: 8453,
     registry,
   });
   const byClassification = countByClassification(classified.map((item) => item.classification.eventType));
