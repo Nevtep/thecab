@@ -34,8 +34,14 @@
 - **Tests**: dentro de rango, fuera de rango, token con tendencia, identidad de descomposición.
 
 ### F3-T6 Residuales y rebalanceos (B-8, OVR-2)
-- Lotes residuales por `(wallet, pool, token)` creados por retiros y consumidos por swaps con vínculo explícito (misma tx o evidencia de pool/tokenId). Sin ventanas de tiempo. Secuencia retiro→swap→redepósito confirmada = **traslado**; los eventos primitivos siguen visibles y se añade el evento derivado `rebalance`.
-- **Tests**: tres escenarios (una tx; txs separadas con evidencia; sin evidencia → `unresolved`).
+- El rebalanceo es un **procedimiento del usuario**, no una operación de la plataforma ni una transacción: retiro, swap y nuevo depósito, en una o en varias transacciones. No requiere que la posición haya quedado en un solo activo (también se rebalancea para mover el rango).
+- La regla es la de la [spec de producto](../../spec/the-cab-product-technical-spec.md) §2.7 y §2.8; este plan no agrega condiciones:
+  - Todo retiro deja saldo atribuido a `(wallet, pool, token)`. No vence y no se usan ventanas de tiempo.
+  - Swap por el otro token del par = rebalanceo de ese pool; no exige misma tx ni evidencia de `tokenId` en el swap.
+  - Swap a un token ajeno = liquidación; a un token de otro pool seguido = reasignación cuando se pueda sostener; transferencia fuera de la wallet = salida de capital.
+  - Si el swap supera el saldo atribuido, el excedente se reparte en este orden: ingresos externos del mismo token, inventario derivado de liquidaciones y, por último, prorrata entre otros residuales del token. Nunca queda atribución negativa.
+- Los eventos primitivos (retiro, swap, depósito) siguen visibles; el rebalanceo es una lectura sobre ellos.
+- **Tests**: rebalanceo en una tx; en txs separadas y días distintos; con posición aún en ambos activos; swap mayor que el residual (cada paso del orden de reparto); swap a token ajeno; transferencia saliente.
 
 ### F3-T7 Gobernanza (GOV-2, 3, 5, 6, 7)
 - Lock con monto y veAERO del snapshot, votos por epoch, unidades reales, atribución evidenciada, retorno estimado con base definida.
