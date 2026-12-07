@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildOverviewRangeRewards, sumAnalyzedOverviewRewardTotals } from "@/server/overview/getRecentOverview";
 import {
+  buildOverviewRangeRewards,
+  revalueAnalyzedSnapshotRows,
+  sumAnalyzedOverviewRewardTotals,
+} from "@/server/overview/getRecentOverview";
+import {
+  buildIdleBalancesByDay,
   buildOverviewDeployedSnapshotsFromEngineV2,
   mergeAnalyzedPerformanceSnapshotRows,
   shouldExcludeLedgerEventFromOverviewUi,
@@ -277,4 +282,44 @@ test("buildOverviewRangeRewards keeps position rewards inside the range only", (
   assert.equal(rewards?.totalUsd, 120);
   assert.equal(rewards?.rewardRows.length, 2);
   assert.equal(buildOverviewRangeRewards({ ...range, rows: [] }), null);
+});
+
+test("buildIdleBalancesByDay adds the wallet movements forward and ends on current balances", () => {
+  const balances = buildIdleBalancesByDay({
+    dayRows: ["2026-11-03", "2026-11-04", "2026-11-05"],
+    movements: [
+      { tokenAddress: "0xusdc", dayUtc: "2026-10-01", signedAmount: 100 },
+      { tokenAddress: "0xusdc", dayUtc: "2026-11-04", signedAmount: 55_000 },
+      { tokenAddress: "0xusdc", dayUtc: "2026-11-05", signedAmount: -55_000 },
+    ],
+    currentBalances: new Map([["0xusdc", 101]]),
+  });
+
+  assert.equal(balances.get("2026-11-03")?.get("0xusdc"), 100);
+  assert.equal(balances.get("2026-11-04")?.get("0xusdc"), 55_100);
+  assert.equal(balances.get("2026-11-05")?.get("0xusdc"), 101);
+});
+
+test("revalueAnalyzedSnapshotRows keeps a token's stored value when the chart has no price series for it", () => {
+  const [row] = revalueAnalyzedSnapshotRows({
+    chainId: 8453,
+    currentBucketTimestamp: "2026-11-05T00:00:00.000Z",
+    granularity: "day",
+    historicalPriceLookup: new Map(),
+    latestHistoricalPriceLookup: new Map(),
+    currentPriceLookup: new Map(),
+    rows: [{
+      capturedAt: new Date("2026-11-04T00:00:00.000Z"),
+      totalValueUsd: null,
+      deployedValueUsd: "40",
+      idleValueUsd: "7",
+      metadataJson: {
+        underlyingTokenBalances: [{ tokenAddress: "0x940181a94a35a4569e4529a3cdfb74e38fd98631", amount: 100, valueUsd: 40 }],
+        idleTokens: [{ tokenAddress: "0x940181a94a35a4569e4529a3cdfb74e38fd98631", symbol: "AERO", balanceFormatted: 20, valueUsd: 7 }],
+      },
+    }],
+  });
+
+  assert.equal(Number(row?.deployedValueUsd), 40);
+  assert.equal(Number(row?.idleValueUsd), 7);
 });

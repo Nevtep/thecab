@@ -17,6 +17,9 @@ import {
   rawProviderRecords,
   rewardEvents,
   walletContexts,
+  canonicalAssetMovements,
+  canonicalTransactions,
+  engineV2TokenMetadata,
 } from "@/server/db/schema";
 import type { DepositDetailView } from "@/server/deposits/deposits.types";
 import type { OverviewRequest } from "@/server/overview/overview.types";
@@ -299,6 +302,32 @@ function mergeLiveOverviewSnapshotRows(input: {
   return Array.from(byDay.values()).sort((left, right) => left.capturedAt.getTime() - right.capturedAt.getTime());
 }
 
+/**
+ * Idle balances at the end of each day, adding the wallet's own movements from its
+ * first one. The last day is what the wallet holds now.
+ */
+export function buildIdleBalancesByDay(input: {
+  dayRows: string[];
+  movements: Array<{ tokenAddress: string; dayUtc: string; signedAmount: number }>;
+  currentBalances: Map<string, number>;
+}) {
+  const movements = [...input.movements].sort((left, right) => left.dayUtc.localeCompare(right.dayUtc));
+  const held = new Map<string, number>();
+  const byDay = new Map<string, Map<string, number>>();
+  let cursor = 0;
+
+  input.dayRows.forEach((dayUtc, index) => {
+    for (; cursor < movements.length && movements[cursor].dayUtc <= dayUtc; cursor += 1) {
+      const { tokenAddress, signedAmount } = movements[cursor];
+      const next = (held.get(tokenAddress) ?? 0) + signedAmount;
+      held.set(tokenAddress, Math.abs(next) < 1e-12 ? 0 : next);
+    }
+    byDay.set(dayUtc, new Map(index === input.dayRows.length - 1 ? input.currentBalances : held));
+  });
+
+  return byDay;
+}
+
 async function readOverviewIdleSnapshotsFromCurrentTokens(input: ScopedWalletInput & {
   currentIdleTokens: CurrentOverviewIdleTokenInput[];
   strategyRows: OverviewStrategyHistoryRow[];
@@ -307,7 +336,7 @@ async function readOverviewIdleSnapshotsFromCurrentTokens(input: ScopedWalletInp
 }) {
   const db = getDb();
   const dayRows = iterateUtcDays(dayUtcFromDate(input.startAt), dayUtcFromDate(input.endAt));
-  if (dayRows.length === 0 || input.currentIdleTokens.length === 0) {
+  if (dayRows.length === 0) {
     return [] as MergedAnalyzedPerformanceSnapshotRow[];
   }
 
@@ -354,43 +383,45 @@ async function readOverviewIdleSnapshotsFromCurrentTokens(input: ScopedWalletInp
     }
   }
 
+  // Native ETH is left out: gas is not recorded as a movement.
   const movementRows = await db
     .select({
-      tokenAddress: assetMovements.tokenAddress,
-      directionIn: assetMovements.directionIn,
-      amountRaw: assetMovements.amountRaw,
-      metadataJson: assetMovements.metadataJson,
-      occurredAt: ledgerEvents.occurredAt,
+      tokenAddress: canonicalAssetMovements.tokenAddress,
+      direction: canonicalAssetMovements.direction,
+      amountRaw: canonicalAssetMovements.amountRaw,
+      occurredAt: canonicalTransactions.blockTimestamp,
     })
-    .from(assetMovements)
-    .innerJoin(ledgerEvents, eq(assetMovements.ledgerEventId, ledgerEvents.id))
+    .from(canonicalAssetMovements)
+    .innerJoin(canonicalTransactions, eq(canonicalAssetMovements.canonicalTransactionId, canonicalTransactions.id))
     .where(
       and(
-        eq(assetMovements.walletAddress, input.walletAddress.toLowerCase()),
-        eq(assetMovements.chainId, input.chainId),
-        gte(ledgerEvents.occurredAt, input.startAt),
-        lte(ledgerEvents.occurredAt, endOfDayUtc(dayUtcFromDate(input.endAt))),
+        eq(canonicalAssetMovements.walletAddress, input.walletAddress.toLowerCase()),
+        eq(canonicalAssetMovements.chainId, input.chainId),
+        eq(canonicalAssetMovements.assetType, "erc20"),
+        inArray(canonicalAssetMovements.direction, ["in", "out"]),
+        lte(canonicalTransactions.blockTimestamp, endOfDayUtc(dayUtcFromDate(input.endAt))),
       ),
     );
 
-  for (const row of movementRows) {
-    const tokenAddress = row.tokenAddress.toLowerCase();
-    if (excludedTokenAddresses.has(tokenAddress)) {
-      continue;
-    }
-
-    if (!tokenMeta.has(tokenAddress)) {
-      const metadataJson = asRecord(row.metadataJson);
-      tokenMeta.set(tokenAddress, {
-        symbol: asString(metadataJson.symbol),
-        name: asString(metadataJson.name),
-        decimals: asNumber(metadataJson.decimals),
-        possibleSpam: typeof metadataJson.possibleSpam === "boolean" ? metadataJson.possibleSpam : null,
-        verifiedContract: typeof metadataJson.verifiedContract === "boolean" ? metadataJson.verifiedContract : null,
-        isNativeAsset: tokenAddress === "0x4200000000000000000000000000000000000006",
-      });
-      currentBalanceByToken.set(tokenAddress, 0);
-    }
+  const unknownAddresses = Array.from(new Set(movementRows.flatMap((row) => {
+    const tokenAddress = row.tokenAddress?.toLowerCase();
+    return tokenAddress && !tokenMeta.has(tokenAddress) && !excludedTokenAddresses.has(tokenAddress) ? [tokenAddress] : [];
+  })));
+  const metadataRows = unknownAddresses.length === 0
+    ? []
+    : await db
+      .select()
+      .from(engineV2TokenMetadata)
+      .where(and(eq(engineV2TokenMetadata.chainId, input.chainId), inArray(engineV2TokenMetadata.tokenAddress, unknownAddresses)));
+  for (const row of metadataRows) {
+    tokenMeta.set(row.tokenAddress.toLowerCase(), {
+      symbol: row.symbol,
+      name: row.name,
+      decimals: row.decimals,
+      possibleSpam: row.possibleSpam,
+      verifiedContract: row.verified,
+      isNativeAsset: false,
+    });
   }
 
   const relevantTokenAddresses = Array.from(tokenMeta.keys()).filter((tokenAddress) => !protocolAddressSet.has(tokenAddress));
@@ -426,41 +457,19 @@ async function readOverviewIdleSnapshotsFromCurrentTokens(input: ScopedWalletInp
     }
   }
 
-  const netInflowByDayToken = new Map<string, Map<string, number>>();
-  for (const row of movementRows) {
-    const tokenAddress = row.tokenAddress.toLowerCase();
-    if (excludedTokenAddresses.has(tokenAddress) || protocolAddressSet.has(tokenAddress)) {
-      continue;
-    }
-
-    const meta = tokenMeta.get(tokenAddress);
-    if (!meta || meta.decimals === null || meta.decimals < 0) {
-      continue;
-    }
-
-    const dayUtc = dayUtcFromDate(row.occurredAt);
-    const tokenAmount = dividePow10(row.amountRaw, meta.decimals);
-    const signedAmount = row.directionIn ? tokenAmount : -tokenAmount;
-    const bucket = netInflowByDayToken.get(dayUtc) ?? new Map<string, number>();
-    bucket.set(tokenAddress, (bucket.get(tokenAddress) ?? 0) + signedAmount);
-    netInflowByDayToken.set(dayUtc, bucket);
-  }
-
-  const balancesPerDay = new Map<string, Map<string, number>>();
-  const workingBalances = new Map(currentBalanceByToken);
-  for (let index = dayRows.length - 1; index >= 0; index -= 1) {
-    const dayUtc = dayRows[index];
-    balancesPerDay.set(dayUtc, new Map(workingBalances));
-    const dayDelta = netInflowByDayToken.get(dayUtc);
-    if (!dayDelta) {
-      continue;
-    }
-
-    for (const [tokenAddress, delta] of dayDelta.entries()) {
-      const nextBalance = (workingBalances.get(tokenAddress) ?? 0) - delta;
-      workingBalances.set(tokenAddress, Math.abs(nextBalance) < 1e-12 ? 0 : nextBalance);
-    }
-  }
+  const balancesPerDay = buildIdleBalancesByDay({
+    dayRows,
+    movements: movementRows.flatMap((row) => {
+      const tokenAddress = row.tokenAddress?.toLowerCase();
+      const decimals = tokenAddress ? tokenMeta.get(tokenAddress)?.decimals ?? null : null;
+      if (!tokenAddress || row.amountRaw === null || decimals === null || decimals < 0) {
+        return [];
+      }
+      const amount = dividePow10(row.amountRaw, decimals);
+      return [{ tokenAddress, dayUtc: dayUtcFromDate(row.occurredAt), signedAmount: row.direction === "in" ? amount : -amount }];
+    }),
+    currentBalances: currentBalanceByToken,
+  });
 
   return dayRows.map((dayUtc) => {
     const idleTokens: Array<{ tokenAddress: string; symbol: string | null; balanceFormatted: number; valueUsd: number }> = [];
@@ -506,7 +515,7 @@ async function readOverviewIdleSnapshotsFromCurrentTokens(input: ScopedWalletInp
         snapshotKind: "analysis_engine_daily",
         source: "analyzed_history",
         sourceSurface: "wallet_idle_asset_movements",
-        valueBasis: "historical_idle_balances_priced_daily",
+        valueBasis: "wallet_movement_balances_priced_daily",
         idleTokens,
       },
     } satisfies MergedAnalyzedPerformanceSnapshotRow;
@@ -1173,7 +1182,7 @@ export async function readOverviewAnalyzedPortfolioSnapshots(input: ScopedWallet
     currentTokenBalances: input.currentDeployedTokenBalances,
   });
 
-  const idleSnapshots = input.currentIdleTokens && input.currentIdleTokens.length > 0
+  const idleSnapshots = input.currentIdleTokens
     ? await readOverviewIdleSnapshotsFromCurrentTokens({
       walletAddress: input.walletAddress,
       chainId: input.chainId,

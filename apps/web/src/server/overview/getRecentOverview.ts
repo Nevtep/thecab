@@ -2232,7 +2232,7 @@ function sumCurrentDeployedTokenBalancesUsd(
   return hasPricedBalance ? totalValueUsd : null;
 }
 
-function revalueAnalyzedSnapshotRows(input: {
+export function revalueAnalyzedSnapshotRows(input: {
   chainId: number;
   currentBucketTimestamp: string;
   rows: Array<{
@@ -2280,11 +2280,8 @@ function revalueAnalyzedSnapshotRows(input: {
         const priceUsd = isCurrentBucket
           ? currentPriceUsd ?? historicalPriceUsd
           : historicalPriceUsd;
-        if (priceUsd === null) {
-          continue;
-        }
-
-        deployedValueUsd += amount * priceUsd;
+        // Without a series here, keep the value the snapshot was built with.
+        deployedValueUsd += priceUsd === null ? asNumber(balance.valueUsd) ?? 0 : amount * priceUsd;
       }
     }
 
@@ -2311,11 +2308,8 @@ function revalueAnalyzedSnapshotRows(input: {
         const priceUsd = isCurrentBucket
           ? currentPriceUsd ?? historicalPriceUsd
           : historicalPriceUsd;
-        if (priceUsd === null) {
-          continue;
-        }
-
-        idleValueUsd += amount * priceUsd;
+        // Without a series here, keep the value the snapshot was built with.
+        idleValueUsd += priceUsd === null ? asNumber(token.valueUsd) ?? 0 : amount * priceUsd;
       }
     }
 
