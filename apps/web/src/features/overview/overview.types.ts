@@ -140,6 +140,7 @@ export type OverviewViewModel = {
     coverageReasonCodes: OverviewCoverageReasonCode[] | null;
     range: OverviewRange;
     hasRewardMarkers: boolean;
+    rangeRewardsUsd?: number | null;
     points: Array<{
       capturedAt: string;
       totalValueUsd: number | null;

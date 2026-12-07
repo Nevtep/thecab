@@ -107,6 +107,7 @@ export type OverviewChartEvent = {
 export type OverviewChart = OverviewBlockProvenance & {
   range: OverviewRange;
   hasRewardMarkers: boolean;
+  rangeRewardsUsd?: number | null;
   points: OverviewChartPoint[];
   events: OverviewChartEvent[];
 };

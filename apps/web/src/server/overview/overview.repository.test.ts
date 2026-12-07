@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { sumAnalyzedOverviewRewardTotals } from "@/server/overview/getRecentOverview";
+import { buildOverviewRangeRewards, sumAnalyzedOverviewRewardTotals } from "@/server/overview/getRecentOverview";
 import {
   buildOverviewDeployedSnapshotsFromEngineV2,
   mergeAnalyzedPerformanceSnapshotRows,
@@ -256,4 +256,25 @@ test("buildOverviewDeployedSnapshotsFromEngineV2 values each day with the positi
   });
 
   assert.deepEqual(rows.map((row) => Number(row.deployedValueUsd)), [0, 1000, 1000, 0, 500]);
+});
+
+test("buildOverviewRangeRewards keeps position rewards inside the range only", () => {
+  const range = { startAt: new Date("2026-11-07T00:00:00.000Z"), endAt: new Date("2026-12-07T00:00:00.000Z") };
+  const row = (occurredAt: string, usdValueAtClaim: string, status = "manual_deposit", rewardType = "emission") =>
+    ({ occurredAt, usdValueAtClaim, rewardType, owner: { status } });
+
+  const rewards = buildOverviewRangeRewards({
+    ...range,
+    rows: [
+      row("2026-10-01T00:00:00.000Z", "30000"),
+      row("2026-11-10T00:00:00.000Z", "100"),
+      row("2026-11-11T00:00:00.000Z", "20", "strategy"),
+      row("2026-11-12T00:00:00.000Z", "7", "manual_deposit", "fee"),
+      row("2026-11-13T00:00:00.000Z", "9", "governance"),
+    ],
+  });
+
+  assert.equal(rewards?.totalUsd, 120);
+  assert.equal(rewards?.rewardRows.length, 2);
+  assert.equal(buildOverviewRangeRewards({ ...range, rows: [] }), null);
 });

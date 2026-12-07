@@ -2390,35 +2390,72 @@ type OverviewAnalyzedRewardTotalRow = {
   } | null;
 };
 
+function isOverviewPositionReward(row: OverviewAnalyzedRewardTotalRow) {
+  const ownerStatus = row.owner?.status ?? row.sourceSurface ?? null;
+  if (ownerStatus !== "manual_deposit" && ownerStatus !== "strategy") {
+    return false;
+  }
+  return !(row.rewardType ?? "").includes("fee");
+}
+
 export function sumAnalyzedOverviewRewardTotals(rows: OverviewAnalyzedRewardTotalRow[] | null) {
   const normalizedRows = rows ?? [];
   if (normalizedRows.length === 0) {
     return null;
   }
 
-  return normalizedRows.reduce((sum, row) => {
-    const ownerStatus = row.owner?.status ?? row.sourceSurface ?? null;
-    if (ownerStatus !== "manual_deposit" && ownerStatus !== "strategy") {
-      return sum;
-    }
-    if ((row.rewardType ?? "").includes("fee")) {
-      return sum;
-    }
-    return sum + (asNumber(row.usdValueAtClaim) ?? 0);
-  }, 0);
+  return normalizedRows
+    .filter(isOverviewPositionReward)
+    .reduce((sum, row) => sum + (asNumber(row.usdValueAtClaim) ?? 0), 0);
 }
 
-async function readOverviewAnalyzedAccumulatedRewardsUsd(input: {
+// Same rewards as the lifetime total, limited to the selected range. Null when none were analyzed.
+export function buildOverviewRangeRewards(input: {
+  rows: Array<OverviewAnalyzedRewardTotalRow & { occurredAt?: string | null }> | null;
+  startAt: Date;
+  endAt: Date;
+}) {
+  const rows = input.rows ?? [];
+  if (rows.length === 0) {
+    return null;
+  }
+
+  const rewardRows = rows.filter(isOverviewPositionReward).flatMap((row) => {
+    const occurredAt = row.occurredAt ? new Date(row.occurredAt) : null;
+    if (!occurredAt || !(occurredAt >= input.startAt && occurredAt <= input.endAt)) {
+      return [];
+    }
+    return [{ occurredAt, amountUsd: row.usdValueAtClaim ?? null }];
+  });
+
+  return {
+    rewardRows,
+    totalUsd: rewardRows.reduce((sum, row) => sum + (asNumber(row.amountUsd) ?? 0), 0),
+  };
+}
+
+function applyOverviewRangeRewards(
+  points: OverviewChartPoint[],
+  rangeRewards: ReturnType<typeof buildOverviewRangeRewards>,
+  granularity: "hour" | "day",
+) {
+  if (!rangeRewards) {
+    return points;
+  }
+
+  const valuesByBucket = buildRewardValueLookup({ granularity, rewardRows: rangeRewards.rewardRows });
+  return points.map((point) => ({ ...point, rewardValueUsd: valuesByBucket.get(point.capturedAt) ?? 0 }));
+}
+
+async function readOverviewAnalyzedRewardRows(input: {
   walletAddress: string;
   chainId: number;
 }) {
-  const rewardRows = await readEngineV2SurfaceRows<OverviewAnalyzedRewardTotalRow>({
+  return readEngineV2SurfaceRows<OverviewAnalyzedRewardTotalRow & { occurredAt?: string | null }>({
     chainId: input.chainId,
     walletAddress: input.walletAddress,
     surface: "rewards",
   });
-
-  return sumAnalyzedOverviewRewardTotals(rewardRows);
 }
 
 function toOverviewCoverageStatus(
@@ -2580,12 +2617,14 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
     granularity: bucketConfig.granularity,
     rewardRows: realizedRewardRows,
   });
-  const analyzedAccumulatedRewardsUsd = canUseAnalyzedOverviewActivity(response.analysis)
-    ? await readOverviewAnalyzedAccumulatedRewardsUsd({
+  const analyzedRewardRows = canUseAnalyzedOverviewActivity(response.analysis)
+    ? await readOverviewAnalyzedRewardRows({
         walletAddress: input.walletAddress,
         chainId: input.chainId,
       })
     : null;
+  const analyzedAccumulatedRewardsUsd = sumAnalyzedOverviewRewardTotals(analyzedRewardRows);
+  const rangeRewards = buildOverviewRangeRewards({ rows: analyzedRewardRows, startAt: rangeStartAt, endAt: now });
   const estimatedRealizedRewardsUsd = analyzedAccumulatedRewardsUsd ?? sumRewardEventValueUsd(realizedRewardRows);
   const snapshotValuesByBucket = buildSnapshotValueLookup({
     range: input.range,
@@ -2600,7 +2639,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
       rewardValueUsd: rewardValuesByBucket.get(toBucketTimestamp(now.toISOString(), bucketConfig.granularity)) ?? null,
     },
   });
-  const chartPoints: OverviewChartPoint[] = bucketTimestamps.map((bucketTimestamp) => {
+  const snapshotChartPoints: OverviewChartPoint[] = bucketTimestamps.map((bucketTimestamp) => {
     const snapshot = snapshotValuesByBucket.get(bucketTimestamp);
 
     return {
@@ -2619,6 +2658,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
         })(),
     };
   });
+  const chartPoints = applyOverviewRangeRewards(snapshotChartPoints, rangeRewards, bucketConfig.granularity);
   const hasRewardMarkers = chartPoints.some((point) => (point.rewardValueUsd ?? 0) > 0);
   const hasChartValues = chartPoints.some((point) =>
     point.totalValueUsd !== null || point.deployedValueUsd !== null || point.idleValueUsd !== null,
@@ -2670,6 +2710,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
     coverageReasonCodes,
     range: input.range,
     hasRewardMarkers,
+    rangeRewardsUsd: rangeRewards?.totalUsd ?? null,
     points: hasChartValues ? chartPoints : [],
     events: [],
   };
@@ -2886,12 +2927,14 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   );
 
   const tokens = tokensResult.value.result ?? [];
-  const analyzedAccumulatedRewardsUsd = canUseAnalyzedOverviewActivity(response.analysis)
-    ? await readOverviewAnalyzedAccumulatedRewardsUsd({
+  const analyzedRewardRows = canUseAnalyzedOverviewActivity(response.analysis)
+    ? await readOverviewAnalyzedRewardRows({
         walletAddress: input.walletAddress,
         chainId: input.chainId,
       })
     : null;
+  const analyzedAccumulatedRewardsUsd = sumAnalyzedOverviewRewardTotals(analyzedRewardRows);
+  const rangeRewards = buildOverviewRangeRewards({ rows: analyzedRewardRows, startAt: rangeStartAt, endAt: now });
   const estimatedRealizedRewardsUsd = analyzedAccumulatedRewardsUsd ?? sumRewardEventValueUsd(realizedRewardRows);
 
   const tokenPricingContexts = tokens.map((token) => {
@@ -3258,6 +3301,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     protocolPositions.block.rows.length > 0,
     historicalProtocolValues.hasPartialHistory,
   );
+  chartSeries.points = applyOverviewRangeRewards(chartSeries.points, rangeRewards, bucketConfig.granularity);
   const hasRewardMarkers = chartSeries.points.some((point) => (point.rewardValueUsd ?? 0) > 0);
 
   const firstChartValue = chartSeries.points.find((point) => point.totalValueUsd !== null)?.totalValueUsd ?? null;
@@ -3333,6 +3377,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     coverageStatus: chartPartial ? "partial" : coverageStatus,
     coverageReasonCodes: chartPartial ? uniqueCoverageReasonCodes : uniqueCoverageReasonCodes,
     hasRewardMarkers,
+    rangeRewardsUsd: rangeRewards?.totalUsd ?? null,
     points: chartSeries.points,
     events: mergeOverviewChartEvents(
       buildOverviewChartEvents({
