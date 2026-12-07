@@ -11,6 +11,7 @@ import {
   classifyTransactionsChronologically,
   DOMAIN_EVENT_IDENTITY_COLUMNS,
   isThirdPartyTransaction,
+  thirdPartyEventMovements,
   toClassifiedTransactionValues,
   toClassificationTraceValues,
   toDomainEventValues,
@@ -102,7 +103,8 @@ async function persistClassificationsToDb(input: {
     if (!canonicalTransactionId) {
       throw new Error(`ENGINE_V2_CANONICAL_TRANSACTION_REQUIRED_FOR_CLASSIFIED_TX:${txHash}`);
     }
-    const movements = extractCanonicalMovements({
+    const isThirdParty = isThirdPartyTransaction(item.tx, input.walletAddress as Address);
+    const allMovements = extractCanonicalMovements({
       walletAddress: input.walletAddress,
       transaction: item.tx,
     }).map((movement) => ({
@@ -114,6 +116,9 @@ async function persistClassificationsToDb(input: {
       movementKind: movement.movementKind,
       assetType: movement.assetType,
     }));
+    const movements = isThirdParty
+      ? thirdPartyEventMovements(allMovements, item.classification.coverageStatus)
+      : allMovements;
     const classification = {
       ...item.classification,
       evidence: {
@@ -164,9 +169,7 @@ async function persistClassificationsToDb(input: {
       tx: item.tx,
       registry: input.registry,
       sequenceIndex: item.sequenceIndex,
-      thirdPartyClassification: isThirdPartyTransaction(item.tx, input.walletAddress as Address)
-        ? item.classification
-        : undefined,
+      thirdPartyClassification: isThirdParty ? item.classification : undefined,
     });
     const {
       canonicalTransactionId: _classifiedCanonicalTransactionId,

@@ -4,7 +4,7 @@ import test from "node:test";
 import { accountCashAndResidualInventory } from "@/server/analysis/engine-v2/accounting";
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization";
 
-import { classifyTransactionsChronologically, isThirdPartyTransaction } from "./chronological-classifier";
+import { classifyTransactionsChronologically, isThirdPartyTransaction, thirdPartyEventMovements } from "./chronological-classifier";
 import { toClassifiedTransactionValues } from "./classified-transaction";
 
 const wallet = "0x00000000000000000000000000000000000000aa";
@@ -387,4 +387,16 @@ test("a received protocol NFT is stored as still needing resolution of its origi
     thirdPartyClassification: classified.classification,
   });
   assert.equal(row.needsResolution, true);
+});
+
+test("a third-party domain event only carries the wallet's own successful non-zero movements", () => {
+  const movement = (direction: string, amountRaw: string, movementKind = "transfer") => ({ direction, amountRaw, movementKind });
+  const movements = [
+    movement("in", "5"),
+    movement("internal", "7"),
+    movement("in", "9", "failed_internal_transfer"),
+    movement("out", "0"),
+  ];
+  assert.deepEqual(thirdPartyEventMovements(movements, "full"), [movement("in", "5")]);
+  assert.deepEqual(thirdPartyEventMovements(movements, "excluded"), [movement("in", "5"), movement("out", "0")]);
 });

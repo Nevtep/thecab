@@ -163,6 +163,21 @@ export function classifyThirdPartyTransaction(input: {
   };
 }
 
+/**
+ * Movements a third-party transaction contributes to its domain event: only the
+ * wallet's own successful ones. The rest of the transaction belongs to others
+ * (kept in canonical evidence for audit) and must not reach accounting or
+ * enrichment. Zero amounts are only kept on excluded events, as visibility.
+ */
+export function thirdPartyEventMovements<T extends { direction?: string; movementKind?: string; amountRaw: string | null }>(
+  movements: T[],
+  coverageStatus: EngineV2Classification["coverageStatus"],
+) {
+  return movements.filter((movement) => (movement.direction === "in" || movement.direction === "out")
+    && movement.movementKind !== "failed_internal_transfer"
+    && (coverageStatus === "excluded" || !isZeroAmount(movement.amountRaw)));
+}
+
 function isZeroAmount(amountRaw: string | null | undefined) {
   if (amountRaw === null || amountRaw === undefined) return false;
   try {
