@@ -18,7 +18,8 @@ export type ProtocolContractRole =
   | "emissions_splitter"
   | "voter"
   | "rewards_distributor"
-  | "relay_factory";
+  | "relay_factory"
+  | "lp_sugar";
 
 export type ProtocolContractEntry = {
   chainId: number;
@@ -48,6 +49,15 @@ function entry(
 }
 
 export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
+  entry({
+    address: "0x69dd9db6d8f8e7d83887a704f447b1a584b599a1",
+    role: "lp_sugar",
+    protocolVersion: "aerodrome",
+    label: "LpSugar",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "ABI in docs/api-research/abis/base-8453; used by the Mellow strategy reader",
+  }),
   entry({
     address: "0xA5283582951ae0cF72bE4BEA54dA63D199264B78",
     role: "relay_factory",

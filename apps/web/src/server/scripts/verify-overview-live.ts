@@ -20,7 +20,7 @@ async function main() {
   const { getAlchemyWalletTokens } = await import("@/server/providers/alchemy/getWalletTokens");
   const { detectProtocolPositions } = await import("@/server/protocol-positions/detectProtocolPositions");
   const tokens = await getAlchemyWalletTokens(wallet, 8453);
-  const positions = await detectProtocolPositions({ walletAddress: wallet, chainId: 8453, walletTokens: tokens.result as never });
+  const positions = await detectProtocolPositions({ walletAddress: wallet, chainId: 8453 });
   console.log(JSON.stringify({
     tokenCount: tokens.result.length,
     truncated: tokens.truncated,

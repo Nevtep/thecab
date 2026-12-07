@@ -7,7 +7,7 @@ import {
 
 import { getCurrentTokenPricesByAddress } from "@/server/providers/alchemy";
 import { alchemyRpc } from "@/server/providers/alchemy/rpc";
-import { readLatestOverviewPricePoints } from "@/server/overview/overview.repository";
+import { listProtocolContracts } from "@/server/protocols/registry";
 import {
   asString,
   buildMetadataReasonCodes,
@@ -81,8 +81,6 @@ type LpSugarPosition = {
   id: string | null;
   alm: string | null;
 };
-
-const LPSUGAR_ADDRESS = "0x69dd9db6d8f8e7d83887a704f447b1a584b599a1";
 
 const wrapperStrategyAbi = [
   {
@@ -214,6 +212,7 @@ async function ethCall(input: {
   abi: readonly unknown[];
   functionName: string;
   args?: readonly unknown[];
+  block: string;
 }) {
   const data = encodeFunctionData({
     abi: input.abi,
@@ -221,7 +220,7 @@ async function ethCall(input: {
     args: input.args,
   } as Parameters<typeof encodeFunctionData>[0]);
 
-  const result = await alchemyRpc<`0x${string}`>("eth_call", [{ to: input.address, data }, "latest"]);
+  const result = await alchemyRpc<`0x${string}`>("eth_call", [{ to: input.address, data }, input.block]);
   return decodeFunctionResult({
     abi: input.abi,
     functionName: input.functionName,
@@ -229,13 +228,13 @@ async function ethCall(input: {
   } as Parameters<typeof decodeFunctionResult>[0]);
 }
 
-async function readTokenMetadata(addresses: string[]) {
+async function readTokenMetadata(addresses: string[], block: string) {
   const entries: Array<readonly [string, TokenMetadata]> = await Promise.all(
     addresses.map(async (address) => {
       try {
         const [symbol, decimals] = await Promise.all([
-          ethCall({ address, abi: erc20MetadataAbi, functionName: "symbol" }),
-          ethCall({ address, abi: erc20MetadataAbi, functionName: "decimals" }),
+          ethCall({ block, address, abi: erc20MetadataAbi, functionName: "symbol" }),
+          ethCall({ block, address, abi: erc20MetadataAbi, functionName: "decimals" }),
         ]);
 
         return [
@@ -254,8 +253,8 @@ async function readTokenMetadata(addresses: string[]) {
   return new Map<string, TokenMetadata>(entries);
 }
 
-async function readSlot0(address: string) {
-  const result = await alchemyRpc<`0x${string}`>("eth_call", [{ to: address, data: slot0Selector }, "latest"]);
+async function readSlot0(address: string, block: string) {
+  const result = await alchemyRpc<`0x${string}`>("eth_call", [{ to: address, data: slot0Selector }, block]);
   const [, tick] = decodeAbiParameters(slot0AbiParameters, result);
 
   return {
@@ -363,13 +362,16 @@ export function selectDeterministicLpSugarPositionReference(input: {
   };
 }
 
-async function readLpSugarPositions(walletAddress: string) {
+async function readLpSugarPositions(walletAddress: string, chainId: number, block: string) {
+  const lpSugar = listProtocolContracts({ chainId, role: "lp_sugar" })[0];
+  if (!lpSugar) throw new Error("lp_sugar_not_registered");
   const limit = 200n;
   const positions: LpSugarPosition[] = [];
 
   for (let offset = 0n; ; offset += limit) {
     const page = await ethCall({
-      address: LPSUGAR_ADDRESS,
+      block,
+      address: lpSugar.address,
       abi: lpSugarAbi,
       functionName: "positions",
       args: [limit, offset, walletAddress],
@@ -399,7 +401,10 @@ export async function readMellowStrategyPositions(input: {
   chainId: number;
   walletTokens: WalletTokenRecord[];
   now?: Date;
+  /** Block every read is pinned to; latest when omitted. */
+  block?: bigint;
 }): Promise<ReadMellowStrategyPositionsResult> {
+  const block = input.block === undefined ? "latest" : `0x${input.block.toString(16)}`;
   const now = input.now ?? new Date();
   const strategyTokens = input.walletTokens.filter(isMellowStrategyToken);
 
@@ -412,7 +417,7 @@ export async function readMellowStrategyPositions(input: {
   }
 
   try {
-    const lpSugarPositions = await readLpSugarPositions(input.walletAddress.toLowerCase()).catch(() => null);
+    const lpSugarPositions = await readLpSugarPositions(input.walletAddress.toLowerCase(), input.chainId, block).catch(() => null);
     const wrapperStates = (await Promise.all(
       strategyTokens.map(async (token) => {
         const wrapperAddress = normalizeAddress(asString(token.token_address));
@@ -424,16 +429,17 @@ export async function readMellowStrategyPositions(input: {
 
         try {
           const [token0AddressRaw, token1AddressRaw, previewMintResult, infoResult, poolAddressRaw] = await Promise.all([
-            ethCall({ address: wrapperAddress, abi: wrapperStrategyAbi, functionName: "token0" }),
-            ethCall({ address: wrapperAddress, abi: wrapperStrategyAbi, functionName: "token1" }),
+            ethCall({ block, address: wrapperAddress, abi: wrapperStrategyAbi, functionName: "token0" }),
+            ethCall({ block, address: wrapperAddress, abi: wrapperStrategyAbi, functionName: "token1" }),
             ethCall({
+              block,
               address: wrapperAddress,
               abi: wrapperStrategyAbi,
               functionName: "previewMint",
               args: [BigInt(balanceRaw)],
             }),
-            ethCall({ address: wrapperAddress, abi: wrapperStrategyAbi, functionName: "getInfo" }),
-            ethCall({ address: wrapperAddress, abi: wrapperStrategyAbi, functionName: "pool" }),
+            ethCall({ block, address: wrapperAddress, abi: wrapperStrategyAbi, functionName: "getInfo" }),
+            ethCall({ block, address: wrapperAddress, abi: wrapperStrategyAbi, functionName: "pool" }),
           ]);
 
           const token0Address = normalizeAddress(String(token0AddressRaw));
@@ -468,7 +474,7 @@ export async function readMellowStrategyPositions(input: {
                   : null,
             liquidity: typeof entry.liquidity === "bigint" ? entry.liquidity : BigInt(0),
           } satisfies MellowWrapperPositionInfo));
-          const currentTick = poolAddress ? await readSlot0(poolAddress).then((result) => result.tick).catch(() => null) : null;
+          const currentTick = poolAddress ? await readSlot0(poolAddress, block).then((result) => result.tick).catch(() => null) : null;
           const selectedInfo = selectPrimaryPositionInfo(infoEntries, currentTick);
           const tickSpacing = selectedInfo?.tickSpacing ?? null;
           const externalReference = lpSugarPositions
@@ -519,7 +525,7 @@ export async function readMellowStrategyPositions(input: {
       new Set(wrapperStates.flatMap((state) => [state.token0Address, state.token1Address])),
     );
     const [tokenMetadataMap, priceResult] = await Promise.all([
-      readTokenMetadata(uniqueTokenAddresses),
+      readTokenMetadata(uniqueTokenAddresses, block),
       getCurrentTokenPricesByAddress(input.chainId, uniqueTokenAddresses).catch(() => null),
     ]);
 
@@ -536,26 +542,6 @@ export async function readMellowStrategyPositions(input: {
         priceMap.set(address, {
           priceUsd: parsedPrice,
           pricedAt: usdPrice?.lastUpdatedAt ?? null,
-        });
-      }
-    }
-
-    const missingPriceAddresses = uniqueTokenAddresses.filter((address) => !priceMap.has(address));
-    if (missingPriceAddresses.length > 0) {
-      const storedPrices = await readLatestOverviewPricePoints({
-        chainId: input.chainId,
-        tokenAddresses: missingPriceAddresses,
-      });
-
-      for (const storedPrice of storedPrices) {
-        const parsedPrice = Number(storedPrice.priceUsd);
-        if (!Number.isFinite(parsedPrice)) {
-          continue;
-        }
-
-        priceMap.set(storedPrice.tokenAddress, {
-          priceUsd: parsedPrice,
-          pricedAt: storedPrice.pricedAt?.toISOString() ?? null,
         });
       }
     }

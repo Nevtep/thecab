@@ -7,6 +7,7 @@ import { readLiveLocks, type LiveLock, type LiveLocksResult } from "./locks";
 import { readBlockTimestamp, readLatestBlockNumber } from "./multicall";
 import { createDurableLastGoodStore } from "./persistedStore";
 import { readLivePositions, type LiveGaugeEmissions, type LivePosition, type LivePositionsResult } from "./positions";
+import { readLiveStrategies, type LiveStrategiesResult, type LiveStrategy } from "./strategies";
 import { loadTokenInfo, unvaluedReasonCodes, valuePositions, type PositionValuation, type TokenInfo } from "./valuation";
 
 export const LIVE_SNAPSHOT_TTL_MS = 45_000;
@@ -25,8 +26,7 @@ export type LiveSnapshot = {
   gaugeEmissions?: LiveGaugeEmissions[];
   /** Tokens needed to value pending amounts, keyed by lowercase address. */
   tokenInfo?: Record<string, TokenInfo>;
-  /** Strategy exposures are wired in T8 (wallet tokens come from Alchemy); empty until then. */
-  strategies: unknown[];
+  strategies: LiveStrategy[];
   coverage: "full" | "partial";
   reasonCodes: string[];
 };
@@ -54,6 +54,7 @@ export type LiveSnapshotDeps = {
   readPositions?: (input: { chainId: number; walletAddress: string; block: bigint }) => Promise<LivePositionsResult>;
   readLocks?: (input: { chainId: number; walletAddress: string; block: bigint }) => Promise<LiveLocksResult>;
   loadInfo?: typeof loadTokenInfo;
+  readStrategies?: (input: { chainId: number; walletAddress: string; block: bigint }) => Promise<LiveStrategiesResult>;
 };
 
 /** Process-local copies, expired with their store's TTL and capped so wallets do not accumulate. */
@@ -116,9 +117,10 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
   const { number: block, timestamp } = await readBlock(input.chainId);
   const args = { chainId: input.chainId, walletAddress: input.walletAddress, block };
   // One pinned block for the whole snapshot keeps positions, locks and prices consistent.
-  const [positions, locks] = await Promise.all([
+  const [positions, locks, strategies] = await Promise.all([
     (deps.readPositions ?? readLivePositions)(args),
     (deps.readLocks ?? readLiveLocks)(args),
+    (deps.readStrategies ?? readLiveStrategies)(args),
   ]);
   // Pool tokens plus what pending emissions and lock balances are denominated in (each protocol
   // version has its own AERO, priced separately: FR-009).
@@ -139,7 +141,7 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
     ...valuations.flatMap((v) => v.reasonCodes),
     ...unvaluedReasonCodes({ locks: locks.locks, lockTokens, rewards, infoByToken: info }),
   ];
-  const reasonCodes = new Set([...positions.reasonCodes, ...locks.reasonCodes, ...valuationCodes]);
+  const reasonCodes = new Set([...positions.reasonCodes, ...locks.reasonCodes, ...strategies.reasonCodes, ...valuationCodes]);
 
   return {
     chainId: input.chainId,
@@ -151,8 +153,8 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
     locks: locks.locks,
     gaugeEmissions: positions.gaugeEmissions ?? [],
     tokenInfo: Object.fromEntries(info),
-    strategies: [],
-    coverage: positions.coverage === "full" && locks.coverage === "full" && valuationCodes.length === 0 ? "full" : "partial",
+    strategies: strategies.strategies,
+    coverage: positions.coverage === "full" && locks.coverage === "full" && strategies.reasonCodes.length === 0 && valuationCodes.length === 0 ? "full" : "partial",
     reasonCodes: [...reasonCodes].sort(),
   };
 }

@@ -7,14 +7,13 @@ import {
   type LiveManualPositionArtifacts,
   type LiveTokenMetadata,
 } from "@/server/protocol-positions/buildLiveProtocolPositions";
-import { readMellowStrategyPositions } from "@/server/protocol-positions/readMellowStrategyPositions";
+import type { ReadMellowStrategyPositionsResult } from "@/server/protocol-positions/readMellowStrategyPositions";
 import type {
   OverviewProtocolPosition,
   OverviewProtocolPositionsBlock,
 } from "@/server/protocol-positions/protocolPositions.types";
 
-type WalletTokenRecord = Record<string, unknown>;
-type MellowResult = Awaited<ReturnType<typeof readMellowStrategyPositions>>;
+type MellowResult = ReadMellowStrategyPositionsResult;
 
 export type DetectProtocolPositionsResult = {
   block: OverviewProtocolPositionsBlock;
@@ -30,7 +29,6 @@ export type DetectProtocolPositionsResult = {
 export type DetectProtocolPositionsDeps = {
   getSnapshot?: (input: { chainId: number; walletAddress: string }) => Promise<LiveSnapshotResult>;
   getTokenMetadata?: (address: string, chainId: number) => Promise<{ symbol: string | null; decimals: number | null }>;
-  readMellow?: typeof readMellowStrategyPositions;
 };
 
 /**
@@ -42,7 +40,6 @@ export async function detectProtocolPositions(
   input: {
     walletAddress: string;
     chainId: number;
-    walletTokens: WalletTokenRecord[];
     now?: Date;
   },
   deps: DetectProtocolPositionsDeps = {},
@@ -50,31 +47,25 @@ export async function detectProtocolPositions(
   const now = input.now ?? new Date();
   const snapshotResult = await (deps.getSnapshot ?? getLiveSnapshot)({ chainId: input.chainId, walletAddress: input.walletAddress });
 
-  const mellow = await (deps.readMellow ?? readMellowStrategyPositions)({
-    walletAddress: input.walletAddress,
-    chainId: input.chainId,
-    walletTokens: input.walletTokens,
-    now,
-  }).catch(() => null);
-
   if (snapshotResult.status === "unavailable") {
-    const rows = mellow?.rows ?? [];
     return {
       block: {
         source: "partial_fallback",
         coverageStatus: "partial",
         coverageReasonCodes: null,
-        rows,
-        summary: summarizeLiveProtocolBlock(rows, now),
+        rows: [],
+        summary: summarizeLiveProtocolBlock([], now),
       },
       providerPartial: true,
       liveReadAgeSeconds: null,
-      artifacts: { manualCurrentState: null, mellowCurrentState: mellow?.artifacts ?? null },
+      artifacts: { manualCurrentState: null, mellowCurrentState: null },
     };
   }
 
   const snapshot = snapshotResult.snapshot;
   const stale = snapshotResult.status === "stale";
+  // Fallback snapshots persisted before strategies were part of them have none.
+  const strategies = snapshot.strategies ?? [];
   const addresses = [...new Set(snapshot.positions.flatMap((p) => [p.token0, p.token1, ...(p.rewardToken ? [p.rewardToken] : [])].map((address) => address.toLowerCase())))];
   const lookup = deps.getTokenMetadata ?? (async (address: string, chainId: number) => getAlchemyTokenMetadata(address, chainId));
   const settled = await Promise.allSettled(addresses.map((address) => lookup(address, input.chainId)));
@@ -84,7 +75,7 @@ export async function detectProtocolPositions(
   });
 
   const built = buildLiveProtocolPositions({ snapshot, tokenMetadata, stale });
-  const rowsByKey = new Map<string, OverviewProtocolPosition>([...built.rows, ...(mellow?.rows ?? [])].map((row) => [row.positionKey, row]));
+  const rowsByKey = new Map<string, OverviewProtocolPosition>([...built.rows, ...strategies.map((strategy) => strategy.row)].map((row) => [row.positionKey, row]));
   const rows = [...rowsByKey.values()].sort((left, right) => {
     const l = left.valueUsd ?? -1;
     const r = right.valueUsd ?? -1;
@@ -92,7 +83,8 @@ export async function detectProtocolPositions(
   });
   const reasonCodes = liveBlockReasonCodes(rows, snapshot.reasonCodes);
   // A failed strategy read hides exposure just as a failed position read does.
-  const incomplete = built.providerPartial || stale || !mellow || Boolean(mellow.providerPartial);
+  const strategiesIncomplete = snapshot.reasonCodes.some((code) => code.startsWith("strategy_"));
+  const incomplete = built.providerPartial || stale || strategiesIncomplete;
 
   return {
     block: {
@@ -106,6 +98,10 @@ export async function detectProtocolPositions(
     },
     providerPartial: incomplete,
     liveReadAgeSeconds: snapshotResult.ageSeconds,
-    artifacts: { manualCurrentState: built.artifacts, mellowCurrentState: mellow?.artifacts ?? null },
+    artifacts: { manualCurrentState: built.artifacts, // A failed read is not recorded as "no strategies".
+    mellowCurrentState: strategiesIncomplete && strategies.length === 0 ? null : {
+      wrappers: strategies.map((strategy) => strategy.wrapper),
+      priceAddresses: [...new Set(strategies.flatMap((strategy) => [strategy.wrapper.token0Address, strategy.wrapper.token1Address]))],
+    } },
   };
 }

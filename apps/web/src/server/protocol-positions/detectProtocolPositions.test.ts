@@ -37,10 +37,9 @@ function snapshot(overrides: Partial<LiveSnapshot> = {}): LiveSnapshot {
 const deps = (result: LiveSnapshotResult) => ({
   getSnapshot: async () => result,
   getTokenMetadata: async (address: string) => ({ symbol: address === WETH ? "WETH" : "cbBTC", decimals: address === WETH ? 18 : 8 }),
-  readMellow: async () => ({ rows: [], providerPartial: false, artifacts: { wrappers: [], priceAddresses: [] } }),
 });
 const run = (result: LiveSnapshotResult) =>
-  detectProtocolPositions({ walletAddress: WALLET, chainId: 8453, walletTokens: [], now: new Date("2026-12-06T00:00:10.000Z") }, deps(result) as never);
+  detectProtocolPositions({ walletAddress: WALLET, chainId: 8453, now: new Date("2026-12-06T00:00:10.000Z") }, deps(result) as never);
 
 test("wallet-held and gauge-staked Aero positions are both manual deposits; custody only changes the status", async () => {
   const result = await run({
@@ -152,12 +151,13 @@ test("live read and discovery failures keep their reason in the response", async
   assert.ok(result.block.coverageReasonCodes?.includes("liveRewardsUnavailable"));
 });
 
-test("a failed strategy read makes the block partial", async () => {
-  const ok = { status: "ok" as const, source: "live" as const, ageSeconds: 0, snapshot: snapshot({ positions: [position("11")] as never }) };
-  const result = await detectProtocolPositions(
-    { walletAddress: WALLET, chainId: 8453, walletTokens: [] },
-    { ...deps(ok), readMellow: async () => { throw new Error("boom"); } } as never,
-  );
+test("a failed strategy read makes the block partial and is not recorded as empty", async () => {
+  const result = await run({
+    status: "ok", source: "live", ageSeconds: 0,
+    snapshot: snapshot({ coverage: "partial", reasonCodes: ["strategy_enumeration_unavailable"], positions: [position("11")] as never }),
+  });
   assert.equal(result.block.coverageStatus, "partial");
   assert.equal(result.providerPartial, true);
+  assert.ok(result.block.coverageReasonCodes?.includes("liveDiscoveryIncomplete"));
+  assert.equal(result.artifacts.mellowCurrentState, null);
 });

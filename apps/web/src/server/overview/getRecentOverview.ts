@@ -1414,7 +1414,6 @@ export async function getRecentOverviewProtocolPositions(input: OverviewRequest)
   const protocolPositions = await detectProtocolPositions({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
-    walletTokens: tokens,
     now,
   });
 
@@ -3053,7 +3052,6 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   const protocolPositions = await detectProtocolPositions({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
-    walletTokens: tokens,
     now,
   });
   if (protocolPositions.artifacts.manualCurrentState) {
