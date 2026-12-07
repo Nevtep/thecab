@@ -1,3 +1,4 @@
+import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import {
   findRewards,
@@ -468,7 +469,9 @@ export async function getRewardsDataView(input: RewardsRequest): Promise<Rewards
     failedSliceCount: failedSlices,
   });
 
-  if (projected.status !== "ready" && projected.status !== "stale") {
+  const readable = readableAnalysisStatus({ status: projected.status, lastSuccessfulRunAt });
+
+  if (readable !== "ready" && readable !== "stale") {
     return buildLockedRewardsResponse({
       request: input,
       runId: run?.id ?? null,
@@ -480,7 +483,7 @@ export async function getRewardsDataView(input: RewardsRequest): Promise<Rewards
   return buildReadyResponse({
     request: input,
     repository,
-    analysisStatus: projected.status,
+    analysisStatus: readable,
     runId: run?.id ?? null,
     completedAt: lastSuccessfulRunAt?.toISOString() ?? null,
   });

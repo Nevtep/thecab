@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { applyLiveDepositValues } from "./overlay";
+
+const PM = "0x00000000000000000000000000000000000000f1";
+const OTHER_PM = "0x00000000000000000000000000000000000000f2";
+const CAPTURED = "2026-12-06T10:00:00.000Z";
+
+const row = (over: Record<string, unknown> = {}) =>
+  ({
+    depositId: `8453:${PM}:1`,
+    tokenId: "1",
+    status: "open_active",
+    currentValueUsd: 100,
+    unrealizedPnlUsd: 10,
+    totalReturnUsd: 12,
+    isInRange: true,
+    coverageStatus: "full",
+    coverageReasonCodes: [],
+    coveredEndDayUtc: "2026-12-01",
+    ...over,
+  }) as unknown as import("@/server/deposits/deposits.types").DepositSummaryView;
+
+const live = (principalUsd: number | null, over: Record<string, unknown> = {}) => ({
+  chainId: 8453,
+  positionManager: PM,
+  tokenId: "1",
+  closed: false,
+  inRange: false,
+  valuation: { principalUsd },
+  ...over,
+});
+
+const result = (positions: unknown[], status: "ok" | "stale" = "ok") =>
+  ({ status, snapshot: { positions, capturedAt: CAPTURED } }) as never;
+
+test("overlays value, range and open status without touching accounting", () => {
+  const [out] = applyLiveDepositValues([row()], result([live(130)]));
+  assert.equal(out.currentValueUsd, 130);
+  assert.equal(out.unrealizedPnlUsd, 10);
+  assert.equal(out.totalReturnUsd, 12);
+  assert.equal(out.isInRange, false);
+  assert.equal(out.status, "open_out_of_range");
+  assert.equal(out.currentValueAsOf, CAPTURED);
+  assert.deepEqual(out.coverageReasonCodes, ["live_current_value"]);
+});
+
+test("the same tokenId under another position manager does not match", () => {
+  const [out] = applyLiveDepositValues([row()], result([live(130, { positionManager: OTHER_PM })]));
+  assert.equal(out.currentValueUsd, 100);
+  assert.deepEqual(out.coverageReasonCodes, ["live_value_unavailable"]);
+});
+
+test("range applies even when the price is missing", () => {
+  const [out] = applyLiveDepositValues([row()], result([live(null)]));
+  assert.equal(out.currentValueUsd, 100);
+  assert.equal(out.status, "open_out_of_range");
+  assert.equal(out.coverageStatus, "partial");
+  assert.equal(out.currentValueAsOf, "2026-12-01");
+});
+
+test("a stale snapshot is partial and keeps its capture time", () => {
+  const [out] = applyLiveDepositValues([row()], result([live(130)], "stale"));
+  assert.equal(out.coverageStatus, "partial");
+  assert.equal(out.currentValueAsOf, CAPTURED);
+  assert.deepEqual(out.coverageReasonCodes, ["live_value_stale"]);
+});
+
+test("without a live read open rows are flagged and closed rows are untouched", () => {
+  const closed = row({ status: "closed" });
+  const [open, same] = applyLiveDepositValues([row(), closed], { status: "unavailable", error: "x" });
+  assert.deepEqual(open.coverageReasonCodes, ["live_value_unavailable"]);
+  assert.equal(same, closed);
+});

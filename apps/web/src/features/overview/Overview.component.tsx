@@ -1,5 +1,6 @@
 "use client";
 
+import { hasReadableAnalysis, readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { useRouter } from "next/navigation";
 import { useMemo, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
@@ -401,9 +402,9 @@ export function OverviewComponent({
   const analysisStatusLabel = t(`analysis:status.${activeAnalysis.status}`);
   const formattedWalletAddress = walletAddress ? formatWalletAddressLabel(walletAddress) : t("states.unavailableValue");
   const openTransactionLabel = t("activity.openInExplorer");
-  const navigationItems = getOverviewNavigationItems(activeAnalysis.status);
+  const navigationItems = getOverviewNavigationItems(readableAnalysisStatus(activeAnalysis) ?? "not_analyzed");
   const analysisAction = getOverviewAnalysisAction(activeAnalysis.status);
-  const isHistoricalAnalysisReady = activeAnalysis.status === "ready" || activeAnalysis.status === "stale";
+  const isHistoricalAnalysisReady = hasReadableAnalysis(activeAnalysis);
   const showHistoricalAnalysisCards = isHistoricalAnalysisReady;
   const exclusionMessage = buildExclusionMessage(overviewViewModel?.metrics.exclusions ?? null, t, locale);
   const visibleRenderableRows = visibleAssetRows.filter((row) => {

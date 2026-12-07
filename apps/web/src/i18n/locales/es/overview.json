@@ -244,6 +244,11 @@
     "noSecurityGuarantee": "Las etiquetas de confianza ayudan a priorizar la visibilidad. No son una garantía de seguridad."
   },
   "protocolPositions": {
+    "pending": {
+      "emissions": "Emisiones pendientes: {{amount}} {{symbol}}",
+      "fees": "Comisiones pendientes: {{amount}} {{symbol}}",
+      "sharedEmissions": "Emisiones pendientes compartidas por {{count}} posiciones: {{amount}} {{symbol}}"
+    },
     "emptyTitle": "No se detectaron posiciones de protocolo",
     "emptyDescription": "Los depósitos manuales, la exposición a estrategias y los bloqueos de gobernanza aparecerán aquí cuando la evidencia reciente de proveedores los respalde.",
     "reconstructionNotice": "La reconstrucción reciente de protocolo está limitada a los últimos 30 días. Mejora la visibilidad del estado actual, no un historial completo de un año.",
@@ -279,7 +284,7 @@
       "strategyExposures": "Exposiciones a estrategia",
       "poolsCovered": "Pools cubiertos",
       "distributionByPool": "Distribución de valor por pool",
-      "lpExposure": "LP en staking",
+      "lpExposure": "Exposición LP",
       "strategyExposure": "Exposición a estrategia",
       "groupExposureAria": "Distribución de exposición para {{pool}}"
     },

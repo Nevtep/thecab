@@ -68,6 +68,23 @@ export type AnalysisStatusResponse = AnalysisSummary & {
   slices: AnalysisSliceProgress[];
 };
 
+/**
+ * Status used to gate read views. A refresh in progress (or a newer failed run) keeps the last
+ * successful analysis readable, reported as `stale`, so updating never blocks the UI (FR-007).
+ */
+export function readableAnalysisStatus(
+  analysis: { status: AnalysisStatus; lastSuccessfulRunAt?: string | Date | null } | null | undefined,
+): AnalysisStatus | undefined {
+  if (!analysis) return undefined;
+  const refreshing = analysis.status === "queued" || analysis.status === "running" || analysis.status === "failed";
+  return refreshing && analysis.lastSuccessfulRunAt ? "stale" : analysis.status;
+}
+
+export function hasReadableAnalysis(analysis: Parameters<typeof readableAnalysisStatus>[0]) {
+  const status = readableAnalysisStatus(analysis);
+  return status === "ready" || status === "stale";
+}
+
 export function mapToAnalysisStatus(status: string | null | undefined): AnalysisStatus {
   switch (status) {
     case "queued":

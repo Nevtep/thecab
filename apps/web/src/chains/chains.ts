@@ -8,7 +8,6 @@ export type SupportedChain = {
   name: string;
   network: string;
   explorerBaseUrl: string;
-  moralisChain: string;
   alchemyNetwork: string;
   rpcUrlEnvVar: string;
   aerodromePositionManagerAddress: string;
@@ -23,7 +22,6 @@ export const SUPPORTED_CHAINS: Record<SupportedChainKey, SupportedChain> = {
     name: "Base",
     network: "base",
     explorerBaseUrl: "https://basescan.org",
-    moralisChain: "base",
     alchemyNetwork: "base-mainnet",
     rpcUrlEnvVar: "ALCHEMY_BASE_RPC_URL",
     aerodromePositionManagerAddress: "0x827922686190790b37229fd06084350e74485b72",
@@ -50,9 +48,6 @@ export function assertSupportedChain(chainId: number): SupportedChain {
   return chain;
 }
 
-export function getMoralisChain(chainId: number): string {
-  return assertSupportedChain(chainId).moralisChain;
-}
 
 export function getAlchemyNetwork(chainId: number): string {
   return assertSupportedChain(chainId).alchemyNetwork;

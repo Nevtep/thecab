@@ -1,3 +1,4 @@
+import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import { findActivity, readActivityAnalysisContext } from "@/server/activity/activity.repository";
 import type { ActivityEventRow, ActivityRequest, ActivityResponse, ActivitySummary } from "@/server/activity/activity.types";
@@ -301,10 +302,12 @@ export async function getActivityDataView(input: ActivityRequest): Promise<Activ
     coverageReasons: projectedStatus.coverageReasons,
   };
 
-  if (projectedStatus.status !== "ready" && projectedStatus.status !== "stale") {
+  const readable = readableAnalysisStatus({ status: projectedStatus.status, lastSuccessfulRunAt });
+
+  if (readable !== "ready" && readable !== "stale") {
     return buildLockedActivityResponse(input, analysis);
   }
 
   const result = await findActivity(input);
-  return buildReadyActivityResponse({ request: input, repository: result, analysis });
+  return buildReadyActivityResponse({ request: input, repository: result, analysis: { ...analysis, status: readable } });
 }

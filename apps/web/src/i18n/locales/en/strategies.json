@@ -144,5 +144,6 @@
     "selectedMissingTitle": "Selected strategy is no longer visible",
     "lockedTitle": "Analysis required",
     "loadingTitle": "Loading strategies"
-  }
+  },
+  "valueAsOf": "As of {{value}}"
 }

@@ -1,3 +1,4 @@
+import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import { getExplorerTxUrl } from "@/server/chains";
 import {
@@ -707,10 +708,12 @@ export async function getGovernanceDataView(input: GovernanceRequest): Promise<G
     isStale: projectedStatus.status === "stale",
   };
 
-  if (projectedStatus.status !== "ready" && projectedStatus.status !== "stale") {
+  const readable = readableAnalysisStatus({ status: projectedStatus.status, lastSuccessfulRunAt });
+
+  if (readable !== "ready" && readable !== "stale") {
     return buildLockedGovernanceResponse(input, analysis);
   }
 
   const repository = await findGovernanceDataView(input);
-  return buildReadyGovernanceResponse({ request: input, repository, analysis });
+  return buildReadyGovernanceResponse({ request: input, repository, analysis: { ...analysis, status: readable, isStale: readable === "stale" } });
 }

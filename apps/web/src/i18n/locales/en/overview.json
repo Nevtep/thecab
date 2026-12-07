@@ -244,6 +244,11 @@
     "noSecurityGuarantee": "Trust labels help triage visibility. They are not a security guarantee."
   },
   "protocolPositions": {
+    "pending": {
+      "emissions": "Pending emissions: {{amount}} {{symbol}}",
+      "fees": "Pending fees: {{amount}} {{symbol}}",
+      "sharedEmissions": "Pending emissions shared by {{count}} positions: {{amount}} {{symbol}}"
+    },
     "emptyTitle": "No protocol positions detected",
     "emptyDescription": "Manual deposits, strategy exposure, and governance locks will appear here when recent provider evidence supports them.",
     "reconstructionNotice": "Recent protocol reconstruction is capped to the latest 30 days. It improves current-state visibility, not full one-year history.",

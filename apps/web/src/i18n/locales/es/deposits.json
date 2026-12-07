@@ -16,6 +16,7 @@
     "feeTier": "Nivel de comisión"
   },
   "list": {
+    "valueAsOf": "Al {{value}}",
     "count": "{{count}} depósitos",
     "kpis": {
       "totalDeposits": "Depósitos totales",

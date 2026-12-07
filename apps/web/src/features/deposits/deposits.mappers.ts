@@ -11,6 +11,8 @@ import type {
 } from "@/features/deposits/deposits.types";
 import {
   formatDate,
+  formatDateParts,
+  formatDateTime,
   formatDayRange,
   formatPercent,
   formatSignedPercent,
@@ -18,6 +20,18 @@ import {
   formatTokenAmount,
   formatUsd,
 } from "@/i18n/formatters";
+
+/** When the shown value is not a current read, the formatted moment it was observed; else `null`. */
+export function formatDatedValue(
+  deposit: Pick<DepositSummaryView, "currentValueAsOf" | "coverageReasonCodes">,
+  locale: string,
+) {
+  const asOf = deposit.currentValueAsOf;
+  const dated = deposit.coverageReasonCodes.some((code) => code === "live_value_stale" || code === "live_value_unavailable");
+  if (!asOf || !dated) return null;
+  // A plain day (last analyzed) is formatted in UTC so it does not shift with the viewer's timezone.
+  return asOf.length > 10 ? formatDateTime(asOf, locale) : formatDateParts(asOf, locale, { dateStyle: "medium", timeZone: "UTC" });
+}
 
 export type DepositSummaryRowViewModel = DepositSummaryView & {
   totalReturnSign: "positive" | "negative" | "neutral";
@@ -115,6 +129,7 @@ export type DepositDetailViewModel = {
   kpis: {
     currentValueLabel: string;
     currentValueValue: string;
+    currentValueMeta: string | null;
     totalReturnLabel: string;
     totalReturnValue: string;
     totalReturnMeta: string | null;
@@ -577,10 +592,11 @@ export function mapDepositSecondaryStatsToViewModel(input: {
 export function mapDepositDetailResponseToViewModel(input: {
   response: DepositDetailResponse;
   locale: string;
-  translate: (key: string, options?: { defaultValue?: string }) => string;
+  translate: (key: string, options?: { defaultValue?: string; value?: string }) => string;
 }): DepositDetailViewModel {
   const response = input.response;
   const deposit = response.deposit;
+  const datedValue = formatDatedValue(deposit, input.locale);
 
   return {
     header: {
@@ -598,6 +614,7 @@ export function mapDepositDetailResponseToViewModel(input: {
     kpis: {
       currentValueLabel: input.translate("deposits:detail.currentValue", { defaultValue: "Current value" }),
       currentValueValue: formatUsd(deposit.currentValueUsd, input.locale),
+      currentValueMeta: datedValue ? input.translate("deposits:list.valueAsOf", { value: datedValue }) : null,
       totalReturnLabel: input.translate("deposits:detail.totalReturn", { defaultValue: "Total return" }),
       totalReturnValue: formatSignedUsd(deposit.totalReturnUsd, input.locale),
       totalReturnMeta: deposit.totalReturnPct === null ? null : formatSignedPercent(deposit.totalReturnPct, input.locale),

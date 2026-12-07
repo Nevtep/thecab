@@ -4,17 +4,19 @@ import test from "node:test";
 import { resolveManualDepositMintTxHash } from "@/server/analysis/enginePersistence";
 import {
   buildOverviewAnalyzedActivityReadInput,
+  buildOverviewActivityFromEngineV2Rows,
   buildOverviewApprovalDetail,
   buildOverviewChartEvents,
   buildOverviewEngineV2ChartEvents,
   buildOverviewDepositMintDetail,
   buildOverviewRewardPriceState,
   buildOverviewRewardFallbackEvents,
+  createEmptyRecentOverviewResponse,
+  mapEngineV2ActionToActivityClassification,
   resolveOverviewClaimRewardValueUsd,
 } from "@/server/overview/getRecentOverview";
 
 function ensureTestEnv() {
-  process.env.MORALIS_API_KEY ??= "test-moralis-key";
   process.env.ENVIO_API_TOKEN ??= "test-envio-token";
   process.env.ALCHEMY_API_KEY ??= "test-alchemy-key";
   process.env.ALCHEMY_BASE_RPC_URL ??= "https://example.com";
@@ -289,4 +291,40 @@ test("buildOverviewEngineV2ChartEvents restores persisted rebalance and swap mar
 
   assert.deepEqual(events.map((event) => event.type), ["swap", "rebalance"]);
   assert.equal(events[0]?.capturedAt, "2026-06-02T00:00:00.000Z");
+});
+
+
+test("Engine V2 activity rows feed the Overview activity block newest first, DB-only", () => {
+  const response = createEmptyRecentOverviewResponse({ walletAddress: "0x00000000000000000000000000000000000000aa", chainId: 8453, range: "30d" } as never);
+  const count = buildOverviewActivityFromEngineV2Rows({
+    response,
+    rows: [
+      { activityId: "a1", action: "claim_rewards", summary: "Claimed AERO", occurredAt: "2026-12-01T00:00:00.000Z", txHash: "0x1" },
+      { activityId: "a2", action: "rebalance_same_pool", summary: "Rebalanced", occurredAt: "2026-12-05T00:00:00.000Z", txHash: "0x2" },
+      { activityId: "a3", action: "mystery", occurredAt: "2026-12-03T00:00:00.000Z", txHash: "0x3" },
+      { activityId: "a4", action: "claim", occurredAt: null },
+    ],
+  });
+  assert.equal(count, 3);
+  assert.deepEqual(response.activity.items.map((item) => item.id), ["a2", "a3", "a1"]);
+  assert.equal(response.activity.items[0].classification, "rebalance");
+  assert.equal(response.activity.items[2].classification, "claim");
+  assert.equal(response.activity.items[1].isUnclassified, true);
+  assert.equal(response.activity.source, "analyzed_history");
+  assert.equal(response.activity.coverageStatus, "partial");
+});
+
+test("Engine V2 actions map to display classifications without guessing unknown ones", () => {
+  assert.equal(mapEngineV2ActionToActivityClassification("deposit_mint"), "deposit");
+  assert.equal(mapEngineV2ActionToActivityClassification("unstake_lp"), "unstake");
+  assert.equal(mapEngineV2ActionToActivityClassification(null), "other");
+  assert.equal(mapEngineV2ActionToActivityClassification("something_new"), "other");
+});
+
+test("governance events are never read as pool deposits or withdrawals", () => {
+  assert.equal(mapEngineV2ActionToActivityClassification("governance_lock_increase"), "governance");
+  assert.equal(mapEngineV2ActionToActivityClassification("governance_lock_withdraw"), "governance");
+  assert.equal(mapEngineV2ActionToActivityClassification("governance_deposit_managed"), "governance");
+  assert.equal(mapEngineV2ActionToActivityClassification("governance_rebase_claim"), "claim");
+  assert.equal(mapEngineV2ActionToActivityClassification("manual_position_created"), "deposit");
 });

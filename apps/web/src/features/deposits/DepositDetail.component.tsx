@@ -96,6 +96,7 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
         <CabImpactMetricCard
           label={viewModel.kpis.currentValueLabel}
           value={viewModel.kpis.currentValueValue}
+          meta={viewModel.kpis.currentValueMeta}
           iconName="dashboard"
           accentColor={cabColors.brand.electricBlue}
           size="compact"

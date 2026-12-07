@@ -1,3 +1,6 @@
+import { readableAnalysisStatus } from "@/analysis/analysisStatus";
+import { getLiveSnapshot } from "@/server/live/snapshot";
+import { applyLiveDepositValues } from "@/server/live/overlay";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import {
@@ -113,11 +116,13 @@ async function assertDepositsAccessible(input: { walletAddress: string; chainId:
     failedSliceCount: failedSlices,
   });
 
-  if (projected.status !== "ready" && projected.status !== "stale") {
+  const readable = readableAnalysisStatus({ status: projected.status, lastSuccessfulRunAt });
+
+  if (readable !== "ready" && readable !== "stale") {
     throw new Error("DEPOSITS_REQUEST_FAILED:ANALYSIS_REQUIRED");
   }
 
-  return { analysisStatus: projected.status as "ready" | "stale" };
+  return { analysisStatus: readable };
 }
 
 function aggregateSummary(items: DepositSummaryView[]): DepositsListSummary {
@@ -378,12 +383,17 @@ export async function getDepositsList(input: DepositsListRequest): Promise<Depos
     }),
   ]);
 
+  const liveSnapshot = await getLiveSnapshot({
+    chainId: input.chainId,
+    walletAddress: input.walletAddress,
+  }).catch(() => null);
+
   return buildDepositsListResponse({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
     analysisStatus: access.analysisStatus,
     request: input,
-    rows,
+    rows: applyLiveDepositValues(rows, liveSnapshot),
     hasAutomatedExposure,
   });
 }
@@ -399,10 +409,18 @@ export async function getDepositDetail(input: DepositDetailRequest): Promise<Dep
     throw new Error("DEPOSITS_REQUEST_FAILED:DEPOSIT_NOT_FOUND");
   }
 
-  return buildDepositDetailResponse({
+  const liveSnapshot = await getLiveSnapshot({
+    chainId: input.chainId,
+    walletAddress: input.walletAddress,
+  }).catch(() => null);
+
+  // The chart is history, so it is built from the persisted deposit; only the returned
+  // deposit's current state is overlaid.
+  const response = buildDepositDetailResponse({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
     analysisStatus: access.analysisStatus,
     deposit,
   });
+  return { ...response, deposit: applyLiveDepositValues([response.deposit], liveSnapshot)[0] };
 }

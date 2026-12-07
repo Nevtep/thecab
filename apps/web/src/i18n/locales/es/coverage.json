@@ -56,6 +56,9 @@
     "protocolValuationPartial": "Algunas posiciones de protocolo tienen valoración parcial o no disponible",
     "strategyShareLevelOnly": "Algunas posiciones de estrategia solo están disponibles a nivel de participación",
     "governanceValueUnavailable": "Los bloqueos de gobernanza siguen visibles incluso sin un valor USD defendible",
+    "liveRewardsUnavailable": "No se pudieron leer algunas recompensas o comisiones pendientes",
+    "liveStateUnavailable": "No se pudieron leer algunos valores actuales on-chain",
+    "liveDiscoveryIncomplete": "Pueden faltar posiciones porque no se pudieron listar",
     "positionMetadataIncomplete": "Algunas posiciones de protocolo tienen metadatos incompletos",
     "transferInOrigin": "Esta posición entró a la wallet mediante transferencia",
     "unattributedResidual": "Parte del retorno sigue sin atribuir",
@@ -88,7 +91,10 @@
     "governanceEvidencePartial": "La clasificación de gobernanza es parcial",
     "governanceEpochUnresolved": "El contexto de epoch de gobernanza no está resuelto",
     "governancePoolAssociationMissing": "Falta asociación de pool para gobernanza",
-    "governanceRewardExcluded": "Reward con forma de gobernanza excluido de los totales"
+    "governanceRewardExcluded": "Reward con forma de gobernanza excluido de los totales",
+    "live_current_value": "Valor actual leído en vivo on-chain.",
+    "live_value_stale": "La lectura en vivo falló; este es el último valor leído on-chain.",
+    "live_value_unavailable": "No se pudo leer el valor actual en vivo; se muestra el último valor analizado."
   },
   "confidence": {
     "high": "Confianza alta",

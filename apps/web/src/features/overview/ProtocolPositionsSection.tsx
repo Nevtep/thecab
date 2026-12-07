@@ -656,6 +656,20 @@ export function ProtocolPositionsSection({
                                   {t("protocolPositions.metadataUnavailable")}
                                 </CabText>
                               )}
+                              {(row.pendingRewards ?? []).filter((reward) => reward.amount !== 0).map((reward) => (
+                                <CabText
+                                  key={`${reward.kind}-${reward.scope}-${reward.tokenAddress}`}
+                                  variant="caption"
+                                  fontSize={11}
+                                  className={styles.secondaryText}
+                                >
+                                  {t(`protocolPositions.pending.${reward.scope === "gauge" ? "sharedEmissions" : reward.kind}`, {
+                                    amount: reward.amount === null ? t("states.unavailableValue") : formatProtocolTokenAmount(reward.amount, locale),
+                                    symbol: reward.tokenSymbol ?? "",
+                                    count: reward.sharedPositionCount,
+                                  })}
+                                </CabText>
+                              ))}
                             </div>
 
                             <div className={styles.cell}>

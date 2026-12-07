@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import { SUPPORTED_CHAIN_ID } from "@/server/chains";
 import { getCurrentTokenPricesByAddress } from "@/server/providers/alchemy";
-import { getWalletDefiPositions, getWalletHistory, getWalletTokens } from "@/server/providers/moralis";
+import { getAlchemyWalletTokens } from "@/server/providers/alchemy/getWalletTokens";
 
 function loadLocalEnvFile() {
   const envFilePath = resolve(process.cwd(), ".env.local");
@@ -45,10 +45,8 @@ function getTestWalletAddress() {
 async function main() {
   const sampleWallet = getTestWalletAddress();
 
-  const [tokens, history, defiPositions, prices] = await Promise.all([
-    getWalletTokens(sampleWallet, SUPPORTED_CHAIN_ID),
-    getWalletHistory(sampleWallet, SUPPORTED_CHAIN_ID, 5),
-    getWalletDefiPositions(sampleWallet, SUPPORTED_CHAIN_ID),
+  const [tokens, prices] = await Promise.all([
+    getAlchemyWalletTokens(sampleWallet, SUPPORTED_CHAIN_ID),
     getCurrentTokenPricesByAddress(SUPPORTED_CHAIN_ID, [
       "0x4200000000000000000000000000000000000006",
     ]),
@@ -60,8 +58,6 @@ async function main() {
         ok: true,
         walletAddress: sampleWallet,
         tokenCount: tokens.result?.length ?? 0,
-        historyCount: history.result?.length ?? 0,
-        defiPositionsCount: defiPositions.length,
         priceCount: prices.data?.length ?? 0,
       },
       null,

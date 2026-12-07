@@ -177,6 +177,7 @@ export function PoolDetailComponent(input: PoolDetailComponentProps) {
         <CabImpactMetricCard
           label={t("pools:metrics.currentValue")}
           value={header.formattedCurrentAttributedValueUsd}
+          meta={header.formattedValueAsOf ? t("pools:valueAsOf", { value: header.formattedValueAsOf }) : null}
           iconName="dashboard"
           accentColor={cabColors.brand.electricBlue}
           size="compact"

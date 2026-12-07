@@ -35,6 +35,8 @@ export type SettingsViewModel = {
   };
   analysisSection: {
     status: AnalysisStatus;
+    /** Status used to enable navigation; a refresh in progress keeps it readable. */
+    navigationStatus: AnalysisStatus;
     statusLabel: string;
     message: string;
     runId: string | null;

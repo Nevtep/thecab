@@ -91,7 +91,7 @@ export function getProviderCoverageReason(error: unknown): AnalysisCoverageReaso
     return "reorgSuspect";
   }
 
-  if (message.startsWith("MORALIS_REQUEST_FAILED") || message.startsWith("ALCHEMY_")) {
+  if (message.startsWith("ALCHEMY_")) {
     return "providerError";
   }
 

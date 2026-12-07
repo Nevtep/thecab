@@ -43,12 +43,26 @@
 
 ## Criterios de aceptación
 - [ ] Cantidades coinciden exactamente con la verdad on-chain; USD con el error de precio explicado.
-- [ ] Posiciones stakeadas aparecen sin depender del historial.
-- [ ] AERO pendiente visible y distinto de cero donde corresponde.
-- [ ] Ningún valor "actual" proviene de un evento histórico.
+- [x] Posiciones stakeadas aparecen sin depender del historial.
+- [x] AERO pendiente visible y distinto de cero donde corresponde.
+- [x] Ningún valor "actual" proviene de un evento histórico (si no se puede leer, se muestra el persistido marcado).
 
 ## Riesgos
 | Riesgo | Mitigación |
 |---|---|
 | ABI de gauge/pool de Aero distinto | Registro de F0 y tests de vectores |
 | Latencia con muchas posiciones | Multicall por tramos, caché corta |
+
+## Pendientes registrados (2026-12-07)
+- [x] Stake sAERO: se lee con `staked(tokenId)` (el escrow nuevo no tiene `locked`/`escrowType`); un stake en Autopilot se lee por la participación PT de la wallet en el Relay (`RelayFactory` `0xA528…4B78`).
+- [x] F1-T6: las cabeceras de Pools y Strategies toman el valor actual del snapshot; lo que no se puede leer conserva el persistido y queda marcado.
+- [x] F1-T5: votos en el snapshot (Aerodrome: pools del epoch; Aero: asignación por cadena). Su presentación es F3-T7.
+- [x] F1-T6: `getLiveSnapshot().strategies` trae las exposiciones; el Overview las lee de ahí.
+
+## Auditoría final (2026-12-07)
+- Corregido: los gauges CL nuevos no exponen `rewardToken()`, por lo que el AERO pendiente se leía pero no se mostraba. El token es el AERO nuevo del registro: en las tx `0x53bd1521…` y `0xe6993633…` la wallet recibió exactamente el `earned(wallet)` previo.
+- Cantidades: la posición sin stake de la wallet de referencia coincide exactamente con un `decreaseLiquidity` simulado en el mismo bloque. Las dos stakeadas no admiten esa simulación (revierte) y usan el mismo cálculo.
+- Abierto: el primer criterio de aceptación; falta contrastar los precios USD contra una fuente externa y los vectores de 20 posiciones del set de verdad (F1-T1).
+- Abierto: documentar la diferencia contra el cálculo en doble precisión (F1-T1).
+- Abierto: verificación manual en navegador. La primera lectura en frío tarda unos 18 s (se mide en F5-T3).
+- Última review (8 hallazgos, corregidos): saldos de estrategias leídos al bloque del snapshot y wrappers oficiales por dirección; lecturas parciales de wrappers y votos informadas; rango independiente del precio; fecha del dato en Pools y Strategies; nota de cobertura reconstruida. Un pool con inventario residual conserva sus valores persistidos y fechados para no contar dos veces el capital (conciliarlo es F3).

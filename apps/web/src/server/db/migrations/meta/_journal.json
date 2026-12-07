@@ -120,6 +120,13 @@
       "when": 1796612738459,
       "tag": "0016_domain_event_tx_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796616616242,
+      "tag": "0017_drop_source_provider_default",
+      "breakpoints": true
     }
   ]
 }

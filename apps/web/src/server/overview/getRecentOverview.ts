@@ -1,5 +1,6 @@
 import { assertSupportedChain } from "@/server/chains";
-import { getLatestAnalysisRun } from "@/server/analysis/analysis-run.repository";
+import { hasReadableAnalysis } from "@/analysis/analysisStatus";
+import { getLatestAnalysisRunWithLastSuccess } from "@/server/analysis/analysis-run.repository";
 import { readEngineV2SurfaceRows } from "@/server/analysis/engine-v2/materializers";
 import {
   ASSET_TRUST_CLASSIFIER_VERSION,
@@ -13,13 +14,12 @@ import {
   getHistoricalTokenPricesByAddress,
 } from "@/server/providers/alchemy";
 import { buildHistoricalComponentValueLookup } from "@/server/valuation/historicalValueLookup";
-import { getWalletDefiPositions, getWalletHistory, getWalletTokens } from "@/server/providers/moralis";
+import { getAlchemyWalletTokens } from "@/server/providers/alchemy/getWalletTokens";
 import { detectProtocolPositions } from "@/server/protocol-positions/detectProtocolPositions";
 import {
   getLatestOverviewPortfolioSnapshot,
   readLatestOverviewPricePoints,
   readKnownProtocolContracts,
-  readOverviewActiveAerodromePositionTokenIds,
   readOverviewAnalyzedPortfolioSnapshots,
   readOverviewChartHistoryStartAt,
   readRecentOverviewAnalyzedActivity,
@@ -34,6 +34,10 @@ import {
   upsertOverviewPricePoint,
 } from "@/server/overview/overview.repository";
 import { buildRewardValueLookup, buildSnapshotValueLookup, toBucketTimestamp } from "@/server/overview/chart-snapshots";
+import {
+  calculateNetPortfolioValueUsd,
+  sumProtocolReportedDeployedValueUsd,
+} from "@/server/overview/net-portfolio-value";
 import type {
   OverviewChartPoint,
   OverviewCoverageReasonCode,
@@ -99,16 +103,19 @@ const MAX_ALCHEMY_CURRENT_PRICE_ADDRESSES_PER_REQUEST = 25;
 const MAX_ALCHEMY_HISTORICAL_ADDRESSES_PER_REQUEST = 24;
 const DUST_VALUE_THRESHOLD_USD = 1;
 
-type MoralisTokenRecord = Record<string, unknown>;
+type WalletTokenRecord = Record<string, unknown>;
 
 type TrustHydratedAssetRow = {
   assetRow: OverviewResponse["assets"]["rows"][number];
   trustInput: AssetTrustClassifierInput;
-  knownProtocolConflict: boolean;
 };
 
-function canUseAnalyzedOverviewActivity(status: OverviewResponse["analysis"]["status"]) {
-  return status === "ready" || status === "stale";
+function isWalletTokenReadIncomplete(read: { truncated: boolean; failedBalanceCount: number }) {
+  return read.truncated || read.failedBalanceCount > 0;
+}
+
+function canUseAnalyzedOverviewActivity(analysis: OverviewResponse["analysis"]) {
+  return hasReadableAnalysis(analysis);
 }
 
 type OverviewDepositActivityContext = NonNullable<
@@ -667,6 +674,66 @@ function buildOverviewActivityFromAnalyzedRows(input: {
   };
 }
 
+export function mapEngineV2ActionToActivityClassification(action: string | null | undefined) {
+  const normalized = action?.toLowerCase() ?? "";
+  // The governance namespace goes first: lock increases and withdrawals are not pool liquidity.
+  if (normalized.startsWith("governance_")) return normalized.endsWith("_claim") ? "claim" : "governance";
+  if (normalized === "manual_position_created") return "deposit";
+  if (normalized.includes("rebalance")) return "rebalance";
+  if (normalized.includes("reward") || normalized.includes("claim") || normalized.includes("fee")) return "claim";
+  if (normalized.includes("unstake")) return "unstake";
+  if (normalized.includes("stake")) return "stake";
+  if (normalized.includes("withdraw") || normalized.includes("remove") || normalized.includes("decrease")) return "withdraw";
+  if (normalized.includes("deposit") || normalized.includes("mint") || normalized.includes("increase")) return "deposit";
+  if (normalized.includes("swap")) return "swap";
+  if (normalized.includes("approv")) return "approve";
+  if (normalized.includes("govern") || normalized.includes("vote") || normalized.includes("lock")) return "governance";
+  return "other";
+}
+
+/**
+ * Activity block from the Engine V2 `activity` read-model surface (DB-only). Used when the legacy
+ * ledger has no rows for the wallet, e.g. wallets analyzed only by Engine V2.
+ */
+export function buildOverviewActivityFromEngineV2Rows(input: {
+  response: OverviewResponse;
+  rows: OverviewEngineV2ActivityChartRow[];
+  startAt?: Date | null;
+}) {
+  const items = input.rows
+    .flatMap((row) => {
+      const occurredAt = row.occurredAt ? new Date(row.occurredAt) : null;
+      if (!occurredAt || Number.isNaN(occurredAt.getTime())) return [];
+      if (input.startAt && occurredAt < input.startAt) return [];
+      return [{ row, occurredAt }];
+    })
+    .sort((left, right) => right.occurredAt.getTime() - left.occurredAt.getTime())
+    .slice(0, 10)
+    .map(({ row, occurredAt }, index) => {
+      const classification = mapEngineV2ActionToActivityClassification(row.action);
+      return {
+        id: row.activityId ?? row.txHash ?? `engine-v2-${index}`,
+        occurredAt: occurredAt.toISOString(),
+        eventType: row.action ?? "unclassified",
+        classification,
+        labelKey: getOverviewActivityLabelKey(classification),
+        detail: row.summary ?? row.selectedDetail?.actionSummary ?? null,
+        txHash: row.txHash ?? null,
+        confidence: null,
+        isUnclassified: classification === "other",
+      } satisfies OverviewResponse["activity"]["items"][number];
+    });
+
+  input.response.activity = {
+    ...input.response.activity,
+    source: "analyzed_history",
+    coverageStatus: items.some((item) => item.isUnclassified) ? "partial" : "recent",
+    coverageReasonCodes: null,
+    items,
+  };
+  return items.length;
+}
+
 function mapOverviewActivityItemToChartEventType(input: {
   classification: string | null;
   eventType: string;
@@ -796,6 +863,10 @@ type OverviewEngineV2ActivityChartRow = {
 function mapEngineV2OverviewChartEventType(action: string | null | undefined): OverviewResponse["chart"]["events"][number]["type"] | null {
   const normalized = action?.toLowerCase() ?? "";
 
+  if (normalized.startsWith("governance_")) {
+    if (normalized.endsWith("_claim")) return "claim";
+    return normalized === "governance_vote" || normalized === "governance_poke" ? "vote" : "lock";
+  }
   if (normalized === "rebalance_same_pool" || normalized.includes("rebalance")) {
     return "rebalance";
   }
@@ -808,11 +879,12 @@ function mapEngineV2OverviewChartEventType(action: string | null | undefined): O
   if (normalized === "swap") {
     return "swap";
   }
-  if (normalized.includes("created") || normalized.includes("deposit") || normalized.includes("stake")) {
-    return "redeploy";
-  }
+  // Checked before deposits because "unstake" contains "stake".
   if (normalized.includes("withdraw") || normalized.includes("unstake")) {
     return "move_to_idle";
+  }
+  if (normalized.includes("created") || normalized.includes("deposit") || normalized.includes("stake")) {
+    return "redeploy";
   }
   if (normalized.includes("lock")) {
     return "lock";
@@ -1130,10 +1202,10 @@ export function createEmptyRecentOverviewResponse(input: OverviewRequest): Overv
 }
 
 function createOverviewAnalysisState(input: {
-  latestRun: Awaited<ReturnType<typeof getLatestAnalysisRun>>;
+  latestRun: Awaited<ReturnType<typeof getLatestAnalysisRunWithLastSuccess>>;
   freshness: Awaited<ReturnType<typeof readOverviewFreshness>>;
 }) {
-  const priorAnalyzedAt = input.freshness?.lastAnalyzedAt ?? input.latestRun?.completedAt ?? null;
+  const priorAnalyzedAt = input.latestRun?.lastCompletedAt ?? input.freshness?.lastAnalyzedAt ?? null;
   const analysisStatus = input.latestRun?.status === "queued" || input.latestRun?.status === "running"
     ? input.latestRun.status
     : input.latestRun?.status === "failed"
@@ -1160,7 +1232,7 @@ function createOverviewAnalysisState(input: {
 
 function buildOverviewActivityBlock(input: {
   response: OverviewResponse;
-  history: MoralisHistoryRecord[];
+  history: Record<string, unknown>[];
   historyFulfilled: boolean;
   now: Date;
   walletAddress: string;
@@ -1170,7 +1242,7 @@ function buildOverviewActivityBlock(input: {
     coverageStatus: input.historyFulfilled ? "recent" : "partial",
     coverageReasonCodes:
       input.historyFulfilled ? ["analysisPending"] : ["providerPartial", "analysisPending"],
-    items: input.history.slice(0, 10).map((item: MoralisHistoryRecord, index) => ({
+    items: input.history.slice(0, 10).map((item: Record<string, unknown>, index) => ({
       id:
         asString(item.transaction_hash) ??
         asString(item.hash) ??
@@ -1194,7 +1266,7 @@ function buildOverviewActivityBlock(input: {
 export async function getRecentOverviewShell(input: OverviewRequest): Promise<OverviewResponse> {
   const response = createEmptyRecentOverviewResponse(input);
   const [latestRun, freshness, latestSnapshot] = await Promise.all([
-    getLatestAnalysisRun(input.walletAddress, input.chainId),
+    getLatestAnalysisRunWithLastSuccess(input.walletAddress, input.chainId),
     readOverviewFreshness(input),
     getLatestOverviewPortfolioSnapshot(input),
   ]);
@@ -1225,7 +1297,10 @@ export async function getRecentOverviewShell(input: OverviewRequest): Promise<Ov
     ...response.metrics,
     coverageStatus,
     coverageReasonCodes,
-    netPortfolioValueUsd: asNumber(latestSnapshot?.totalValueUsd),
+    netPortfolioValueUsd: sumNullableUsd([
+      asNumber(latestSnapshot?.totalValueUsd),
+      asNumber((latestSnapshot?.metadataJson as Record<string, unknown> | null | undefined)?.governanceValueUsd),
+    ]),
     deployedValueUsd: asNumber(latestSnapshot?.deployedValueUsd),
     idleValueUsd: asNumber(latestSnapshot?.idleValueUsd),
   };
@@ -1235,21 +1310,19 @@ export async function getRecentOverviewShell(input: OverviewRequest): Promise<Ov
 
 export async function getRecentOverviewActivity(input: OverviewRequest): Promise<OverviewResponse> {
   const response = createEmptyRecentOverviewResponse(input);
-  const [historyResult, latestRun, freshness] = await Promise.all([
-    getWalletHistory(input.walletAddress, input.chainId, 50).then(
-      (value) => ({ status: "fulfilled" as const, value }),
-      (error) => ({ status: "rejected" as const, reason: sanitizeProviderError(error) }),
-    ),
-    getLatestAnalysisRun(input.walletAddress, input.chainId),
+  const [latestRun, freshness] = await Promise.all([
+    getLatestAnalysisRunWithLastSuccess(input.walletAddress, input.chainId),
     readOverviewFreshness(input),
   ]);
 
   const now = new Date();
-  const historyFulfilled = historyResult.status === "fulfilled";
-  const history = historyFulfilled ? (historyResult.value.result ?? []) : [];
+  // Activity is history, and history is DB-only (analysis read models). There is no request-time
+  // provider history: until an analysis has completed the block stays empty and partial.
+  const historyFulfilled = false;
+  const history: Array<Record<string, unknown>> = [];
   response.analysis = createOverviewAnalysisState({ latestRun, freshness });
 
-  if (canUseAnalyzedOverviewActivity(response.analysis.status)) {
+  if (canUseAnalyzedOverviewActivity(response.analysis)) {
     const analyzedActivityRows = await readRecentOverviewAnalyzedActivity({
       ...buildOverviewAnalyzedActivityReadInput({
         surface: "activity",
@@ -1265,6 +1338,15 @@ export async function getRecentOverviewActivity(input: OverviewRequest): Promise
         rows: analyzedActivityRows,
       });
 
+      return response;
+    }
+
+    const engineV2ActivityRows = await readEngineV2SurfaceRows<OverviewEngineV2ActivityChartRow>({
+      chainId: input.chainId,
+      walletAddress: input.walletAddress,
+      surface: "activity",
+    });
+    if (engineV2ActivityRows && buildOverviewActivityFromEngineV2Rows({ response, rows: engineV2ActivityRows }) > 0) {
       return response;
     }
   }
@@ -1290,20 +1372,6 @@ export async function getRecentOverviewActivity(input: OverviewRequest): Promise
     lastRefreshedAt: historyFulfilled ? now.toISOString() : response.summary.lastRefreshedAt,
   };
 
-  if (historyFulfilled) {
-    await insertOverviewRawProviderRecord({
-      walletAddress: input.walletAddress,
-      chainId: input.chainId,
-      provider: "moralis",
-      endpoint: "/wallets/:walletAddress/history",
-      requestJson: { walletAddress: input.walletAddress, chainId: input.chainId, limit: 50 },
-      responseJson: {
-        resultCount: history.length,
-        items: history.slice(0, 20).map((item) => sanitizeMoralisHistoryForPersistence(item as MoralisHistoryRecord)),
-      },
-    });
-  }
-
   buildOverviewActivityBlock({
     response,
     history,
@@ -1317,105 +1385,35 @@ export async function getRecentOverviewActivity(input: OverviewRequest): Promise
 
 export async function getRecentOverviewProtocolPositions(input: OverviewRequest): Promise<OverviewResponse> {
   const response = createEmptyRecentOverviewResponse(input);
-  const [tokensResult, historyResult, defiPositionsResult, latestRun, freshness, protocolMetadata, activeAerodromeTokenIds] = await Promise.all([
-    getWalletTokens(input.walletAddress, input.chainId).then(
+  const [tokensResult, latestRun, freshness] = await Promise.all([
+    getAlchemyWalletTokens(input.walletAddress, input.chainId).then(
       (value) => ({ status: "fulfilled" as const, value }),
       (error) => ({ status: "rejected" as const, reason: sanitizeProviderError(error) }),
     ),
-    getWalletHistory(input.walletAddress, input.chainId, 50).then(
-      (value) => ({ status: "fulfilled" as const, value }),
-      (error) => ({ status: "rejected" as const, reason: sanitizeProviderError(error) }),
-    ),
-    getWalletDefiPositions(input.walletAddress, input.chainId).then(
-      (value) => ({ status: "fulfilled" as const, value }),
-      (error) => ({ status: "rejected" as const, reason: sanitizeProviderError(error) }),
-    ),
-    getLatestAnalysisRun(input.walletAddress, input.chainId),
+    getLatestAnalysisRunWithLastSuccess(input.walletAddress, input.chainId),
     readOverviewFreshness(input),
-    readKnownProtocolContracts({ chainId: input.chainId }),
-    readOverviewActiveAerodromePositionTokenIds(input),
   ]);
-
-  if (
-    tokensResult.status === "rejected" &&
-    historyResult.status === "rejected" &&
-    defiPositionsResult.status === "rejected"
-  ) {
-    const coverageReasonCodes = buildProviderPartialReasonCodes(response.coverage.reasonCodes);
-    const now = new Date().toISOString();
-
-    response.analysis = createOverviewAnalysisState({ latestRun, freshness });
-    response.coverage = {
-      ...response.coverage,
-      status: "partial",
-      confidence: "medium",
-      reasonCodes: coverageReasonCodes,
-    };
-    response.summary = {
-      ...response.summary,
-      coverageStatus: "partial",
-      coverageReasonCodes,
-      lastRefreshedAt: response.summary.lastRefreshedAt ?? now,
-    };
-    response.protocolPositions = {
-      ...response.protocolPositions,
-      source: "partial_fallback",
-      coverageStatus: "partial",
-      coverageReasonCodes: null,
-    };
-
-    return response;
-  }
 
   const now = new Date();
   const tokens = tokensResult.status === "fulfilled" ? (tokensResult.value.result ?? []) : [];
-  const history = historyResult.status === "fulfilled" ? (historyResult.value.result ?? []) : [];
-  const defiPositions = defiPositionsResult.status === "fulfilled" ? defiPositionsResult.value : [];
 
   response.analysis = createOverviewAnalysisState({ latestRun, freshness });
   response.summary = {
     ...response.summary,
     lastRefreshedAt: now.toISOString(),
   };
+  const walletTokensIncomplete = tokensResult.status !== "fulfilled" || isWalletTokenReadIncomplete(tokensResult.value);
 
   if (tokensResult.status === "fulfilled") {
     await insertOverviewRawProviderRecord({
       walletAddress: input.walletAddress,
       chainId: input.chainId,
-      provider: "moralis",
-      endpoint: "/wallets/:walletAddress/tokens",
+      provider: "alchemy",
+      endpoint: "/rpc/wallet-tokens",
       requestJson: { walletAddress: input.walletAddress, chainId: input.chainId },
       responseJson: {
         resultCount: tokens.length,
-        tokens: tokens.map((token) => sanitizeMoralisTokenForPersistence(token as MoralisTokenRecord)),
-      },
-    });
-  }
-
-  if (historyResult.status === "fulfilled") {
-    await insertOverviewRawProviderRecord({
-      walletAddress: input.walletAddress,
-      chainId: input.chainId,
-      provider: "moralis",
-      endpoint: "/wallets/:walletAddress/history",
-      requestJson: { walletAddress: input.walletAddress, chainId: input.chainId, limit: 50 },
-      responseJson: {
-        resultCount: history.length,
-        items: history.slice(0, 20).map((item) => sanitizeMoralisHistoryForPersistence(item as MoralisHistoryRecord)),
-      },
-    });
-  }
-
-  if (defiPositionsResult.status === "fulfilled") {
-    await insertOverviewRawProviderRecord({
-      walletAddress: input.walletAddress,
-      chainId: input.chainId,
-      provider: "moralis",
-      endpoint: "/wallets/:walletAddress/defi/positions",
-      requestJson: { walletAddress: input.walletAddress, chainId: input.chainId },
-      responseJson: {
-        resultCount: defiPositions.length,
-        items: defiPositions.slice(0, 20).map((position) => sanitizeMoralisDefiPositionForPersistence(position)),
+        tokens: tokens.map((token) => sanitizeWalletTokenForPersistence(token as WalletTokenRecord)),
       },
     });
   }
@@ -1423,11 +1421,6 @@ export async function getRecentOverviewProtocolPositions(input: OverviewRequest)
   const protocolPositions = await detectProtocolPositions({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
-    protocolContracts: protocolMetadata,
-    walletTokens: tokens,
-    defiPositions,
-    history,
-    manualPositionTokenIds: activeAerodromeTokenIds,
     now,
   });
 
@@ -1460,16 +1453,17 @@ export async function getRecentOverviewProtocolPositions(input: OverviewRequest)
   }
 
   response.protocolPositions = protocolPositions.block;
+  const shellCoverageStatus = walletTokensIncomplete ? "partial" : toRequiredOverviewCoverageStatus(protocolPositions.block.coverageStatus);
   response.coverage = {
     ...response.coverage,
-    status: toRequiredOverviewCoverageStatus(protocolPositions.block.coverageStatus),
-    confidence: protocolPositions.block.coverageStatus === "full" ? "high" : "medium",
-    reasonCodes: protocolPositions.block.coverageReasonCodes ?? [],
+    status: shellCoverageStatus,
+    confidence: shellCoverageStatus === "recent" ? "high" : "medium",
+    reasonCodes: [...(protocolPositions.block.coverageReasonCodes ?? []), ...(walletTokensIncomplete ? ["providerPartial" as const] : [])],
   };
   response.summary = {
     ...response.summary,
-    coverageStatus: toRequiredOverviewCoverageStatus(protocolPositions.block.coverageStatus),
-    coverageReasonCodes: protocolPositions.block.coverageReasonCodes,
+    coverageStatus: shellCoverageStatus,
+    coverageReasonCodes: response.coverage.reasonCodes,
   };
 
   return response;
@@ -1499,7 +1493,6 @@ export async function getRecentOverviewCurrentState(input: OverviewRequest): Pro
   }
 }
 
-type MoralisHistoryRecord = Record<string, unknown>;
 function asString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
@@ -1669,7 +1662,7 @@ function buildChartPoints(
 
 function sanitizeProviderError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
-  if (message.startsWith("MORALIS_REQUEST_FAILED") || message.startsWith("ALCHEMY_")) {
+  if (message.startsWith("ALCHEMY_")) {
     return new Error("PROVIDER_REQUEST_FAILED");
   }
 
@@ -2078,6 +2071,7 @@ function buildHistoricalProtocolValueLookup(input: {
   manualArtifacts: {
     positions: Array<{
       tokenId: string;
+      positionManagerAddress: string;
       token0Address: string;
       token1Address: string;
     }>;
@@ -2090,8 +2084,9 @@ function buildHistoricalProtocolValueLookup(input: {
     }>;
   } | null;
 }) {
-  const manualArtifactByTokenId = new Map(
-    (input.manualArtifacts?.positions ?? []).map((position) => [position.tokenId, position] as const),
+  const manualArtifactByIdentity = new Map(
+    // Token IDs repeat across position managers, so both identify a position.
+    (input.manualArtifacts?.positions ?? []).map((position) => [`${position.positionManagerAddress}:${position.tokenId}`, position] as const),
   );
   const mellowArtifactByWrapperAddress = new Map(
     (input.mellowArtifacts?.wrappers ?? []).map((wrapper) => [wrapper.wrapperAddress.toLowerCase(), wrapper] as const),
@@ -2116,7 +2111,7 @@ function buildHistoricalProtocolValueLookup(input: {
         continue;
       }
 
-      const artifact = manualArtifactByTokenId.get(row.tokenId);
+      const artifact = manualArtifactByIdentity.get(`${row.metadata.positionContractAddress}:${row.tokenId}`);
       if (!artifact) {
         hasPartialHistory = true;
         continue;
@@ -2348,13 +2343,13 @@ function hasTokenMetadata(symbol: string | null, name: string | null, decimals: 
   return Boolean(symbol && name && decimals !== null);
 }
 
-function hasTokenLogo(token: MoralisTokenRecord) {
+function hasTokenLogo(token: WalletTokenRecord) {
   return Boolean(
     asString(token.logo) ?? asString(token.logo_url) ?? asString(token.thumbnail),
   );
 }
 
-function sanitizeMoralisTokenForPersistence(token: MoralisTokenRecord) {
+function sanitizeWalletTokenForPersistence(token: WalletTokenRecord) {
   return {
     tokenAddress: asString(token.token_address)?.toLowerCase() ?? null,
     symbol: asString(token.symbol),
@@ -2362,39 +2357,8 @@ function sanitizeMoralisTokenForPersistence(token: MoralisTokenRecord) {
     balanceRaw: asString(token.balance),
     balanceFormatted: asString(token.balance_formatted),
     decimals: asNumber(token.decimals),
-    possibleSpam: asBooleanOrNull(token.possible_spam),
-    verifiedContract: asBooleanOrNull(token.verified_contract),
     nativeToken: asBoolean(token.native_token),
     hasLogo: hasTokenLogo(token),
-  };
-}
-
-function sanitizeMoralisHistoryForPersistence(record: MoralisHistoryRecord) {
-  return {
-    hash: asString(record.hash) ?? asString(record.transaction_hash),
-    category: asString(record.category),
-    methodLabel: asString(record.method_label),
-    summary: asString(record.summary),
-    fromAddress: asString(record.from_address)?.toLowerCase() ?? null,
-    toAddress: asString(record.to_address)?.toLowerCase() ?? null,
-    fromAddressLabel: asString(record.from_address_label),
-    toAddressLabel: asString(record.to_address_label),
-    nftTransferCount: Array.isArray(record.nft_transfers) ? record.nft_transfers.length : 0,
-    erc20TransferCount: Array.isArray(record.erc20_transfers) ? record.erc20_transfers.length : 0,
-    blockTimestamp: asString(record.block_timestamp) ?? asString(record.block_time),
-  };
-}
-
-function sanitizeMoralisDefiPositionForPersistence(position: Record<string, unknown>) {
-  const keys = Object.keys(position).slice(0, 24);
-  const labels = keys
-    .map((key) => (typeof position[key] === "string" ? asString(position[key]) : null))
-    .filter((value): value is string => Boolean(value))
-    .slice(0, 8);
-
-  return {
-    keys,
-    labels,
   };
 }
 
@@ -2558,14 +2522,6 @@ function buildCoverageReasonCodes(
     reasonCodes.push("metadataIncomplete");
   }
 
-  if (rows.some((row) => row.trustInput.moralisPossibleSpam === null || row.trustInput.moralisVerifiedContract === null)) {
-    reasonCodes.push("providerTrustSignalsMissing");
-  }
-
-  if (rows.some((row) => row.knownProtocolConflict)) {
-    reasonCodes.push("knownProtocolSignalConflict");
-  }
-
   return Array.from(new Set(reasonCodes));
 }
 
@@ -2598,7 +2554,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
       startAt: rangeStartAt,
       endAt: now,
     }),
-    canUseAnalyzedOverviewActivity(response.analysis.status) && bucketConfig.granularity === "day"
+    canUseAnalyzedOverviewActivity(response.analysis) && bucketConfig.granularity === "day"
       ? readOverviewAnalyzedPortfolioSnapshots({
           walletAddress: input.walletAddress,
           chainId: input.chainId,
@@ -2618,7 +2574,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
     granularity: bucketConfig.granularity,
     rewardRows: realizedRewardRows,
   });
-  const analyzedAccumulatedRewardsUsd = canUseAnalyzedOverviewActivity(response.analysis.status)
+  const analyzedAccumulatedRewardsUsd = canUseAnalyzedOverviewActivity(response.analysis)
     ? await readOverviewAnalyzedAccumulatedRewardsUsd({
         walletAddress: input.walletAddress,
         chainId: input.chainId,
@@ -2631,7 +2587,8 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
     snapshotRows: [...historicalSnapshotRows, ...analyzedSnapshotRows],
     currentPoint: {
       capturedAt: now,
-      totalValueUsd: response.metrics.netPortfolioValueUsd,
+      // Series total (idle + deployed): net portfolio value also holds governance locks.
+      totalValueUsd: sumNullableUsd([response.metrics.idleValueUsd, response.metrics.deployedValueUsd]),
       deployedValueUsd: response.metrics.deployedValueUsd,
       idleValueUsd: response.metrics.idleValueUsd,
       rewardValueUsd: rewardValuesByBucket.get(toBucketTimestamp(now.toISOString(), bucketConfig.granularity)) ?? null,
@@ -2842,23 +2799,14 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     : null;
   const bucketTimestamps = buildBucketTimestamps(input.range, now, chartHistoryStartAt);
   const rangeStartAt = new Date(bucketTimestamps[0] ?? now.toISOString());
-  const [tokensResult, historyResult, defiPositionsResult, latestRun, freshness, protocolMetadata, activeAerodromeTokenIds, realizedRewardRows] = await Promise.all([
-    getWalletTokens(input.walletAddress, input.chainId).then(
+  const [tokensResult, latestRun, freshness, protocolMetadata, realizedRewardRows] = await Promise.all([
+    getAlchemyWalletTokens(input.walletAddress, input.chainId).then(
       (value) => ({ status: "fulfilled" as const, value }),
       (error) => ({ status: "rejected" as const, reason: sanitizeProviderError(error) }),
     ),
-    getWalletHistory(input.walletAddress, input.chainId, 50).then(
-      (value) => ({ status: "fulfilled" as const, value }),
-      (error) => ({ status: "rejected" as const, reason: sanitizeProviderError(error) }),
-    ),
-    getWalletDefiPositions(input.walletAddress, input.chainId).then(
-      (value) => ({ status: "fulfilled" as const, value }),
-      (error) => ({ status: "rejected" as const, reason: sanitizeProviderError(error) }),
-    ),
-    getLatestAnalysisRun(input.walletAddress, input.chainId),
+    getLatestAnalysisRunWithLastSuccess(input.walletAddress, input.chainId),
     readOverviewFreshness(input),
     readKnownProtocolContracts({ chainId: input.chainId }),
-    readOverviewActiveAerodromePositionTokenIds(input),
     readOverviewRealizedRewardEvents({
       walletAddress: input.walletAddress,
       chainId: input.chainId,
@@ -2867,16 +2815,12 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     }),
   ]);
 
-  if (
-    tokensResult.status === "rejected" &&
-    historyResult.status === "rejected" &&
-    defiPositionsResult.status === "rejected"
-  ) {
+  if (tokensResult.status === "rejected") {
     throw new Error("PROVIDER_REQUEST_FAILED");
   }
   response.analysis = createOverviewAnalysisState({ latestRun, freshness });
 
-  const analyzedActivityRows = canUseAnalyzedOverviewActivity(response.analysis.status)
+  const analyzedActivityRows = canUseAnalyzedOverviewActivity(response.analysis)
     ? await readRecentOverviewAnalyzedActivity(
         buildOverviewAnalyzedActivityReadInput({
           surface: "chart",
@@ -2888,14 +2832,17 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
         }),
       )
     : [];
-  const engineV2ChartEvents = canUseAnalyzedOverviewActivity(response.analysis.status)
+  const engineV2ActivityRows = canUseAnalyzedOverviewActivity(response.analysis)
+    ? await readEngineV2SurfaceRows<OverviewEngineV2ActivityChartRow>({
+        chainId: input.chainId,
+        walletAddress: input.walletAddress,
+        surface: "activity",
+      })
+    : null;
+  const engineV2ChartEvents = engineV2ActivityRows
     ? buildOverviewEngineV2ChartEvents({
         range: input.range,
-        rows: await readEngineV2SurfaceRows<OverviewEngineV2ActivityChartRow>({
-          chainId: input.chainId,
-          walletAddress: input.walletAddress,
-          surface: "activity",
-        }),
+        rows: engineV2ActivityRows,
         startAt: rangeStartAt,
         endAt: now,
       })
@@ -2923,10 +2870,8 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     ),
   );
 
-  const tokens = tokensResult.status === "fulfilled" ? (tokensResult.value.result ?? []) : [];
-  const history = historyResult.status === "fulfilled" ? (historyResult.value.result ?? []) : [];
-  const defiPositions = defiPositionsResult.status === "fulfilled" ? defiPositionsResult.value : [];
-  const analyzedAccumulatedRewardsUsd = canUseAnalyzedOverviewActivity(response.analysis.status)
+  const tokens = tokensResult.value.result ?? [];
+  const analyzedAccumulatedRewardsUsd = canUseAnalyzedOverviewActivity(response.analysis)
     ? await readOverviewAnalyzedAccumulatedRewardsUsd({
         walletAddress: input.walletAddress,
         chainId: input.chainId,
@@ -2941,7 +2886,6 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     const pricingAddress = resolveAlchemyPricingAddress(input.chainId, tokenAddress, symbol, {
       name,
       nativeToken: asBoolean(token.native_token),
-      verifiedContract: asBoolean(token.verified_contract),
     });
 
     return {
@@ -2950,53 +2894,21 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       symbol,
       name,
       pricingAddress,
-      moralisPriceUsd: asNumber(token.usd_price),
-      moralisValueUsd: asNumber(token.usd_value),
       isPriorityPricingAsset: isPriorityPricingAsset(pricingAddress),
     };
   });
 
-  if (tokensResult.status === "fulfilled") {
-    await insertOverviewRawProviderRecord({
-      walletAddress: input.walletAddress,
-      chainId: input.chainId,
-      provider: "moralis",
-      endpoint: "/wallets/:walletAddress/tokens",
-      requestJson: { walletAddress: input.walletAddress, chainId: input.chainId },
-      responseJson: {
-        resultCount: tokens.length,
-        tokens: tokens.map((token) => sanitizeMoralisTokenForPersistence(token as MoralisTokenRecord)),
-      },
-    });
-  }
-
-  if (historyResult.status === "fulfilled") {
-    await insertOverviewRawProviderRecord({
-      walletAddress: input.walletAddress,
-      chainId: input.chainId,
-      provider: "moralis",
-      endpoint: "/wallets/:walletAddress/history",
-      requestJson: { walletAddress: input.walletAddress, chainId: input.chainId, limit: 50 },
-      responseJson: {
-        resultCount: history.length,
-        items: history.slice(0, 20).map((item) => sanitizeMoralisHistoryForPersistence(item as MoralisHistoryRecord)),
-      },
-    });
-  }
-
-  if (defiPositionsResult.status === "fulfilled") {
-    await insertOverviewRawProviderRecord({
-      walletAddress: input.walletAddress,
-      chainId: input.chainId,
-      provider: "moralis",
-      endpoint: "/wallets/:walletAddress/defi/positions",
-      requestJson: { walletAddress: input.walletAddress, chainId: input.chainId },
-      responseJson: {
-        resultCount: defiPositions.length,
-        items: defiPositions.slice(0, 20).map((position) => sanitizeMoralisDefiPositionForPersistence(position)),
-      },
-    });
-  }
+  await insertOverviewRawProviderRecord({
+    walletAddress: input.walletAddress,
+    chainId: input.chainId,
+    provider: "alchemy",
+    endpoint: "/rpc/wallet-tokens",
+    requestJson: { walletAddress: input.walletAddress, chainId: input.chainId },
+    responseJson: {
+      resultCount: tokens.length,
+      tokens: tokens.map((token) => sanitizeWalletTokenForPersistence(token as WalletTokenRecord)),
+    },
+  });
 
   const uniqueTokenAddresses = Array.from(
     new Map(
@@ -3005,16 +2917,9 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
         ...claimRewardPricingAddresses.map((pricingAddress) => ({
           pricingAddress,
           isPriorityPricingAsset: isPriorityPricingAsset(pricingAddress),
-          moralisValueUsd: null,
         })),
       ]
-        .sort((left, right) => {
-          if (left.isPriorityPricingAsset !== right.isPriorityPricingAsset) {
-            return Number(right.isPriorityPricingAsset) - Number(left.isPriorityPricingAsset);
-          }
-
-          return (right.moralisValueUsd ?? -1) - (left.moralisValueUsd ?? -1);
-        })
+        .sort((left, right) => Number(right.isPriorityPricingAsset) - Number(left.isPriorityPricingAsset))
         .filter((context) => Boolean(context.pricingAddress))
         .map((context) => [context.pricingAddress as string, context]),
     ).keys(),
@@ -3091,8 +2996,6 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       balanceFormatted: balance,
       valueUsd,
       hasReliableAlchemyPrice: resolvedPriceEntry !== null,
-      moralisPossibleSpam: asBooleanOrNull(context.token.possible_spam),
-      moralisVerifiedContract: asBooleanOrNull(context.token.verified_contract),
       hasLogo: hasTokenLogo(context.token),
       hasMetadata: hasTokenMetadata(context.symbol, context.name, decimals),
       isKnownProtocolAsset: knownProtocolMatch !== null,
@@ -3123,8 +3026,6 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
         classifierVersion: trustClassification.classifierVersion,
       },
       trustInput,
-      knownProtocolConflict:
-        knownProtocolMatch !== null && asBooleanOrNull(context.token.possible_spam) === true,
     };
   });
 
@@ -3146,8 +3047,8 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       decimals: asNumber(
         tokenPricingContexts.find((context) => context.tokenAddress === tokenAddress)?.token.decimals,
       ),
-      possibleSpam: row.trustInput.moralisPossibleSpam,
-      verifiedContract: row.trustInput.moralisVerifiedContract,
+      possibleSpam: null,
+      verifiedContract: null,
       isNativeAsset: row.trustInput.isNativeAsset,
     }];
   });
@@ -3159,11 +3060,6 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   const protocolPositions = await detectProtocolPositions({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
-    protocolContracts: protocolMetadata,
-    walletTokens: tokens,
-    defiPositions,
-    history,
-    manualPositionTokenIds: activeAerodromeTokenIds,
     now,
   });
   if (protocolPositions.artifacts.manualCurrentState) {
@@ -3212,7 +3108,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       .filter((row) => row.family === "staked_lp")
       .map((row) => row.valueUsd),
   );
-  const protocolReportedDeployedValueUsd = sumNullableUsd(protocolPositions.block.rows.map((row) => row.valueUsd));
+  const protocolReportedDeployedValueUsd = sumProtocolReportedDeployedValueUsd(protocolPositions.block.rows);
   const currentDeployedTokenBalances = buildCurrentDeployedTokenBalances(input.chainId, protocolPositions.block.rows);
 
   const protocolPriceAddresses = Array.from(
@@ -3241,6 +3137,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   const deployedValueUsd =
     sumCurrentDeployedTokenBalancesUsd(currentDeployedTokenBalances, priceLookup)
     ?? protocolReportedDeployedValueUsd;
+  // Chart and snapshot series total: idle + deployed, without governance locks.
   const totalValueUsd =
     idleValueUsd === null && deployedValueUsd === null
       ? null
@@ -3267,7 +3164,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     mellowArtifacts: protocolPositions.artifacts.mellowCurrentState,
   });
 
-  const analyzedSnapshotRowsRaw = canUseAnalyzedOverviewActivity(response.analysis.status) && bucketConfig.granularity === "day"
+  const analyzedSnapshotRowsRaw = canUseAnalyzedOverviewActivity(response.analysis) && bucketConfig.granularity === "day"
     ? await readOverviewAnalyzedPortfolioSnapshots({
       walletAddress: input.walletAddress,
       chainId: input.chainId,
@@ -3354,9 +3251,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     .find((point) => point.totalValueUsd !== null)?.totalValueUsd ?? null;
 
   const providerPartial =
-    tokensResult.status === "rejected" ||
-    historyResult.status === "rejected" ||
-    defiPositionsResult.status === "rejected" ||
+    isWalletTokenReadIncomplete(tokensResult.value) ||
     protocolPositions.providerPartial ||
     priceFetchFailed ||
     historicalPriceFetchFailed;
@@ -3367,7 +3262,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       ...buildCoverageReasonCodes(hydratedAssetRows, {
         providerPartial,
         chartPartial,
-        hasRecentActivity: history.length > 0,
+        hasRecentActivity: analyzedActivityRows.length > 0 || (engineV2ActivityRows?.length ?? 0) > 0,
       }),
       ...(protocolPositions.block.coverageReasonCodes ?? []),
     ]),
@@ -3400,7 +3295,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     ...response.metrics,
     coverageStatus,
     coverageReasonCodes: uniqueCoverageReasonCodes,
-    netPortfolioValueUsd: totalValueUsd,
+    netPortfolioValueUsd: calculateNetPortfolioValueUsd({ idleValueUsd, deployedValueUsd, governanceValueUsd }),
     deployedValueUsd,
     idleValueUsd,
     changeOverSelectedPeriodPct:
@@ -3547,11 +3442,11 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       response,
       rows: analyzedActivityRows,
     });
-  } else {
+  } else if (!(engineV2ActivityRows && buildOverviewActivityFromEngineV2Rows({ response, rows: engineV2ActivityRows }) > 0)) {
     buildOverviewActivityBlock({
       response,
-      history,
-      historyFulfilled: historyResult.status === "fulfilled",
+      history: [],
+      historyFulfilled: false,
       now,
       walletAddress: input.walletAddress,
     });
@@ -3570,8 +3465,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       protocolPositions: {
         summary: protocolPositions.block.summary,
         coverageReasonCodes: protocolPositions.block.coverageReasonCodes,
-        usedRecentReconstruction: protocolPositions.usedRecentReconstruction,
-        evidenceSummary: protocolPositions.evidenceSummary,
+        liveReadAgeSeconds: protocolPositions.liveReadAgeSeconds,
       },
       trustInputHydration: {
         source: "normalized_overview_response",
@@ -3596,11 +3490,11 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
         range: input.range,
         source: "recent_provider_data",
         classifierVersion: ASSET_TRUST_CLASSIFIER_VERSION,
+        governanceValueUsd,
         protocolPositions: {
           summary: protocolPositions.block.summary,
           coverageReasonCodes: protocolPositions.block.coverageReasonCodes,
-          usedRecentReconstruction: protocolPositions.usedRecentReconstruction,
-          evidenceSummary: protocolPositions.evidenceSummary,
+          liveReadAgeSeconds: protocolPositions.liveReadAgeSeconds,
         },
         hiddenSummary: response.assets.hiddenSummary,
         exclusions: exclusionSummary,

@@ -15,6 +15,7 @@ import {
 } from "@/design-system";
 import { formatDate, formatPercent, formatUsd } from "@/i18n/formatters";
 import {
+  formatDatedValue,
   getDepositConfidenceLabelKey,
   getDepositCoverageLabelKey,
   type DepositSummaryRowViewModel,
@@ -96,6 +97,7 @@ type DepositsTableProps = {
     columns: Record<DepositsTableColumnKey, string>;
     status: Record<DepositSummaryStatus, string>;
     transferIn: { badge: string; tooltip: string };
+    valueAsOf: (value: string) => string;
   };
   onSortChange: (sort: DepositsSortField, direction: DepositsSortDirection) => void;
   onSelectRow: (depositId: string) => void;
@@ -174,7 +176,15 @@ export function DepositsTable({
       columnHelper.accessor((row) => row.currentValueUsd, {
         id: "currentValue",
         header: () => labels.columns.currentValue,
-        cell: (info) => <DataTableValueCell primary={formatUsd(info.getValue(), locale)} />,
+        cell: (info) => {
+          const datedValue = formatDatedValue(info.row.original, locale);
+          return (
+            <DataTableValueCell
+              primary={formatUsd(info.getValue(), locale)}
+              secondary={datedValue ? labels.valueAsOf(datedValue) : undefined}
+            />
+          );
+        },
       }),
       columnHelper.accessor((row) => row.totalRewardsUsd, {
         id: "totalRewards",

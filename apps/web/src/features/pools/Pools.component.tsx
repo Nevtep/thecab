@@ -152,6 +152,7 @@ export function PoolsComponent(input: PoolsComponentProps) {
               collapseRow: t("pools:actions.collapseRow"),
               pool: t("pools:title"),
               value: t("pools:table.value"),
+              valueAsOf: (value) => t("pools:valueAsOf", { value }),
               portfolioShare: t("pools:table.portfolioShare"),
               rewards: t("pools:table.rewards"),
               apr: t("pools:table.apr"),

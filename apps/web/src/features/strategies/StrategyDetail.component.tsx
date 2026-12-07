@@ -109,6 +109,7 @@ export function StrategyDetailComponent(input: StrategyDetailComponentProps) {
           sharesRedeemed: t("strategies:detail.sharesRedeemed"),
           currentShares: t("strategies:detail.currentShares"),
           currentValue: t("strategies:detail.currentValue"),
+          valueAsOf: (value) => t("strategies:valueAsOf", { value }),
         }}
       />
       <StrategyRewardsTable

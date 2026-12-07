@@ -95,6 +95,7 @@ export async function runEngineV2CollectDecodedHistoryPage(
       analysisRunId: payload.analysisRunId,
       chainId: payload.chainId,
       walletAddress: payload.walletAddress,
+      sourceProvider: historySource.id,
       sourceEndpoint,
       sourceQueryJson: {
         mode: payload.mode,

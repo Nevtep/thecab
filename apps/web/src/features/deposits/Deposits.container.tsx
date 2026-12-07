@@ -1,5 +1,6 @@
 "use client";
 
+import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -89,8 +90,8 @@ export function DepositsContainer() {
   );
 
   const navigationItems = useMemo(
-    () => getOverviewNavigationItems((analysisStatusQuery.data?.status ?? "not_analyzed") as never),
-    [analysisStatusQuery.data?.status],
+    () => getOverviewNavigationItems((readableAnalysisStatus(analysisStatusQuery.data) ?? "not_analyzed") as never),
+    [analysisStatusQuery.data],
   );
 
   useEffect(() => {
@@ -125,14 +126,14 @@ export function DepositsContainer() {
   const screenState: DepositsScreenState = useMemo(
     () => deriveDepositsScreenState({
       isWalletReady,
-      analysisStatus: analysisStatusQuery.data?.status,
+      analysisStatus: readableAnalysisStatus(analysisStatusQuery.data),
       analysisStatusIsLoading: analysisStatusQuery.isLoading,
       depositsIsLoading: depositsQuery.isLoading,
       depositsErrorCode: depositsQuery.error instanceof Error ? depositsQuery.error.message : null,
       totalCount: depositsQuery.data?.summary.totalCount ?? null,
     }),
     [
-      analysisStatusQuery.data?.status,
+      analysisStatusQuery.data,
       analysisStatusQuery.isLoading,
       depositsQuery.data?.summary.totalCount,
       depositsQuery.error,
