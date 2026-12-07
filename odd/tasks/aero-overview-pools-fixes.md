@@ -16,7 +16,7 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - [x] T2 S3 reward valuation (inline): RED 3500.4 expected 0.4; GREEN
 - [x] T3 S1 deployed history (inline): RED then GREEN; earlier days use entry quantities of open positions
 - [x] T4 S4 pool annualized return (inline): RED 500 expected 1; GREEN; null when a position lacks capital or date
-- [ ] T5 S5 range rewards (inline)
+- [x] T5 S5 range rewards (inline): RED 51084 expected 1985.32; GREEN; suite 999 pass, tsc and i18n clean, lint at base; commit 28ea157
 
 ## Log
 - L1 2026-12-07 Request in S7. Diagnosis from read-only queries of the local development database.
