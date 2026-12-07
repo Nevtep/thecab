@@ -170,3 +170,27 @@ test("fetchPage fetches by hash the transactions that only appear as internal tr
   assert.equal(page.result[0].internal_transactions?.[0]?.value, "7");
   assert.ok(Array.isArray(page.rawProviderChunks) && page.rawProviderChunks.length > 0);
 });
+
+test("fetchPage fails when the by-hash scan does not return a requested transaction", async () => {
+  const source = createHyperSyncHistorySource({
+    token: "t",
+    loadInternalTransfers: async () => [{ transactionHash: "0xdead", from: null, to: WALLET, value: 1n }],
+    fetchImpl: (async () => jsonResponse({ data: [], next_block: 11, archive_height: 10 })) as unknown as typeof fetch,
+  });
+  await assert.rejects(() => source.fetchPage({ chainId: 8453, walletAddress: WALLET }), /did not return 1 transaction/);
+});
+
+test("findNftTransfers fails instead of returning partial history when the tip is never reached", async () => {
+  let block = 0;
+  const source = createHyperSyncHistorySource({
+    token: "t",
+    fetchImpl: (async () => {
+      block += 1;
+      return jsonResponse({ data: [], next_block: block, archive_height: 1_000_000 });
+    }) as unknown as typeof fetch,
+  });
+  await assert.rejects(
+    () => source.findNftTransfers({ chainId: 8453, contractAddress: WALLET, tokenId: "1" }),
+    /stopped before reaching the archive tip/,
+  );
+});

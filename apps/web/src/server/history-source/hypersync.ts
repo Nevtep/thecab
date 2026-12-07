@@ -334,6 +334,13 @@ export function createHyperSyncHistorySource(options: HyperSyncHistorySourceOpti
           lookupBlock = next;
           if (lookupBlock >= cursorBlock) break;
         }
+        const returned = new Set(
+          chunks.flatMap((chunk) => (chunk.transactions ?? []).map((row) => str(row.hash)?.toLowerCase() ?? "")),
+        );
+        const missing = hashes.filter((hash) => !returned.has(hash));
+        if (missing.length > 0) {
+          throw new HistorySourceError(`HyperSync by-hash scan did not return ${missing.length} transaction(s) with internal transfers`);
+        }
       }
 
       return {
@@ -360,6 +367,7 @@ export function createHyperSyncHistorySource(options: HyperSyncHistorySourceOpti
       const tokenIdTopic = `0x${BigInt(request.tokenId).toString(16).padStart(64, "0")}`;
       const transfers: NftTransfer[] = [];
       let cursorBlock = 0n;
+      let reachedTip = false;
       for (let i = 0; i < 200; i += 1) {
         const response = await post(host, buildNftTransferQuery({
           contractAddress: request.contractAddress,
@@ -370,8 +378,13 @@ export function createHyperSyncHistorySource(options: HyperSyncHistorySourceOpti
         const next = BigInt(response.next_block ?? 0);
         if (next <= cursorBlock) throw new HistorySourceError("HyperSync did not advance next_block; refusing to loop");
         cursorBlock = next;
-        if (response.archive_height !== undefined && cursorBlock > BigInt(response.archive_height)) break;
+        if (response.archive_height !== undefined && cursorBlock > BigInt(response.archive_height)) {
+          reachedTip = true;
+          break;
+        }
       }
+      // The contract is full history: a scan that stops before the tip is an error, not a partial answer.
+      if (!reachedTip) throw new HistorySourceError("HyperSync NFT transfer scan stopped before reaching the archive tip");
       return transfers.sort((a, b) => (BigInt(a.blockNumber) < BigInt(b.blockNumber) ? -1 : BigInt(a.blockNumber) > BigInt(b.blockNumber) ? 1 : 0));
     },
   };

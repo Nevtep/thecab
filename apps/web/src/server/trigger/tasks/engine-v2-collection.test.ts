@@ -4,6 +4,7 @@ import test from "node:test";
 import { parseStoredHistoryPage, type HistorySource } from "@/server/history-source";
 import {
   runEngineV2CollectDecodedHistoryPage,
+  runScopedRequestHash,
   runEngineV2FinalizeCollection,
   runEngineV2StartCollection,
   type EngineV2CollectionTaskDeps,
@@ -157,13 +158,14 @@ test("runEngineV2CollectDecodedHistoryPage persists a page and queues the next c
   assert.equal(result.providerRowCount, 2);
   assert.equal(upsertedPages.length, 1);
   assert.equal(upsertedPages[0]?.cursorOut, "cursor-2");
-  assert.deepEqual(upsertedPages[0]?.requestHash, upsertedPages[0]?.requestHash);
+  assert.equal(upsertedPages[0]?.requestHash, runScopedRequestHash(collectionRunId, "fake-hash"));
+  assert.notEqual(runScopedRequestHash("other-run", "fake-hash"), upsertedPages[0]?.requestHash);
   assert.equal(triggered.length, 1);
   assert.equal(triggered[0]?.taskId, "engine-v2-collect-decoded-history-page");
   assert.equal(triggered[0]?.payload.collectionRunId, collectionRunId);
   assert.equal(triggered[0]?.payload.cursor, "cursor-2");
   assert.equal(triggered[0]?.payload.pageIndex, 1);
-  assert.equal(triggered[0]?.options.idempotencyKey, `engine-v2-collection:8453:${walletAddress}:cursor-2`);
+  assert.equal(triggered[0]?.options.idempotencyKey, `engine-v2-collection:8453:${walletAddress}:${collectionRunId}:cursor-2`);
 });
 
 test("runEngineV2CollectDecodedHistoryPage queues finalization when no cursor remains", async () => {

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { task, tasks } from "@trigger.dev/sdk/v3";
 
 import { updateAnalysisRunProgress } from "@/server/analysis/analysis-run.repository";
@@ -54,6 +55,10 @@ async function defaultLoadProviderPages({
   });
 }
 
+export function runScopedRequestHash(collectionRunId: string, sourceRequestHash: string) {
+  return createHash("sha256").update(`${collectionRunId}:${sourceRequestHash}`).digest("hex");
+}
+
 export async function runEngineV2CollectDecodedHistoryPage(
   rawPayload: unknown,
   deps: EngineV2CollectionTaskDeps = {},
@@ -104,7 +109,9 @@ export async function runEngineV2CollectDecodedHistoryPage(
 
   const response = await historySource.fetchPage(payload);
   const parsed = historySource.parsePage(response);
-  const requestHash = historySource.hashRequest(payload);
+  // Block cursors repeat across runs; scoping the persisted hash to the run keeps
+  // every run's pages intact (reanalysis of an older run still sees its history).
+  const requestHash = runScopedRequestHash(collectionRun.id, historySource.hashRequest(payload));
   taskInfo("engine-v2-collect-decoded-history-page", "provider page fetched", {
     collectionRunId: collectionRun.id,
     pageIndex: payload.pageIndex,
@@ -143,7 +150,7 @@ export async function runEngineV2CollectDecodedHistoryPage(
       cursor: parsed.cursor,
       pageIndex: payload.pageIndex + 1,
     }, {
-      idempotencyKey: `engine-v2-collection:${payload.chainId}:${payload.walletAddress}:${parsed.cursor}`,
+      idempotencyKey: `engine-v2-collection:${payload.chainId}:${payload.walletAddress}:${collectionRun.id}:${parsed.cursor}`,
     });
   } else {
     taskInfo("engine-v2-collect-decoded-history-page", "no further cursor; queueing collection finalization", {

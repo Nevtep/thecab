@@ -26,7 +26,11 @@ export function extractCanonicalMovements(input: {
       fromAddress: tx.from_address?.toLowerCase() ?? null,
       toAddress: tx.to_address?.toLowerCase() ?? null,
       amountRaw: tx.value,
-      direction: tx.to_address?.toLowerCase() === walletAddress ? "in" : "out",
+      // A transaction fetched only for its internal transfers can move value
+      // between two unrelated addresses; that is never a wallet outflow.
+      direction: tx.to_address?.toLowerCase() === walletAddress
+        ? "in"
+        : tx.from_address?.toLowerCase() === walletAddress ? "out" : "internal",
       movementKind: "native_transfer",
       evidenceJson: { source: "transaction.value" },
     });

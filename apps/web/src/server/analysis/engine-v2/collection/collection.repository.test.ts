@@ -45,7 +45,7 @@ test("hashProviderResponse is deterministic for persisted raw evidence", () => {
   assert.equal(hashProviderResponse({ a: 1 }), hashProviderResponse({ a: 1 }));
 });
 
-test("upsertProviderPage moves a repeated request hash to the latest collection run", async () => {
+test("upsertProviderPage retries within a run refresh the page without moving it between runs", async () => {
   const captured: { set?: Record<string, unknown> } = {};
   const db = {
     insert: () => ({
@@ -70,7 +70,7 @@ test("upsertProviderPage moves a repeated request hash to the latest collection 
     cursorOut: "20",
     rawJson: {},
   });
-  assert.equal(captured.set?.collectionRunId, "run-2");
+  assert.equal("collectionRunId" in (captured.set ?? {}), false);
   assert.equal(captured.set?.pageIndex, 3);
   assert.equal(captured.set?.cursorIn, "10");
 });
