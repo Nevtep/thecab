@@ -21,12 +21,14 @@ type TokenBalancesResponse = {
 const MAX_BALANCE_PAGES = 5;
 const METADATA_CONCURRENCY = 8;
 
+/** `null` when the provider did not return a readable balance (never assumed to be zero). */
 function hexToBigInt(value: string | null | undefined) {
-  if (!value || value === "0x") return 0n;
+  if (!value) return null;
+  if (value === "0x") return 0n;
   try {
     return BigInt(value);
   } catch {
-    return 0n;
+    return null;
   }
 }
 
@@ -42,7 +44,8 @@ export function formatUnits(raw: bigint, decimals: number) {
  * balance. The provider carries no spam/verification/price signal, so none is invented:
  * downstream trust classification treats those inputs as "not assessed".
  */
-export async function getAlchemyWalletTokens(walletAddress: string, chainId: number): Promise<{ result: AlchemyWalletToken[]; truncated: boolean }> {
+export async function getAlchemyWalletTokens(walletAddress: string, chainId: number): Promise<{ result: AlchemyWalletToken[]; truncated: boolean; failedBalanceCount: number }> {
+  let failedBalanceCount = 0;
   const balances: Array<{ contractAddress: string; raw: bigint }> = [];
   let pageKey: string | null | undefined;
   let pages = 0;
@@ -53,8 +56,9 @@ export async function getAlchemyWalletTokens(walletAddress: string, chainId: num
       { chainId, cacheTtlMs: 0 },
     );
     for (const item of response.tokenBalances ?? []) {
-      const raw = hexToBigInt(item.tokenBalance);
-      if (raw > 0n) balances.push({ contractAddress: item.contractAddress.toLowerCase(), raw });
+      const raw = item.error ? null : hexToBigInt(item.tokenBalance);
+      if (raw === null) failedBalanceCount += 1;
+      else if (raw > 0n) balances.push({ contractAddress: item.contractAddress.toLowerCase(), raw });
     }
     pageKey = response.pageKey;
     pages += 1;
@@ -63,6 +67,7 @@ export async function getAlchemyWalletTokens(walletAddress: string, chainId: num
 
   const nativeHex = await alchemyRpc<string>("eth_getBalance", [walletAddress, "latest"], { chainId, cacheTtlMs: 0 });
   const nativeRaw = hexToBigInt(nativeHex);
+  if (nativeRaw === null) failedBalanceCount += 1;
 
   const metadata = new Map<string, { symbol: string | null; name: string | null; decimals: number | null; logo: string | null }>();
   for (let i = 0; i < balances.length; i += METADATA_CONCURRENCY) {
@@ -89,9 +94,9 @@ export async function getAlchemyWalletTokens(walletAddress: string, chainId: num
     };
   });
 
-  if (nativeRaw > 0n) {
+  if (nativeRaw !== null && nativeRaw > 0n) {
     tokens.unshift({ token_address: null, symbol: "ETH", name: "Ether", decimals: 18, balance: nativeRaw.toString(), balance_formatted: formatUnits(nativeRaw, 18), logo: null, native_token: true });
   }
 
-  return { result: tokens, truncated };
+  return { result: tokens, truncated, failedBalanceCount };
 }

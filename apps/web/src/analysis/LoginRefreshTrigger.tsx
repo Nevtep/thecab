@@ -21,7 +21,7 @@ export function LoginRefreshTrigger() {
 
   useEffect(() => {
     if (!ready || !status.data || startedFor.current === walletAddress) return;
-    if (!shouldStartLoginRefresh({ status: status.data.status, completedAtUtc: status.data.completedAtUtc })) return;
+    if (!shouldStartLoginRefresh({ status: status.data.status, lastSuccessfulRunAt: status.data.lastSuccessfulRunAt })) return;
     startedFor.current = walletAddress;
     start.mutate({ walletAddress, chainId: SUPPORTED_CHAIN_ID, mode: "incremental" }, {
       onSuccess: () => { void status.refetch(); },

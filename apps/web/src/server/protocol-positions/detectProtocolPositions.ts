@@ -74,7 +74,8 @@ export async function detectProtocolPositions(
   }
 
   const snapshot = snapshotResult.snapshot;
-  const addresses = [...new Set(snapshot.positions.flatMap((p) => [p.token0.toLowerCase(), p.token1.toLowerCase()]))];
+  const stale = snapshotResult.status === "stale";
+  const addresses = [...new Set(snapshot.positions.flatMap((p) => [p.token0, p.token1, ...(p.rewardToken ? [p.rewardToken] : [])].map((address) => address.toLowerCase())))];
   const lookup = deps.getTokenMetadata ?? (async (address: string, chainId: number) => getAlchemyTokenMetadata(address, chainId));
   const settled = await Promise.allSettled(addresses.map((address) => lookup(address, input.chainId)));
   const tokenMetadata = new Map<string, LiveTokenMetadata>();
@@ -82,7 +83,7 @@ export async function detectProtocolPositions(
     tokenMetadata.set(addresses[i], result.status === "fulfilled" ? { symbol: result.value.symbol ?? null, decimals: result.value.decimals ?? null } : { symbol: null, decimals: null });
   });
 
-  const built = buildLiveProtocolPositions({ snapshot, tokenMetadata, now });
+  const built = buildLiveProtocolPositions({ snapshot, tokenMetadata, stale });
   const rowsByKey = new Map<string, OverviewProtocolPosition>([...built.rows, ...(mellow?.rows ?? [])].map((row) => [row.positionKey, row]));
   const rows = [...rowsByKey.values()].sort((left, right) => {
     const l = left.valueUsd ?? -1;
@@ -94,12 +95,14 @@ export async function detectProtocolPositions(
   return {
     block: {
       source: "recent_provider_data",
-      coverageStatus: rows.length === 0 ? "unknown" : rows.every((row) => row.coverageStatus === "full") && !built.providerPartial ? "full" : "partial",
+      coverageStatus: built.providerPartial || stale
+        ? "partial"
+        : rows.length === 0 ? "unknown" : rows.every((row) => row.coverageStatus === "full") ? "full" : "partial",
       coverageReasonCodes: reasonCodes.length > 0 ? reasonCodes : null,
       rows,
-      summary: summarizeLiveProtocolBlock(rows, now),
+      summary: summarizeLiveProtocolBlock(rows, new Date(snapshot.capturedAt)),
     },
-    providerPartial: built.providerPartial || snapshotResult.status === "stale" || Boolean(mellow?.providerPartial),
+    providerPartial: built.providerPartial || stale || Boolean(mellow?.providerPartial),
     liveReadAgeSeconds: snapshotResult.ageSeconds,
     artifacts: { manualCurrentState: built.artifacts, mellowCurrentState: mellow?.artifacts ?? null },
   };

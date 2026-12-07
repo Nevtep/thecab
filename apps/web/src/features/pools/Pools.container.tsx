@@ -1,5 +1,6 @@
 "use client";
 
+import { hasReadableAnalysis, readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { useQueryClient } from "@tanstack/react-query";
 import { startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -133,8 +134,8 @@ export function PoolsContainer({ selectedPoolId = null }: { selectedPoolId?: str
     : expandedPoolId;
 
   const navigationItems = useMemo(
-    () => getOverviewNavigationItems((analysisStatusQuery.data?.status ?? "not_analyzed") as never),
-    [analysisStatusQuery.data?.status],
+    () => getOverviewNavigationItems((readableAnalysisStatus(analysisStatusQuery.data) ?? "not_analyzed") as never),
+    [analysisStatusQuery.data],
   );
   const viewModel = useMemo(
     () => (poolsQuery.data ? mapPoolsListResponseToViewModel(poolsQuery.data, i18n.language) : null),
@@ -173,7 +174,7 @@ export function PoolsContainer({ selectedPoolId = null }: { selectedPoolId?: str
       return "loading" as const;
     }
 
-    if (analysisStatusQuery.data && analysisStatusQuery.data.status !== "ready" && analysisStatusQuery.data.status !== "stale") {
+    if (analysisStatusQuery.data && !hasReadableAnalysis(analysisStatusQuery.data)) {
       return "locked" as const;
     }
 
@@ -198,7 +199,7 @@ export function PoolsContainer({ selectedPoolId = null }: { selectedPoolId?: str
       return "loading" as const;
     }
 
-    if (analysisStatusQuery.data && analysisStatusQuery.data.status !== "ready" && analysisStatusQuery.data.status !== "stale") {
+    if (analysisStatusQuery.data && !hasReadableAnalysis(analysisStatusQuery.data)) {
       return "locked" as const;
     }
 

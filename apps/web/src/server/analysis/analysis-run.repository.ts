@@ -125,6 +125,14 @@ export async function findActiveAnalysisRun(walletAddress: string, chainId: numb
   return rows[0] ?? null;
 }
 
+/** Latest run plus when the last successful one finished, which may be an older run. */
+export async function getLatestAnalysisRunWithLastSuccess(walletAddress: string, chainId: number) {
+  const latest = await getLatestAnalysisRun(walletAddress, chainId);
+  if (!latest) return latest;
+  const completed = latest.status === "complete" ? latest : await findLatestCompletedAnalysisRun(walletAddress, chainId);
+  return { ...latest, lastCompletedAt: completed?.completedAt ?? null };
+}
+
 export async function getLatestAnalysisRun(walletAddress: string, chainId: number) {
   const db = getDb();
   const rows = await db
@@ -286,10 +294,15 @@ export async function readAnalysisStatusContext(input: {
         lastError: firstRow.runLastError,
       }
     : null;
+  // The wallet context columns are not written by the pipeline, so while a newer run is pending or
+  // failed the last successful analysis comes from the completed run itself.
+  const completed = run && run.status !== "complete"
+    ? await findLatestCompletedAnalysisRun(normalizedWalletAddress, input.chainId)
+    : null;
   const freshness: AnalysisStatusContextFreshness | null = firstRow
     ? {
-        lastAnalyzedAt: firstRow.freshnessLastAnalyzedAt,
-        lastSuccessfulRunId: firstRow.freshnessLastSuccessfulRunId,
+        lastAnalyzedAt: completed?.completedAt ?? firstRow.freshnessLastAnalyzedAt,
+        lastSuccessfulRunId: completed?.id ?? firstRow.freshnessLastSuccessfulRunId,
       }
     : null;
 

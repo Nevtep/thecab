@@ -218,6 +218,14 @@ export type OverviewViewModel = {
       strategyLabel: string | null;
       governanceLabel: string | null;
       tokenId: string | null;
+      pendingRewards?: Array<{
+        kind: "emissions" | "fees";
+        scope: "position" | "gauge";
+        tokenAddress: string;
+        tokenSymbol: string | null;
+        amount: number | null;
+        sharedPositionCount: number;
+      }>;
       metadata: {
         protocolSurface: string | null;
         wrapperAddress: string | null;

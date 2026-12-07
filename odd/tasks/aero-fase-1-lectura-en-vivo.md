@@ -23,6 +23,10 @@ Branch: `aero/fase-1-lectura-en-vivo` (stacked on `claude/the-cab-aero-migration
 - [~] T6 (F1-T6) `getLiveSnapshot` + Redis cache + dedupe + fallback + Overview/Pools/Deposits/Strategies headers — S4,S7 — inline
 - [x] T7 (F1-T6b) Incremental analysis trigger on login — S8 — inline — `analysis/loginRefresh.ts` (pure rule, tested: 25 h yes, 2 h no, active run no, never-analyzed no) + `LoginRefreshTrigger` mounted in `AppProviders`; threshold 24 h constant (not env yet)
 - [x] T8 Remove Moralis from Overview, asset-trust, env/queue/schema, scripts — S9 — inline
+- [x] T9 Review round 1 (PR #2): live enumeration, gauge discovery and coverage completeness (findings 8-15) — S2,S3,S7 — inline
+- [x] T10 Review round 1: deposit overlay identity, status, fallback marking, no accounting changes (findings 2,3,5,6,7) — S4,S7,S10 — inline
+- [x] T11 Review round 1: non-blocking refresh and read access (findings 1,4) — S8 — inline
+- [x] T12 Review round 1: Overview lock value/status, activity kinds, balance completeness, stale block, DB fallback, pending AERO/fees visible (findings 16-23) — S3,S6,S7 — inline
 
 Route: all inline (no Writer trigger: units are sequential and share the reader types). Gauge ABIs for Aero are unverified until F2-T0; reads use the Slipstream ABI with `allowFailure` and report `unavailable` on revert.
 
@@ -39,3 +43,5 @@ Route: all inline (no Writer trigger: units are sequential and share the reader 
 
 - L8 (2026-12-06, agent): Phase 1 closing. Overview now reads current positions from `getLiveSnapshot` and wallet tokens from Alchemy; activity stays DB-only (ledger, else Engine V2 `activity` surface). Moralis removed at runtime (provider, env `MORALIS_API_KEY`, queue, chain config, trust flags/i18n, schema defaults; migration 0016 drops `source_provider` defaults; `ENVIO_API_TOKEN` now required). Deposits list overlays live principal value/range by explicit tokenId (`live/overlay.ts`).
   Known gaps (deferred, not guessed): Aero basic/volatile (v2-style) pools are not read (F2); new VotingEscrow `locked()` reverts so lock value is unavailable; unpriced spam tokens show as "unknown"; Pools summary and Strategies header remain DB-based (live strategies `[]`); deposit detail reconciliation is untouched (F3). Remaining "moralis" strings are legacy data shapes/fixtures/comments only.
+- L9 (2026-12-07, user): "si trabajalos primero y auditá luego de triage y fix de esos 23, luego realizá 3 ciclos con la metodologia que venimos usando de solicitar review de copilot, triage fix y audit y avisame cuando el pr de fase 1 esté listo para mergear." Triage: all 23 findings are valid against FR-006/FR-007/FR-009 and S2-S8.
+- L10 (2026-12-07): review round 1 fixed. Root causes found: wallet_contexts.last_analyzed_at is never written, so the last successful run is now derived from completed runs; deposit identity is chainId:positionManager:tokenId. Checks: tsc clean, 613 tests, i18n parity; lint has 3 pre-existing errors in untouched engine-v2 files. Not verified: browser behavior and live RPC after these changes.

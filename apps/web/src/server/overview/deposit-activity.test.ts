@@ -320,3 +320,11 @@ test("Engine V2 actions map to display classifications without guessing unknown 
   assert.equal(mapEngineV2ActionToActivityClassification(null), "other");
   assert.equal(mapEngineV2ActionToActivityClassification("something_new"), "other");
 });
+
+test("governance events are never read as pool deposits or withdrawals", () => {
+  assert.equal(mapEngineV2ActionToActivityClassification("governance_lock_increase"), "governance");
+  assert.equal(mapEngineV2ActionToActivityClassification("governance_lock_withdraw"), "governance");
+  assert.equal(mapEngineV2ActionToActivityClassification("governance_deposit_managed"), "governance");
+  assert.equal(mapEngineV2ActionToActivityClassification("governance_rebase_claim"), "claim");
+  assert.equal(mapEngineV2ActionToActivityClassification("manual_position_created"), "deposit");
+});

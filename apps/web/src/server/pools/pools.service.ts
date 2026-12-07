@@ -1,3 +1,4 @@
+import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import { listPoolSummaries, readPoolHistory, readPoolPositions, readPoolSummarySeries, readPoolTimeline } from "@/server/pools/pools.repository";
@@ -37,12 +38,14 @@ async function assertPoolsAccessible(input: {
     failedSliceCount: failedSlices,
   });
 
-  if (projected.status !== "ready" && projected.status !== "stale") {
+  const readable = readableAnalysisStatus({ status: projected.status, lastSuccessfulRunAt });
+
+  if (readable !== "ready" && readable !== "stale") {
     throw new Error("POOLS_REQUEST_FAILED:ANALYSIS_REQUIRED");
   }
 
   return {
-    analysisStatus: projected.status,
+    analysisStatus: readable,
   };
 }
 

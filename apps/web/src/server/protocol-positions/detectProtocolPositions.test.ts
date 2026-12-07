@@ -101,3 +101,37 @@ test("a stale last-good snapshot is served but flagged as partial with its age",
   assert.equal(result.providerPartial, true);
   assert.equal(result.liveReadAgeSeconds, 600);
 });
+
+const LEGACY_AERO = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+
+test("a legacy normal lock is locked and valued with its own version's AERO price", async () => {
+  const lock = { chainId: 8453, protocolVersion: "aerodrome", votingEscrow: "0x00000000000000000000000000000000000000e1", tokenId: "7", lockedAmountRaw: (4n * 10n ** 18n).toString(), endTimestamp: "1800000000", isPermanent: false, votingPowerRaw: "1", state: "normal", expired: false, reasonCodes: [] };
+  const result = await run({ status: "ok", source: "live", ageSeconds: 0, snapshot: snapshot({ locks: [lock] as never, tokenInfo: { [LEGACY_AERO]: { decimals: 18, price: { usd: 2, lastUpdatedAt: null } } } }) });
+  const row = result.block.rows[0];
+  assert.equal(row.status, "locked");
+  assert.equal(row.valueUsd, 8);
+  assert.equal(row.primaryTokenAmount, 4);
+  assert.equal(row.primaryTokenAddress, LEGACY_AERO);
+});
+
+test("pending emissions and fees reach the rows and a shared gauge total is marked as such", async () => {
+  const staked = (id: string, extra = {}) => position(id, { custody: "gauge", gauge: GAUGE, rewardToken: WETH, ...extra });
+  const result = await run({
+    status: "ok", source: "live", ageSeconds: 0,
+    snapshot: snapshot({
+      positions: [staked("1", { pendingEmissionsRaw: (10n ** 18n).toString() }), staked("2"), staked("3"), position("4", { pendingFees: { amount0: (10n ** 18n).toString(), amount1: "100000000" } })] as never,
+      gaugeEmissions: [{ chainId: 8453, protocolVersion: "aero", gauge: GAUGE, rewardToken: WETH, amountRaw: (5n * 10n ** 18n).toString(), tokenIds: ["2", "3"] }],
+    }),
+  });
+  const rewards = (id: string) => result.block.rows.find((r) => r.tokenId === id)?.pendingRewards?.map((r) => [r.kind, r.scope, r.amount]);
+  assert.deepEqual(rewards("1"), [["emissions", "position", 1]]);
+  assert.deepEqual(rewards("2"), [["emissions", "gauge", 5]]);
+  assert.deepEqual(rewards("4"), [["fees", "position", 1], ["fees", "position", 1]]);
+});
+
+test("a stale block is partial, not current, and dated with the snapshot capture time", async () => {
+  const result = await run({ status: "stale", source: "last_good", ageSeconds: 600, error: "rpc_down", snapshot: snapshot({ positions: [position("11")] as never }) });
+  assert.equal(result.block.coverageStatus, "partial");
+  assert.equal(result.block.rows[0].valueStatus, "estimated");
+  assert.equal(result.block.summary.lastRefreshedAt, "2026-12-06T00:00:00.000Z");
+});

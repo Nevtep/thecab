@@ -1,3 +1,4 @@
+import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import {
@@ -25,11 +26,13 @@ async function assertStrategiesAccessible(input: { walletAddress: string; chainI
     failedSliceCount: failedSlices,
   });
 
-  if (projected.status !== "ready" && projected.status !== "stale") {
+  const readable = readableAnalysisStatus({ status: projected.status, lastSuccessfulRunAt });
+
+  if (readable !== "ready" && readable !== "stale") {
     throw new Error("STRATEGIES_REQUEST_FAILED:ANALYSIS_NOT_READY");
   }
 
-  return { analysisStatus: projected.status as "ready" | "stale" };
+  return { analysisStatus: readable };
 }
 
 function combineCoverage(items: StrategySummaryView[]) {

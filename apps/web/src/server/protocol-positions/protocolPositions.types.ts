@@ -33,6 +33,16 @@ export type ProtocolPositionValueStatus = (typeof PROTOCOL_POSITION_VALUE_STATUS
 export type ProtocolPositionCoverageReasonCode =
   (typeof PROTOCOL_POSITION_COVERAGE_REASON_CODES)[number];
 
+/** Not yet claimed. `gauge` scope is a total shared by several positions and must not be summed. */
+export type OverviewPendingReward = {
+  kind: "emissions" | "fees";
+  scope: "position" | "gauge";
+  tokenAddress: string;
+  tokenSymbol: string | null;
+  amount: number | null;
+  sharedPositionCount: number;
+};
+
 export type OverviewProtocolPosition = {
   positionKey: string;
   chainId: number;
@@ -56,6 +66,7 @@ export type OverviewProtocolPosition = {
   strategyLabel: string | null;
   governanceLabel: string | null;
   tokenId: string | null;
+  pendingRewards?: OverviewPendingReward[];
   metadata: {
     protocolSurface: string | null;
     wrapperAddress: string | null;

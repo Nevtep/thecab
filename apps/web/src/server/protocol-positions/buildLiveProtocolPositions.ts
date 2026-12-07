@@ -1,4 +1,6 @@
 import type { LiveSnapshot } from "@/server/live/snapshot";
+import { toDecimalNumber } from "@/server/live/valuation";
+import { listProtocolContracts } from "@/server/protocols/registry";
 import {
   buildMetadataReasonCodes,
   buildProtocolLabel,
@@ -7,6 +9,7 @@ import {
   mergeProtocolCoverageReasonCodes,
 } from "@/server/protocol-positions/protocolMetadata";
 import type {
+  OverviewPendingReward,
   OverviewProtocolPosition,
   OverviewProtocolPositionsBlock,
   ProtocolPositionCoverageReasonCode,
@@ -20,6 +23,7 @@ export type LiveManualPositionArtifacts = {
   priceAddresses: string[];
   positions: Array<{
     tokenId: string;
+    positionManagerAddress: string;
     poolAddress: string | null;
     token0Address: string;
     token1Address: string;
@@ -60,12 +64,26 @@ function rangeFractionDigits(token1Decimals: number | null, quoteUsd: number | n
 export function buildLiveProtocolPositions(input: {
   snapshot: LiveSnapshot;
   tokenMetadata: Map<string, LiveTokenMetadata>;
-  now: Date;
+  /** True when the snapshot is a fallback from an earlier read. */
+  stale?: boolean;
 }): BuiltLiveProtocolPositions {
   const { snapshot } = input;
   const wallet = snapshot.walletAddress;
   const meta = (address: string) => input.tokenMetadata.get(address.toLowerCase()) ?? { symbol: null, decimals: null };
   const valueUpdatedAt = snapshot.capturedAt;
+  const stale = input.stale ?? false;
+  const tokenInfo = (address: string) => snapshot.tokenInfo?.[address.toLowerCase()];
+  const pending = (kind: OverviewPendingReward["kind"], token: string, amountRaw: string, sharedPositionCount = 1): OverviewPendingReward => {
+    const decimals = meta(token).decimals ?? tokenInfo(token)?.decimals ?? null;
+    return {
+      kind,
+      scope: sharedPositionCount > 1 ? "gauge" : "position",
+      tokenAddress: token.toLowerCase(),
+      tokenSymbol: meta(token).symbol,
+      amount: decimals === null ? null : toDecimalNumber(BigInt(amountRaw), decimals),
+      sharedPositionCount,
+    };
+  };
   const rows: OverviewProtocolPosition[] = [];
   const artifactPositions: LiveManualPositionArtifacts["positions"] = [];
   const priceAddresses = new Set<string>();
@@ -91,6 +109,16 @@ export function buildLiveProtocolPositions(input: {
     const lowerPrice = token0.decimals !== null && token1.decimals !== null ? tickToToken1Price(position.tickLower, token0.decimals, token1.decimals) : null;
     const upperPrice = token0.decimals !== null && token1.decimals !== null ? tickToToken1Price(position.tickUpper, token0.decimals, token1.decimals) : null;
 
+    const pendingRewards: OverviewPendingReward[] = [];
+    if (position.rewardToken && position.pendingEmissionsRaw !== null) {
+      pendingRewards.push(pending("emissions", position.rewardToken, position.pendingEmissionsRaw));
+    }
+    const shared = snapshot.gaugeEmissions?.find((item) => item.gauge === position.gauge && item.tokenIds.includes(position.tokenId));
+    if (shared?.rewardToken) pendingRewards.push(pending("emissions", shared.rewardToken, shared.amountRaw, shared.tokenIds.length));
+    if (position.pendingFees) {
+      pendingRewards.push(pending("fees", position.token0, position.pendingFees.amount0), pending("fees", position.token1, position.pendingFees.amount1));
+    }
+
     rows.push({
       positionKey: buildProtocolPositionKey({
         chainId: snapshot.chainId,
@@ -113,10 +141,11 @@ export function buildLiveProtocolPositions(input: {
         governanceLabel: null,
       }),
       status: position.custody === "gauge" ? "staked" : "active",
-      coverageStatus: valueUsd !== null && hasState ? "full" : "partial",
+      coverageStatus: valueUsd !== null && hasState && !stale && position.reasonCodes.length === 0 ? "full" : "partial",
       coverageReasonCodes,
       valueUsd,
-      valueStatus: valueUsd !== null ? "current" : "unavailable",
+      valueStatus: valueUsd === null ? "unavailable" : stale ? "estimated" : "current",
+      pendingRewards,
       valueUpdatedAt,
       primaryTokenSymbol: token0.symbol,
       secondaryTokenSymbol: token1.symbol,
@@ -150,6 +179,7 @@ export function buildLiveProtocolPositions(input: {
     priceAddresses.add(position.token1.toLowerCase());
     artifactPositions.push({
       tokenId: position.tokenId,
+      positionManagerAddress: position.positionManager.toLowerCase(),
       poolAddress: position.pool?.toLowerCase() ?? null,
       token0Address: position.token0.toLowerCase(),
       token1Address: position.token1.toLowerCase(),
@@ -164,16 +194,20 @@ export function buildLiveProtocolPositions(input: {
 
   for (const lock of snapshot.locks) {
     if (lock.state === "managed") continue; // a managed (depositManaged) escrow NFT is not a lock the wallet owns (BUG-EV2-002/004).
+    // Each protocol version locks its own AERO, priced on its own (FR-009).
+    const aero = listProtocolContracts({ chainId: snapshot.chainId })
+      .find((entry) => entry.role === "aero_token" && entry.protocolVersion === lock.protocolVersion)?.address.toLowerCase() ?? null;
+    const info = aero ? tokenInfo(aero) : undefined;
+    const amount = lock.lockedAmountRaw !== null && info && info.decimals !== null ? toDecimalNumber(BigInt(lock.lockedAmountRaw), info.decimals) : null;
+    const lockValueUsd = amount !== null && info?.price ? amount * info.price.usd : null;
     const reasonCodes = buildMetadataReasonCodes({
       family: "governance_lock",
-      valueUsd: null,
+      valueUsd: lockValueUsd,
       positionContractAddress: lock.votingEscrow,
       wrapperAddress: null,
       tokenId: lock.tokenId,
     });
-    const coverageReasonCodes: ProtocolPositionCoverageReasonCode[] = Array.from(
-      new Set<ProtocolPositionCoverageReasonCode>([...reasonCodes, "governanceValueUnavailable"]),
-    );
+    const coverageReasonCodes: ProtocolPositionCoverageReasonCode[] = reasonCodes;
     rows.push({
       positionKey: buildProtocolPositionKey({
         chainId: snapshot.chainId,
@@ -195,17 +229,18 @@ export function buildLiveProtocolPositions(input: {
         strategyLabel: null,
         governanceLabel: "veAERO lock",
       }),
-      status: lock.state === "locked" ? "locked" : "unknown",
-      coverageStatus: "partial",
+      // `normal` is a regular veNFT lock; `locked` is one deposited into a managed NFT.
+      status: lock.state === "normal" || lock.state === "locked" ? "locked" : "unknown",
+      coverageStatus: lockValueUsd !== null && !stale && lock.reasonCodes.length === 0 ? "full" : "partial",
       coverageReasonCodes,
-      valueUsd: null,
-      valueStatus: "unavailable",
+      valueUsd: lockValueUsd,
+      valueStatus: lockValueUsd === null ? "unavailable" : stale ? "estimated" : "current",
       valueUpdatedAt,
-      primaryTokenSymbol: null,
+      primaryTokenSymbol: amount === null ? null : "AERO",
       secondaryTokenSymbol: null,
-      primaryTokenAddress: null,
+      primaryTokenAddress: amount === null ? null : aero,
       secondaryTokenAddress: null,
-      primaryTokenAmount: null,
+      primaryTokenAmount: amount,
       secondaryTokenAmount: null,
       poolLabel: null,
       strategyLabel: null,
@@ -239,7 +274,7 @@ export function buildLiveProtocolPositions(input: {
   };
 }
 
-export function summarizeLiveProtocolBlock(rows: OverviewProtocolPosition[], now: Date): OverviewProtocolPositionsBlock["summary"] {
+export function summarizeLiveProtocolBlock(rows: OverviewProtocolPosition[], observedAt: Date): OverviewProtocolPositionsBlock["summary"] {
   return {
     totalCount: rows.length,
     familyCounts: {
@@ -250,7 +285,7 @@ export function summarizeLiveProtocolBlock(rows: OverviewProtocolPosition[], now
     },
     hasPartialValuation: rows.some((row) => row.valueStatus === "estimated" || row.valueStatus === "unavailable"),
     hasShareLevelPositions: rows.some((row) => row.coverageStatus === "share_level"),
-    lastRefreshedAt: rows.length > 0 ? now.toISOString() : null,
+    lastRefreshedAt: rows.length > 0 ? observedAt.toISOString() : null,
   };
 }
 
