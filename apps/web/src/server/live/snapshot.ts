@@ -7,7 +7,7 @@ import { readLiveLocks, type LiveLock, type LiveLocksResult } from "./locks";
 import { readBlockTimestamp, readLatestBlockNumber } from "./multicall";
 import { createDurableLastGoodStore } from "./persistedStore";
 import { readLivePositions, type LiveGaugeEmissions, type LivePosition, type LivePositionsResult } from "./positions";
-import { loadTokenInfo, valuePositions, type PositionValuation, type TokenInfo } from "./valuation";
+import { loadTokenInfo, unvaluedReasonCodes, valuePositions, type PositionValuation, type TokenInfo } from "./valuation";
 
 export const LIVE_SNAPSHOT_TTL_MS = 45_000;
 const LAST_GOOD_TTL_SECONDS = 24 * 60 * 60;
@@ -122,14 +122,24 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
   ]);
   // Pool tokens plus what pending emissions and lock balances are denominated in (each protocol
   // version has its own AERO, priced separately: FR-009).
-  const aeroTokens = listProtocolContracts({ chainId: input.chainId })
-    .filter((entry) => entry.role === "aero_token" && locks.locks.some((lock) => lock.protocolVersion === entry.protocolVersion))
-    .map((entry) => entry.address as Address);
+  const lockTokens = new Map(
+    listProtocolContracts({ chainId: input.chainId })
+      .filter((entry) => entry.role === "aero_token" && locks.locks.some((lock) => lock.protocolVersion === entry.protocolVersion))
+      .map((entry) => [entry.protocolVersion as string, entry.address as Address]),
+  );
   const rewardTokens = positions.positions.flatMap((p) => (p.rewardToken ? [p.rewardToken] : []));
-  const tokens = [...new Set([...positions.positions.flatMap((p) => [p.token0, p.token1]), ...rewardTokens, ...aeroTokens])];
+  const tokens = [...new Set([...positions.positions.flatMap((p) => [p.token0, p.token1]), ...rewardTokens, ...lockTokens.values()])];
   const info = await (deps.loadInfo ?? loadTokenInfo)({ chainId: input.chainId, tokens, block });
   const valuations = valuePositions(positions.positions, info);
-  const reasonCodes = new Set([...positions.reasonCodes, ...locks.reasonCodes, ...valuations.flatMap((v) => v.reasonCodes)]);
+  const rewards = [
+    ...positions.positions.flatMap((p) => (p.rewardToken && p.pendingEmissionsRaw !== null ? [{ token: p.rewardToken, amountRaw: p.pendingEmissionsRaw }] : [])),
+    ...(positions.gaugeEmissions ?? []).flatMap((e) => (e.rewardToken ? [{ token: e.rewardToken, amountRaw: e.amountRaw }] : [])),
+  ];
+  const valuationCodes = [
+    ...valuations.flatMap((v) => v.reasonCodes),
+    ...unvaluedReasonCodes({ locks: locks.locks, lockTokens, rewards, infoByToken: info }),
+  ];
+  const reasonCodes = new Set([...positions.reasonCodes, ...locks.reasonCodes, ...valuationCodes]);
 
   return {
     chainId: input.chainId,
@@ -142,7 +152,7 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
     gaugeEmissions: positions.gaugeEmissions ?? [],
     tokenInfo: Object.fromEntries(info),
     strategies: [],
-    coverage: positions.coverage === "full" && locks.coverage === "full" && valuations.every((v) => v.reasonCodes.length === 0) ? "full" : "partial",
+    coverage: positions.coverage === "full" && locks.coverage === "full" && valuationCodes.length === 0 ? "full" : "partial",
     reasonCodes: [...reasonCodes].sort(),
   };
 }

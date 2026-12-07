@@ -124,3 +124,28 @@ test("a partially failed read does not replace a more complete fallback until it
   await read();
   assert.deepEqual(await fallbackReasons(), ["staked_enumeration_incomplete:aero"]);
 });
+
+test("an unpriced lock makes the snapshot partial and keeps the valued fallback", async () => {
+  clearLiveSnapshotMemoryForTests();
+  let clock = 1_000_000;
+  let priced = true;
+  const memoryStore = () => { const m = new Map(); return { get: async (k: string) => m.get(k) ?? null, set: async (k: string, v: never) => { m.set(k, v); } }; };
+  const lastGood = memoryStore();
+  const d = deps({
+    cache: memoryStore(), lastGood, now: () => clock,
+    readLocks: async () => ({
+      locks: [{ chainId: 8453, protocolVersion: "aerodrome" as const, votingEscrow: "0x00000000000000000000000000000000000000e5", tokenId: "7", lockedAmountRaw: "1000000000000000000", endTimestamp: "0", isPermanent: true, votingPowerRaw: "1", state: "normal", expired: false, reasonCodes: [] }],
+      coverage: "full", reasonCodes: [],
+    }),
+    loadInfo: async ({ tokens }) => new Map(tokens.map((t) => [t.toLowerCase(), { decimals: 18, price: priced ? { usd: 2, lastUpdatedAt: null } : null }])),
+  });
+  const input = { chainId: 8453, walletAddress: "0x00000000000000000000000000000000000000cc" };
+  const first = await getLiveSnapshot(input, d);
+  assert.equal(first.status === "ok" && first.snapshot.coverage, "full");
+  priced = false; clock += 60_000;
+  const second = await getLiveSnapshot(input, d);
+  assert.ok(second.status === "ok");
+  assert.equal(second.snapshot.coverage, "partial");
+  assert.match(second.snapshot.reasonCodes.join(), /^price_unavailable:0x/);
+  assert.equal((await lastGood.get(`8453:${input.walletAddress}`))!.snapshot.reasonCodes.length, 0);
+});

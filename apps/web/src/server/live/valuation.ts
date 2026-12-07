@@ -4,6 +4,7 @@ import { getCurrentTokenPricesByAddress } from "@/server/providers/alchemy";
 
 import { erc20Abi } from "./abis";
 import { multicall as defaultMulticall } from "./multicall";
+import type { LiveLock } from "./locks";
 import type { LivePosition } from "./positions";
 
 export type TokenPrice = { usd: number; lastUpdatedAt: string | null };
@@ -72,6 +73,31 @@ export function valuePositions(positions: LivePosition[], infoByToken: Map<strin
       reasonCodes: [...codes].sort(),
     };
   });
+}
+
+/**
+ * Reasons for everything the snapshot reports outside position principal and fees: lock balances are
+ * valued in USD, pending emissions are reported as quantities and only need decimals.
+ */
+export function unvaluedReasonCodes(input: {
+  locks: LiveLock[];
+  /** AERO token locked by each protocol version (FR-009). */
+  lockTokens: Map<string, Address>;
+  rewards: Array<{ token: Address; amountRaw: string }>;
+  infoByToken: Map<string, TokenInfo>;
+}): string[] {
+  const codes = new Set<string>();
+  for (const lock of input.locks) {
+    // A managed escrow NFT is not shown as a lock of the wallet, so it has nothing to value.
+    const token = lock.state === "managed" ? undefined : input.lockTokens.get(lock.protocolVersion);
+    if (token) value(lock.lockedAmountRaw, token, input.infoByToken.get(token.toLowerCase()), codes);
+  }
+  for (const reward of input.rewards) {
+    if (BigInt(reward.amountRaw) !== 0n && input.infoByToken.get(reward.token.toLowerCase())?.decimals == null) {
+      codes.add(`decimals_unavailable:${reward.token.toLowerCase()}`);
+    }
+  }
+  return [...codes].sort();
 }
 
 export async function loadTokenInfo(input: {
