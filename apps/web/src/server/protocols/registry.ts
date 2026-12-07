@@ -19,7 +19,8 @@ export type ProtocolContractRole =
   | "voter"
   | "rewards_distributor"
   | "relay_factory"
-  | "lp_sugar";
+  | "lp_sugar"
+  | "root_voter";
 
 export type ProtocolContractEntry = {
   chainId: number;
@@ -49,6 +50,15 @@ function entry(
 }
 
 export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
+  entry({
+    address: "0x49d7d4f17Ec56Ef8fA04E464AF5D1A4942CC31e6",
+    role: "root_voter",
+    protocolVersion: "aero",
+    label: "Voter (Aero root)",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "VOTER() of the new sAERO escrow; allocates stake per chain",
+  }),
   entry({
     address: "0x69dd9db6d8f8e7d83887a704f447b1a584b599a1",
     role: "lp_sugar",

@@ -27,6 +27,8 @@ type World = {
 function mc(world: World) {
   return async ({ calls }: { calls: LiveCall[] }) => calls.map((c): LiveCallResult => {
     const t = c.target.toLowerCase();
+    if (c.functionName === "lastVoted") return ok(0n);
+    if (c.functionName === "allocationChainIds") return ok([]);
     if (t === FACTORY) {
       if (world.relayListFails) return fail;
       if (c.functionName === "allRelaysLength") return ok(world.relay ? 1n : 0n);

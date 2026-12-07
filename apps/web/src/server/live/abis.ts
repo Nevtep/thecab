@@ -67,3 +67,16 @@ export const shareTokenAbi = parseAbi([
   "function balanceOf(address) view returns (uint256)",
   "function totalSupply() view returns (uint256)",
 ]);
+
+/** Aerodrome Voter: per-NFT votes (verified source). */
+export const veVoterAbi = parseAbi([
+  "function lastVoted(uint256) view returns (uint256)",
+  "function poolVote(uint256,uint256) view returns (address)",
+  "function votes(uint256,address) view returns (uint256)",
+]);
+
+/** Aero root Voter: AERO allocated per chain (verified source). */
+export const rootVoterAbi = parseAbi([
+  "function allocationChainIds(uint256) view returns (uint256[])",
+  "function allocationChainAmounts(uint256,uint256) view returns (uint128)",
+]);

@@ -4,6 +4,7 @@ import { listProtocolContracts, type ProtocolVersion } from "@/server/protocols/
 
 import { relayAbi, relayFactoryAbi, shareTokenAbi, stakedVeAbi, veAbi } from "./abis";
 import { multicall as defaultMulticall, type LiveCallResult } from "./multicall";
+import { readLockVotes, type LiveLockVotes } from "./votes";
 
 export type LiveLockState = "normal" | "locked" | "managed" | "unknown";
 
@@ -22,6 +23,8 @@ export type LiveLock = {
   reasonCodes: string[];
   /** Set when the stake is pooled in an Autopilot Relay; `tokenId` is then the Relay's sAERO. */
   relay?: { address: Address; name: string | null };
+  /** Current votes of the escrow NFT (the Relay's own for pooled stakes); `null` if unreadable. */
+  votes?: LiveLockVotes | null;
 };
 
 export type LiveLocksResult = { locks: LiveLock[]; coverage: "full" | "partial"; reasonCodes: string[] };
@@ -174,5 +177,18 @@ export async function readLiveLocks(input: {
       for (const code of codes) reasonCodes.add(`${code}:${version}`);
     });
   }
+  for (const lock of locks) {
+    // Managed escrows are not the wallet's own lock; an id that is not numeric has no NFT to read.
+    if (lock.state === "managed" || !/^\d+$/.test(lock.tokenId)) continue;
+    const role = lock.protocolVersion === "aero" ? "root_voter" : "voter";
+    const voter = listProtocolContracts({ chainId, role }).find((entry) => entry.protocolVersion === lock.protocolVersion);
+    if (!voter) continue;
+    lock.votes = await readLockVotes({
+      chainId, block, version: lock.protocolVersion, voter: voter.address as Address,
+      tokenId: BigInt(lock.tokenId), now: input.now ?? new Date(), multicall: mc,
+    });
+    if (lock.votes === null) reasonCodes.add(`votes_unavailable:${lock.protocolVersion}`);
+  }
+
   return { locks, coverage: reasonCodes.size === 0 ? "full" : "partial", reasonCodes: [...reasonCodes].sort() };
 }
