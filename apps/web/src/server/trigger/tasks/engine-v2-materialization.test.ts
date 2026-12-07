@@ -343,3 +343,30 @@ test("buildGaugePoolIdByGaugeAddress ignores legacy UUID pool ids from lifecycle
     "8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
   );
 });
+
+const ALL_SURFACES = ["activity", "deposits", "governance", "pools", "residuals", "rewards", "strategies"];
+
+async function publishedScopes(loaded: typeof events) {
+  const published: Array<{ recomputed?: { chainId: number; walletAddress: string; surfaces: readonly string[] } }> = [];
+  const deps = {
+    loadAccountingInput: async () => ({ events: loaded }),
+    persistAccounting: async () => undefined,
+    loadMaterializationContext: async () => emptyMaterializationContext(),
+    persistRows: async (input: (typeof published)[number]) => { published.push(input); },
+    trigger: async () => undefined,
+  };
+  await runEngineV2AccountChronological(payload, deps);
+  await runEngineV2MaterializeReadModels(payload, deps);
+  return published.map((item) => item.recomputed && {
+    ...item.recomputed, surfaces: [...item.recomputed.surfaces].sort(),
+  });
+}
+
+test("both publications declare every surface they recomputed for the wallet", async () => {
+  const scope = { chainId: payload.chainId, walletAddress: payload.walletAddress, surfaces: ALL_SURFACES };
+  assert.deepEqual(await publishedScopes(events), [scope, scope]);
+});
+
+test("a run that loaded no events declares nothing to clear", async () => {
+  assert.deepEqual(await publishedScopes([]), [undefined, undefined]);
+});

@@ -2139,6 +2139,11 @@ export function materializeResidualRows(
   }));
 }
 
+/** Every surface `materializeAllDataViewRows` rebuilds. */
+export const DATAVIEW_SURFACES = [
+  "activity", "deposits", "strategies", "pools", "residuals", "rewards", "governance",
+] as const;
+
 export function materializeAllDataViewRows(
   accounting: EngineV2AccountingOutput,
   context: EngineV2MaterializationContext = defaultMaterializationContext(),

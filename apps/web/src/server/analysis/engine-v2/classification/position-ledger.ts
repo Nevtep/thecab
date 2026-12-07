@@ -21,12 +21,35 @@ export type PositionState = {
   /** Principal decreased and not yet collected. */
   owed: Amounts;
   openingKnown: boolean;
+  /** Liquidity in the position; null or absent when the history does not give it. */
+  liquidity?: bigint | null;
 };
 
 /** State of a `manager:tokenId` just before a transaction. */
 export type PositionStateBefore = (positionKey: string) => PositionState;
 
 const UNKNOWN_STATE: PositionState = { owed: [0n, 0n], openingKnown: false };
+
+/** Liquidity after a transaction. Only a position seen from its mint has a known total. */
+function liquidityAfter(position: Position, before: PositionState) {
+  const start = position.minted ? 0n : before.openingKnown ? before.liquidity ?? null : null;
+  if (start === null || position.liquidityDelta === null) return null;
+  const total = start + position.liquidityDelta;
+  return total < 0n ? null : total;
+}
+
+/**
+ * Whether the position still holds anything after a transaction: closed only on
+ * burn, or with no liquidity and no principal left to collect.
+ */
+export function positionClosure(position: Position, before: PositionState) {
+  if (position.burned) return "burned" as const;
+  const liquidity = liquidityAfter(position, before);
+  if (liquidity === null) return "unknown" as const;
+  return liquidity === 0n && splitCollect(position, before).owedAfter.every((amount) => amount === 0n)
+    ? "emptied" as const
+    : "remaining" as const;
+}
 
 /** Principal and fees of what a transaction collected, given what was owed before it. */
 export function splitCollect(position: Position, before: PositionState) {
@@ -99,7 +122,11 @@ export function buildPositionLedger(input: {
       const state = current.get(key) ?? UNKNOWN_STATE;
       before.set(key, state);
       current.set(key, keepsCustody({ position, tx, wallet, chainId: input.chainId, registry: input.registry })
-        ? { owed: splitCollect(position, state).owedAfter, openingKnown: state.openingKnown || Boolean(position.minted) }
+        ? {
+          owed: splitCollect(position, state).owedAfter,
+          openingKnown: state.openingKnown || Boolean(position.minted),
+          liquidity: liquidityAfter(position, state),
+        }
         : UNKNOWN_STATE);
     }
     beforeByHash.set(tx.hash.toLowerCase(), before);

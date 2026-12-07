@@ -241,11 +241,13 @@ test("synthetic call that left none of its logs is unresolved", () => {
 
 for (const [label, to] of [["position manager", NPM], ["gauge", GAUGE], ["basic pool", BASIC_POOL]] as const) {
   test(`synthetic unknown selector on the ${label} is never guessed`, () => {
-    const tx = buildTx({ to, data: "0xdeadbeef", logs: [mintErc20(AERO, WALLET, 5n)] });
+    const tx = buildTx({ to, data: "0xdeadbeef", logs: [mintErc20(AERO, WALLET, 5n), erc20(TOKEN_A, WALLET, POOL, 3n)] });
     const events = classify(tx);
 
     assert.equal(classifyAeroDirectTransaction({ tx, walletAddress: WALLET as Address, chainId: 8453, positionsBefore: () => ({ owed: [0n, 0n], openingKnown: false }) }), null);
-    assert.deepEqual(events.map((event) => [event.eventType, event.coverageStatus]), [["protocol_contract_call_unmapped", "partial"]]);
+    assert.deepEqual(events.map((event) => [event.eventType, event.coverageStatus, event.movements]), [
+      ["protocol_contract_call_unmapped", "unresolved", []],
+    ]);
   });
 }
 

@@ -1,3 +1,5 @@
+import { lookupProtocolContract } from "@/server/protocols/registry";
+
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
 import { MIGRATION_EVENT_TYPES, MIGRATION_SOURCE_HISTORY_MISSING_REASON } from "./migration-links";
 
@@ -89,11 +91,19 @@ function movementDirection(item: Record<string, unknown>): "in" | "out" | null {
   return null;
 }
 
+/** Aero contracts only: Aerodrome history keeps its accounting. */
+function isAeroPositionOrLock(chainId: number, tokenAddress: string | null) {
+  const contract = lookupProtocolContract(chainId, tokenAddress);
+  return contract?.protocolVersion === "aero" && (contract.role === "position_manager" || contract.role === "voting_escrow");
+}
+
 function movementEntries(event: EngineV2DomainEventLike): Array<{
   direction: "in" | "out";
   tokenAddress: string | null;
   amountRaw: string | null;
   valueUsdAtEvent: string | null;
+  /** An identity, not an amount of a token: never residual inventory. */
+  positionOrLockNft?: boolean;
 }> {
   const evidence = asRecord(event.evidenceJson);
   const metadata = asRecord(event.metadataJson);
@@ -110,6 +120,9 @@ function movementEntries(event: EngineV2DomainEventLike): Array<{
         tokenAddress: asString(item.tokenAddress),
         amountRaw: asString(item.amountRaw) ?? asString(item.amount),
         valueUsdAtEvent: asString(item.valueUsdAtEvent) ?? asString(item.amountUsd),
+        ...(item.assetType === "erc721" && isAeroPositionOrLock(event.chainId, asString(item.tokenAddress))
+          ? { positionOrLockNft: true }
+          : {}),
       }];
     });
 }
@@ -182,7 +195,7 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
   const lotsFromMigrationOnly = new Set<ResidualLotState>();
 
   const addResidual = (tokenAddress: string | null, amountRaw: string | null, direction: "in" | "out", reasonCodes: string[]) => {
-    if (!tokenAddress) return;
+    if (!tokenAddress || isAeroPositionOrLock(input.events[0]!.chainId, tokenAddress)) return;
     const key = tokenAddress.toLowerCase();
     const current = residualByToken.get(key) ?? { amount: 0n, reasonCodes: new Set<string>() };
     current.amount += asSignedBigInt(amountRaw, direction);
@@ -201,7 +214,7 @@ export function accountCashAndResidualInventory(input: { events: EngineV2DomainE
     inheritedOriginalAmount?: bigint;
     inheritedOriginalValueUsdAtEvent?: string | null;
   }) => {
-    if (!inputLot.movement.tokenAddress || !inputLot.movement.amountRaw) return;
+    if (!inputLot.movement.tokenAddress || !inputLot.movement.amountRaw || inputLot.movement.positionOrLockNft) return;
     let amount: bigint;
     try {
       amount = BigInt(inputLot.movement.amountRaw);

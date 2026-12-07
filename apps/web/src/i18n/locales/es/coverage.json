@@ -112,6 +112,7 @@
     "no_aero_received_by_wallet": "La billetera no recibió AERO en este reclamo",
     "no_fees_received_by_wallet": "La billetera no recibió comisiones en este reclamo",
     "position_token_unresolved": "No se pudo identificar un token de la posición",
+    "position_remaining_liquidity_unknown": "No se conoce la liquidez que queda en esta posición, por lo que no se marca como cerrada",
     "principal_not_collected_in_tx": "Parte del capital retirado no se cobró en esta transacción",
     "v2_gauge_position_unresolved": "No se pudo identificar la posición depositada en este gauge",
     "swap_quantities_unresolved": "No se pudieron determinar los montos del intercambio",

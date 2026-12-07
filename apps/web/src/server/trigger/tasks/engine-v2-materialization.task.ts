@@ -15,7 +15,9 @@ import {
   type EngineV2DomainEventLike,
   type EngineV2EntityLinkLike,
 } from "@/server/analysis/engine-v2/accounting";
-import { loadMaterializationContext, materializeAllDataViewRows, persistReadModelRows } from "@/server/analysis/engine-v2/materializers";
+import {
+  DATAVIEW_SURFACES, loadMaterializationContext, materializeAllDataViewRows, persistReadModelRows,
+} from "@/server/analysis/engine-v2/materializers";
 import { engineV2MaterializationPayloadSchema, engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { materializePoolReadModels } from "@/server/analysis/pool-read-models";
 import { alchemyRpc, getCurrentTokenPricesByAddress } from "@/server/providers/alchemy";
@@ -810,6 +812,18 @@ function deriveReadModelWindow(events: EngineV2AccountingInput["events"]) {
   };
 }
 
+/**
+ * Accounting reads every stored event of the wallet, so each surface was rebuilt
+ * and an empty one must be cleared. A run that loaded nothing clears nothing.
+ */
+function recomputedReadModels(
+  payload: { chainId: number; walletAddress: string },
+  accounting: { events: unknown[] },
+) {
+  if (accounting.events.length === 0) return undefined;
+  return { chainId: payload.chainId, walletAddress: payload.walletAddress, surfaces: DATAVIEW_SURFACES };
+}
+
 async function materializeLegacySummaryTables(input: {
   analysisRunId: string | null | undefined;
   chainId: number;
@@ -939,10 +953,11 @@ export async function runEngineV2AccountChronological(rawPayload: unknown, deps:
     accounting,
   }));
   const rows = materializeAllDataViewRows(accounting, materializationContext);
+  const recomputed = recomputedReadModels(payload, accounting);
   if (deps.persistRows) {
-    await deps.persistRows({ db: undefined as never, rows });
+    await deps.persistRows({ db: undefined as never, rows, recomputed });
   } else {
-    await persistReadModelRows({ db: getDb(), rows });
+    await persistReadModelRows({ db: getDb(), rows, recomputed });
   }
   taskInfo("engine-v2-account-chronological", "persisted read model rows and queueing final materialization step", {
     rowCount: rows.length,
@@ -1006,10 +1021,11 @@ export async function runEngineV2MaterializeReadModels(rawPayload: unknown, deps
         accounting,
       }));
       const rows = materializeAllDataViewRows(accounting, materializationContext);
+      const recomputed = recomputedReadModels(payload, accounting);
       if (deps.persistRows) {
-        await deps.persistRows({ db: undefined as never, rows });
+        await deps.persistRows({ db: undefined as never, rows, recomputed });
       } else {
-        await persistReadModelRows({ db: getDb(), rows });
+        await persistReadModelRows({ db: getDb(), rows, recomputed });
       }
       return {
         rowCount: rows.length,

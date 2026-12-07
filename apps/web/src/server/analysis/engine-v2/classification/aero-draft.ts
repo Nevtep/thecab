@@ -30,6 +30,8 @@ export type Position = {
   increase: Amounts | null;
   decrease: Amounts | null;
   collect: Amounts | null;
+  /** Liquidity added minus removed here; null when a log does not say how much. */
+  liquidityDelta: bigint | null;
   /** Decreases and collects in log order: what is owed changes between them. */
   steps: Array<{ kind: "decrease" | "collect"; amounts: Amounts }>;
   /** Increases and collects one by one: each has its own token transfers. */
@@ -93,7 +95,7 @@ export function readPositions(input: { tx: MoralisDecodedTransaction; chainId: n
   const positionOf = (manager: string, tokenId: string) => {
     const key = `${manager}:${tokenId}`;
     const position = positions.get(key) ?? {
-      manager, tokenId, increase: null, decrease: null, collect: null, steps: [], increases: [], collects: [], collectRecipients: [],
+      manager, tokenId, increase: null, decrease: null, collect: null, liquidityDelta: 0n, steps: [], increases: [], collects: [], collectRecipients: [],
       increaseOrder: 0, decreaseOrder: 0, collectOrder: 0, minted: null, burned: null, owner: null,
     };
     positions.set(key, position);
@@ -117,6 +119,12 @@ export function readPositions(input: { tx: MoralisDecodedTransaction; chainId: n
     const previous = position[field] ?? [0n, 0n];
     position[field] = [previous[0] + BigInt(amount0), previous[1] + BigInt(amount1)];
     position[`${field}Order`] = Number(log.log_index ?? index);
+    if (field !== "collect") {
+      const liquidity = params.get("liquidity");
+      position.liquidityDelta = position.liquidityDelta === null || !liquidity
+        ? null
+        : position.liquidityDelta + (field === "increase" ? BigInt(liquidity) : -BigInt(liquidity));
+    }
     const event: PositionEvent = { amounts: [BigInt(amount0), BigInt(amount1)], order: Number(log.log_index ?? index) };
     if (field !== "increase") position.steps.push({ kind: field, amounts: event.amounts });
     if (field !== "decrease") position[`${field}s`].push(event);

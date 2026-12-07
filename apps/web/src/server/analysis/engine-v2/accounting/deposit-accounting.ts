@@ -4,6 +4,8 @@ import {
   MIGRATION_SOURCE_HISTORY_MISSING_REASON, migratedFromEntityId, ownLinks, weakerConfidence, weakerCoverage,
 } from "./migration-links";
 
+export const REMAINING_LIQUIDITY_UNKNOWN_REASON = "position_remaining_liquidity_unknown";
+
 export type EngineV2DepositProjection = {
   depositId: string;
   tokenId: string | null;
@@ -241,6 +243,8 @@ export function accountManualDeposits(input: {
   const ambiguousTokenKeys = new Set<string>();
   const activeBasicDepositByBaseId = new Map<string, string>();
   const nextBasicDepositEpisodeByBaseId = new Map<string, number>();
+  // Closed by withdrawing everything without a burn: the same position can be funded again.
+  const emptiedDeposits = new Set<string>();
 
   for (const event of input.events) {
     if (!isDepositEvent(event)) continue;
@@ -298,6 +302,10 @@ export function accountManualDeposits(input: {
     }
 
     if (event.eventType.includes("open") || event.eventType.includes("created") || event.eventType.includes("mint") || event.eventType.includes("deposit") || event.eventType.includes("increase") || event.eventType.includes("stake")) {
+      if (emptiedDeposits.delete(depositId) && event.eventType.includes("increase")) {
+        existing.status = "open";
+        existing.closedAt = null;
+      }
       existing.status = existing.status === "closed" ? "closed" : "open";
       existing.openedAt ??= event.occurredAt;
       existing.openedValueUsd ??= valueUsd;
@@ -307,8 +315,19 @@ export function accountManualDeposits(input: {
       existing.capitalOutUsd = addDecimal(existing.capitalOutUsd, valueUsd);
       existing.currentOrCloseValueUsd = valueUsd ?? existing.currentOrCloseValueUsd;
       if (event.eventType.includes("close") || event.eventType.includes("withdraw")) {
-        existing.status = "closed";
-        existing.closedAt = event.occurredAt;
+        // Set by the Aero position classifier only; other withdrawals close as before.
+        const closure = asString(metadata.positionClosure);
+        if (closure === "remaining") {
+          existing.status = "open";
+        } else if (closure === "unknown") {
+          existing.status = "unknown";
+          if (existing.coverageStatus === "full") existing.coverageStatus = "partial";
+          existing.reasonCodes = [...new Set([...existing.reasonCodes, REMAINING_LIQUIDITY_UNKNOWN_REASON])];
+        } else {
+          existing.status = "closed";
+          existing.closedAt = event.occurredAt;
+          if (closure === "emptied") emptiedDeposits.add(depositId);
+        }
       }
     }
     if (event.eventType.includes("collect") || event.eventType.includes("reward") || event.eventType.includes("claim")) {

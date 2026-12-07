@@ -232,7 +232,8 @@ test("an Aero protocol call with only outbound tokens is not turned into capital
   }));
 
   assert.equal(event!.eventType, "protocol_contract_call_unmapped");
-  assert.equal(event!.coverageStatus, "partial");
+  assert.equal(event!.coverageStatus, "unresolved");
+  assert.deepEqual(event!.movements, []);
 });
 
 test("an outbound token call to a contract outside the Aero registry keeps its previous classification", () => {

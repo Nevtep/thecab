@@ -46,7 +46,7 @@ import {
 import { poolFeeClaimDrafts } from "./aero-pool-fees";
 import { relayDrafts } from "./aero-relay-classifier";
 import { v2LiquidityDrafts } from "./aero-v2-liquidity";
-import { splitCollect, type PositionStateBefore } from "./position-ledger";
+import { positionClosure, splitCollect, type PositionStateBefore } from "./position-ledger";
 import { basicAmmIdentity } from "./basic-amm-identity";
 import type { EngineV2Classification } from "./base-classifiers";
 import { MIGRATION_SELECTORS, classifyMigrationTransaction, migrationDrafts } from "./aero-migration-classifier";
@@ -263,7 +263,8 @@ export function positionDrafts(input: {
     const collected = position.collect ?? [0n, 0n];
     const flow = positionFlow({ movements: input.movements, events: position.collects, side: "fromAddress", excluded });
     const { tokens, pool } = flow;
-    const split = splitCollect(position, input.positionsBefore(`${position.manager}:${position.tokenId}`));
+    const before = input.positionsBefore(`${position.manager}:${position.tokenId}`);
+    const split = splitCollect(position, before);
     const delivered = !input.sentOutside || (collected.every((amount, index) => amount === 0n || tokens[index])
       && flow.transfers.every((movement) => movement.direction === "in"));
     const principal: bigint[] = delivered ? split.principal : [0n, 0n];
@@ -290,6 +291,7 @@ export function positionDrafts(input: {
         metadata: {
           ...withPool(pool),
           positionBurned: Boolean(position.burned),
+          positionClosure: positionClosure(position, before),
           ...(unsplitReasons.length ? { unresolvedMovements: asQuantities(unsplit) } : {}),
         },
       });

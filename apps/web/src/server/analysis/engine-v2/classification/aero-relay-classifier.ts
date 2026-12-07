@@ -104,8 +104,10 @@ export function relayDrafts(input: RelayInput): { drafts: Draft[]; sharesUnident
   const ofRelay = (relay: string, label: string) => relayLogs.filter((log) => log.relay === relay && log.label === label);
   for (const log of relayLogs) {
     const { params } = log;
-    // A deposit processed in the same transaction as its request is one join.
-    const processedAlone = log.label === "DepositProcessed" && ofRelay(log.relay, "DepositRequested").length === 0;
+    // A deposit processed in the same transaction as its request (same token id and recipient) is one join.
+    const processedAlone = log.label === "DepositProcessed" && !ofRelay(log.relay, "DepositRequested")
+      .some((item) => item.params.get("tokenId") === params.get("tokenId")
+        && item.params.get("recipient") === params.get("recipient"));
     if (log.label === "DepositRequested" || processedAlone) {
       const mine = params.get("recipient") === input.wallet;
       const tokenId = params.get("tokenId");
@@ -137,7 +139,10 @@ export function relayDrafts(input: RelayInput): { drafts: Draft[]; sharesUnident
         metadata: { relayDestinationTokenId: tokenId, relayAmountRaw: params.get("amount"), relaySharesRaw: params.get("sharesBurnt") },
       }));
     }
-    if (log.label === "WithdrawRegistered" && ofRelay(log.relay, "WithdrawProcessed").length === 0) {
+    // `WithdrawProcessed` carries no request id: only the holder's completions logged after the
+    // registration can be it.
+    if (log.label === "WithdrawRegistered" && !ofRelay(log.relay, "WithdrawProcessed")
+      .some((item) => item.params.get("holder") === input.wallet && item.order > log.order)) {
       drafts.push(draft("governance_relay_exit", log, {
         tokenId: undefined,
         side: "destinations",

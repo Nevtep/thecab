@@ -97,10 +97,12 @@ export function npmEvent(
   amount1: bigint,
   /** Named by `Collect` logs; a direct call collects to the wallet instead of the router. */
   recipient: string = ROUTER,
+  /** Named by `IncreaseLiquidity` and `DecreaseLiquidity` logs. */
+  liquidity = 1n,
 ): SyntheticLog {
   const abi = getBundledAbi(8453, NPM)!.abi as Abi;
   const event = abi.find((item) => item.type === "event" && item.name === eventName) as Extract<Abi[number], { type: "event" }>;
-  const values: Record<string, unknown> = { tokenId, liquidity: 1n, recipient, amount0, amount1, tickLower: -10, tickUpper: 10 };
+  const values: Record<string, unknown> = { tokenId, liquidity, recipient, amount0, amount1, tickLower: -10, tickUpper: 10 };
   const data = event.inputs.filter((input) => !input.indexed);
   return {
     address: NPM,

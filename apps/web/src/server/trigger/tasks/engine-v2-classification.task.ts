@@ -549,12 +549,12 @@ export async function runEngineV2ClassifyChronological(
     transactionCount: transactions.length,
     registrySize: registry.size,
   });
-  // Only a position collect depends on what happened in earlier runs.
-  const collects = transactions.some((tx) => tx.logs?.some((log) => (
-    log.decoded_event?.label === "Collect"
+  // Only a position collect or decrease depends on what happened in earlier runs.
+  const needsHistory = transactions.some((tx) => tx.logs?.some((log) => (
+    (log.decoded_event?.label === "Collect" || log.decoded_event?.label === "DecreaseLiquidity")
     && lookupProtocolContract(payload.chainId, log.address)?.role === "position_manager"
   )));
-  const history = collects
+  const history = needsHistory
     ? await (deps.loadPositionHistory?.(payload)
       ?? (deps.loadTransactions ? Promise.resolve([]) : loadWalletHistoryFromProviderPages(payload)))
     : [];

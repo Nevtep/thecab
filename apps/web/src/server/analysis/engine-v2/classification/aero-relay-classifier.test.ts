@@ -153,3 +153,38 @@ test("each Relay withdrawal and reallocation carries only the stake NFTs it name
   assert.deepEqual(reallocations.map((event) => nftIds(event.movements)), [["12"], ["13"]]);
 });
 
+
+const processed = (tokenId: bigint, recipient = WALLET) =>
+  relayEvent("DepositProcessed", { tokenId, recipient, amount: 500n, sharesMinted: 100n });
+
+for (const [label, tokenId, recipient] of [["token id", 99n, WALLET], ["recipient", 11n, THIRD_PARTY]] as const) {
+  test(`a processed deposit with another ${label} than the request is not folded into it`, () => {
+    const events = classify(buildTx({ ...directCall, logs: [movedToRelay, requested(), processed(tokenId, recipient)] }));
+    assert.deepEqual(
+      events.map((event) => [event.eventType, event.metadataJson!.relaySourceTokenId, event.coverageStatus === "unresolved"]),
+      [["governance_relay_join", "11", false], ["governance_relay_join", String(tokenId), recipient !== WALLET]],
+    );
+  });
+}
+
+test("a request processed in the same transaction is still one join", () => {
+  const events = classify(buildTx({ ...directCall, logs: [movedToRelay, requested(), processed(11n)] }));
+  assert.deepEqual(events.map((event) => event.metadataJson!.relaySharesRaw), ["100"]);
+});
+
+const registered = relayEvent("WithdrawRegistered", { holder: WALLET, shares: 90n, destination: 11n, id: 4n });
+const completed = (holder: string) => relayEvent("WithdrawProcessed", { holder, sharesBurnt: 90n, amount: 500n, destinationTokenId: 11n });
+const reasonsOfExits = (logs: Parameters<typeof buildTx>[0]["logs"]) =>
+  classify(buildTx({ ...directCall, logs })).map((event) => event.reasonCodes);
+
+test("another holder's completion does not complete the wallet's registered withdrawal", () => {
+  assert.deepEqual(reasonsOfExits([registered, completed(THIRD_PARTY)]), [["relay_exit_pending_processing"]]);
+});
+
+test("a completion logged before the registration is not that request's completion", () => {
+  assert.deepEqual(reasonsOfExits([completed(WALLET), registered]).at(-1), ["relay_exit_pending_processing"]);
+});
+
+test("the wallet's completion after its registration is one finished exit", () => {
+  assert.deepEqual(reasonsOfExits([registered, completed(WALLET)]), [["relay_destination_stake_unresolved"]]);
+});

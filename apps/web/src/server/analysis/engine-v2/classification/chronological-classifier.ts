@@ -7,6 +7,7 @@ import { dedupeDecodedTransactions, sortDecodedTransactionsChronologically } fro
 
 import { classifyAeroTransaction } from "./aero-classifier";
 import { classifyAeroDirectTransaction } from "./aero-direct-classifier";
+import { toEventMovement } from "./aero-draft";
 import { buildPositionLedger } from "./position-ledger";
 import { classifyBaseTransaction, type EngineV2Classification } from "./base-classifiers";
 import { classifyGovernanceTransaction } from "./governance-classifier";
@@ -215,6 +216,29 @@ function withProtocolVersion(
   };
 }
 
+/**
+ * A call to an Aero contract that no classifier recognizes is unresolved (S12):
+ * nothing of it is booked, and what moved stays as evidence only.
+ */
+function unresolvedAeroCall(
+  classification: EngineV2Classification,
+  input: { tx: MoralisDecodedTransaction; walletAddress: Address; chainId: number },
+): EngineV2Classification {
+  if (classification.eventType !== "protocol_contract_call_unmapped"
+    || lookupProtocolContract(input.chainId, input.tx.to_address)?.protocolVersion !== "aero") return classification;
+  const walletMovements = extractCanonicalMovements({ walletAddress: input.walletAddress, transaction: input.tx })
+    .filter((movement) => (movement.direction === "in" || movement.direction === "out")
+      && movement.movementKind !== "failed_internal_transfer")
+    .map(toEventMovement);
+  return {
+    ...classification,
+    coverageStatus: "unresolved",
+    confidence: "none",
+    movements: [],
+    metadataJson: { ...(classification.metadataJson ?? {}), walletMovements },
+  };
+}
+
 export function classifyTransactionsChronologically(input: {
   transactions: MoralisDecodedTransaction[];
   walletAddress: Address;
@@ -239,12 +263,13 @@ export function classifyTransactionsChronologically(input: {
     const aero = {
       tx, walletAddress: input.walletAddress, chainId: input.chainId, positionsBefore: positionsBefore(tx.hash),
     };
-    return classifyAeroDirectTransaction(aero) ?? classifyAeroTransaction(aero) ?? [
+    return classifyAeroDirectTransaction(aero) ?? classifyAeroTransaction(aero) ?? [unresolvedAeroCall(
       classifyManualDepositTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyStrategyTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyGovernanceTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyBaseTransaction({ tx, walletAddress: input.walletAddress, registry, chainId: input.chainId }),
-    ];
+      { tx, walletAddress: input.walletAddress, chainId: input.chainId },
+    )];
   };
   return sortDecodedTransactionsChronologically(dedupeDecodedTransactions(input.transactions)).map((tx, index): EngineV2ClassifiedTransaction => {
     const [classification, ...additional] = classify(tx).map((item) => withProtocolVersion(item, input.chainId, tx));
