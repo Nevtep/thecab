@@ -25,7 +25,7 @@ Decisiones y su justificación: [02-decision-estado-actual-en-vivo.md](02-decisi
 | [F0](fases/fase-0-descubrimiento-y-linea-base.md) | Descubrimiento Aero y línea base | Contratos y tx de Aero identificados; baseline; spec acotada | — |
 | [F1](fases/fase-1-lectura-onchain-estado-actual.md) | Lectura on-chain del estado actual | Posiciones, pendientes y locks correctos en vivo | F0 |
 | [F2](fases/fase-2-soporte-protocolo-aero.md) | Soporte del protocolo Aero en el pipeline | Clasificación de tx nuevas, versionado, historial Aerodrome, continuidad | F0 (paralelo a F1) |
-| [F3](fases/fase-3-contabilidad-correcta.md) | Contabilidad correcta | Fixes B-1…B-16 in-place con test RED→GREEN | F1, F2 |
+| [F3](fases/fase-3-contabilidad-correcta.md) | Contabilidad correcta | Una sola tabla de precios (crítico, primero); fixes B-1…B-16 in-place con test RED→GREEN | F1, F2 |
 | [F4](fases/fase-4-pantallas-y-marca.md) | Pantallas y marca | Todas las pantallas coherentes; bugs de UI; copy Aero | F3 (parcial desde F1) |
 | [F5](fases/fase-5-verificacion-y-cierre.md) | Verificación y cierre | Conciliación en tres vías, firma manual | F3, F4 |
 | [F6](fases/fase-6-multichain.md) | Multichain | Posiciones y locks de todas las cadenas de Aero; bridges como traspaso interno | F5 |
