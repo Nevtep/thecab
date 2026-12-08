@@ -1490,7 +1490,12 @@ function formatBalance(balanceRaw: string | null, decimals: number | null) {
     return "0";
   }
 
-  const safeDecimals = Math.max(0, decimals ?? 0);
+  // Without the token decimals the raw units are not a balance.
+  if (decimals === null) {
+    return "";
+  }
+
+  const safeDecimals = Math.max(0, decimals);
   const raw = BigInt(balanceRaw);
   const divisor = BigInt(10) ** BigInt(safeDecimals);
   const whole = raw / divisor;
@@ -2936,7 +2941,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
           }
         : null);
     const priceUsd = resolvedPriceEntry?.priceUsd ?? null;
-    const valueUsd = priceUsd !== null ? Number.parseFloat(balance) * priceUsd : null;
+    const valueUsd = priceUsd !== null && balance !== "" ? Number.parseFloat(balance) * priceUsd : null;
     const movement24hBaseline = getHistoricalBaselinePrice(
       historicalSeries,
       bucketTimestamps[Math.max(0, bucketTimestamps.length - 2)] ?? null,
@@ -2995,7 +3000,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   const visibleAssetRows = hydratedAssetRows.filter((row) => !row.assetRow.isHiddenByDefault);
   const visibleIdleTokens = visibleAssetRows.flatMap((row) => {
     const tokenAddress = row.assetRow.tokenAddress;
-    if (typeof tokenAddress !== "string" || tokenAddress.length === 0) {
+    if (typeof tokenAddress !== "string" || tokenAddress.length === 0 || row.assetRow.balance === "") {
       return [];
     }
 

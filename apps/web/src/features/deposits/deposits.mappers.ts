@@ -300,7 +300,7 @@ function mapDepositLifecycleMovementViewModel(
     key: `${movement.tokenAddress ?? "unknown"}:${movement.direction}:${movement.amountRaw}`,
     tokenLabel: movement.symbol ?? movement.tokenAddress ?? "—",
     directionLabel: movement.direction === "in" ? "In" : "Out",
-    amountLabel: movement.amountFormatted ?? movement.amountRaw,
+    amountLabel: movement.amountFormatted ?? "—",
     usdValueLabel: movement.usdValue === null ? "—" : formatSignedUsd(movement.usdValue, locale),
     priceSourceLabel: movement.priceSource
       ? translate(`deposits:detail.movements.priceSourceValues.${movement.priceSource}`, {
