@@ -91,6 +91,9 @@ Orden:
 ### F3-T9 Conciliación interna
 - Comando `accounting:reconcile <wallet>` y test con los invariantes: (1) Σ valor de pools = valor de posiciones en Overview, (2) rewards de pool = Σ depósitos + Σ estrategias, (3) `capitalIn − capitalOut + Δvalor = valor actual` por depósito con evidencia completa, (4) cada evento con efecto contable está en una sola cuenta.
 
+### F3-T10 Historial de eventos del lock (agregado 2026-12-08)
+El historial se arma desde las transacciones del lock, no con fotos diarias: creación, incremento, rebase, merge, ingreso y salida de relay, cobro de rewards del relay, votos, poke, reset y migración. Las cantidades salen de los logs de cada transacción. Un cobro de bribes o fees con varios tokens genera un reward por token. La serie de Overview y el ciclo de vida de Governance usan esos eventos; lo que no tiene evidencia queda parcial.
+
 ## Criterios de aceptación
 - [ ] Los precios se escriben y se leen solo en `engine_v2_price_points`, `price_points` ya no existe y no queda lectura doble.
 - [ ] Cada bug confirmado tiene su test RED→GREEN; los descartados, evidencia.
