@@ -11,13 +11,29 @@ const consistent = {
     { depositId: "2", poolId, status: "closed", coverageStatus: "full", currentValueUsd: 1100, totalRewardsUsd: 0, capitalEnteredUsd: 1000, capitalWithdrawnUsd: 1100, totalReturnUsd: 100 },
   ],
   strategies: [{ strategyExposureId: "s", primaryPoolId: poolId, status: "closed", currentEstimatedValueUsd: 50, totalRewardsUsd: 5 }],
-  events: [{ id: "a", eventType: "manual_position_created" }],
+  events: [
+    { id: "a", eventType: "manual_position_created" },
+    { id: "s", eventType: "swap", eventFamily: "swap" },
+    { id: "c", eventType: "cash_in_token_transfer" },
+    { id: "g", eventType: "governance_vote", eventFamily: "governance" },
+  ],
   positionEventIds: [["a"]],
   rewardEventIds: [],
+  cashFlowEventIds: ["s", "s", "c"],
+  governanceEventIds: ["g"],
 };
 
-test("a consistent wallet passes the four invariants", () => {
-  assert.deepEqual(reconcileAccounting(consistent).map((item) => item.failures), [[], [], [], []]);
+test("a consistent wallet passes the invariants", () => {
+  assert.deepEqual(reconcileAccounting(consistent).map((item) => item.failures), [[], [], [], [], [], []]);
+});
+
+test("a swap, cash or governance event left out of its account is reported", () => {
+  const result = reconcileAccounting({ ...consistent, cashFlowEventIds: ["s"], governanceEventIds: ["g", "g"] });
+
+  assert.deepEqual(result.slice(4).map((item) => item.failures), [
+    ["c (cash_in_token_transfer): not in cash flows"],
+    ["g (governance_vote): 2 times in the lock history"],
+  ]);
 });
 
 test("each broken invariant names what does not add up", () => {
@@ -28,5 +44,5 @@ test("each broken invariant names what does not add up", () => {
     positionEventIds: [["a"], ["a"]],
   });
 
-  assert.deepEqual(result.map((item) => item.failures.length), [1, 1, 1, 1]);
+  assert.deepEqual(result.map((item) => item.failures.length), [1, 1, 1, 1, 0, 0]);
 });

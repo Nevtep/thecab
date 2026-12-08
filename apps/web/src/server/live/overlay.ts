@@ -315,3 +315,38 @@ export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSn
     };
   });
 }
+
+/**
+ * Stored pools against the positions of one live read, the ones Overview shows:
+ * what is open in the books but not held, what is held but not booked, and pools
+ * whose shown value is not the sum of their live positions.
+ */
+export function compareLivePositions<T extends PoolRow & { poolId: string }>(
+  rows: T[],
+  result: LiveSnapshotResult | null,
+  exposures: PersistedExposure[],
+) {
+  if (!result || result.status === "unavailable") return ["live positions could not be read"];
+  const live = liveDeposits(result.snapshot);
+  const booked = rows.flatMap((row) => ((row.positions?.manualDeposits ?? []) as PoolDepositEntry[])
+    .filter((deposit) => deposit.status !== "closed")
+    .map((deposit) => deposit.depositId));
+  const bookedKeys = new Set(booked.map(liveDepositKey));
+  const values = applyLivePoolValues(rows, result, exposures).flatMap((row) => {
+    const pool = row.poolAddress.toLowerCase();
+    const held = [
+      ...[...live.values()].filter((position) => position.pool === pool).map((position) => position.principalUsd),
+      ...(result.snapshot.strategies ?? []).filter((strategy) => strategy.poolAddress?.toLowerCase() === pool).map((strategy) => strategy.valueUsd),
+    ];
+    if (held.some((value) => value === null)) return [`${row.poolId}: a live position has no value`];
+    const liveUsd = held.reduce<number>((sum, value) => sum + value!, 0);
+    return Math.abs(row.currentAttributedValueUsd - liveUsd) > 0.01
+      ? [`${row.poolId}: pool shows ${row.currentAttributedValueUsd}, live positions are ${liveUsd}${row.currentResidualValueUsd ? " (idle balance keeps the dated value)" : ""}`]
+      : [];
+  });
+  return [
+    ...[...new Set(booked)].filter((id) => !live.has(liveDepositKey(id))).map((id) => `${id}: shown open but not held on-chain`),
+    ...[...live.keys()].filter((key) => !bookedKeys.has(key)).map((key) => `${key}: held on-chain but not in the books`),
+    ...values,
+  ];
+}

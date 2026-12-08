@@ -1,4 +1,5 @@
-// Read-only: compares the persisted read models of one wallet; writes nothing.
+// Read-only: compares the persisted read models of one wallet with each other and with
+// one live position read; writes no accounting.
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -9,6 +10,10 @@ import { reconcileAccounting, type ReconcileInput } from "@/server/analysis/engi
 import { loadPoolTokensByPoolId, readEngineV2SurfaceRows } from "@/server/analysis/engine-v2/materializers";
 import { closeDb, getDb } from "@/server/db/client";
 import { engineV2DomainEventLinks, engineV2DomainEvents } from "@/server/db/schema";
+import { compareLivePositions } from "@/server/live/overlay";
+import { getLiveSnapshot } from "@/server/live/snapshot";
+import { listPoolSummaries } from "@/server/pools/pools.repository";
+import { findStrategyExposures } from "@/server/strategies/strategies.repository";
 
 function loadLocalEnvFile() {
   const envFilePath = resolve(process.cwd(), ".env.local");
@@ -103,7 +108,16 @@ async function main() {
     positionEventIds: [...accounting.deposits, ...accounting.strategies]
       .map((position) => position.lifecycle.flatMap((item) => item.eventId ?? [])),
     rewardEventIds: accounting.rewards.flatMap((reward) => reward.sourceDomainEventId ?? []),
+    cashFlowEventIds: accounting.cashFlows.flatMap((flow) => flow.eventId ?? []),
+    governanceEventIds: accounting.governance.events.flatMap((event) => event.eventId ?? []),
   });
+  // The one network read of this command: the same live positions the screens use.
+  const [poolRows, exposures, live] = await Promise.all([
+    listPoolSummaries({ chainId, walletAddress }),
+    findStrategyExposures({ chainId, walletAddress }),
+    getLiveSnapshot({ chainId, walletAddress }).catch(() => null),
+  ]);
+  results.push({ invariant: "pools match the live positions Overview shows", failures: compareLivePositions(poolRows, live, exposures) });
 
   for (const { invariant, failures } of results) {
     console.log(`${failures.length === 0 ? "PASS" : "FAIL"} ${invariant}`);

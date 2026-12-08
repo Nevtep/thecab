@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { applyLivePoolValues, applyLiveStrategyValues } from "./overlay";
+import { applyLivePoolValues, applyLiveStrategyValues, compareLivePositions } from "./overlay";
 
 const POOL = "0x00000000000000000000000000000000000000b1";
 const NPM = "0x00000000000000000000000000000000000000a1";
@@ -144,4 +144,19 @@ test("an open pool reports its value change and its IL apart from rewards", () =
   assert.equal(row.valueChangeUsd, -20);
   assert.equal(row.impermanentLossUsd, -10);
   assert.equal(row.totalRewardsUsd, 9);
+});
+
+test("stored pools are compared with the live positions of the same read", () => {
+  const rows = [{ ...pool(), poolId: "8453:pool" }];
+  const agreeing = compareLivePositions(rows, result({ positions: [position("1", 150)], strategies: [strategy(60)] }), exposures);
+  assert.deepEqual(agreeing, []);
+
+  const drifted = compareLivePositions(rows, result({ positions: [position("2", 20)], strategies: [strategy(60)] }), exposures);
+  assert.deepEqual(drifted, [
+    `8453:${NPM}:1: shown open but not held on-chain`,
+    `8453:${NPM}:2: held on-chain but not in the books`,
+    "8453:pool: pool shows 160, live positions are 80",
+  ]);
+
+  assert.deepEqual(compareLivePositions(rows, null, exposures), ["live positions could not be read"]);
 });

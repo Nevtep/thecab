@@ -10,11 +10,17 @@ export type ReconcileInput = {
     totalRewardsUsd: number; capitalEnteredUsd: number; capitalWithdrawnUsd: number; totalReturnUsd: number;
   }>;
   strategies: Array<{ strategyExposureId: string; primaryPoolId: string | null; status: string; currentEstimatedValueUsd: number | null; totalRewardsUsd: number }>;
-  events: Array<{ id?: string | null; eventType: string }>;
+  events: Array<{ id?: string | null; eventType: string; eventFamily?: string }>;
   /** Event ids of each position's lifecycle, one list per position. */
   positionEventIds: string[][];
   rewardEventIds: string[];
+  /** Event id of every cash flow and of every lock history entry, repeats included. */
+  cashFlowEventIds: string[];
+  governanceEventIds: string[];
 };
+
+const isCashEvent = (event: ReconcileInput["events"][number]) =>
+  event.eventFamily === "swap" || /^(swap|cash_in|cash_out|native_transfer_)/.test(event.eventType);
 
 const differs = (left: number, right: number) => Math.abs(left - right) > TOLERANCE_USD;
 
@@ -62,10 +68,26 @@ export function reconcileAccounting(input: ReconcileInput) {
       : [`${event.id} (${event.eventType}): in ${count} positions`];
   });
 
+  const cashBooked = new Set(input.cashFlowEventIds);
+  const cashEvents = input.events.flatMap((event) =>
+    event.id && isCashEvent(event) && !cashBooked.has(event.id) ? [`${event.id} (${event.eventType}): not in cash flows`] : []);
+  const history = new Map<string, number>();
+  for (const id of input.governanceEventIds) history.set(id, (history.get(id) ?? 0) + 1);
+  const governanceEvents = input.events.flatMap((event) => {
+    if (!event.id || event.eventFamily !== "governance") return [];
+    const count = history.get(event.id) ?? 0;
+    // One transfer can move several locks, each with its own history entry.
+    return count === 1 || (count > 1 && event.eventType.endsWith("_by_transfer"))
+      ? []
+      : [`${event.id} (${event.eventType}): ${count} times in the lock history`];
+  });
+
   return [
-    { invariant: "pool value equals its stored positions (live Overview positions not compared)", failures: poolValue },
+    { invariant: "pool value equals its stored positions", failures: poolValue },
     { invariant: "pool rewards equal deposit plus strategy rewards", failures: poolRewards },
     { invariant: "capital in - capital out + value change = current value", failures: depositValue },
-    { invariant: "every position event is in exactly one account (cash, swap and governance not checked)", failures: singleAccount },
+    { invariant: "every position event is in exactly one account", failures: singleAccount },
+    { invariant: "every swap and cash event is in cash flows", failures: cashEvents },
+    { invariant: "every governance event is once in the lock history", failures: governanceEvents },
   ];
 }
