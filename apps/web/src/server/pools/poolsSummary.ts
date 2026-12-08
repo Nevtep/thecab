@@ -26,3 +26,10 @@ export function summarizePools(rows: SummaryRow[]): Omit<PoolsListResponse["summ
     coverageReasonCodes: [...new Set(rows.flatMap((row) => row.coverageReasonCodes))],
   };
 }
+
+/** What the value column shows: a closed pool with nothing left is described by its average capital. */
+export function displayedPoolValueUsd(pool: { status: string; currentAttributedValueUsd: number; averageCapitalUsd?: number | null }) {
+  return pool.status === "closed" && !(pool.currentAttributedValueUsd > 0) && pool.averageCapitalUsd != null
+    ? pool.averageCapitalUsd
+    : pool.currentAttributedValueUsd;
+}

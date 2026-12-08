@@ -1688,7 +1688,7 @@ export function materializePoolRows(
         const totalRewardsUsd = toNumber(pool.rewardValueUsd);
         const firstActivityAt = activityDates[0] ?? null;
         const lastActivityAt = activityDates.at(-1) ?? null;
-        const investedDays = investedDaysBetween(firstActivityAt, hasCurrentExposure ? new Date() : lastActivityAt ?? null);
+        const activityDays = investedDaysBetween(firstActivityAt, hasCurrentExposure ? new Date() : lastActivityAt ?? null);
         const transferredShares = withTransferredPoolShares(
           accounting.deposits.filter((deposit) => deposit.poolId === pool.poolId),
           accounting,
@@ -1702,6 +1702,8 @@ export function materializePoolRows(
         );
         const capitalDays = poolCapital?.capitalDays ?? null;
         const fundedDays = poolCapital?.fundedDays ?? 0;
+        // Only days with capital count; the activity span is all there is when capital is unknown.
+        const investedDays = fundedDays > 0 ? Math.max(Math.ceil(fundedDays), 1) : activityDays;
         // A pool is only as evidenced as its deposits.
         const depositsEvidenced = accounting.deposits
           .filter((deposit) => deposit.poolId === pool.poolId && !deposit.migratedToDepositId)

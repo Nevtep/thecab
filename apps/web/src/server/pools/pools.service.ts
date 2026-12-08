@@ -1,4 +1,4 @@
-import { summarizePools } from "@/server/pools/poolsSummary";
+import { displayedPoolValueUsd, summarizePools } from "@/server/pools/poolsSummary";
 import { applyLivePoolValues } from "@/server/live/overlay";
 import { getLiveSnapshot } from "@/server/live/snapshot";
 import { findStrategyExposures } from "@/server/strategies/strategies.repository";
@@ -114,7 +114,7 @@ export async function getPoolsList(input: PoolsListRequest): Promise<PoolsListRe
     let result = 0;
     switch (input.sort) {
       case "currentValue":
-        result = left.currentAttributedValueUsd - right.currentAttributedValueUsd;
+        result = displayedPoolValueUsd(left) - displayedPoolValueUsd(right);
         break;
       case "rewards":
         result = left.totalRewardsUsd - right.totalRewardsUsd;

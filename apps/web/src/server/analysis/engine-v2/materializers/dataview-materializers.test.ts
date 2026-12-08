@@ -1734,6 +1734,7 @@ test("pool average and seven-day minimum count only the days with capital in the
   } as unknown as Parameters<typeof materializePoolRows>[0], buildContext())[0]!.rowJson as Record<string, unknown>;
 
   const short = poolOf(exposure("a", 1, 2), exposure("b", 30, 31));
+  assert.equal(short.investedDays, 2);
   assert.equal(short.averageCapitalUsd, 1000);
   assert.equal(short.totalReturnPct, 2);
   assert.equal(short.annualizedReturnPct, null);

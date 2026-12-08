@@ -216,8 +216,8 @@ export function mapPoolsListResponseToViewModel(response: PoolsListResponse, loc
 }
 
 /** A closed pool holds nothing today: it is described by the average capital it had. */
-function formatAverageCapital(pool: { status: string; averageCapitalUsd?: number | null }, locale: string) {
-  return pool.status === "closed" && pool.averageCapitalUsd != null
+function formatAverageCapital(pool: { status: string; currentAttributedValueUsd: number; averageCapitalUsd?: number | null }, locale: string) {
+  return pool.status === "closed" && !(pool.currentAttributedValueUsd > 0) && pool.averageCapitalUsd != null
     ? `≈ ${formatUsd(pool.averageCapitalUsd, locale)}`
     : null;
 }

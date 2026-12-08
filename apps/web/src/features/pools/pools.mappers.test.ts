@@ -338,3 +338,10 @@ test("pools of the same name carry their protocol in the list", () => {
   assert.equal(aero!.formattedProtocol, "Aero");
   assert.equal(unknown!.formattedProtocol, null);
 });
+
+test("a closed pool that still holds residual shows that value, not its average capital", () => {
+  const response = createListResponse();
+  response.items[0] = { ...response.items[0]!, status: "closed", currentAttributedValueUsd: 40, averageCapitalUsd: 2_500 };
+
+  assert.equal(mapPoolsListResponseToViewModel(response, "en-US").items[0]!.formattedAverageCapitalUsd, null);
+});
