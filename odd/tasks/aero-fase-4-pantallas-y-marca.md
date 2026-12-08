@@ -46,7 +46,7 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 
 ## Tasks
 - [ ] T1 Overview — S4.OVR, S8 (rewards card count, pending-analysis notice, event names) — inline — done except OVR-2, which waits for T10 residuals (L3)
-- [ ] T2 Pools — S4.POOL, S8 pool return notes — inline
+- [ ] T2 Pools — S4.POOL, S8 pool return notes — inline — done except POOL-10 (waits for T10) and the rebalance event values (L4)
 - [ ] T3 Deposits — S4.DEP, S8 (fee label, open deposit without live value, pending) — inline
 - [ ] T4 Strategies — S4.STRAT — inline
 - [ ] T5 Rewards — S4.REW, S7.3, S8 (raw keys, overlap, duplicate AERO rows, pending) — inline
@@ -64,3 +64,4 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 - L1 (2026-12-08, user, verbatim): "ya lo mergié, arrancá la fase 4 con el skill y metodologia y seguí hasta terminarla". PR #5 merged as e0149b8.
 - L2 (2026-12-08): of the three phase 3 Copilot threads, one was resolved before the user stopped that call; two stay open (lock series, stale governance age).
 - L3 (2026-12-08) T1. OVR-1: position values come priced from the server (existing test); the remaining symbol fallback for addressed tokens removed. OVR-3: no change, markers exist (`deposit-activity.test.ts` restores rebalance and swap markers; user screenshots). OVR-2: needs the F3-T6 residual rules, tracked under T10. Rewards card: the marker count is removed, it was not a reward count. Pending notice and internal event names fixed with RED then GREEN (the pending helper is new code).
+- L4 (2026-12-08) T2. Fixed: POOL-1, POOL-8, global KPIs (S2), residual value and sort of closed pools, invested days, transferred shares in the history series. No change needed: POOL-2 (status from current exposure, repository test), POOL-3 (phase 3), POOL-4 (per-pool APR, S16 of phase 3), POOL-5 and POOL-7 (follow the fixed rows), POOL-6 (closed deposits and inactive strategies filtered, mapper test), POOL-9 (invested days materialized), POOL-11 (`PoolTimeline` replaced the links panel; `PoolRelatedLinks.tsx` has no importer). Open: POOL-10 needs residual attribution (T10); rebalance event values in the pool detail are not diagnosed.
