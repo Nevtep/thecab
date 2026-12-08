@@ -1,0 +1,78 @@
+# Aero migration — Phase 5: verification and closing
+
+Objective: show that the values are right on every screen and close the work with evidence. Plan: `docs/aero-migration/fases/fase-5-verificacion-y-cierre.md`.
+Branch: `aero/fase-5-verificacion-y-cierre` from fd81d45 (PR → `aero-migration`, never `main`). Method: `.claude/skills/aero-phase-delivery/SKILL.md`. Test runner: `pnpm test:unit` in `apps/web`.
+
+## Specs
+
+- S0 (three-way check, verbatim)
+
+Para cada wallet de referencia y entidad (depósito, estrategia, pool, lock):
+1. **On-chain directo** (F0-T5): cantidades y estado en un bloque fijo.
+2. **Contabilidad** (F3): valores derivados de eventos.
+3. **Transacciones reales**: comparación con Basescan de las tx representativas (hash, bloque, montos de logs).
+
+Pasa si las cantidades coinciden exactamente y el USD coincide dentro del error de precio, explicado por escrito.
+
+- S1 (F5-T1, verbatim)
+
+- Reutilizar `engine-v2/regression/*` (fixtures, `known-bugs-regression`, `read-model-regression`). Añadir un caso por bug B-* confirmado y por ID de UI, los invariantes de F3-T9, y las reglas de `AGENTS.md`: pool = depósitos + estrategias, deposit solo sus rewards, strategy solo sus rewards.
+- Incluir los casos de Aero de F2 y el historial de Aerodrome intacto.
+
+- S2 (F5-T2, verbatim)
+
+- Repetir `baseline:capture` y generar `diff-baseline-vs-actual.md`: por pantalla, valor antes/después y el ID que lo explica o "SIN EXPLICAR".
+- **Criterio**: cero diferencias "SIN EXPLICAR".
+
+- S3 (F5-T3, verbatim)
+
+- Medir llamadas RPC por carga de pantalla, latencia del snapshot (caché fría y tibia) y cuota proyectada. Umbrales a fijar contigo antes de medir.
+- Si no se cumplen: activar la alternativa de F0-T3 (snapshot refrescado por Trigger y leído de DB).
+
+- S4 (F5-T4, verbatim)
+
+- Checklist por pantalla en `specs/017-aero-protocol-support/quickstart.md`: wallet conectada, valores contra Basescan y la UI de Aero, rangos, abierto/cerrado, locks, rebalanceo, cobertura parcial, historial de Aerodrome. Evidencia: capturas + hashes.
+- Sin tu firma no se marca completa la fase.
+
+- S5 (F5-T5, verbatim)
+
+- Un verificador distinto de quien escribió el código ejecuta las sondas de F5-T1/T2 sobre el feature completo y devuelve veredicto por requisito. Una ronda de corrección de bloqueantes y un re-chequeo limitado a ellos; lo que siga abierto se reporta como "Necesita tu decisión".
+
+- S6 (F5-T6, verbatim)
+
+- Actualizar `AGENTS.md` (plan activo → spec 017), docs de contratos de Aero y el `quickstart`; cerrar los ítems del informe de bugs con su commit.
+
+- S7 (final criteria, verbatim)
+
+- [ ] Tres vías concilian en las wallets de referencia.
+- [ ] Diferencial sin "SIN EXPLICAR".
+- [ ] Rendimiento de lectura en vivo dentro de los umbrales, o alternativa activada.
+- [ ] Firma manual en todas las pantallas.
+- [ ] Verificador sin bloqueantes abiertos.
+
+Findings from the user's starting snapshot (screenshots of 2026-12-08, wallet `0xb4cd…7a10`, in the conversation, not stored in the repo):
+
+- S8 (verified in the database and code) The Pools screen total rewards is 47,058.20 while deposits plus strategies are 47,112.82. The stored pool rows add up to 47,112.82; `hasVisibleEngineV2PoolExposure` hides the closed strategy-only pools USDC / cbBTC 2000 (52.94) and EURC / USDC 50 (1.68), which have rewards. It also shows 10 pools in history against 12 stored.
+- S9 (seen) Activity: the action distribution legend still overlaps and is cut. Phase 4 had it as fixed (S7.4, S8.19): not met.
+- S10 (seen) Statuses `ACTIVE` and `CLOSED` still untranslated on Pools. Phase 4 S7.5: not met.
+- S11 (seen) Internal names on screen: Overview day snapshot (`cash_out_token_transfer`, `swap`, `manual_gauge_reward_claim`, `manual_pool_fee_claim`); Activity movement column (`governance:0x8335...2913`, `transfer:…`, `noop:…`) and basis (`activity`, `governance`); Rewards (`relay_reward`, `reward_claim`, `Gov-0xab...m:18`); Governance (`persistedGovernanceLockRow`, `explicitLockTokenId`, `Observed week`, `Epoch observed:…`, `Managed or relay lock`, `Type`, `Primary`).
+- S12 (seen) English labels in the Spanish UI: Overview timeline filters and events (Claim, Cash out, Redeploy, Move to idle, Unstake), `Governance` on the rewards card.
+- S13 (seen) Layout: Governance selected panel badge and lock register coverage cut off; Rewards chart left axis cut, table columns cut, owner chip over the linked entity; Strategies coverage and confidence badges drawn as large ovals.
+- S14 (seen, cause not diagnosed) Governance lock 20366: veAERO and expiry unavailable; "0 cobros" on the lock beside 25 governance rewards; estimated return unavailable for "a claimed reward has no price".
+- S15 (seen, cause not diagnosed) Rewards says "Cobertura: 64.7%" beside 100% resolved value, and says some positions could not be read.
+- S16 (seen, not a defect by itself) Overview 172,091.82 / Pools 168,102.96 / Deposits 168,113.27 differ by reading time and by the lock; per-entity equality still has to be checked at one block (S0).
+
+## Tasks
+
+- [ ] T1 Deterministic regression — S1 — inline
+- [ ] T2 Differential against the baseline — S2 — inline
+- [ ] T3 Live read cost and performance — S3 — blocked: thresholds are fixed with the user before measuring
+- [ ] T4 Manual sign-off — S4 — the user signs; starting snapshot S8 to S16
+- [ ] T5 Independent verification — S5 — needs the user's permission for a verifier subagent
+- [ ] T6 Documentation — S6 — inline
+- [ ] T7 Snapshot defects — S8 to S15 — waits for the user's decision
+
+## Log
+
+- L1 (user, 2026-12-08) "ya mergie el pr te dejo capturas del estasdo actual de la app como snapshot y quiero que pasemos a fase 5" and then "aca estan las capturas".
+- L2 (2026-12-08) PR #6 merged into `aero-migration` (fd81d45). Branch created. Bug IDs B-1 to B-18 scanned against test names: no test names found yet for B-12, B-16 and B-17 behaviour; to be confirmed in T1.
