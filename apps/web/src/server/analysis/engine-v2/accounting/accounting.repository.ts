@@ -145,7 +145,7 @@ export function toResidualInventoryValues(input: EngineV2ResidualInventoryInput)
 export type EngineV2AccountingRepositoryDb = {
   insert(table: unknown): any;
   select(): any;
-  delete(table: unknown): any;
+  delete(table: unknown): { where(condition: unknown): PromiseLike<unknown> };
 };
 
 function isUuid(value: string | null | undefined) {
