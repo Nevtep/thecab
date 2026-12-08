@@ -6,6 +6,7 @@ import {
   buildEmptyGovernanceSummary,
   buildLockedGovernanceResponse,
   buildReadyGovernanceResponse,
+  heldLockAmounts,
   createGovernanceActiveChips,
   withLiveLockDetail,
   withLockRegister,
@@ -575,4 +576,13 @@ test("stored figures add every active lock and count the register", () => {
   const summary = summaryOf([panel("a", "active", "0.1"), panel("b", "active", "0.2"), panel("c", "withdrawn", "5")]);
   assert.deepEqual([summary.lockedAero.value, summary.veAeroExposure.value, summary.locks], ["0.3", "0.3", { active: 2, managed: 0, past: 1 }]);
   assert.equal(summaryOf([panel("a", "active", "1"), panel("b", "active", null)]).lockedAero.value, null);
+});
+
+test("a held lock without its own history leaves the governance return without a basis", () => {
+  const escrow = "0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4";
+  const lock = (tokenId: string, lifecycle: GovernanceLockPanel["lifecycle"]) =>
+    ({ ...lockPanel, lockExposureId: `8453:${escrow}:${tokenId}`, lockId: tokenId, lockedAeroAmount: "5", lifecycle });
+  const created = { eventId: "e1", eventType: "lock_created" as const, occurredAt: "2026-01-01T00:00:00.000Z", amountDelta: "5", durationDeltaDays: null, coverageState: "full" as const, confidence: "high" as const };
+
+  assert.deepEqual(heldLockAmounts([lock("1", [created]), lock("2", [])], 8453).map((row) => row.amount), [5, null]);
 });

@@ -763,6 +763,19 @@ export async function getGovernanceDataView(input: GovernanceRequest): Promise<G
   return withGovernanceReturn(live, repository, input).catch(() => live);
 }
 
+/**
+ * What each held lock holds now, for the return's average. A lock whose own history does
+ * not say when it began (such as one only the live read knows) has no usable amount:
+ * the start of another lock of the same token cannot stand in for it.
+ */
+export function heldLockAmounts(rows: GovernanceLockPanel[], chainId: number) {
+  return rows.filter((row) => row.status !== "withdrawn").map((row) => {
+    const address = lockTokenAddress(chainId, row.lockExposureId);
+    const started = address ? lockQuantityHistory([{ kind: "lock", lockPanel: row }], chainId).heldFrom.has(address) : false;
+    return { address, amount: started ? asNumber(row.lockedAeroAmount) : null };
+  });
+}
+
 /** Return of the locks from stored reward values and price history; no provider is called. */
 async function withGovernanceReturn(
   response: GovernanceResponse,
@@ -774,8 +787,7 @@ async function withGovernanceReturn(
     repository.lockPanels.map((lockPanel) => ({ kind: "lock", lockPanel })),
     input.chainId,
   );
-  const held = response.locks.rows.filter((row) => row.status !== "withdrawn")
-    .map((row) => ({ address: lockTokenAddress(input.chainId, row.lockExposureId), amount: asNumber(row.lockedAeroAmount) }));
+  const held = heldLockAmounts(response.locks.rows, input.chainId);
   const addresses = [...new Set([
     ...history.changes.map((change) => change.tokenAddress),
     ...held.flatMap((row) => row.address ?? []),
