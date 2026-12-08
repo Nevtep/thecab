@@ -20,16 +20,16 @@ Branch: `aero/fase-3-contabilidad-correcta` (PR → `aero-migration`, never `mai
 
 ## Tasks
 - [x] T0 One price table — S0 — inline — done, migrated and tested locally (L10), request fetch removed (L11); deviation: deposit one-price-per-day
-- [ ] T1 Verify B-4 and B-9 — S1
-- [ ] T2 Current value of pools and strategies — S2
-- [ ] T3 Event effect table — S3
-- [ ] T4 Rewards and pending — S4
-- [ ] T5 Derived metrics — S5
-- [ ] T6 Residuals and rebalancing — S6
-- [ ] T7 Governance — S7
-- [ ] T8 Decimal arithmetic — S8
-- [ ] T9 Reconciliation — S9
-- [ ] T10 Pending items — S10
+- [x] T1 Verify B-4 and B-9 — S1 — inline — B-4 confirmed (baeb594), B-9 discarded as open (L22)
+- [ ] T2 Current value of pools and strategies — S2 — partial (9b2864a, 0dcd73b)
+- [x] T3 Event effect table — S3 — inline — baeb594, 04e758a
+- [ ] T4 Rewards and pending — S4 — partial (2455b1a)
+- [ ] T5 Derived metrics — S5 — partial (45f4c4f, b8f8097, 747b599)
+- [ ] T6 Residuals and rebalancing — S6 — partial (04e758a)
+- [ ] T7 Governance — S7 — partial (a2f7713)
+- [ ] T8 Decimal arithmetic — S8 — partial (c43ecdc)
+- [x] T9 Reconciliation — S9 — inline — dd4a41f
+- [ ] T10 Pending items — S10 — partial (1b5d2ad)
 - [ ] T11 Audit, PR, review cycles — S11
 
 ## Log
@@ -56,3 +56,9 @@ Branch: `aero/fase-3-contabilidad-correcta` (PR → `aero-migration`, never `mai
 - L18 (2026-12-08, user, verbatim): "corrí 2 veces el análisis, revisé el overview, me parece que los precios están viniendo bien. [...] hay muchas cosas que corregir. [...] sobre todo en la pantalla de gobernanza, muchos errores de diseño [...] Las tarjetas de arriba en casi todas las pantallas están calculando mal. Los pools muestran valores de entrada como valores actuales. [...] Así que implementa el skill como hablamos para corregir todos los errores de cálculo que puedas deducir de las imágenes y que estén alineados con la fase 3." Layout defects recorded in the Phase 4 document.
 - L19 (2026-12-08) User, verbatim: "el grafico de evcolucion en el overview sigue sin sumar el valor del lock, es evidente por el valor mostrado como actual que difiere de la tarjeta de arriba pero seguro falta en toda la serie. Trabajá en los errores reportados y las tareas de fase 3 siguiendo el skill de implemetacion de fase hasta completarlo"
 - L20 (2026-12-08) Root cause of E2: persisted open deposits stand at net capital, and the live overlay replaces only concentrated positions (`snapshot.positions`), never `snapshot.basicPositions`; so the Aero basic AERO/USDC deposit and its pool keep the entry value (35.789,91 vs live 22.640,04).
+- L21 (2026-12-08) Further fixes: E8 e891fa8, E7 pool APR 747b599, B-3 0dcd73b, reward split 2455b1a, residual lots 04e758a, exact sums c43ecdc, reconcile dd4a41f, share transfer test 1b5d2ad. baeb594 was committed with one failing fixture test, fixed in 45f4c4f.
+- L22 B-9: pending fees of unstaked positions are simulated against the contract since Phase 1 (`server/live/positions.ts`, test `positions.test.ts`); the `feeGrowthInside` formula disagreed with the chain in 7 of 10 samples. No change.
+- L23 Reconcile on the dev wallet: freshly materialized rows (in memory) pass the 4 invariants; the persisted rows fail 2 and 3 until the analysis is run again.
+- L24 Audit. S0 met (deviation: deposit one-price-per-day). S1 met. S2 partial: pools with residual are not live. S3 met for position and strategy events; other families have their own accounting. S4 partial: pending amounts shown only in Overview positions. S5 partial: pool return is rewards only and pool IL is not aggregated. S6 partial/not met: swaps still keep the pool attribution for any received token; liquidation, reassignment and the §2.7 waterfall are not implemented (pool pair tokens are not an input of accounting). S7 partial: votes per epoch, epoch cards, estimated return basis and attribution not touched. S8 partial: materializer aggregates still use Number. S9 met. S10 partial: stale manual deposits and residual consumption to the snapshot block not done. S11 partial: baseline comparison not done; independent verifier not run (not authorized). S12: E1 E2 E3 E5 E8 E9 met; E4 discarded; E6 E7 partial.
+- L25 Checks: unit 1087/1087, tsc clean, i18n parity, lint 3 errors / 17 warnings (base 3 / 18). RDD assess from 9982905: medium, review not due (under budget).
+- L26 Open user decision: Overview realized rewards exclude trading fees (existing behavior); Rewards includes governance.

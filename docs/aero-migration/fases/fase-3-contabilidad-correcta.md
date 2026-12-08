@@ -112,3 +112,18 @@ Orden:
 - [ ] Conciliar el consumo del inventario residual hasta el bloque del snapshot; mientras tanto, un pool con residual no muestra valor actual en vivo (Fase 1 lo deja persistido y fechado).
 - [ ] El retorno de una estrategia se infla cuando los shares llegaron por transferencia: no tienen costo y todo el retiro figura como retorno.
 - [ ] "Valor neto de la cartera" significa dos cosas en Overview: la tarjeta incluye los bloqueos de gobernanza (172.672,98 US$) y el gráfico no (168.685,76 US$ de valor final). Visto el 2026-12-07.
+
+## Estado al 2026-12-08
+- **Hecho**: tabla única de precios (T0); tabla cerrada de efectos y unstake como custodia (T3, B-4 confirmado); B-9 resuelto desde la Fase 1; retorno de depósitos con variación de valor; retorno por recompensas de pools ponderado por capital y solo con cobertura completa; valor en vivo de pools básicos y de locks, también en la serie de Overview; sumas exactas en `accounting/`; comando `npm run accounting:reconcile -- <wallet>`.
+- **Requiere volver a correr el análisis**: los read models guardados son anteriores a estos cambios.
+- **Pendiente**:
+  - [ ] F3-T6: clasificar liquidación y reasignación y aplicar el orden de reparto de la spec §2.7 (hoy el swap conserva la atribución al pool sea cual sea el token recibido; los tokens del par no llegan al accounting).
+  - [ ] F3-T4: mostrar pendientes en Rewards y Depósitos.
+  - [ ] F3-T5: retorno total e IL a nivel pool.
+  - [ ] F3-T7: votos por epoch, tarjetas de epoch, base del retorno estimado y atribución.
+  - [ ] F3-T8: sumas exactas también en los agregados de `materializers/`.
+  - [ ] Depósitos manuales abiertos que la wallet ya no posee y consumo de residuales hasta el bloque del snapshot.
+  - [ ] Comparación contra la línea base y verificador independiente.
+  - [ ] Revisar: el clasificador marca el `withdraw(tokenId)` de gauges CL como `basic_amm` con el token AERO como pool.
+  - [ ] Decisión del usuario: las recompensas realizadas de Overview excluyen comisiones de trading.
+
