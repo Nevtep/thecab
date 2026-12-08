@@ -48,6 +48,8 @@ type Props = {
     emptyTitle: string;
     emptyDescription: string;
     formatDateTime: (value: string) => string;
+    formatAmount: (value: string | null) => string;
+    formatUsd: (value: string | number | null) => string;
     getCoverage: (coverage: string) => string;
     getConfidence: (confidence: string) => string;
     getSource: (source: string) => string;
@@ -142,13 +144,13 @@ export function RewardsEventsTable({ viewModel, state, labels, loading = false, 
           id: "amount",
           header: () => labels.amount,
           meta: { numeric: true },
-          cell: ({ getValue }) => <DataTableValueCell primary={getValue() ?? ""} />,
+          cell: ({ getValue }) => <DataTableValueCell primary={labels.formatAmount(getValue())} />,
         }),
         columnHelper.accessor("usdValueAtClaim", {
           id: "value",
           header: () => labels.value,
           meta: { numeric: true },
-          cell: ({ getValue }) => <DataTableValueCell primary={getValue() ?? ""} />,
+          cell: ({ getValue }) => <DataTableValueCell primary={labels.formatUsd(getValue())} />,
         }),
         columnHelper.display({
           id: "owner",

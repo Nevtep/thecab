@@ -161,3 +161,10 @@ export function formatCompactAxisNumber(value: number, locale: string): string {
     maximumFractionDigits: 0,
   }).format(value);
 }
+
+/** Display form of a token quantity already scaled by its decimals. */
+export function formatDecimalAmount(value: string | number | null | undefined, locale: string, fallback: string): string {
+  if (value === null || value === undefined || value === "") return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? formatTokenAmount(parsed, locale) : fallback;
+}

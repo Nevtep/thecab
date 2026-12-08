@@ -27,7 +27,7 @@ import {
   CabImpactMetricCard,
   ConnectedShell,
 } from "@/design-system";
-import { formatDateTime, formatPercent, formatRelativeTime, formatUsd } from "@/i18n/formatters";
+import { formatDateTime, formatDecimalAmount, formatPercent, formatRelativeTime, formatUsd } from "@/i18n/formatters";
 import { getExplorerBaseUrl } from "@/chains/chains";
 
 import {
@@ -207,7 +207,7 @@ function renderAssetRows(
                 {row.name ?? input.translate("states.unavailableValue")}
               </CabText>
               <CabText variant="caption" fontSize={12}>
-                {row.balance}
+                {formatDecimalAmount(row.balance, input.locale, input.translate("states.unavailableValue"))}
               </CabText>
             </CabStack>
             <CabStack alignItems="flex-end" gap="$1">

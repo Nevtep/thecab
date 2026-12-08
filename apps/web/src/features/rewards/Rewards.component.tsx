@@ -13,7 +13,7 @@ import { RewardsTokenBreakdown } from "@/features/rewards/components/RewardsToke
 import { SelectedRewardRail } from "@/features/rewards/components/SelectedRewardRail";
 import { RewardsEmptyState } from "@/features/rewards/components/RewardsEmptyState";
 import type { RewardsKpi, RewardsUrlState, RewardsViewModel } from "@/features/rewards/rewards.types";
-import { formatCompactUsd, formatDateTime, formatPercentPoints, formatTokenAmount, formatUsd } from "@/i18n/formatters";
+import { formatCompactUsd, formatDateTime, formatDecimalAmount, formatPercentPoints, formatTokenAmount, formatUsd } from "@/i18n/formatters";
 
 import styles from "@/features/rewards/RewardsWorkspace.module.css";
 
@@ -219,6 +219,8 @@ export function RewardsComponent(input: RewardsComponentProps) {
               showing: (from, to, total) => t("common:showingRange", { from, to, total }),
               emptyTitle: t("rewards:empty.filteredTitle"),
               emptyDescription: t("rewards:empty.filteredDescription"),
+              formatAmount: (value: string | null) => formatDecimalAmount(value, i18n.language, "—"),
+              formatUsd: (value: string | number | null) => formatCurrency(i18n.language, value),
               formatDateTime: (value) => formatDateTime(value, i18n.language),
               getCoverage: labels.getCoverage,
               getConfidence: labels.getConfidence,
@@ -260,6 +262,8 @@ export function RewardsComponent(input: RewardsComponentProps) {
             rewardType: t("rewards:claimDetails.rewardType"),
             openTx: t("rewards:claimDetails.openTx"),
             reason: t("rewards:coverageNotes.reason"),
+            formatAmount: (value: string | null) => formatDecimalAmount(value, i18n.language, "—"),
+            formatUsd: (value: string | number | null) => formatCurrency(i18n.language, value),
             formatDateTime: (value: string) => formatDateTime(value, i18n.language),
           }}
         />
