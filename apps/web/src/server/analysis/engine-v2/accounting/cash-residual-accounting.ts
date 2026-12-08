@@ -2,6 +2,7 @@ import { lookupProtocolContract } from "@/server/protocols/registry";
 
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
 import { eventEffect } from "./event-effects";
+import { subtractDecimal } from "./money";
 import { MIGRATION_EVENT_TYPES, MIGRATION_SOURCE_HISTORY_MISSING_REASON } from "./migration-links";
 
 export type EngineV2CashFlowProjection = {
@@ -164,9 +165,7 @@ function isProtocolDeployment(event: EngineV2DomainEventLike) {
 }
 
 function subtractStringNumbers(left: string | null, right: string | null) {
-  if (!left || !right) return null;
-  const result = Number(right) - Number(left);
-  return Number.isFinite(result) ? String(result) : null;
+  return left && right ? subtractDecimal(right, left) : null;
 }
 
 type ResidualLotState = {
