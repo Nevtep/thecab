@@ -327,3 +327,23 @@ test("a migrated position is never stronger than itself or its source", () => {
 
   assert.deepEqual([destination.coverageStatus, destination.confidence], ["unresolved", "none"]);
 });
+
+test("a migration supplied by pool lots does not spend unrelated free funds", () => {
+  const events = [
+    event("cash_in_token_transfer", "cashflow", {}, { evidenceJson: { movements: [movement("in", LEGACY_AERO, "100", "80")] } }),
+    event("manual_position_withdraw", "deposit", deposit(OLD, OLD_POOL), {
+      evidenceJson: { movements: [movement("in", LEGACY_AERO, "50", "40")] },
+    }),
+    event("liquid_migrated", "activity", { fromTokenAddress: LEGACY_AERO, toTokenAddress: AERO }, {
+      evidenceJson: { movements: [movement("out", LEGACY_AERO, "50", "45"), movement("in", AERO, "50", "45")] },
+    }),
+    // A newer pool balance of the old token, then a send of the 100 that arrived first.
+    event("manual_position_withdraw", "deposit", deposit(NEW, NEW_POOL), {
+      evidenceJson: { movements: [movement("in", LEGACY_AERO, "70", "56")] },
+    }),
+    event("cash_out_token_transfer", "cashflow", {}, { evidenceJson: { movements: [movement("out", LEGACY_AERO, "100", "80")] } }),
+  ].map((item, index) => ({ ...item, occurredAt: new Date(Date.UTC(2026, 9, index + 1)) }));
+
+  const lots = runChronologicalAccounting({ events }).residualInventory.filter((item) => item.poolId === NEW_POOL);
+  assert.deepEqual(lots.map((item) => item.amountRaw), ["70"]);
+});

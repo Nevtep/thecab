@@ -301,3 +301,29 @@ test("a rebalance adds every token leg and counts only the part that was redeplo
     ["90", "90", "0"],
   );
 });
+
+test("tokens a withdrawal also paid out do not become part of the pool pair", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("exit", 0, "manual_position_withdraw", [move("in", PAIR_A, "100"), move("in", OUTSIDE, "5")], POOL),
+      step("swap", 1, "swap", [move("out", PAIR_A, "100"), move("in", OUTSIDE, "7", "100")]),
+    ],
+  });
+
+  assert.deepEqual(openByPool(result), [[POOL, OUTSIDE, "5", "5"]]);
+});
+
+test("swap proceeds keep one lot per source withdrawal of the same pool", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("first", 0, "manual_position_withdraw", [move("in", PAIR_A, "100")], POOL),
+      step("second", 1, "manual_position_withdraw", [move("in", PAIR_A, "300")], POOL),
+      step("swap", 2, "swap", [move("out", PAIR_A, "400"), move("in", PAIR_B, "800", "400")]),
+    ],
+  });
+
+  const open = result.residualInventory.filter((item) => item.poolId);
+  assert.deepEqual(open.map((item) => [item.sourceWithdrawalId, item.amountRaw]), [["first", "200"], ["second", "600"]]);
+});

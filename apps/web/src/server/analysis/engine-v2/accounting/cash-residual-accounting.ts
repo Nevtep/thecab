@@ -214,29 +214,10 @@ function shareOfUsd(valueUsd: string | null, part: bigint, whole: bigint) {
   return Number.isFinite(share) ? String(share) : null;
 }
 
-/** The tokens of each pool: its stored pair plus what its own deposits and withdrawals moved. */
+/** Only the stored pool definition says which tokens a pool has: an exit can also pay other tokens. */
 function poolTokens(input: AccountingResidualInput) {
-  const tokens = new Map<string, Set<string>>();
-  const add = (poolId: string, tokenAddress: string) => {
-    const set = tokens.get(poolId) ?? new Set<string>();
-    set.add(tokenAddress.toLowerCase());
-    tokens.set(poolId, set);
-  };
-  for (const [poolId, addresses] of input.poolTokensByPoolId ?? []) {
-    for (const address of addresses) add(poolId, address);
-  }
-  for (const event of input.events) {
-    const direction = isProtocolWithdrawal(event) ? "in" : isProtocolDeployment(event) ? "out" : null;
-    if (!direction) continue;
-    const poolIds = poolIdsForEvent(input.links ?? [], event);
-    if (poolIds.length !== 1) continue;
-    for (const movement of movementEntries(event)) {
-      if (movement.direction === direction && movement.tokenAddress && !movement.positionOrLockNft) {
-        add(poolIds[0]!, movement.tokenAddress);
-      }
-    }
-  }
-  return tokens;
+  return new Map([...(input.poolTokensByPoolId ?? [])].map(([poolId, addresses]) =>
+    [poolId, new Set(addresses.map((address) => address.toLowerCase()))] as const));
 }
 
 type AccountingResidualInput = {
@@ -390,14 +371,16 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     movements: ReturnType<typeof movementEntries>,
     spent: Array<{ movement: ReturnType<typeof movementEntries>[number]; consumed: Consumption[] }>,
   ) => {
+    // One source per withdrawal, so each keeps its own capital when the proceeds are redeployed.
     const sources = new Map<string, { lot: ResidualLotState; amount: bigint; originValueUsd: string | null }>();
     for (const { consumed } of spent) {
       for (const entry of consumed) {
         if (!entry.lot?.poolId || !entry.lot.sourceWithdrawalId) continue;
-        const current = sources.get(entry.lot.poolId);
+        const key = `${entry.lot.poolId}|${entry.lot.sourceWithdrawalId}`;
+        const current = sources.get(key);
         // Withdrawal value of the part this swap spent, unknown once any part is unpriced.
         const spentValue = shareOfUsd(entry.lot.originalValueUsdAtEvent, entry.amount, entry.lot.lotAmount);
-        sources.set(entry.lot.poolId, {
+        sources.set(key, {
           lot: current?.lot ?? entry.lot,
           amount: (current?.amount ?? 0n) + entry.amount,
           originValueUsd: spentValue === null || (current && current.originValueUsd === null)
@@ -411,17 +394,33 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     // entirely by one pool keeps that pool.
     let total = spent.length === 1 ? parseAmount(spent[0]!.movement.amountRaw) : 0n;
     if (spent.length > 1) {
-      const wholly = sources.size === 1 && spent.every(({ movement, consumed }) =>
-        consumed.every((entry) => entry.lot?.poolId && sources.has(entry.lot.poolId))
+      const pools = new Set([...sources.values()].map((source) => source.lot.poolId));
+      const wholly = pools.size === 1 && spent.every(({ movement, consumed }) =>
+        consumed.every((entry) => entry.lot?.poolId && pools.has(entry.lot.poolId) && entry.lot.sourceWithdrawalId)
         && consumed.reduce((sum, entry) => sum + entry.amount, 0n) === parseAmount(movement.amountRaw));
-      if (wholly) total = [...sources.values()][0]!.amount;
+      if (wholly) {
+        // Amounts of different tokens cannot be weighed against each other, so their
+        // proceeds stay together under the first withdrawal.
+        const [first, ...rest] = [...sources.entries()];
+        if (rest.some(([, source]) => source.lot.tokenAddress !== first![1].lot.tokenAddress)) {
+          for (const [key, source] of rest) {
+            first![1].amount += source.amount;
+            first![1].originValueUsd = first![1].originValueUsd === null || source.originValueUsd === null
+              ? null
+              : addDecimal(first![1].originValueUsd, source.originValueUsd);
+            sources.delete(key);
+          }
+        }
+        total = [...sources.values()].reduce((sum, source) => sum + source.amount, 0n);
+      }
     }
 
     for (const movement of movements.filter((item) => item.direction === "in")) {
       const received = parseAmount(movement.amountRaw);
       if (received <= 0n || !movement.tokenAddress || movement.positionOrLockNft) continue;
       let kept = 0n;
-      for (const [poolId, source] of total > 0n ? sources : []) {
+      for (const source of total > 0n ? sources.values() : []) {
+        const poolId = source.lot.poolId!;
         if (!tokensByPoolId.get(poolId)?.has(movement.tokenAddress.toLowerCase())) continue;
         const amount = (received * source.amount) / total;
         const lot = addResidualLot({
@@ -494,7 +493,8 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       migratedLots.add(residualLots.at(-1)!);
       changePoolValue(residualLots.at(-1)!, amount, event.occurredAt, 1);
     }
-    let freeRemaining = migrated;
+    // Free funds supply only what the pool lots did not.
+    let freeRemaining = remaining;
     for (const funds of freeFunds) {
       if (freeRemaining <= 0n) break;
       if (funds.openAmount <= 0n || funds.tokenAddress !== from) continue;
