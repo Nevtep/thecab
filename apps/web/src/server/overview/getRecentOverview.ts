@@ -12,7 +12,6 @@ import { classifyWalletAssetTrust } from "@/server/asset-trust/classifyWalletAss
 import { resolveKnownProtocolAssetMatch } from "@/server/asset-trust/knownProtocolAssets";
 import {
   getCurrentTokenPricesByAddress,
-  getHistoricalTokenPricesByAddress,
 } from "@/server/providers/alchemy";
 import { lookupProtocolContract } from "@/server/protocols/registry";
 import { buildHistoricalComponentValueLookup } from "@/server/valuation/historicalValueLookup";
@@ -99,10 +98,8 @@ const BASE_WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
 const BASE_CBBTC_ADDRESS = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
 const BASE_AERO_ADDRESS = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
 const BASE_USDC_ADDRESS = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
-const HISTORICAL_PRICE_BATCH_SIZE = 8;
 const CURRENT_PRICE_CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_ALCHEMY_CURRENT_PRICE_ADDRESSES_PER_REQUEST = 25;
-const MAX_ALCHEMY_HISTORICAL_ADDRESSES_PER_REQUEST = 24;
 const DUST_VALUE_THRESHOLD_USD = 1;
 
 type WalletTokenRecord = Record<string, unknown>;
@@ -1904,16 +1901,18 @@ export function buildCachedBucketSeries(input: {
   };
 }
 
-async function hydrateHistoricalPriceLookup(input: {
-  walletAddress: string;
+/**
+ * Historical values of a chart come from stored prices only: workers fill them
+ * and a request never asks the provider. Returns true when a token has no
+ * series for the range.
+ */
+export async function hydrateHistoricalPriceLookup(input: {
   chainId: number;
-  range: OverviewRange;
   bucketTimestamps: string[];
   granularity: "hour" | "day";
   addresses: string[];
   historicalPriceLookup: Map<string, Map<string, number>>;
   latestHistoricalPriceLookup: Map<string, { priceUsd: number; pricedAt: string | null }>;
-  currentPriceLookup: Map<string, { priceUsd: number; pricedAt: string | null; confidence: "high" | "medium" }>;
 }) {
   const normalizedAddresses = Array.from(
     new Set(
@@ -1930,8 +1929,6 @@ async function hydrateHistoricalPriceLookup(input: {
 
   const startTime = input.bucketTimestamps[0] ?? new Date().toISOString();
   const endTime = input.bucketTimestamps[input.bucketTimestamps.length - 1] ?? new Date().toISOString();
-  const providerInterval = input.granularity === "hour" ? "1h" : "1d";
-  const cacheResolution = input.granularity === "hour" ? "hourly" : "daily";
   const cachedPriceRows = await readOverviewPricePointsInRange({
     chainId: input.chainId,
     tokenAddresses: normalizedAddresses,
@@ -1942,27 +1939,20 @@ async function hydrateHistoricalPriceLookup(input: {
 
   for (const cachedPriceRow of cachedPriceRows) {
     const address = cachedPriceRow.tokenAddress.toLowerCase();
-    const existingRows = cachedRowsByAddress.get(address);
-    if (existingRows) {
-      existingRows.push(cachedPriceRow);
-      continue;
-    }
-
-    cachedRowsByAddress.set(address, [cachedPriceRow]);
+    cachedRowsByAddress.set(address, [...(cachedRowsByAddress.get(address) ?? []), cachedPriceRow]);
   }
 
-  const addressesNeedingRemoteLookup: string[] = [];
-
+  let hasMissingSeries = false;
   for (const address of normalizedAddresses) {
     const cached = buildCachedBucketSeries({
       rows: cachedRowsByAddress.get(address) ?? [],
       bucketTimestamps: input.bucketTimestamps,
       granularity: input.granularity,
-      cacheResolution,
+      cacheResolution: input.granularity === "hour" ? "hourly" : "daily",
     });
 
     if (!cached) {
-      addressesNeedingRemoteLookup.push(address);
+      hasMissingSeries = true;
       continue;
     }
 
@@ -1970,103 +1960,7 @@ async function hydrateHistoricalPriceLookup(input: {
     input.latestHistoricalPriceLookup.set(address, cached.latestHistoricalPoint);
   }
 
-  if (addressesNeedingRemoteLookup.length === 0) {
-    return false;
-  }
-
-  const boundedAddresses = addressesNeedingRemoteLookup.slice(0, MAX_ALCHEMY_HISTORICAL_ADDRESSES_PER_REQUEST);
-  const skippedAddressCount = addressesNeedingRemoteLookup.length - boundedAddresses.length;
-  const historicalPriceResults: PromiseSettledResult<void>[] = [];
-
-  for (let batchStart = 0; batchStart < boundedAddresses.length; batchStart += HISTORICAL_PRICE_BATCH_SIZE) {
-    const batchAddresses = boundedAddresses.slice(batchStart, batchStart + HISTORICAL_PRICE_BATCH_SIZE);
-    const batchResults = await Promise.allSettled(
-      batchAddresses.map(async (address) => {
-        const priceSeriesByBucket = new Map<string, number>();
-        let latestHistoricalPoint: { priceUsd: number; pricedAt: string | null } | null = null;
-
-        try {
-          const historicalPrices = await getHistoricalTokenPricesByAddress(input.chainId, {
-            address,
-            startTime,
-            endTime,
-            interval: providerInterval,
-          });
-
-          await insertOverviewRawProviderRecord({
-            walletAddress: input.walletAddress,
-            chainId: input.chainId,
-            provider: "alchemy",
-            endpoint: "/prices/v1/tokens/historical",
-            requestJson: {
-              chainId: input.chainId,
-              address,
-              startTime,
-              endTime,
-              interval: providerInterval,
-              range: input.range,
-              maxAddressesPerRequest: MAX_ALCHEMY_HISTORICAL_ADDRESSES_PER_REQUEST,
-              skippedAddressCount,
-            },
-            responseJson: { resultCount: historicalPrices.data?.length ?? 0 },
-          });
-
-          for (const pricePoint of historicalPrices.data ?? []) {
-            const priceUsd = Number(pricePoint.value);
-            if (!Number.isFinite(priceUsd)) {
-              continue;
-            }
-
-            if (
-              !latestHistoricalPoint ||
-              new Date(pricePoint.timestamp).getTime() > new Date(latestHistoricalPoint.pricedAt ?? 0).getTime()
-            ) {
-              latestHistoricalPoint = {
-                priceUsd,
-                pricedAt: pricePoint.timestamp,
-              };
-            }
-
-            const bucketTimestamp = toBucketTimestamp(pricePoint.timestamp, input.granularity);
-            priceSeriesByBucket.set(bucketTimestamp, priceUsd);
-
-            await upsertOverviewPricePoint({
-              walletAddress: input.walletAddress,
-              chainId: input.chainId,
-              tokenAddress: address,
-              pricedAt: new Date(pricePoint.timestamp),
-              priceUsd: String(priceUsd),
-              resolution: cacheResolution,
-              metadataJson: {
-                provider: "alchemy",
-                range: input.range,
-              },
-            });
-          }
-        } catch (error) {
-          throw error;
-        }
-
-        fillMissingBucketPrices(
-          input.bucketTimestamps,
-          priceSeriesByBucket,
-          latestHistoricalPoint?.priceUsd ?? null,
-        );
-
-        if (priceSeriesByBucket.size > 0) {
-          input.historicalPriceLookup.set(address, priceSeriesByBucket);
-        }
-
-        if (latestHistoricalPoint) {
-          input.latestHistoricalPriceLookup.set(address, latestHistoricalPoint);
-        }
-      }),
-    );
-
-    historicalPriceResults.push(...batchResults);
-  }
-
-  return skippedAddressCount > 0 || historicalPriceResults.some((result) => result.status === "rejected");
+  return hasMissingSeries;
 }
 
 function buildHistoricalProtocolValueLookup(input: {
@@ -3061,7 +2955,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   const historicalPriceLookup = new Map<string, Map<string, number>>();
   const latestHistoricalPriceLookup = new Map<string, { priceUsd: number; pricedAt: string | null }>();
   let priceFetchFailed = false;
-  let historicalPriceFetchFailed = false;
+  let historicalPriceMissing = false;
   priceFetchFailed = await hydrateCurrentPriceLookup({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
@@ -3077,16 +2971,13 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     endAt: now,
   });
 
-  historicalPriceFetchFailed = await hydrateHistoricalPriceLookup({
-    walletAddress: input.walletAddress,
+  historicalPriceMissing = await hydrateHistoricalPriceLookup({
     chainId: input.chainId,
-    range: input.range,
     bucketTimestamps,
     granularity: bucketConfig.granularity,
     addresses: uniqueTokenAddresses,
     historicalPriceLookup,
     latestHistoricalPriceLookup,
-    currentPriceLookup: priceLookup,
   });
 
   const hydratedAssetRows = tokenPricingContexts.map((context) => {
@@ -3293,18 +3184,15 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   // Chart and snapshot series total: idle + deployed, without governance locks.
   const totalValueUsd = sumNullableUsd([idleValueUsd, chartDeployedValueUsd]);
 
-  historicalPriceFetchFailed =
+  historicalPriceMissing =
     (await hydrateHistoricalPriceLookup({
-      walletAddress: input.walletAddress,
       chainId: input.chainId,
-      range: input.range,
       bucketTimestamps,
       granularity: bucketConfig.granularity,
       addresses: protocolPriceAddresses,
       historicalPriceLookup,
       latestHistoricalPriceLookup,
-      currentPriceLookup: priceLookup,
-    })) || historicalPriceFetchFailed;
+    })) || historicalPriceMissing;
 
   const historicalProtocolValues = buildHistoricalProtocolValueLookup({
     bucketTimestamps,
@@ -3411,10 +3299,9 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   const providerPartial =
     isWalletTokenReadIncomplete(tokensResult.value) ||
     protocolPositions.providerPartial ||
-    priceFetchFailed ||
-    historicalPriceFetchFailed;
+    priceFetchFailed;
   const missingPrices = assetRows.some((row) => row.priceUsd === null);
-  const chartPartial = chartSeries.hasPartialHistory || chartSeries.points.some((point) => point.totalValueUsd === null);
+  const chartPartial = historicalPriceMissing || chartSeries.hasPartialHistory || chartSeries.points.some((point) => point.totalValueUsd === null);
   const uniqueCoverageReasonCodes = Array.from(
     new Set([
       ...buildCoverageReasonCodes(hydratedAssetRows, {

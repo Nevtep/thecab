@@ -17,7 +17,7 @@ Branch: `aero/fase-3-contabilidad-correcta` (PR → `aero-migration`, never `mai
 - S11 (acceptance) RED→GREEN per confirmed bug; the four invariants pass or fail with a documented reason; differences against the baseline explained by bug ID; independent verifier (needs the user's authorization to spawn it).
 
 ## Tasks
-- [ ] T0 One price table — S0 — inline — partial: done, migrated and tested locally (L10); pending: request-path price fetch, deposit one-price-per-day
+- [x] T0 One price table — S0 — inline — done, migrated and tested locally (L10), request fetch removed (L11); deviation: deposit one-price-per-day
 - [ ] T1 Verify B-4 and B-9 — S1
 - [ ] T2 Current value of pools and strategies — S2
 - [ ] T3 Event effect table — S3
@@ -42,4 +42,5 @@ Branch: `aero/fase-3-contabilidad-correcta` (PR → `aero-migration`, never `mai
 - L8 (2026-12-07, user): "detuve el server local, aplicaria todas las mgraciones sobre la base local y pasaria a esta rama y testearia todo local, avisame cuando quieras que haga la prueba."
 - L9 (2026-12-07, verification): recheck on cf5ec64 confirms the blocker fixed (real Postgres, provider mocked). Remaining pre-existing advisory: `fillMissingBucketPrices` still backfills days before the first stored price of a series. Verifier scratch removed. Waiting for the user's local test (migrate, analysis, screens).
 - L10 (2026-12-07, user, verbatim): "creo que está bien, no se de dondete estas confundendo los rangos temporales el grafico de evolucion muesrtra 30 dias, 90 dias, y full" / "me parece que los numeros estan correctos". The chart ranges are 30d, 90d and full history; my 24h/7d request was wrong. Evidence: migrations applied to the dev DB; incremental run complete; read models compared with the pre-migration dump: same row counts, same 1187 transactions, same valued-field counts, sums differ by under 0.01%. Observed, pre-existing: net portfolio card includes governance locks, chart does not.
+- L11 (2026-12-07, user, verbatim): "Sí, va así", to: current prices are still fetched on load with a short cache and AGENTS.md is amended to allow only that; historical chart prices move to the analysis and the screen only reads stored ones. Done with a RED test. Coverage: the analysis backfills daily prices for moved tokens with a known price; on the dev DB 14 of 15 such tokens have daily rows. A token without a series keeps the value its analysis snapshot stored and marks the chart partial. Not run: the screens after this change.
 

@@ -50,7 +50,8 @@ Request-time DataView APIs remain DB-only for **history and accounting**. The on
 
 - Live reads use Alchemy RPC (multicall), are cached per chain, address and block (about 45 s) and never write accounting.
 - If the RPC fails, fall back to the last persisted value and show its age; never fabricate a value.
-- Explorers and prices stay out of request paths. Moralis is being removed entirely (history now comes from the `HistorySource` abstraction, backed by HyperSync); no new code may depend on it.
+- Explorers and **historical** prices stay out of request paths: workers store price history and requests only read it. **Current** prices may be fetched during a request (amendment 2026-12-07), with a short cache, and are stored through `server/prices/price-store.ts`.
+- Moralis is being removed entirely (history now comes from the `HistorySource` abstraction, backed by HyperSync); no new code may depend on it.
 
 ## Ambiguous Data Handling
 
