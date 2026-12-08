@@ -8,7 +8,7 @@ import type {
 } from "@/features/strategies/strategies.types";
 import { formatDatedValue } from "@/features/deposits/deposits.mappers";
 import { getExplorerBaseUrl } from "@/chains/chains";
-import { formatCompactNumber, formatSignedPercent, formatUsd } from "@/i18n/formatters";
+import { formatCompactNumber, formatDecimalAmount, formatSignedPercent, formatUsd } from "@/i18n/formatters";
 
 export type StrategyRowViewModel = StrategySummaryView & {
   formattedCurrentValue: string;
@@ -90,6 +90,39 @@ export function getStrategyLifecycleLabelKey(eventType: StrategyLifecycleEventTy
 
 export function getStrategyTxExplorerUrl(chainId: number, txHash: string | null) {
   return txHash ? `${getExplorerBaseUrl(chainId)}/tx/${txHash}` : null;
+}
+
+/** A claim shows once: its reward rows carry the amounts, so its lifecycle entry is left out. */
+export function strategyTimelineEvents(
+  strategy: Pick<StrategyDetailResponse["strategy"], "lifecycle" | "rewards">,
+  locale: string,
+) {
+  const rewardTxHashes = new Set(strategy.rewards.map((reward) => reward.txHash));
+  return [
+    ...strategy.lifecycle
+      .filter((event) => event.eventType !== "strategy_claim" || !event.txHash || !rewardTxHashes.has(event.txHash))
+      .map((event) => ({
+        id: `life:${event.id}`,
+        type: event.eventType as string,
+        occurredAt: event.occurredAt,
+        valueUsd: event.usdValue,
+        detail: event.txHash ? `${event.txHash.slice(0, 10)}...${event.txHash.slice(-6)}` : null,
+      })),
+    ...strategy.rewards.map((reward) => ({
+      id: `reward:${reward.id}`,
+      type: "strategy_claim",
+      occurredAt: reward.claimedAt ?? "",
+      valueUsd: reward.amountUsd,
+      detail: [formatDecimalAmount(reward.amountFormatted, locale, ""), reward.tokenSymbol].filter(Boolean).join(" ") || reward.txHash,
+    })),
+  ]
+    .filter((event) => event.occurredAt)
+    .sort((left, right) => left.occurredAt.localeCompare(right.occurredAt));
+}
+
+/** Shares that arrived by transfer have no known cost, so a deposited total would be incomplete. */
+export function strategyDepositedValueUsd(strategy: Pick<StrategySummaryView, "depositedValueUsd" | "coverageReasonCodes">) {
+  return strategy.coverageReasonCodes.includes("strategy_share_cost_unknown") ? null : strategy.depositedValueUsd;
 }
 
 export function mapStrategiesListResponseToViewModel(

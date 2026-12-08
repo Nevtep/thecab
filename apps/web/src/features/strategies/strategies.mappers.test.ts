@@ -9,6 +9,8 @@ import {
   getStrategyTxExplorerUrl,
   mapStrategyDetailResponseToViewModel,
   mapStrategiesListResponseToViewModel,
+  strategyDepositedValueUsd,
+  strategyTimelineEvents,
 } from "@/features/strategies/strategies.mappers";
 import type { StrategiesListResponse, StrategyDetailResponse } from "@/features/strategies/strategies.types";
 
@@ -166,4 +168,21 @@ test("coverage note tone mapping distinguishes full, degraded, and unknown strat
   assert.equal(getStrategyCoverageTone("share_level"), "warning");
   assert.equal(getStrategyCoverageTone("partial"), "warning");
   assert.equal(getStrategyCoverageTone("unknown"), "danger");
+});
+
+test("the strategy timeline lists each claim once, with a readable amount", () => {
+  const life = (id: string, eventType: string, txHash: string) => ({ id, eventType, txHash, occurredAt: "2026-05-01T00:00:00.000Z", usdValue: null, coverageReasonCodes: [] });
+  const reward = (id: string, txHash: string) => ({ id, txHash, claimedAt: "2026-05-01T00:00:00.000Z", amountUsd: 12, amountFormatted: "203.582831151345837931", tokenSymbol: "AERO", coverageReasonCodes: [] });
+  const events = strategyTimelineEvents({
+    lifecycle: [life("claim", "strategy_claim", "0xclaim000000000000"), life("exit", "strategy_withdraw", "0xexit0000000000000")],
+    rewards: [reward("r1", "0xclaim000000000000"), reward("r2", "0xexit0000000000000")],
+  } as never, "en-US");
+
+  assert.deepEqual(events.map((event) => event.id).sort(), ["life:exit", "reward:r1", "reward:r2"]);
+  assert.equal(events.find((event) => event.id === "reward:r1")?.detail?.includes("203.582831151"), false);
+});
+
+test("deposited value is unavailable when the cost of some shares is unknown", () => {
+  assert.equal(strategyDepositedValueUsd({ depositedValueUsd: 10, coverageReasonCodes: ["strategy_share_cost_unknown"] }), null);
+  assert.equal(strategyDepositedValueUsd({ depositedValueUsd: 10, coverageReasonCodes: [] }), 10);
 });

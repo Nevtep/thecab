@@ -5,6 +5,7 @@ import { CabBadge, CabCard, CabIcon, CabImpactMetricCard, CabStack, CabText } fr
 import { cabColors } from "@/design-system/tokens";
 import { StrategyCoverageNote } from "@/features/strategies/components/StrategyCoverageNote";
 import { StrategyExposureSummary } from "@/features/strategies/components/StrategyExposureSummary";
+import { strategyTimelineEvents } from "@/features/strategies/strategies.mappers";
 import type { StrategyDetailView } from "@/features/strategies/strategies.types";
 import { formatDateTime, formatUsd } from "@/i18n/formatters";
 
@@ -67,26 +68,7 @@ function StrategyActivityGraph(input: {
   empty: string;
   translate: (key: string, options?: { defaultValue?: string }) => string;
 }) {
-  const events = [
-    ...input.strategy.lifecycle.map((event) => ({
-      id: `life:${event.id}`,
-      type: event.eventType,
-      occurredAt: event.occurredAt,
-      valueUsd: event.usdValue,
-      detail: event.txHash ? `${event.txHash.slice(0, 10)}...${event.txHash.slice(-6)}` : null,
-      coverageReasonCodes: event.coverageReasonCodes,
-    })),
-    ...input.strategy.rewards.map((reward) => ({
-      id: `reward:${reward.id}`,
-      type: "strategy_claim",
-      occurredAt: reward.claimedAt ?? "",
-      valueUsd: reward.amountUsd,
-      detail: [reward.amountFormatted, reward.tokenSymbol].filter(Boolean).join(" ") || reward.txHash,
-      coverageReasonCodes: reward.coverageReasonCodes,
-    })),
-  ]
-    .filter((event) => event.occurredAt)
-    .sort((left, right) => left.occurredAt.localeCompare(right.occurredAt));
+  const events = strategyTimelineEvents(input.strategy, input.locale);
 
   return (
     <CabCard density="compact">
