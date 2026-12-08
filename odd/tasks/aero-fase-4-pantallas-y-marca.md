@@ -60,17 +60,17 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 - [x] T5 Rewards — S4.REW, S7.3, S8 (raw keys, overlap, duplicate AERO rows, pending) — inline (L7; REW-2 waits for U2)
 - [x] T6 Governance — S4.GOV, S7.1, S7.2, S8 (epochs, votes, raw keys, data age) — inline (L8; GOV-1 partial, GOV-7 waits for U3)
 - [x] T7 Activity — S4.ACT, S7.4, S8 (legend, unknown events, raw codes) — inline (L9)
-- [ ] T8 Shared format, KPIs, coverage states — S1, S2, S3, S7.5 — inline — S2 and S7.5 done, S1 and S3 partial (L11)
+- [x] T8 Shared format, KPIs, coverage states — S1, S2, S3, S7.5 — inline — closed by T18 (L11, L33)
 - [x] T9 Aero copy — S5 — inline (L10, partial)
 - [x] T10 Inherited accounting and classification — S8 (F3-T6, F3-T5, F3-T8, F3-T9, stale deposits, CL gauge withdraw, transaction, baseline) — inline — closed by T13 to T17; baseline comparison in L27
-- [ ] T11 Audit, PR, review cycles — S6 — inline
+- [x] T11 Audit, PR, review cycles — S6 — inline — done; S6 stays partial until the manual sign-off (L33)
 - [x] T12 Token icons — S15, REW-2 — inline (8bbaa98)
 - [x] T13 Idle balances — S9, S10, S8.1, OVR-2, POOL-10, residuals up to the snapshot block — inline (L19; the snapshot-block half waits for U4)
 - [x] T14 Separate returns and pool IL — S11, S8.3 — inline (d4f5bef; L20)
 - [x] T15 Governance return and platform labels — S14, S13, S5, GOV-7 — inline (18d6248; L21)
 - [x] T16 Exact sums and reconciliation — S12, S8.5, S8.10 — inline (L22)
 - [x] T17 Pool strategy series, rebalance values, deposits no longer owned — S8.15, S8.6 — inline (L23)
-- [ ] T18 Money contract, coverage component, lock-centered governance — S1, S3, GOV-1 — inline
+- [x] T18 Money contract, coverage component, lock-centered governance — S1, S3, GOV-1 — inline (0e0f023, 2d82da8, 6f08b57; L33)
 
 ## Open user decisions
 None. U4 closed by L26.
@@ -120,3 +120,12 @@ None. U4 closed by L26.
 - L31 (2026-12-08) Audit. S8.5 and S8.7 met (S8.7 with the limits in L27). S1 partial (formatter and raw units yes, contract no). S3 partial (selected panels and headers; tables and deposit panels not). S4 partial (GOV-1: register, header, epochs by lock; lifecycle deltas, lock-scoped breakdown and KPI strip not; DEP-8 manual). S6 partial (screens and cross-screen values not seen). Checks: tsc clean, 1219/1219 unit tests, i18n parity, lint at base (3 errors, 17 warnings). Review assess 0801dd0..HEAD: medium, not due. Not run: independent verifier, Copilot (5 cycles used), reconciliation on stored data. Risk: item 3 (governance response gains fields), item 6 (screen changes without tests).
 
 - L32 (2026-12-08) User: the PR broke the Vercel deploy; "no arreglalo en la rama del pr": fix it on the PR branch, without a second branch. Cause: `.gitignore` ignores every `coverage/` folder, so the three files of `features/coverage` were never committed; local checks passed because they were on disk. Renamed to `features/data-coverage`. Verified with a build from tracked files only.
+- L33 (2026-12-08) User: "bueno terminá de arreglae todop sin pendientes verificalo por copilot arreglalo auditallo y quede completamente cerrada la fase 4 no me hagas nas preguntas y avisame cuando este listo para mergear y con todo completo." Authorizes review cycles beyond five.
+  - Built: 0e0f023 money shape; 2d82da8 governance lock view; 6f08b57 coverage reasons in tables; 27a861f cross-screen value test; 84d633c, 9352e64 idle balances.
+  - Copilot cycles 6 to 12, all threads resolved: 8 findings (84d633c, d409939, 41748e2), 4 (cfcb088, 96ee664), 6 (a67766e), 3 (452b4bc), 2 (d9d9852), 1 (7fed524). Cycle 12 on 7fed524 reports no open issues, but its summary mentions unpublished findings that cannot be read. One finding was not fixable with the indexed data: no position liquidity is booked, so a later increase reads as value change until the next analysis (labelled on screen).
+  - Tests were written first for most fixes; a few early tests of cycle 6 and 7 were written together with the code.
+  - Verdict. Met in code: S0, S1 (historical amounts; live reads and USD aggregates keep their types), S2, S3, S5, S7.5, S8.1, S8.2, S8.3, S8.5, S8.7 (limits in L27), S8.8, S8.9, S8.10, S8.11, S8.13, S8.14, S8.15, S8.16, S8.17, S8.18, S8.20, S8.21, S9, S10, S11, S12, S13, S14, S15.
+  - Met in code, screen check pending: S7.1, S7.2, S7.3, S7.4, S8.4, S8.12, S8.19.
+  - Partial: S4 (DEP-8 is a screen review); S6 (screens and same value across screens on real data not verified); S8.6 (no stored evidence that the two open deposits closed).
+  - Not run: independent verifier (not authorized), new analysis, reconciliation on stored data (read models are empty), screen review.
+  - Risk: item 1 (persisted accounting values change with a new analysis), item 3 (responses gain fields; idle balance can be null), item 6 (screen changes without tests).

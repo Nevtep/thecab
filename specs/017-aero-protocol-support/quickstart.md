@@ -20,6 +20,11 @@ Check each screen in English and Spanish. Attach a screenshot when something fai
 | Governance (lock) | Selecting a lock filters its rewards and shows its history; "Show all locks" restores them; estimated return | [ ] |
 | Governance (register) | Lock table with filters; selected lock header; epochs follow the selected lock after a new analysis | [ ] |
 | Coverage text | Limited figures read "Partial: reason" in selected panels, pool detail and Overview | [ ] |
+| Governance (strip and lifecycle) | The locks card counts active, managed and past; lifecycle entries show amount or duration change and the transaction | [ ] |
+| Tables | A limited row shows its reason next to the badge | [ ] |
+| Pool history | An unpriced idle balance is a gap, not zero; a redeposit with new funds shows only the new part as capital in | [ ] |
+| Pool detail (basis) | The value change card says the capital is as of the last analysis | [ ] |
+| Deposits (detail) | Detail panel figures are coherent with the selected row (DEP-8) | [ ] |
 | All | "Aerodrome (legacy)" or "Aero" next to shared names; token icons load; no huge unscaled amounts | [ ] |
 | Settings / Landing | Protocol copy says Aero | [ ] |
 
