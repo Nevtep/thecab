@@ -16,6 +16,7 @@ import {
   DataTableToolbar,
   DataTableValueCell,
 } from "@/design-system";
+import { CoverageCell } from "@/features/data-coverage/CoverageCell.component";
 import { REWARDS_PAGE_SIZE_OPTIONS } from "@/features/rewards/rewards.filters";
 import type { RewardEventRow, RewardsUrlState, RewardsViewModel } from "@/features/rewards/rewards.types";
 
@@ -206,10 +207,12 @@ export function RewardsEventsTable({ viewModel, state, labels, loading = false, 
         columnHelper.accessor("coverageState", {
           id: "coverage",
           header: () => labels.coverage,
-          cell: ({ getValue }) => (
-            <CabBadge tone={coverageTone(getValue())} size="sm">
-              {labels.getCoverage(getValue())}
-            </CabBadge>
+          cell: ({ row, getValue }) => (
+            <CoverageCell reasonCodes={row.original.resolutionReasonCodes}>
+              <CabBadge tone={coverageTone(getValue())} size="sm">
+                {labels.getCoverage(getValue())}
+              </CabBadge>
+            </CoverageCell>
           ),
         }),
         columnHelper.accessor("confidence", {

@@ -15,6 +15,7 @@ import {
   DataTableStatusCell,
   DataTableValueCell,
 } from "@/design-system";
+import { CoverageCell } from "@/features/data-coverage/CoverageCell.component";
 import type { GovernanceUrlState, GovernanceViewModel } from "@/features/governance/governance.types";
 
 import styles from "@/features/governance/GovernanceWorkspace.module.css";
@@ -129,10 +130,12 @@ export function GovernanceRewardsTable({ viewModel, state, labels, loading = fal
       id: "coverage",
       header: labels.coverage,
       cell: ({ row }) => (
-        <DataTableStatusCell
-          label={labels.getCoverage(row.original.coverageState)}
-          tone={toneForCoverage(row.original.coverageState)}
-        />
+        <CoverageCell reasonCodes={[...(row.original.money?.reasonCodes ?? []), ...row.original.poolAssociation.reasonCodes]}>
+          <DataTableStatusCell
+            label={labels.getCoverage(row.original.coverageState)}
+            tone={toneForCoverage(row.original.coverageState)}
+          />
+        </CoverageCell>
       ),
     },
     {

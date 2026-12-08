@@ -18,3 +18,10 @@ export function coverageStatement(state: string, levelLabel: string, reasons: st
     text: unique.length > 0 ? `${levelLabel}: ${unique.join("; ")}` : levelLabel,
   };
 }
+
+/** What fits in a table cell; the full statement stays one hover away. */
+export function firstReason(reasons: string[]) {
+  const [first, ...rest] = [...new Set(reasons.filter(Boolean))];
+  if (!first) return null;
+  return rest.length > 0 ? `${first} (+${rest.length})` : first;
+}

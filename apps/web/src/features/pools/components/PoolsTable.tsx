@@ -14,6 +14,7 @@ import {
   DataTableValueCell,
 } from "@/design-system";
 
+import { CoverageCell } from "@/features/data-coverage/CoverageCell.component";
 import type { PoolsExpandedBreakdown } from "@/features/pools/Pools.component";
 import type { PoolsListViewModel } from "@/features/pools/pools.types";
 
@@ -380,10 +381,12 @@ export function PoolsTable(input: PoolsTableProps) {
         id: "coverage",
         header: () => input.labels.coverage,
         cell: ({ row }) => (
-          <CabCoverageBadge
-            state={row.original.coverageStatus}
-            label={input.getCoverageLabel(row.original.coverageStatus)}
-          />
+          <CoverageCell reasonCodes={row.original.coverageReasonCodes}>
+            <CabCoverageBadge
+              state={row.original.coverageStatus}
+              label={input.getCoverageLabel(row.original.coverageStatus)}
+            />
+          </CoverageCell>
         ),
       }),
       columnHelper.accessor("latestActivityAt", {

@@ -11,6 +11,7 @@ import {
   DataTableStatusCell,
   DataTableValueCell,
 } from "@/design-system";
+import { CoverageCell } from "@/features/data-coverage/CoverageCell.component";
 import { StrategyIdentityCell } from "@/features/strategies/components/StrategyIdentityCell";
 import type { StrategyRowViewModel } from "@/features/strategies/strategies.mappers";
 
@@ -114,9 +115,11 @@ export function StrategiesTable({ items, loading = false, labels, getCoverageLab
         id: "coverage",
         header: () => labels.coverage,
         cell: ({ row }) => (
-          <CabBadge size="sm" tone={row.original.coverageStatus === "full" ? "success" : "warning"}>
-            {getCoverageLabel(row.original.coverageStatus)}
-          </CabBadge>
+          <CoverageCell reasonCodes={row.original.coverageReasonCodes}>
+            <CabBadge size="sm" tone={row.original.coverageStatus === "full" ? "success" : "warning"}>
+              {getCoverageLabel(row.original.coverageStatus)}
+            </CabBadge>
+          </CoverageCell>
         ),
       }),
     ];

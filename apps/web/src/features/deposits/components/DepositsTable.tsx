@@ -15,6 +15,7 @@ import {
   DataTableValueCell,
 } from "@/design-system";
 import { formatDate, formatPercent, formatUsd } from "@/i18n/formatters";
+import { CoverageCell } from "@/features/data-coverage/CoverageCell.component";
 import {
   formatDatedValue,
   getDepositConfidenceLabelKey,
@@ -243,10 +244,12 @@ export function DepositsTable({
         id: "coverage",
         header: () => labels.columns.coverage,
         cell: (info) => (
-          <CabCoverageBadge
-            state={info.getValue()}
-            label={t(getDepositCoverageLabelKey(info.getValue()), { defaultValue: info.getValue() })}
-          />
+          <CoverageCell reasonCodes={info.row.original.coverageReasonCodes}>
+            <CabCoverageBadge
+              state={info.getValue()}
+              label={t(getDepositCoverageLabelKey(info.getValue()), { defaultValue: info.getValue() })}
+            />
+          </CoverageCell>
         ),
       }),
       columnHelper.accessor((row) => row.confidence, {

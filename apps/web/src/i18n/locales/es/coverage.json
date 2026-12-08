@@ -202,7 +202,8 @@
     "zeroOrDustValue": "Valor cero o insignificante",
     "excluded_unrecognized_asset_transfer": "Excluido: transferencia de un activo no reconocido",
     "explicitReturnUnavailable": "No hay una base explícita para calcular el retorno",
-    "missingGovernanceCurrentState": "El estado actual del lock no está en los datos guardados"
+    "missingGovernanceCurrentState": "El estado actual del lock no está en los datos guardados",
+    "missingStrategyExposure": "No se encontró una posición de estrategia para este registro."
   },
   "confidence": {
     "high": "Confianza alta",

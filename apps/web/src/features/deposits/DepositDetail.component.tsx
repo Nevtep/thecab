@@ -15,6 +15,7 @@ import {
 } from "@/design-system";
 import { getExplorerTokenUrl, getSupportedChain } from "@/chains/chains";
 import { cabColors } from "@/design-system/tokens";
+import { CoverageStatement } from "@/features/data-coverage/CoverageStatement.component";
 import { DepositCoveredRangeNote } from "@/features/deposits/components/DepositCoveredRangeNote";
 import { DepositDetailHeader } from "@/features/deposits/components/DepositDetailHeader";
 import { DepositLifecycleTimeline } from "@/features/deposits/components/DepositLifecycleTimeline";
@@ -25,7 +26,7 @@ import { DepositValueChart } from "@/features/deposits/components/DepositValueCh
 import { PendingRewardsPanel } from "@/features/rewards/components/PendingRewardsPanel";
 import { buildDepositRewardsHref } from "@/features/rewards/rewards.navigation";
 import type { DepositDetailResponse } from "@/features/deposits/deposits.types";
-import { mapDepositDetailResponseToViewModel } from "@/features/deposits/deposits.mappers";
+import { getDepositCoverageLabelKey, mapDepositDetailResponseToViewModel } from "@/features/deposits/deposits.mappers";
 
 type DepositDetailComponentProps = {
   screenState: "loading" | "error" | "empty" | "ready";
@@ -91,6 +92,12 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
         viewRewardsLabel={t("navigation:items.rewards")}
         closeLabel={viewModel.actions.closeLabel}
         onClose={input.onClose}
+      />
+
+      <CoverageStatement
+        state={deposit.coverageStatus}
+        levelLabel={t(getDepositCoverageLabelKey(deposit.coverageStatus), { defaultValue: deposit.coverageStatus })}
+        reasons={deposit.coverageReasonCodes.map((code) => t(`coverage:reasons.${code}`, { defaultValue: code }))}
       />
 
       <CabStack row gap="$3" flexWrap="wrap">

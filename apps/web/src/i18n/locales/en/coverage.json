@@ -202,7 +202,8 @@
     "zeroOrDustValue": "Zero or dust value",
     "excluded_unrecognized_asset_transfer": "Excluded: transfer of an unrecognized asset",
     "explicitReturnUnavailable": "No explicit basis for a return",
-    "missingGovernanceCurrentState": "The current lock state is not in the stored data"
+    "missingGovernanceCurrentState": "The current lock state is not in the stored data",
+    "missingStrategyExposure": "No strategy position was found for this record."
   },
   "confidence": {
     "high": "High confidence",
