@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { depositPending, walletPending } from "./pending";
+import { depositPending, pendingContext, walletPending } from "./pending";
 import type { LiveSnapshotResult } from "./snapshot";
 
 const AERO = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
@@ -53,4 +53,19 @@ test("a deposit shows only its own pending amounts and flags gauge-level emissio
 
   assert.deepEqual(pending.items.map((item) => [item.kind, item.amount, item.shared]), [["emissions", 3, true], ["fees", 2.5, false]]);
   assert.equal(depositPending(live, "8453:0xnpm:9", metadata), null);
+});
+
+test("positions that could not be enumerated leave pending incomplete", () => {
+  for (const code of ["wallet_enumeration_unavailable:aero", "staked_enumeration_incomplete:aero", "gauge_discovery_incomplete:aero",
+    "enumeration_limit_reached:aero", "position_read_failed:aero", "lock_enumeration_unavailable:aero"]) {
+    assert.equal(walletPending(result([], { reasonCodes: [code] }), metadata)!.complete, false, code);
+  }
+});
+
+test("snapshot decimals survive a failed token lookup", async () => {
+  const live = result([position("1")], { tokenInfo: { [AERO]: { decimals: 18, price: null }, [USDC]: { decimals: 6, price: null } } });
+
+  const context = await pendingContext(live, 8453, async () => { throw new Error("rpc"); });
+
+  assert.deepEqual(walletPending(live, context.metadata)!.items.map((item) => item.amount), [1, 2.5]);
 });

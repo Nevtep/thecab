@@ -5,6 +5,7 @@ import {
   mapDepositDetailResponseToViewModel,
   getDepositConfidenceLabelKey,
   getDepositCoverageLabelKey,
+  mapDepositDecompositionToViewModel,
   mapDepositUnattributedReasonLabels,
   mapDepositsListResponseToViewModel,
 } from "@/features/deposits/deposits.mappers";
@@ -312,4 +313,24 @@ test("mapDepositDetailResponseToViewModel maps range lifecycle decomposition and
   assert.equal(viewModel.decomposition.rows.find((row) => row.key === "rebalanceEffectUsd")?.tooltipLabel?.includes("$200.00 → $180.00"), true);
   assert.equal(viewModel.decomposition.rows.find((row) => row.key === "unattributedUsd")?.tooltipLabel, "Price unavailable");
   assert.equal(viewModel.secondaryStats.find((row) => row.key === "coverage")?.value, "Partial");
+});
+
+test("an open deposit without a live value shows no total in the decomposition", () => {
+  const view = mapDepositDecompositionToViewModel({
+    deposit: {
+      status: "open_active", coverageReasonCodes: ["live_value_unavailable"], totalReturnPct: 4, lifecycle: [],
+      capitalEnteredUsd: 100, capitalWithdrawnUsd: 0,
+      decomposition: {
+        totalReturnUsd: 10, rewardsUsd: 10, feesUsd: 0, assetPriceEffectUsd: 0, rebalanceEffectUsd: 0,
+        realizedPnlUsd: 0, unrealizedPnlUsd: 0, unattributedUsd: 0, unattributedReasonCodes: [],
+      },
+    } as never,
+    locale: "en",
+    translate: (key) => key,
+  });
+
+  assert.equal(view.totalReturnValue, "—");
+  assert.equal(view.returnPctValue, "—");
+  assert.equal(view.rows[0]?.shareLabel, "—");
+  assert.match(view.rows[0]!.valueLabel, /10/);
 });

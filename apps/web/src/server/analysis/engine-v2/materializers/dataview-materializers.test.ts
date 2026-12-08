@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { runChronologicalAccounting } from "@/server/analysis/engine-v2/accounting";
 
-import { materializeDepositRows, materializePoolRows, materializeResidualRows, materializeStrategyRows } from "./dataview-materializers";
+import { latestVotedPools, materializeDepositRows, materializePoolRows, materializeResidualRows, materializeStrategyRows } from "./dataview-materializers";
 import { materializeAllDataViewRows } from "./index";
 import {
   collectMaterializationPoolIds,
@@ -1890,4 +1890,23 @@ test("a pool's tick spacing is not shown as its fee", () => {
   const [row] = materializeDepositRows(accounting, context);
 
   assert.equal((row!.rowJson as { feeTierBps: number | null }).feeTierBps, null);
+});
+
+test("a later vote or reset without allocation evidence never revives an older ballot", () => {
+  const vote = (eventType: string, day: number, pools?: string[]) => ({
+    eventType,
+    occurredAt: new Date(Date.UTC(2026, 0, day)),
+    metadataJson: {
+      votingEscrowAddress: "0xve",
+      lockTokenId: "1",
+      ...(pools ? { votedPools: pools.map((poolAddress) => ({ poolAddress, weightPercent: "100" })) } : {}),
+    },
+  });
+  const first = vote("governance_vote", 1, ["0xaaa"]);
+  const ballot = (...events: Array<ReturnType<typeof vote>>) => latestVotedPools(events, 8453, buildContext()).length;
+
+  assert.equal(ballot(first), 1);
+  assert.equal(ballot(first, vote("governance_poke", 2)), 1);
+  assert.equal(ballot(first, vote("governance_vote", 2)), 0);
+  assert.equal(ballot(vote("governance_reset", 2), first), 0);
 });

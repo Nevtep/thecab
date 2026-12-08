@@ -23,6 +23,11 @@ type Position = LiveSnapshot["positions"][number];
 type BasicPosition = NonNullable<LiveSnapshot["basicPositions"]>[number];
 
 const READ_FAILURES = ["earned_unavailable", "reward_token_unavailable", "pending_fees_unavailable"];
+/** Snapshot reasons that mean a claimable position or relay may be missing altogether. */
+const DISCOVERY_FAILURES = [
+  "basic_position", "relay_", "wallet_enumeration_", "staked_enumeration_", "gauge_discovery_incomplete",
+  "enumeration_limit_reached", "position_read_failed", "lock_enumeration_",
+];
 
 function positionRaw(position: Position): Raw[] {
   return [
@@ -93,7 +98,7 @@ export function walletPending(result: LiveSnapshotResult | null, metadata: Pendi
   ];
   const complete = !open.some((position) => position.reasonCodes.some((code) => READ_FAILURES.includes(code)))
     && !basic.some(basicMissing)
-    && !snapshot.reasonCodes.some((code) => code.startsWith("basic_position") || code.startsWith("relay_"));
+    && !snapshot.reasonCodes.some((code) => DISCOVERY_FAILURES.some((prefix) => code.startsWith(prefix)));
   return { items: amounts(raw, metadata), complete, asOf: snapshot.capturedAt, stale };
 }
 
@@ -127,7 +132,11 @@ function newAeroAddress(chainId: number) {
 }
 
 /** Symbols and decimals of the tokens a snapshot can pay; a failed lookup leaves them unknown. */
-export async function pendingContext(result: LiveSnapshotResult | null, chainId: number) {
+export async function pendingContext(
+  result: LiveSnapshotResult | null,
+  chainId: number,
+  lookup: typeof getAlchemyTokenMetadata = getAlchemyTokenMetadata,
+) {
   const snapshot = usable(result)?.snapshot;
   const aeroAddress = newAeroAddress(chainId);
   const metadata: PendingTokenMetadata = new Map();
@@ -139,10 +148,12 @@ export async function pendingContext(result: LiveSnapshotResult | null, chainId:
     ...(snapshot.relayRewards ?? []).map((item) => item.token),
     ...(snapshot.basicPositions?.length && aeroAddress ? [aeroAddress] : []),
   ].map((address) => address.toLowerCase()))];
-  const settled = await Promise.allSettled(addresses.map((address) => getAlchemyTokenMetadata(address, chainId)));
+  const settled = await Promise.allSettled(addresses.map((address) => lookup(address, chainId)));
   settled.forEach((entry, index) => {
-    if (entry.status !== "fulfilled") return;
-    metadata.set(addresses[index], { symbol: entry.value.symbol ?? null, decimals: entry.value.decimals ?? null });
+    const found = entry.status === "fulfilled" ? entry.value : null;
+    // The snapshot already read the decimals, so a failed lookup does not lose the amount.
+    const decimals = found?.decimals ?? snapshot.tokenInfo?.[addresses[index]]?.decimals ?? null;
+    metadata.set(addresses[index], { symbol: found?.symbol ?? null, decimals });
   });
   return { metadata, aeroAddress };
 }

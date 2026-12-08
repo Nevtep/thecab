@@ -77,11 +77,15 @@ export function RewardsComponent(input: RewardsComponentProps) {
   }
 
   if (input.screenState === "empty" || !input.viewModel) {
+    // Nothing claimed yet does not mean nothing to claim.
     return (
-      <RewardsEmptyState
-        title={t("rewards:empty.noRewardsTitle")}
-        description={t("rewards:empty.noRewardsDescription")}
-      />
+      <CabStack className={styles.workspace}>
+        <PendingRewardsPanel pending={input.viewModel?.pending} locale={i18n.language} />
+        <RewardsEmptyState
+          title={t("rewards:empty.noRewardsTitle")}
+          description={t("rewards:empty.noRewardsDescription")}
+        />
+      </CabStack>
     );
   }
 

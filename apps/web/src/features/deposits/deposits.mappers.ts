@@ -444,7 +444,8 @@ export function mapDepositDecompositionToViewModel(input: {
     Math.abs(decomposition.totalReturnUsd),
     ...rows.map(([, value]) => Math.abs(value)),
   );
-  const totalReturnAbs = Math.abs(decomposition.totalReturnUsd);
+  const resultKnown = knownTotalReturnUsd(input.deposit) !== null;
+  const totalReturnAbs = resultKnown ? Math.abs(decomposition.totalReturnUsd) : 0;
   const unattributedReasonLabels = mapDepositUnattributedReasonLabels({
     reasonCodes: decomposition.unattributedReasonCodes,
     translate: input.translate,
@@ -493,11 +494,11 @@ export function mapDepositDecompositionToViewModel(input: {
     totalReturnLabel: input.translate("deposits:detail.decomposition.totalReturn", {
       defaultValue: "Total return",
     }),
-    totalReturnValue: formatSignedUsd(decomposition.totalReturnUsd, input.locale),
+    totalReturnValue: resultKnown ? formatSignedUsd(decomposition.totalReturnUsd, input.locale) : "—",
     returnPctLabel: input.translate("deposits:detail.decomposition.returnPct", {
       defaultValue: "Return on capital",
     }),
-    returnPctValue: input.deposit.totalReturnPct === null
+    returnPctValue: !resultKnown || input.deposit.totalReturnPct === null
       ? "—"
       : formatSignedPercent(input.deposit.totalReturnPct, input.locale),
     rows: rows.map(([key, value]) => ({
@@ -678,10 +679,10 @@ export function mapDepositDetailResponseToViewModel(input: {
 }
 
 /** An open deposit without a live value has rewards but no result yet. */
-function knownTotalReturnUsd(deposit: { status: string; totalReturnUsd: number; coverageReasonCodes: string[] }) {
+function knownTotalReturnUsd(deposit: { status: string; totalReturnUsd?: number; coverageReasonCodes: string[] }) {
   return deposit.status !== "closed" && deposit.coverageReasonCodes.includes("live_value_unavailable")
     ? null
-    : deposit.totalReturnUsd;
+    : deposit.totalReturnUsd ?? 0;
 }
 
 export function mapDepositsListResponseToViewModel(

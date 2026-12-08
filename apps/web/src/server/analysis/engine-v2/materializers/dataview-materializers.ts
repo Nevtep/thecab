@@ -440,26 +440,27 @@ function resolvedPoolLabel(poolId: string | null | undefined, context: EngineV2M
 }
 
 /**
- * Pools of each lock's latest vote in an epoch (a new vote replaces the lock's allocation).
+ * Pools of each lock's latest vote in an epoch (a new vote or a reset replaces the lock's allocation,
+ * even when its pools are unknown; a poke keeps it).
  * Shares are per lock, so they are dropped when several locks voted.
  */
-function latestVotedPools(
-  events: Array<{ metadataJson?: unknown }>,
+export function latestVotedPools(
+  events: Array<{ eventType: string; occurredAt: Date; metadataJson?: unknown }>,
   chainId: number,
   context: EngineV2MaterializationContext,
 ) {
   const byLock = new Map<string, Array<{ poolAddress: string; weightPercent: string | null }>>();
-  for (const event of events) {
+  for (const event of [...events].sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime())) {
+    if (event.eventType !== "governance_vote" && event.eventType !== "governance_reset") continue;
     const metadata = asRecord(event.metadataJson);
     const pools = Array.isArray(metadata.votedPools) ? metadata.votedPools : [];
-    if (pools.length === 0) continue;
     byLock.set(`${asString(metadata.votingEscrowAddress)}:${asString(metadata.lockTokenId)}`, pools.flatMap((item) => {
       const record = asRecord(item);
       const poolAddress = asString(record.poolAddress);
       return poolAddress ? [{ poolAddress, weightPercent: asString(record.weightPercent) }] : [];
     }));
   }
-  const ballots = [...byLock.values()];
+  const ballots = [...byLock.values()].filter((ballot) => ballot.length > 0);
   return [...new Map(ballots.flat().map((vote) => {
     const poolId = `${chainId}:${vote.poolAddress.toLowerCase()}`;
     return [poolId, {
@@ -1720,9 +1721,6 @@ export function materializePoolRows(
         const hasCurrentExposure = currentManualDeposits.length > 0 || activePoolStrategies.length > 0;
         const isInRange = poolPositionInRange({ manualDeposits: currentManualDeposits, automatedStrategies: [] });
         const totalRewardsUsd = toNumber(pool.rewardValueUsd);
-        const firstActivityAt = activityDates[0] ?? null;
-        const lastActivityAt = activityDates.at(-1) ?? null;
-        const activityDays = investedDaysBetween(firstActivityAt, hasCurrentExposure ? new Date() : lastActivityAt ?? null);
         const transferredShares = withTransferredPoolShares(
           accounting.deposits.filter((deposit) => deposit.poolId === pool.poolId),
           accounting,
@@ -1736,8 +1734,8 @@ export function materializePoolRows(
         );
         const capitalDays = poolCapital?.capitalDays ?? null;
         const fundedDays = poolCapital?.fundedDays ?? 0;
-        // Only days with capital count; the activity span is all there is when capital is unknown.
-        const investedDays = fundedDays > 0 ? Math.max(Math.ceil(fundedDays), 1) : activityDays;
+        // Only days with capital count; without capital intervals the duration is unknown.
+        const investedDays = fundedDays > 0 ? Math.max(Math.ceil(fundedDays), 1) : null;
         // A pool is only as evidenced as its deposits.
         const depositsEvidenced = accounting.deposits
           .filter((deposit) => deposit.poolId === pool.poolId && !deposit.migratedToDepositId)
