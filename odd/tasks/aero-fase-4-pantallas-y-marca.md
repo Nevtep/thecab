@@ -62,7 +62,7 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 - [x] T7 Activity — S4.ACT, S7.4, S8 (legend, unknown events, raw codes) — inline (L9)
 - [ ] T8 Shared format, KPIs, coverage states — S1, S2, S3, S7.5 — inline — S2 and S7.5 done, S1 and S3 partial (L11)
 - [x] T9 Aero copy — S5 — inline (L10, partial)
-- [ ] T10 Inherited accounting and classification — S8 (F3-T6, F3-T5, F3-T8, F3-T9, stale deposits, CL gauge withdraw, transaction, baseline) — inline — closed by T13 to T17 except the baseline comparison
+- [x] T10 Inherited accounting and classification — S8 (F3-T6, F3-T5, F3-T8, F3-T9, stale deposits, CL gauge withdraw, transaction, baseline) — inline — closed by T13 to T17; baseline comparison in L27
 - [ ] T11 Audit, PR, review cycles — S6 — inline
 - [x] T12 Token icons — S15, REW-2 — inline (8bbaa98)
 - [x] T13 Idle balances — S9, S10, S8.1, OVR-2, POOL-10, residuals up to the snapshot block — inline (L19; the snapshot-block half waits for U4)
@@ -113,3 +113,5 @@ None. U4 closed by L26.
   - Partial: S1 (no single money contract or formatter); S3 (no shared component); S4 (GOV-1 partial; DEP-8 manual); S6 (not every bug ID has its own test; same value across screens not verified); S8.4 and S8.12 (veAERO and expiry need a screen check); S8.6 (no stored evidence that the two open deposits closed; residuals up to the snapshot block wait for U4); S8.7 (only the classification snapshot compared); S9 (same U4 half); S12 (read-model sums are exact; live overlays and list summaries still add floating point numbers).
   - Not run: independent verifier (not authorized), new analysis run, reconciliation on stored data, screen review. Copilot cycles: 5 of 5 used before these commits, so they are not reviewed.
 - L26 (2026-12-08) U4. The user accepted the proposal ("Sí, cambialo"): a pool's current value is its open positions only, live where readable, and its idle balance is shown apart (pool detail segment and list line). Applies to stored rows without a new analysis. S8.6 and S9: the snapshot-block half no longer applies to the current value, because the idle balance is not added to it; the idle figure itself is still as of the last analysis. Tests written first (2 failed), then 1211/1211. Product spec updated.
+- L27 (2026-12-08) User: "Sí, seguí". S8.5 follow-up: live values and list totals now add with decimal arithmetic. S8.7: same-input comparison before and after phase 4 recorded in the baseline fixtures README; only idle balances and rebalance rows change. The baseline JSON files are not comparable row by row (different stored history). S8.6 cause found: the local history of `0x0ecd…0954` ends on 2026-06-02, so the two deposits stay open until that wallet is analyzed again (user-run, not verified).
+
