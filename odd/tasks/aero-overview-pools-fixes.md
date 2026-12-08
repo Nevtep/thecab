@@ -23,6 +23,7 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - S18 The capital distribution shows the deployed categories, not only idle assets (user, verbatim: "la distribucion de capital está mostrando solo los activos idle").
 - S19 The last chart day takes the live value of the basic pools, matching the cards (user, verbatim: "Sí, usá el vivo").
 - S20 The whole current chart point shows live values for every pool and strategy (user, verbatim: "tiene que ser para todas las pools estrategias etc, todo el ultimo dia iene que mostrar el valor en vivo").
+- S21 Live data reads the blockchain, historical data reads the analysis. The current-state layer detects basic pools, volatile and stable (user, verbatim: "lo que es en vivo tiene que mirar la blockchain no el analisis", "fijate las tenencias de mi wallet y con eso identificas que tokens son de un pool basic").
 
 ## Tasks
 - [x] T1 S2 strategy shares and status (inline): RED 2026-12-07 shares received "0" expected "30"; GREEN
@@ -42,6 +43,7 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - [x] T15 S18 a previously priced token is never negative-cached (inline), b167790
 - [x] T16 S19 live basic amounts on the last chart day (inline), RED then GREEN, ded4742
 - [x] T17 S20 live current chart point on every range (inline), RED then GREEN, e91663c
+- [x] T18 S21 on-chain basic pool discovery from holdings and registry gauges (inline), 746c574
 
 ## Log
 - L1 2026-12-07 Request in S7. Diagnosis from read-only queries of the local development database.
@@ -57,3 +59,4 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - L11 (2026-12-07): checks 1022 unit tests, tsc, i18n pass; lint at base. Not verified in the UI against the real wallet.
 - L12 (2026-12-07): S19 decided by the user. A pool not fully read keeps entry quantities; the hourly 24h range and earlier days are unchanged. Checks: 1024 unit tests, tsc, i18n pass; lint at base.
 - L13 (2026-12-07): S20 supersedes the L12 limit on the 24h range. The point equals the cards (idle plus deployed; locks stay outside the series). Assumption: with an incomplete live read the historical point stays, to avoid a false drop. Checks: 1027 unit tests, tsc, i18n pass; lint at base.
+- L14 (2026-12-07): user saw no basic positions on an unanalyzed wallet; discovery was reading analysis rows (supersedes L8). Verified on Base with contract addresses only: FactoryRegistry resolves pool and gauge, the pool answers V2_VOLATILE, its gauge is among 27 of its factory, and the reader returns the pool for a holder. Staked case covered by unit test; not yet verified in the UI with the real wallet. Checks: 1032 unit tests, tsc, i18n pass; lint at base.
