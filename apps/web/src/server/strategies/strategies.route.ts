@@ -7,7 +7,7 @@ import type { StrategiesListRequest, StrategyDetailRequest } from "@/server/stra
 
 const strategiesListQuerySchema = z.object({
   chainId: z.coerce.number().int().positive().default(SUPPORTED_CHAIN_ID),
-  status: z.enum(["active", "closed", "all"] as const).default("active"),
+  status: z.enum(["active", "closed", "all"] as const).default("all"),
   protocol: z.enum(["mellow", "all"] as const).default("mellow"),
   poolId: z.string().trim().nullable().default(null),
   coverage: z.enum(["full", "share_level", "partial", "unknown", "all"] as const).default("all"),
