@@ -314,3 +314,16 @@ test("mapPoolDetailResponseToViewModel falls back to ticks when price range meta
 
   assert.match(vm.composition.manualDeposits[0]?.rangeDetail ?? "", /-120,000 -> -119,400/);
 });
+
+test("a closed pool shows its average capital instead of a zero value, and marks estimated APR", () => {
+  const response = createListResponse();
+  response.items[0] = {
+    ...response.items[0]!, status: "closed", currentAttributedValueUsd: 0, averageCapitalUsd: 2_500,
+    annualizedReturnPct: 12, coverageReasonCodes: ["pool_return_estimated"],
+  };
+
+  const [closed] = mapPoolsListResponseToViewModel(response, "en-US").items;
+
+  assert.equal(closed!.formattedAverageCapitalUsd, "≈ $2,500.00");
+  assert.match(closed!.formattedAnnualizedReturnPct!, /^≈ /);
+});

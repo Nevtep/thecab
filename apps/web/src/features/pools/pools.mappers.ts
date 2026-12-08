@@ -206,12 +206,25 @@ export function mapPoolsListResponseToViewModel(response: PoolsListResponse, loc
         formattedInvestedDays: formatInvestedDays(item.investedDays, locale),
         formattedTotalReturnPct:
           item.totalReturnPct === null ? null : formatPercent(item.totalReturnPct / 100, locale),
-        formattedAnnualizedReturnPct:
-          item.annualizedReturnPct === null ? null : formatPercent(item.annualizedReturnPct / 100, locale),
+        formattedAnnualizedReturnPct: formatPoolApr(item, locale),
+        formattedAverageCapitalUsd: formatAverageCapital(item, locale),
         formattedLatestActivityAt: item.latestActivityAt ? formatDateTime(item.latestActivityAt, locale) : null,
       };
     }),
   };
+}
+
+/** A closed pool holds nothing today: it is described by the average capital it had. */
+function formatAverageCapital(pool: { status: string; averageCapitalUsd?: number | null }, locale: string) {
+  return pool.status === "closed" && pool.averageCapitalUsd != null
+    ? `≈ ${formatUsd(pool.averageCapitalUsd, locale)}`
+    : null;
+}
+
+function formatPoolApr(pool: { annualizedReturnPct: number | null; coverageReasonCodes: string[] }, locale: string) {
+  if (pool.annualizedReturnPct === null) return null;
+  const formatted = formatPercent(pool.annualizedReturnPct / 100, locale);
+  return pool.coverageReasonCodes.includes("pool_return_estimated") ? `≈ ${formatted}` : formatted;
 }
 
 export function mapPoolDetailResponseToViewModel(response: PoolDetailResponse, locale: string) {
@@ -248,10 +261,8 @@ export function mapPoolDetailResponseToViewModel(response: PoolDetailResponse, l
         response.header.totalReturnPct === null
           ? null
           : formatPercent(response.header.totalReturnPct / 100, locale),
-      formattedAnnualizedReturnPct:
-        response.header.annualizedReturnPct === null
-          ? null
-          : formatPercent(response.header.annualizedReturnPct / 100, locale),
+      formattedAnnualizedReturnPct: formatPoolApr(response.header, locale),
+      formattedAverageCapitalUsd: formatAverageCapital(response.header, locale),
     },
     segments: {
       manual: {

@@ -1657,3 +1657,50 @@ test("transferred shares take their arrival value as an estimated cost", () => {
   assert.equal(out.depositedValueUsd, 100);
   assert.deepEqual(out.coverageReasonCodes, ["strategy_share_cost_unknown"]);
 });
+
+function strategyOnlyPool(input: { closeDay: number; coverageStatus?: string; reasonCodes?: string[]; arrival?: boolean }) {
+  const event = (eventType: string, day: number, valueUsd: string | null) => ({ eventId: eventType, eventType, txHash: eventType, occurredAt: new Date(Date.UTC(2026, 0, day)), valueUsd });
+  const entry = input.arrival ? event("strategy_share_transfer_in", 1, null) : event("strategy_deposit", 1, "1000");
+  const coverage = input.coverageStatus ?? "full";
+  const reasonCodes = input.reasonCodes ?? [];
+  const context = { ...buildContext(), shareArrivalValueUsdByKey: new Map([["strategy_share_transfer_in:", "1000"]]) };
+  const [row] = materializePoolRows({
+    events: [{ chainId: 8453, walletAddress }],
+    pools: [{ poolId: "8453:0xpool", rewardValueUsd: "10", coverageStatus: coverage, reasonCodes }],
+    strategies: [{
+      strategyExposureId: "s", strategyId: "s", wrapperAddress: null, poolId: "8453:0xpool",
+      currentSharesRaw: "0", sharesReceivedRaw: "5", sharesRedeemedRaw: "5",
+      depositedValueUsd: "1000", withdrawnValueUsd: "1000",
+      lifecycle: [entry, event("strategy_withdraw", input.closeDay, "1000")],
+      coverageStatus: coverage, confidence: "high", reasonCodes,
+    }],
+    rewards: [], deposits: [], residualInventory: [], rebalances: [],
+  } as unknown as Parameters<typeof materializePoolRows>[0], context);
+  return row!.rowJson as Record<string, unknown> & { annualizedReturnPct: number | null; averageCapitalUsd: number | null; coverageReasonCodes: string[] };
+}
+
+test("a pool reports its time-weighted average capital, not the sum of what entered", () => {
+  const pool = strategyOnlyPool({ closeDay: 11 });
+  assert.equal(pool.averageCapitalUsd, 1000);
+  assert.equal(Math.round(pool.annualizedReturnPct! * 10), 365);
+});
+
+test("a pool invested for less than seven days is not annualized", () => {
+  const pool = strategyOnlyPool({ closeDay: 4 });
+  assert.equal(pool.annualizedReturnPct, null);
+  assert.equal(pool.averageCapitalUsd, 1000);
+});
+
+test("a strategy-only pool with a valued entry and exit gets an estimated APR", () => {
+  const pool = strategyOnlyPool({ closeDay: 11, coverageStatus: "partial", reasonCodes: ["missing_explicit_evidence"], arrival: true });
+  assert.equal(Math.round(pool.annualizedReturnPct! * 10), 365);
+  assert.deepEqual(pool.coverageReasonCodes, ["missing_explicit_evidence", "pool_return_estimated"]);
+  // Estimated pools stay out of the complete-coverage average.
+  assert.equal(pool.capitalDaysUsd, null);
+});
+
+test("a pool with any other gap keeps its return unavailable", () => {
+  const pool = strategyOnlyPool({ closeDay: 11, coverageStatus: "partial", reasonCodes: ["position_token_unresolved"] });
+  assert.equal(pool.annualizedReturnPct, null);
+  assert.deepEqual(pool.coverageReasonCodes, ["position_token_unresolved"]);
+});

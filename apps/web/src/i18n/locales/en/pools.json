@@ -45,6 +45,7 @@
     "collapseRow": "Collapse row"
   },
   "table": {
+    "averageCapital": "Average capital",
     "value": "Value",
     "portfolioShare": "% of portfolio",
     "performance": "APR performance",

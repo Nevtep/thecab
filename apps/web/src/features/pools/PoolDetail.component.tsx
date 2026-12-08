@@ -175,8 +175,10 @@ export function PoolDetailComponent(input: PoolDetailComponentProps) {
       </CabStack>
       <div className={styles.summaryGrid}>
         <CabImpactMetricCard
-          label={t("pools:metrics.currentValue")}
-          value={header.formattedCurrentAttributedValueUsd}
+          label={header.status === "closed" ? t("pools:table.averageCapital") : t("pools:metrics.currentValue")}
+          value={header.status === "closed"
+            ? header.formattedAverageCapitalUsd ?? t("pools:values.unavailable")
+            : header.formattedCurrentAttributedValueUsd}
           meta={header.formattedValueAsOf ? t("pools:valueAsOf", { value: header.formattedValueAsOf }) : null}
           iconName="dashboard"
           accentColor={cabColors.brand.electricBlue}

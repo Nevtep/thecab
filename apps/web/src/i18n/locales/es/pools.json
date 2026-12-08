@@ -45,6 +45,7 @@
     "collapseRow": "Contraer fila"
   },
   "table": {
+    "averageCapital": "Capital promedio",
     "value": "Valor",
     "portfolioShare": "% de portafolio",
     "performance": "Rendimiento APR",
