@@ -245,6 +245,7 @@ export type OverviewViewModel = {
         rangeUpperPrice: number | null;
         rangeQuoteTokenSymbol: string | null;
         rangeDisplayFractionDigits: number | null;
+        isFullRange?: boolean;
       };
     }>;
     summary: {

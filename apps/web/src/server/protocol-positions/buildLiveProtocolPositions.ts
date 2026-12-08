@@ -26,7 +26,7 @@ function liveFailureReasons(codes: string[]): ProtocolPositionCoverageReasonCode
   return reasons;
 }
 
-const DISCOVERY_FAILURE = /^(wallet_enumeration|staked_enumeration|lock_enumeration|relay_enumeration|strategy_enumeration|gauge_discovery|enumeration_limit|position_read_failed)/;
+const DISCOVERY_FAILURE = /^(wallet_enumeration|staked_enumeration|lock_enumeration|relay_enumeration|strategy_enumeration|basic_position|gauge_discovery|enumeration_limit|position_read_failed)/;
 
 export type LiveTokenMetadata = { symbol: string | null; decimals: number | null };
 
@@ -204,6 +204,87 @@ export function buildLiveProtocolPositions(input: {
       liquidity: position.liquidity,
       currentTick: position.currentTick,
       valueUsd,
+    });
+  }
+
+  const newAero = listProtocolContracts({ chainId: snapshot.chainId })
+    .find((entry) => entry.role === "aero_token" && entry.protocolVersion === "aero")?.address.toLowerCase() ?? null;
+  for (const position of snapshot.basicPositions ?? []) {
+    const token0 = meta(position.token0);
+    const token1 = meta(position.token1);
+    const leg = (token: string, amountRaw: string) => {
+      const info = tokenInfo(token);
+      const decimals = meta(token).decimals ?? info?.decimals ?? null;
+      const amount = decimals === null ? null : toDecimalNumber(BigInt(amountRaw), decimals);
+      return { amount, valueUsd: amount !== null && info?.price ? amount * info.price.usd : null };
+    };
+    const leg0 = leg(position.token0, position.amount0Raw);
+    const leg1 = leg(position.token1, position.amount1Raw);
+    const valueUsd = leg0.valueUsd !== null && leg1.valueUsd !== null ? leg0.valueUsd + leg1.valueUsd : null;
+    const pendingRewards: OverviewPendingReward[] = [];
+    if (newAero && position.pendingEmissionsRaw !== null) pendingRewards.push(pending("emissions", newAero, position.pendingEmissionsRaw));
+    if (position.fees0Raw !== null) pendingRewards.push(pending("fees", position.token0, position.fees0Raw));
+    if (position.fees1Raw !== null) pendingRewards.push(pending("fees", position.token1, position.fees1Raw));
+    const rewardsMissing = position.pendingEmissionsRaw === null || position.fees0Raw === null || position.fees1Raw === null;
+    const coverageReasonCodes: ProtocolPositionCoverageReasonCode[] = [
+      ...(valueUsd === null ? ["liveStateUnavailable" as const] : []),
+      ...(rewardsMissing ? ["liveRewardsUnavailable" as const] : []),
+    ];
+
+    rows.push({
+      positionKey: buildProtocolPositionKey({
+        chainId: snapshot.chainId,
+        protocol: "aerodrome",
+        family: "manual_deposit",
+        walletAddress: wallet,
+        positionContractAddress: position.pool,
+      }),
+      chainId: snapshot.chainId,
+      walletAddress: wallet.toLowerCase(),
+      family: "manual_deposit",
+      protocol: "aerodrome",
+      label: buildProtocolLabel({
+        family: "manual_deposit",
+        protocol: "aerodrome",
+        primaryTokenSymbol: token0.symbol,
+        secondaryTokenSymbol: token1.symbol,
+        strategyLabel: null,
+        governanceLabel: null,
+      }),
+      status: BigInt(position.stakedSharesRaw) > 0n ? "staked" : "active",
+      coverageStatus: coverageReasonCodes.length === 0 && !stale ? "full" : "partial",
+      coverageReasonCodes,
+      valueUsd,
+      valueStatus: valueUsd === null ? "unavailable" : stale ? "estimated" : "current",
+      pendingRewards,
+      valueUpdatedAt,
+      primaryTokenSymbol: token0.symbol,
+      secondaryTokenSymbol: token1.symbol,
+      primaryTokenAddress: position.token0.toLowerCase(),
+      secondaryTokenAddress: position.token1.toLowerCase(),
+      primaryTokenAmount: leg0.amount,
+      secondaryTokenAmount: leg1.amount,
+      poolLabel: token0.symbol && token1.symbol ? `${token0.symbol} / ${token1.symbol}` : null,
+      strategyLabel: null,
+      governanceLabel: null,
+      tokenId: null,
+      metadata: {
+        protocolSurface: buildProtocolSurface("aerodrome", "manual_deposit"),
+        wrapperAddress: null,
+        positionContractAddress: position.pool.toLowerCase(),
+        poolAddress: position.pool.toLowerCase(),
+        lockEndAt: null,
+        feeTierLabel: position.stable ? "stable" : "volatile",
+        rangeLowerTick: null,
+        rangeUpperTick: null,
+        currentTick: null,
+        isInRange: true,
+        rangeLowerPrice: null,
+        rangeUpperPrice: null,
+        rangeQuoteTokenSymbol: null,
+        rangeDisplayFractionDigits: null,
+        isFullRange: true,
+      },
     });
   }
 

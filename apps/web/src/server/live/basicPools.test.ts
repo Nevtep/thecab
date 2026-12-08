@@ -57,7 +57,8 @@ test("a pool the wallet holds no shares of is not a position", async () => {
 });
 
 test("a failed read is reported and never turned into a value", async () => {
-  const { "gauge.balanceOf": _, ...withoutStaked } = chain;
+  const withoutStaked: Record<string, unknown> = { ...chain };
+  delete withoutStaked["gauge.balanceOf"];
   const failedShares = await readLiveBasicPositions(input, {
     listCandidates: async () => [{ pool: POOL, gauge: GAUGE, stable: false }],
     multicall: multicallOf(withoutStaked),

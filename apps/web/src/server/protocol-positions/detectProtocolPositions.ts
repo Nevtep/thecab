@@ -7,6 +7,7 @@ import {
   type LiveManualPositionArtifacts,
   type LiveTokenMetadata,
 } from "@/server/protocol-positions/buildLiveProtocolPositions";
+import { listProtocolContracts } from "@/server/protocols/registry";
 import type { ReadMellowStrategyPositionsResult } from "@/server/protocol-positions/readMellowStrategyPositions";
 import type {
   OverviewProtocolPosition,
@@ -66,7 +67,16 @@ export async function detectProtocolPositions(
   const stale = snapshotResult.status === "stale";
   // Fallback snapshots persisted before strategies were part of them have none.
   const strategies = snapshot.strategies ?? [];
-  const addresses = [...new Set(snapshot.positions.flatMap((p) => [p.token0, p.token1, ...(p.rewardToken ? [p.rewardToken] : [])].map((address) => address.toLowerCase())))];
+  const addresses = [...new Set([
+    ...snapshot.positions.flatMap((p) => [p.token0, p.token1, ...(p.rewardToken ? [p.rewardToken] : [])]),
+    ...(snapshot.basicPositions ?? []).flatMap((p) => [p.token0, p.token1]),
+    // Basic gauges pay the new AERO.
+    ...(snapshot.basicPositions?.length
+      ? listProtocolContracts({ chainId: input.chainId })
+        .filter((entry) => entry.role === "aero_token" && entry.protocolVersion === "aero")
+        .map((entry) => entry.address)
+      : []),
+  ].map((address) => address.toLowerCase()))];
   const lookup = deps.getTokenMetadata ?? (async (address: string, chainId: number) => getAlchemyTokenMetadata(address, chainId));
   const settled = await Promise.allSettled(addresses.map((address) => lookup(address, input.chainId)));
   const tokenMetadata = new Map<string, LiveTokenMetadata>();
@@ -84,7 +94,8 @@ export async function detectProtocolPositions(
   const reasonCodes = liveBlockReasonCodes(rows, snapshot.reasonCodes);
   // A failed strategy read hides exposure just as a failed position read does.
   const strategiesIncomplete = snapshot.reasonCodes.some((code) => code.startsWith("strategy_"));
-  const incomplete = built.providerPartial || stale || strategiesIncomplete;
+  const basicIncomplete = snapshot.reasonCodes.some((code) => code.startsWith("basic_position"));
+  const incomplete = built.providerPartial || stale || strategiesIncomplete || basicIncomplete;
 
   return {
     block: {

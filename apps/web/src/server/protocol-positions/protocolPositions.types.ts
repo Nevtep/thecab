@@ -87,6 +87,8 @@ export type OverviewProtocolPosition = {
     rangeUpperPrice: number | null;
     rangeQuoteTokenSymbol: string | null;
     rangeDisplayFractionDigits: number | null;
+    /** A basic pool position: it covers every price, from zero to infinity. */
+    isFullRange?: boolean;
   };
 };
 

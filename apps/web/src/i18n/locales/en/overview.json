@@ -306,6 +306,7 @@
       "staked": "Staked",
       "unknown": "Unknown"
     },
+    "fullRange": "0 – ∞",
     "rangeStatus": {
       "active": "Active",
       "inactive": "Inactive",

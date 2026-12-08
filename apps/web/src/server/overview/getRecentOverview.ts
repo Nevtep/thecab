@@ -1303,12 +1303,7 @@ export async function getRecentOverviewShell(input: OverviewRequest): Promise<Ov
     ...response.metrics,
     coverageStatus,
     coverageReasonCodes,
-    netPortfolioValueUsd: sumNullableUsd([
-      asNumber(latestSnapshot?.totalValueUsd),
-      asNumber((latestSnapshot?.metadataJson as Record<string, unknown> | null | undefined)?.governanceValueUsd),
-    ]),
-    deployedValueUsd: asNumber(latestSnapshot?.deployedValueUsd),
-    idleValueUsd: asNumber(latestSnapshot?.idleValueUsd),
+    ...buildOverviewSnapshotMetrics(latestSnapshot),
   };
 
   return response;
@@ -2232,6 +2227,53 @@ function sumCurrentDeployedTokenBalancesUsd(
   return hasPricedBalance ? totalValueUsd : null;
 }
 
+/**
+ * Live basic pool positions count in the cards and the distribution, but not in
+ * the evolution chart: analyzed history already values them from held quantities.
+ */
+export function splitOverviewDeployedValues(
+  chainId: number,
+  rows: OverviewResponse["protocolPositions"]["rows"],
+  priceLookup: Parameters<typeof sumCurrentDeployedTokenBalancesUsd>[1],
+) {
+  const valueOf = (selected: typeof rows) =>
+    sumCurrentDeployedTokenBalancesUsd(buildCurrentDeployedTokenBalances(chainId, selected), priceLookup)
+    ?? sumProtocolReportedDeployedValueUsd(selected);
+  const chartRows = rows.filter((row) => !row.metadata.isFullRange);
+  const basicRows = rows.filter((row) => row.metadata.isFullRange);
+  const basicValueUsd = basicRows.length > 0 ? valueOf(basicRows) : null;
+  const chartDeployedValueUsd = valueOf(chartRows);
+
+  return {
+    chartRows,
+    chartDeployedTokenBalances: buildCurrentDeployedTokenBalances(chainId, chartRows),
+    chartDeployedValueUsd,
+    basicValueUsd,
+    deployedValueUsd: sumNullableUsd([chartDeployedValueUsd, basicValueUsd]),
+  };
+}
+
+/** Card values from a persisted snapshot, whose series columns leave basic positions out. */
+export function buildOverviewSnapshotMetrics(snapshot: {
+  totalValueUsd: string | null;
+  deployedValueUsd: string | null;
+  idleValueUsd: string | null;
+  metadataJson: unknown;
+} | null | undefined) {
+  const metadata = snapshot?.metadataJson as Record<string, unknown> | null | undefined;
+  const basicValueUsd = asNumber(metadata?.basicValueUsd);
+
+  return {
+    netPortfolioValueUsd: sumNullableUsd([
+      asNumber(snapshot?.totalValueUsd),
+      asNumber(metadata?.governanceValueUsd),
+      basicValueUsd,
+    ]),
+    deployedValueUsd: sumNullableUsd([asNumber(snapshot?.deployedValueUsd), basicValueUsd]),
+    idleValueUsd: asNumber(snapshot?.idleValueUsd),
+  };
+}
+
 export function revalueAnalyzedSnapshotRows(input: {
   chainId: number;
   currentBucketTimestamp: string;
@@ -2573,7 +2615,12 @@ function isProviderRequestFailed(error: unknown) {
 }
 
 async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<OverviewResponse> {
-  const response = await getRecentOverviewShell(input);
+  const [response, latestSnapshot] = await Promise.all([
+    getRecentOverviewShell(input),
+    getLatestOverviewPortfolioSnapshot(input),
+  ]);
+  const seriesIdleValueUsd = asNumber(latestSnapshot?.idleValueUsd);
+  const seriesDeployedValueUsd = asNumber(latestSnapshot?.deployedValueUsd);
   const now = new Date();
   const bucketConfig = getRecentOverviewBucketConfig(input.range);
   const chartHistoryStartAt = input.range === "full_history"
@@ -2627,9 +2674,9 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
     currentPoint: {
       capturedAt: now,
       // Series total (idle + deployed): net portfolio value also holds governance locks.
-      totalValueUsd: sumNullableUsd([response.metrics.idleValueUsd, response.metrics.deployedValueUsd]),
-      deployedValueUsd: response.metrics.deployedValueUsd,
-      idleValueUsd: response.metrics.idleValueUsd,
+      totalValueUsd: sumNullableUsd([seriesIdleValueUsd, seriesDeployedValueUsd]),
+      deployedValueUsd: seriesDeployedValueUsd,
+      idleValueUsd: seriesIdleValueUsd,
       rewardValueUsd: rewardValuesByBucket.get(toBucketTimestamp(now.toISOString(), bucketConfig.granularity)) ?? null,
     },
   });
@@ -3160,9 +3207,6 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       .filter((row) => row.family === "staked_lp")
       .map((row) => row.valueUsd),
   );
-  const protocolReportedDeployedValueUsd = sumProtocolReportedDeployedValueUsd(protocolPositions.block.rows);
-  const currentDeployedTokenBalances = buildCurrentDeployedTokenBalances(input.chainId, protocolPositions.block.rows);
-
   const protocolPriceAddresses = Array.from(
     new Set(
       [
@@ -3186,14 +3230,34 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       })) || priceFetchFailed;
   }
 
-  const deployedValueUsd =
-    sumCurrentDeployedTokenBalancesUsd(currentDeployedTokenBalances, priceLookup)
-    ?? protocolReportedDeployedValueUsd;
+  // Basic pool prices go into a copy, so they never change what the chart reads.
+  const cardPriceLookup = new Map(priceLookup);
+  const missingBasicPriceAddresses = buildCurrentDeployedTokenBalances(
+    input.chainId,
+    protocolPositions.block.rows.filter((row) => row.metadata.isFullRange),
+  )
+    .map((balance) => balance.tokenAddress)
+    .filter((address) => !cardPriceLookup.has(address));
+  if (missingBasicPriceAddresses.length > 0) {
+    priceFetchFailed =
+      (await hydrateCurrentPriceLookup({
+        walletAddress: input.walletAddress,
+        chainId: input.chainId,
+        addresses: missingBasicPriceAddresses,
+        now,
+        priceLookup: cardPriceLookup,
+      })) || priceFetchFailed;
+  }
+
+  const {
+    chartRows,
+    chartDeployedTokenBalances,
+    chartDeployedValueUsd,
+    basicValueUsd,
+    deployedValueUsd,
+  } = splitOverviewDeployedValues(input.chainId, protocolPositions.block.rows, cardPriceLookup);
   // Chart and snapshot series total: idle + deployed, without governance locks.
-  const totalValueUsd =
-    idleValueUsd === null && deployedValueUsd === null
-      ? null
-      : (idleValueUsd ?? 0) + (deployedValueUsd ?? 0);
+  const totalValueUsd = sumNullableUsd([idleValueUsd, chartDeployedValueUsd]);
 
   historicalPriceFetchFailed =
     (await hydrateHistoricalPriceLookup({
@@ -3211,7 +3275,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   const historicalProtocolValues = buildHistoricalProtocolValueLookup({
     bucketTimestamps,
     seriesByToken: historicalPriceLookup,
-    protocolRows: protocolPositions.block.rows,
+    protocolRows: chartRows,
     manualArtifacts: protocolPositions.artifacts.manualCurrentState,
     mellowArtifacts: protocolPositions.artifacts.mellowCurrentState,
   });
@@ -3223,7 +3287,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       startAt: rangeStartAt,
       endAt: now,
       currentIdleTokens: visibleIdleTokens,
-      currentDeployedTokenBalances,
+      currentDeployedTokenBalances: chartDeployedTokenBalances,
     })
     : [];
   const analyzedSnapshotRows = revalueAnalyzedSnapshotRows({
@@ -3243,7 +3307,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     currentPoint: {
       capturedAt: now,
       totalValueUsd,
-      deployedValueUsd,
+      deployedValueUsd: chartDeployedValueUsd,
       idleValueUsd,
       rewardValueUsd: null,
     },
@@ -3292,7 +3356,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     snapshotValuesByBucket,
     rewardValuesByBucket,
     historicalProtocolValues.estimatedDeployedValueByBucket,
-    protocolPositions.block.rows.length > 0,
+    chartRows.length > 0,
     historicalProtocolValues.hasPartialHistory,
   );
   chartSeries.points = applyOverviewRangeRewards(chartSeries.points, rangeRewards, bucketConfig.granularity);
@@ -3352,7 +3416,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     deployedValueUsd,
     idleValueUsd,
     changeOverSelectedPeriodPct:
-      protocolPositions.block.rows.length > 0 ? null : calculatePercentChange(lastChartValue, firstChartValue),
+      chartRows.length > 0 ? null : calculatePercentChange(lastChartValue, firstChartValue),
     estimatedRealizedRewardsUsd,
     manualDepositsValueUsd,
     automatedStrategiesValueUsd,
@@ -3538,13 +3602,14 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       chainId: input.chainId,
       capturedAt: now,
       totalValueUsd: String(totalValueUsd),
-      deployedValueUsd: deployedValueUsd !== null ? String(deployedValueUsd) : null,
+      deployedValueUsd: chartDeployedValueUsd !== null ? String(chartDeployedValueUsd) : null,
       idleValueUsd: idleValueUsd !== null ? String(idleValueUsd) : null,
       metadataJson: {
         range: input.range,
         source: "recent_provider_data",
         classifierVersion: ASSET_TRUST_CLASSIFIER_VERSION,
         governanceValueUsd,
+        basicValueUsd,
         protocolPositions: {
           summary: protocolPositions.block.summary,
           coverageReasonCodes: protocolPositions.block.coverageReasonCodes,
