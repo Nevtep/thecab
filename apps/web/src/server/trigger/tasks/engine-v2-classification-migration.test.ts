@@ -12,23 +12,27 @@ const written = new Map<string, Row[]>();
 let txHash = "";
 mock.module("@/server/db/client", {
   namedExports: {
-    getDb: () => ({
-      select: () => ({ from: () => ({ where: async () => [{ id: "canonical-1", txHash }] }) }),
-      delete: () => ({ where: async () => undefined }),
-      insert: (table: Table) => ({
-        values: (value: Row | Row[]) => {
-          const name = getTableName(table);
-          const rows = Array.isArray(value) ? value : [value];
-          written.set(name, [...(written.get(name) ?? []), ...rows]);
-          return {
-            onConflictDoNothing: async () => undefined,
-            onConflictDoUpdate: () => Object.assign(Promise.resolve(), {
-              returning: async () => rows.map((row) => ({ id: `event-${row.txEventIndex}` })),
-            }),
-          };
-        },
-      }),
-    }),
+    getDb: () => {
+      const db: Record<string, unknown> = {
+        select: () => ({ from: () => ({ where: async () => [{ id: "canonical-1", txHash }] }) }),
+        delete: () => ({ where: async () => undefined }),
+        insert: (table: Table) => ({
+          values: (value: Row | Row[]) => {
+            const name = getTableName(table);
+            const rows = Array.isArray(value) ? value : [value];
+            written.set(name, [...(written.get(name) ?? []), ...rows]);
+            return {
+              onConflictDoNothing: async () => undefined,
+              onConflictDoUpdate: () => Object.assign(Promise.resolve(), {
+                returning: async () => rows.map((row) => ({ id: `event-${row.txEventIndex}` })),
+              }),
+            };
+          },
+        }),
+      };
+      db.transaction = async (run: (trx: unknown) => Promise<unknown>) => run(db);
+      return db;
+    },
   },
 });
 
