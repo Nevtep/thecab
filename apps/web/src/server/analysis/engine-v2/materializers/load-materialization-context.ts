@@ -18,6 +18,8 @@ export type EngineV2MaterializationPoolState = {
   tickSpacing: number | null;
   feeTierBps: number | null;
   poolType?: string | null;
+  /** `factory()` of the pool; it tells which protocol deployed it. */
+  factoryAddress?: string | null;
 };
 
 export type EngineV2MaterializationStrategyState = {

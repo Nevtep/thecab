@@ -1658,12 +1658,16 @@ test("transferred shares take their arrival value as an estimated cost", () => {
   assert.deepEqual(out.coverageReasonCodes, ["strategy_share_cost_unknown"]);
 });
 
-function strategyOnlyPool(input: { closeDay: number; coverageStatus?: string; reasonCodes?: string[]; arrival?: boolean }) {
+function strategyOnlyPool(input: { closeDay: number; coverageStatus?: string; reasonCodes?: string[]; arrival?: boolean; factoryAddress?: string | null }) {
   const event = (eventType: string, day: number, valueUsd: string | null) => ({ eventId: eventType, eventType, txHash: eventType, occurredAt: new Date(Date.UTC(2026, 0, day)), valueUsd });
   const entry = input.arrival ? event("strategy_share_transfer_in", 1, null) : event("strategy_deposit", 1, "1000");
   const coverage = input.coverageStatus ?? "full";
   const reasonCodes = input.reasonCodes ?? [];
   const context = { ...buildContext(), shareArrivalValueUsdByKey: new Map([["strategy_share_transfer_in:", "1000"]]) };
+  context.poolStateByPoolId.set("8453:0xpool", {
+    poolId: "8453:0xpool", poolAddress: "0xpool", token0Address: null, token1Address: null,
+    tickSpacing: 100, feeTierBps: null, factoryAddress: input.factoryAddress,
+  });
   const [row] = materializePoolRows({
     events: [{ chainId: 8453, walletAddress }],
     pools: [{ poolId: "8453:0xpool", rewardValueUsd: "10", coverageStatus: coverage, reasonCodes }],
@@ -1703,4 +1707,13 @@ test("a pool with any other gap keeps its return unavailable", () => {
   const pool = strategyOnlyPool({ closeDay: 11, coverageStatus: "partial", reasonCodes: ["position_token_unresolved"] });
   assert.equal(pool.annualizedReturnPct, null);
   assert.deepEqual(pool.coverageReasonCodes, ["position_token_unresolved"]);
+});
+
+test("a pool says which protocol its factory belongs to", () => {
+  const familyFor = (factoryAddress: string | null) => strategyOnlyPool({ closeDay: 11, factoryAddress }).protocolFamily;
+
+  assert.equal(familyFor("0x9cb220581b91b0c83223012fe69688b92ad07a76"), "aero");
+  assert.equal(familyFor("0x5e7bb104d84c7cb9b682aac2f3d509f5f406809a"), "aerodrome");
+  assert.equal(familyFor("0x00000000000000000000000000000000000000aa"), "unknown");
+  assert.equal(familyFor(null), "unknown");
 });

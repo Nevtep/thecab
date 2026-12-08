@@ -1,3 +1,4 @@
+import { poolProtocolFamily } from "@/server/protocols/aero/poolProtocol";
 import { CURRENT_VALUE_UNKNOWN_REASON } from "../accounting/deposit-accounting";
 import { formatUnits } from "viem";
 import { eventEffect } from "@/server/analysis/engine-v2/accounting/event-effects";
@@ -1651,7 +1652,7 @@ export function materializePoolRows(
       tokenSymbols,
       feeTierLabel: formatFeeTierLabel(poolState?.tickSpacing),
       poolType: poolState?.tickSpacing !== null && poolState?.tickSpacing !== undefined ? "cl" : poolState?.poolType ?? null,
-      protocolFamily: "aerodrome",
+      protocolFamily: poolProtocolFamily(poolState?.factoryAddress),
       status: derivePoolStatus({ hasCurrentExposure, isInRange }),
       exposureMix,
       currentAttributedValueUsd,

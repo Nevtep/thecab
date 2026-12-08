@@ -208,6 +208,7 @@ export function mapPoolsListResponseToViewModel(response: PoolsListResponse, loc
           item.totalReturnPct === null ? null : formatPercent(item.totalReturnPct / 100, locale),
         formattedAnnualizedReturnPct: formatPoolApr(item, locale),
         formattedAverageCapitalUsd: formatAverageCapital(item, locale),
+        formattedProtocol: item.protocolFamily === "unknown" ? null : formatProtocolFamily(item.protocolFamily),
         formattedLatestActivityAt: item.latestActivityAt ? formatDateTime(item.latestActivityAt, locale) : null,
       };
     }),

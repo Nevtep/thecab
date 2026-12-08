@@ -298,7 +298,7 @@ export function PoolsTable(input: PoolsTableProps) {
           const pair = row.original.tokenSymbols.length >= 2
             ? `${row.original.tokenSymbols[0]} / ${row.original.tokenSymbols[1]}`
             : null;
-          const subtitle = [pair, row.original.feeTierLabel].filter(Boolean).join(" • ");
+          const subtitle = [row.original.formattedProtocol, pair, row.original.feeTierLabel].filter(Boolean).join(" • ");
           return (
             <DataTableStackedCell
               title={getValue()}

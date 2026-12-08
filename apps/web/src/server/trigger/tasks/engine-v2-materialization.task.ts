@@ -263,6 +263,26 @@ async function resolveWalletShareContents(
   });
 }
 
+/** A pool whose factory cannot be read is shown without a protocol. */
+async function resolvePoolFactories(chainId: number, context: Awaited<ReturnType<typeof loadMaterializationContext>>) {
+  const abi = parseAbi(["function factory() view returns (address)"]);
+  await Promise.all(Array.from(context.poolStateByPoolId.values(), async (pool) => {
+    try {
+      const data = await alchemyRpc<`0x${string}`>(
+        "eth_call",
+        [{ to: pool.poolAddress, data: encodeFunctionData({ abi, functionName: "factory" }) }, "latest"],
+        { chainId },
+      );
+      pool.factoryAddress = decodeFunctionResult({ abi, functionName: "factory", data }).toLowerCase();
+    } catch (error) {
+      taskWarn("engine-v2-materialization", "pool factory unavailable", {
+        poolAddress: pool.poolAddress,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }));
+}
+
 async function buildMaterializationContext(
   payload: { chainId: number; walletAddress: string },
   accounting: ReturnType<typeof runChronologicalAccounting>,
@@ -272,6 +292,8 @@ async function buildMaterializationContext(
     chainId: payload.chainId,
     accounting,
   });
+  // Injected dependencies run without a chain.
+  if (!deps.persistRows && !deps.loadMaterializationContext) await resolvePoolFactories(payload.chainId, context);
   const resolveShareContents = deps.resolveShareContents ?? (deps.persistRows ? null : resolveWalletShareContents);
   try {
     context.shareContentsByEventId = await resolveShareContents?.(payload, accounting);

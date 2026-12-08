@@ -44,6 +44,7 @@ Conteo post-migración (tx desde 2026-10-22 17:06): 121 `Metarouter.execute`, 48
 Pools básicos (verificados en Sourcify, leídos el 2026-12-07 en Base):
 - `FactoryRegistry` `0x7b2a2c12dc5ea2a31455952a05031c3e4bb28f3e` (`FACTORY_REGISTRY()` del LeafVoter); primer bloque con código: 52688310.
 - `VolatilePoolFactory` `0x8e6a9fcd1d638cc760ffba397605fe3355de76d2` y `StablePoolFactory` `0x78589e876edcebdce72ee3436ab3c9ad3a7cef2d`; la tercera factory de destino del registro es `CLFactory` `0x9cb220581b91b0c83223012fe69688b92ad07a76`.
+- Factories previas a la migración, según `factory()` de los pools de la wallet (leído el 2026-12-08): CL `0x5e7bb104d84c7cb9b682aac2f3d509f5f406809a` (incluye el pool legacy `0xb2cc224c…`) y básicos `0x420dd381b31aef6683db6b902084cb0ffece40da`. Sirven para distinguir en pantalla pools con el mismo par y fee.
 - Los pools básicos no tienen `stable()` ni `tickSpacing()`; `POOL_TYPE()` devuelve `V2_VOLATILE` o `V2_STABLE`.
 - La implementación del gauge V2 (`0xbce3a68f9c22d18ddfff308eb77ce32c31853b03`) no está verificada; su bytecode contiene `deposit(uint256)`, `withdraw(uint256)`, `claimEmissions(address,address)` y `stakingToken()`.
 

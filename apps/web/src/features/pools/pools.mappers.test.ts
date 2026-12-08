@@ -327,3 +327,14 @@ test("a closed pool shows its average capital instead of a zero value, and marks
   assert.equal(closed!.formattedAverageCapitalUsd, "≈ $2,500.00");
   assert.match(closed!.formattedAnnualizedReturnPct!, /^≈ /);
 });
+
+test("pools of the same name carry their protocol in the list", () => {
+  const response = createListResponse();
+  const first = response.items[0]!;
+  response.items = [{ ...first, protocolFamily: "aero" }, { ...first, poolId: "pool-2", protocolFamily: "unknown" }];
+
+  const [aero, unknown] = mapPoolsListResponseToViewModel(response, "en-US").items;
+
+  assert.equal(aero!.formattedProtocol, "Aero");
+  assert.equal(unknown!.formattedProtocol, null);
+});
