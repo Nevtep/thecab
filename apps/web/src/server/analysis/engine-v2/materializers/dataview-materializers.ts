@@ -582,11 +582,38 @@ function investedDaysBetween(start: Date | null, end: Date | null) {
 }
 
 export const SHARE_COST_UNKNOWN_REASON = "strategy_share_cost_unknown";
+export const SHARE_COST_ESTIMATED_REASON = "strategy_share_cost_estimated";
 const SHARE_TRANSFERS = new Set(["strategy_share_transfer_in", "strategy_share_redeem_transfer"]);
 
 type CapitalPosition = {
   lifecycle: Array<{ eventType: string; occurredAt: Date; valueUsd: string | null; basisDeltaUsd?: string }>;
 };
+
+/**
+ * Shares that arrived by plain transfer take as cost what they held that day. It is an
+ * estimate, and only when every transfer is an arrival with a value: shares that left
+ * by transfer, or an unpriced arrival, leave the cost unknown.
+ */
+function strategyShareCost(
+  strategy: EngineV2AccountingOutput["strategies"][number],
+  context: EngineV2MaterializationContext,
+) {
+  const transfers = strategy.lifecycle.filter((event) => SHARE_TRANSFERS.has(event.eventType));
+  const arrivals = new Map(transfers.flatMap((event) => {
+    if (event.eventType !== "strategy_share_transfer_in" || !event.eventId) return [];
+    const value = context.shareArrivalValueUsdByKey?.get(
+      shareContentsKey(event.eventId, strategy.wrapperAddress?.toLowerCase() ?? "", event.eventType),
+    );
+    return value === undefined ? [] : [[event.eventId, toNumber(value)] as const];
+  }));
+  const estimated = transfers.length > 0
+    && transfers.every((event) => event.eventType === "strategy_share_transfer_in" && event.eventId && arrivals.has(event.eventId));
+  return {
+    unknown: transfers.length > 0 && !estimated,
+    estimated,
+    arrivals: estimated ? arrivals : new Map<string, number>(),
+  };
+}
 
 /**
  * Net capital multiplied by the days it stayed in one position, following every
@@ -1319,7 +1346,9 @@ export function materializeStrategyRows(
         const strategyRewards = accounting.rewards
           .filter((reward) => reward.ownerStatus === "strategy" && reward.linkedEntityId === strategy.strategyExposureId)
           .sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime());
-        const depositedValueUsd = toNumber(strategy.depositedValueUsd);
+        const shareCost = strategyShareCost(strategy, context);
+        const depositedValueUsd = toNumber(strategy.depositedValueUsd)
+          + [...shareCost.arrivals.values()].reduce((sum, value) => sum + value, 0);
         const withdrawnValueUsd = toNumber(strategy.withdrawnValueUsd);
         // The reward ledger is the only source: an exit pays emissions without a claim event.
         const totalRewardsUsd = strategyRewards.reduce((sum, reward) => sum + (reward.affectsTotals ? toNumber(reward.amountUsd) : 0), 0);
@@ -1331,8 +1360,9 @@ export function materializeStrategyRows(
           ? strategyCurrentEstimatedValueUsd(strategy, context)
           : closeValueUsd;
         const displayValueUsd = strategyIsActive ? currentEstimatedValueUsd : closeValueUsd;
-        const shareCostUnknown = strategy.lifecycle.some((event) => SHARE_TRANSFERS.has(event.eventType));
-        const reasonCodes = shareCostUnknown ? [...new Set([...strategy.reasonCodes, SHARE_COST_UNKNOWN_REASON])] : strategy.reasonCodes;
+        const shareCostUnknown = shareCost.unknown;
+        const costReason = shareCost.unknown ? SHARE_COST_UNKNOWN_REASON : shareCost.estimated ? SHARE_COST_ESTIMATED_REASON : null;
+        const reasonCodes = costReason ? [...new Set([...strategy.reasonCodes, costReason])] : strategy.reasonCodes;
         // Without the cost of every share, what came out cannot be told apart from profit.
         const totalReturnUsd = !shareCostUnknown && displayValueUsd !== null
           ? displayValueUsd + withdrawnWhileActiveUsd + totalRewardsUsd - depositedValueUsd
@@ -1430,7 +1460,8 @@ export function materializeStrategyRows(
         txHash: event.txHash,
         logIndex: null,
         blockNumber: null,
-        usdValue: toNullableNumber(event.valueUsd),
+        usdValue: (event.eventId && event.eventType === "strategy_share_transfer_in" ? shareCost.arrivals.get(event.eventId) : undefined)
+          ?? toNullableNumber(event.valueUsd),
         shareDeltaRaw: event.eventId
           ? asString(asRecord(sourceEventsById.get(event.eventId)?.metadataJson).shareDeltaRaw)
             ?? asString(asRecord(sourceEventsById.get(event.eventId)?.metadataJson).sharesRaw)

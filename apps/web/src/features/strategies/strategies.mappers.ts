@@ -125,6 +125,12 @@ export function strategyDepositedValueUsd(strategy: Pick<StrategySummaryView, "d
   return strategy.coverageReasonCodes.includes("strategy_share_cost_unknown") ? null : strategy.depositedValueUsd;
 }
 
+/** "≈" marks a figure that rests on the estimated cost of transferred shares. */
+export function markEstimated(formatted: string, strategy: Pick<StrategySummaryView, "coverageReasonCodes">) {
+  const estimated = strategy.coverageReasonCodes.includes("strategy_share_cost_estimated");
+  return estimated && /\d/.test(formatted) ? `≈ ${formatted}` : formatted;
+}
+
 export function mapStrategiesListResponseToViewModel(
   response: StrategiesListResponse,
   locale = "en-US",
@@ -136,7 +142,9 @@ export function mapStrategiesListResponseToViewModel(
       currentStrategyValueUsd: formatNullableUsd(response.kpis.currentStrategyValueUsd, locale),
       activeStrategyCount: formatCompactNumber(response.kpis.activeStrategyCount, locale),
       totalClaimedRewardsUsd: formatNullableUsd(response.kpis.totalClaimedRewardsUsd, locale),
-      totalReturnUsd: formatNullableUsd(response.kpis.totalReturnUsd, locale),
+      totalReturnUsd: markEstimated(formatNullableUsd(response.kpis.totalReturnUsd, locale), {
+        coverageReasonCodes: response.strategies.flatMap((item) => item.coverageReasonCodes),
+      }),
       protocolCoveragePct: formatNullablePercent(response.kpis.protocolCoveragePct, locale),
     },
     items: response.strategies.map((item) => ({
@@ -144,8 +152,8 @@ export function mapStrategiesListResponseToViewModel(
       formattedCurrentValue: formatNullableUsd(item.displayValueUsd ?? item.currentEstimatedValueUsd, locale),
       formattedValueAsOf: formatDatedValue(item, locale),
       formattedRewards: formatNullableUsd(item.totalRewardsUsd, locale),
-      formattedTotalReturn: formatNullableUsd(item.totalReturnUsd, locale),
-      formattedApr: formatNullablePercent(item.estimatedAnnualizedReturnPct, locale),
+      formattedTotalReturn: markEstimated(formatNullableUsd(item.totalReturnUsd, locale), item),
+      formattedApr: markEstimated(formatNullablePercent(item.estimatedAnnualizedReturnPct, locale), item),
       totalReturnSign: totalReturnSign(item.totalReturnUsd),
       isSelected: item.strategyExposureId === selectedExposureId,
     })),
@@ -167,7 +175,7 @@ export function mapStrategyDetailResponseToViewModel(
     ...response,
     formattedHeader: {
       currentValue: formatNullableUsd(response.strategy.displayValueUsd ?? response.strategy.currentEstimatedValueUsd, locale),
-      totalReturn: formatNullableUsd(response.strategy.totalReturnUsd, locale),
+      totalReturn: markEstimated(formatNullableUsd(response.strategy.totalReturnUsd, locale), response.strategy),
       rewards: formatNullableUsd(response.strategy.totalRewardsUsd, locale),
     },
     coverageNoteView,

@@ -53,6 +53,8 @@ export type EngineV2MaterializationContext = {
   strategyStateByWrapperAddress: Map<string, EngineV2MaterializationStrategyState>;
   /** What shares received by transfer held on arrival, keyed by `eventId:wrapperAddress`. */
   shareContentsByEventId?: Map<string, EngineV2MaterializationHeldQuantity[]>;
+  /** USD value of those contents on the day the shares arrived, only when every token was priced. */
+  shareArrivalValueUsdByKey?: Map<string, string>;
 };
 
 function asRecord(value: unknown): Record<string, unknown> {

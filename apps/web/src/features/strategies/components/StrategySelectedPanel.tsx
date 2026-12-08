@@ -5,7 +5,7 @@ import { CabBadge, CabCard, CabIcon, CabImpactMetricCard, CabStack, CabText } fr
 import { cabColors } from "@/design-system/tokens";
 import { StrategyCoverageNote } from "@/features/strategies/components/StrategyCoverageNote";
 import { StrategyExposureSummary } from "@/features/strategies/components/StrategyExposureSummary";
-import { strategyTimelineEvents } from "@/features/strategies/strategies.mappers";
+import { markEstimated, strategyTimelineEvents } from "@/features/strategies/strategies.mappers";
 import type { StrategyDetailView } from "@/features/strategies/strategies.types";
 import { formatDateTime, formatUsd } from "@/i18n/formatters";
 
@@ -170,7 +170,7 @@ export function StrategySelectedPanel({ chainId, locale, onOpenPool, strategy, l
             />
             <CabImpactMetricCard
               label={labels.totalReturn}
-              value={formatNullableUsd(strategy.totalReturnUsd, locale)}
+              value={markEstimated(formatNullableUsd(strategy.totalReturnUsd, locale), strategy)}
               accentColor={cabColors.brand.cabGold}
               iconName="activity"
               size="compact"

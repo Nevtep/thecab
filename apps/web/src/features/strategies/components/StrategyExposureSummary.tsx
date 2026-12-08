@@ -2,7 +2,7 @@
 
 import { formatDatedValue } from "@/features/deposits/deposits.mappers";
 import { CabCard, CabKeyValueList, CabStack, CabText } from "@/design-system";
-import { strategyDepositedValueUsd } from "@/features/strategies/strategies.mappers";
+import { markEstimated, strategyDepositedValueUsd } from "@/features/strategies/strategies.mappers";
 import type { StrategyDetailView } from "@/features/strategies/strategies.types";
 import { formatUsd } from "@/i18n/formatters";
 
@@ -34,7 +34,7 @@ export function StrategyExposureSummary({ labels, locale, strategy }: StrategyEx
   const datedValue = formatDatedValue(strategy, locale);
   const currentValue = formatNullableUsd(strategy.displayValueUsd ?? strategy.currentEstimatedValueUsd, locale);
   const metrics = [
-    { key: "deposited", label: labels.deposited, value: formatNullableUsd(strategyDepositedValueUsd(strategy), locale), valueVariant: "mono" as const },
+    { key: "deposited", label: labels.deposited, value: markEstimated(formatNullableUsd(strategyDepositedValueUsd(strategy), locale), strategy), valueVariant: "mono" as const },
     { key: "withdrawn", label: labels.withdrawn, value: formatNullableUsd(strategy.withdrawnValueUsd, locale), valueVariant: "mono" as const },
     { key: "sharesReceived", label: labels.sharesReceived, value: formatShares(strategy.sharesReceivedRaw, strategy.shareSymbol), valueVariant: "mono" as const },
     { key: "sharesRedeemed", label: labels.sharesRedeemed, value: formatShares(strategy.sharesRedeemedRaw, strategy.shareSymbol), valueVariant: "mono" as const },

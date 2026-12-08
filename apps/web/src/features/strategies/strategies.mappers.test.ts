@@ -9,6 +9,7 @@ import {
   getStrategyTxExplorerUrl,
   mapStrategyDetailResponseToViewModel,
   mapStrategiesListResponseToViewModel,
+  markEstimated,
   strategyDepositedValueUsd,
   strategyTimelineEvents,
 } from "@/features/strategies/strategies.mappers";
@@ -185,4 +186,12 @@ test("the strategy timeline lists each claim once, with a readable amount", () =
 test("deposited value is unavailable when the cost of some shares is unknown", () => {
   assert.equal(strategyDepositedValueUsd({ depositedValueUsd: 10, coverageReasonCodes: ["strategy_share_cost_unknown"] }), null);
   assert.equal(strategyDepositedValueUsd({ depositedValueUsd: 10, coverageReasonCodes: [] }), 10);
+});
+
+test("a figure that rests on an estimated cost is marked as approximate", () => {
+  const estimated = { coverageReasonCodes: ["strategy_share_cost_estimated"] };
+
+  assert.equal(markEstimated("$10", estimated), "≈ $10");
+  assert.equal(markEstimated("—", estimated), "—");
+  assert.equal(markEstimated("$10", { coverageReasonCodes: [] }), "$10");
 });

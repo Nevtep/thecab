@@ -114,6 +114,7 @@
     "position_token_unresolved": "No se pudo identificar un token de la posición",
     "position_cost_incomplete": "Parte del capital invertido no tiene valor, por eso no se muestra el retorno",
     "position_current_value_unknown": "No se conoce el valor actual de esta posición",
+    "strategy_share_cost_estimated": "Las shares recibidas por transferencia toman como costo lo que contenían ese día: las cifras con ≈ son estimadas",
     "strategy_share_cost_unknown": "No se conoce el costo de las shares movidas por transferencia, así que no se muestra el retorno",
     "position_remaining_liquidity_unknown": "No se conoce la liquidez que queda en esta posición, por lo que no se marca como cerrada",
     "principal_not_collected_in_tx": "Parte del capital retirado no se cobró en esta transacción",

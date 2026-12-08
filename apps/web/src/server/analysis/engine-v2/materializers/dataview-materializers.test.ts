@@ -1628,3 +1628,32 @@ test("a migrated lock is marked superseded and a Relay join names its Relay", ()
   assert.equal(panelOf("2").supersededByLockExposureId, null);
   assert.deepEqual(panelOf("2").relayAddresses, ["0xrelay"]);
 });
+
+test("transferred shares take their arrival value as an estimated cost", () => {
+  const event = (eventType: string, day: number, valueUsd: string | null) => ({ eventId: eventType, eventType, txHash: eventType, occurredAt: new Date(Date.UTC(2026, 0, day)), valueUsd });
+  const strategies = (lifecycle: ReturnType<typeof event>[]) => ({
+    events: [{ chainId: 8453, walletAddress }],
+    strategies: [{
+      strategyExposureId: "s", strategyId: "s", wrapperAddress: null, poolId: null,
+      currentSharesRaw: "0", sharesReceivedRaw: "5", sharesRedeemedRaw: "5",
+      depositedValueUsd: "100", withdrawnValueUsd: "1200",
+      lifecycle, coverageStatus: "partial", confidence: "high", reasonCodes: [],
+    }],
+    rewards: [], deposits: [], pools: [], residualInventory: [],
+  } as unknown as Parameters<typeof materializeStrategyRows>[0]);
+  const context = { ...buildContext(), shareArrivalValueUsdByKey: new Map([["strategy_share_transfer_in:", "1000"]]) };
+  const jsonOf = (lifecycle: ReturnType<typeof event>[]) =>
+    materializeStrategyRows(strategies(lifecycle), context)[0]!.rowJson as Record<string, unknown>;
+
+  const json = jsonOf([event("strategy_share_transfer_in", 1, null), event("strategy_withdraw", 11, "1200")]);
+  assert.equal(json.depositedValueUsd, 1100);
+  assert.equal(json.totalReturnUsd, 100);
+  assert.deepEqual(json.coverageReasonCodes, ["strategy_share_cost_estimated"]);
+  assert.equal((json.lifecycle as Array<{ usdValue: number }>)[0]!.usdValue, 1000);
+
+  // Shares that left by transfer have no estimate: the return stays unavailable.
+  const out = jsonOf([event("strategy_share_transfer_in", 1, null), event("strategy_share_redeem_transfer", 5, null)]);
+  assert.equal(out.totalReturnUsd, null);
+  assert.equal(out.depositedValueUsd, 100);
+  assert.deepEqual(out.coverageReasonCodes, ["strategy_share_cost_unknown"]);
+});

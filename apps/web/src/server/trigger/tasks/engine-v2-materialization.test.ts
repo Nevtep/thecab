@@ -6,6 +6,7 @@ import { emptyMaterializationContext } from "@/server/analysis/engine-v2/materia
 import {
   buildGaugePoolIdByGaugeAddress,
   hydrateAccountingInputWithPersistedPrices,
+  shareArrivalValuesUsd,
   runEngineV2AccountChronological,
   runEngineV2MaterializeReadModels,
 } from "./engine-v2-materialization.task";
@@ -495,4 +496,20 @@ test("a strategy exit does not count its emissions as withdrawn capital", () => 
   });
 
   assert.equal(Number((hydrated.events[0]!.metadataJson as Record<string, unknown>).valueUsdAtEvent), 40);
+});
+
+test("arrival value prices what the transferred shares held that day, and needs every leg", () => {
+  const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+  const WETH = "0x4200000000000000000000000000000000000006";
+  const values = shareArrivalValuesUsd({
+    contents: new Map([
+      ["full", [{ tokenAddress: USDC, amountRaw: "100000000" }, { tokenAddress: WETH, amountRaw: "0" }]],
+      ["unpriced", [{ tokenAddress: USDC, amountRaw: "100000000" }, { tokenAddress: WETH, amountRaw: "1" }]],
+    ]),
+    arrivedAtByKey: new Map([["full", new Date("2026-07-09T00:00:00.000Z")], ["unpriced", new Date("2026-07-09T00:00:00.000Z")]]),
+    tokenMetadataRows: [{ tokenAddress: USDC, decimals: 6 }, { tokenAddress: WETH, decimals: 18 }],
+    pricePointRows: [{ tokenAddress: USDC, priceUsd: "1", pricedAt: new Date("2026-07-09T00:00:00.000Z") }],
+  });
+
+  assert.deepEqual([...values], [["full", "100"]]);
 });

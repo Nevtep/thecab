@@ -4,7 +4,7 @@ import { decodeFunctionResult, encodeFunctionData, parseAbi } from "viem";
 
 import { strategyExitEmissions } from "@/server/analysis/engine-v2/accounting/reward-accounting";
 import { backfillWalletDailyPrices } from "@/server/analysis/backfill-wallet-daily-prices";
-import { resolveTransferredShareContents } from "@/server/analysis/resolve-transferred-share-contents";
+import { resolveTransferredShareContents, shareContentsKey } from "@/server/analysis/resolve-transferred-share-contents";
 import { finalizeAnalysisRun, updateAnalysisRunProgress, type AnalysisRunCoverage } from "@/server/analysis/analysis-run.repository";
 import { strategyStateSnapshot } from "@/server/analysis/engine-v2/enrichment";
 import { materializeDepositReadModels } from "@/server/analysis/deposit-read-models";
@@ -275,6 +275,10 @@ async function buildMaterializationContext(
   const resolveShareContents = deps.resolveShareContents ?? (deps.persistRows ? null : resolveWalletShareContents);
   try {
     context.shareContentsByEventId = await resolveShareContents?.(payload, accounting);
+    // Injected resolvers run without a database.
+    if (!deps.resolveShareContents && context.shareContentsByEventId) {
+      context.shareArrivalValueUsdByKey = await loadShareArrivalValuesUsd(payload.chainId, accounting, context.shareContentsByEventId);
+    }
   } catch (error) {
     // The history of those shares stays unknown; the run itself does not fail.
     taskWarn("engine-v2-materialization", "transferred share contents unavailable", {
@@ -600,6 +604,52 @@ function metadataTokenUsdValue(input: {
   const tokenAmount = dividePow10(amountRaw, decimals);
   if (!Number.isFinite(tokenAmount) || tokenAmount === 0) return null;
   return toDecimalString(Math.abs(tokenAmount * pricePoint.priceUsd));
+}
+
+/** What transferred shares held, priced on the day they arrived. A leg without a price leaves no value. */
+export function shareArrivalValuesUsd(input: {
+  contents: Map<string, Array<{ tokenAddress: string; amountRaw: string }>>;
+  arrivedAtByKey: Map<string, Date>;
+  tokenMetadataRows: EngineV2PersistedTokenMetadata[];
+  pricePointRows: EngineV2PersistedPricePoint[];
+}) {
+  const tokenDecimalsByAddress = new Map(input.tokenMetadataRows.map((row) => [row.tokenAddress.toLowerCase(), row.decimals]));
+  const pricePointsByToken = buildPricePointsByToken(input.pricePointRows);
+  return new Map([...input.contents].flatMap(([key, quantities]) => {
+    const occurredAt = input.arrivedAtByKey.get(key);
+    if (!occurredAt || quantities.length === 0) return [];
+    const values = quantities.map((quantity) => quantity.amountRaw === "0" ? "0" : movementUsdValue({
+      movement: { direction: "in", assetType: "erc20", ...quantity },
+      occurredAt,
+      migratedAt: null,
+      tokenDecimalsByAddress,
+      pricePointsByToken,
+    }));
+    return values.some((value) => value === null)
+      ? []
+      : [[key, toDecimalString(values.reduce((sum, value) => sum + Number(value), 0)) ?? "0"] as const];
+  }));
+}
+
+async function loadShareArrivalValuesUsd(
+  chainId: number,
+  accounting: ReturnType<typeof runChronologicalAccounting>,
+  contents: Map<string, Array<{ tokenAddress: string; amountRaw: string }>>,
+) {
+  const arrivedAtByKey = new Map(accounting.strategies.flatMap((strategy) => strategy.lifecycle.flatMap((event) => (
+    event.eventType === "strategy_share_transfer_in" && event.eventId
+      ? [[shareContentsKey(event.eventId, strategy.wrapperAddress?.toLowerCase() ?? "", event.eventType), event.occurredAt] as const]
+      : []
+  ))));
+  const tokenAddresses = [...new Set([...contents.values()].flat().map((quantity) => quantity.tokenAddress.toLowerCase()))];
+  if (arrivedAtByKey.size === 0 || tokenAddresses.length === 0) return new Map<string, string>();
+  const [tokenMetadataRows, pricePointRows] = await Promise.all([
+    getDb().select({ tokenAddress: engineV2TokenMetadata.tokenAddress, decimals: engineV2TokenMetadata.decimals })
+      .from(engineV2TokenMetadata)
+      .where(and(eq(engineV2TokenMetadata.chainId, chainId), inArray(engineV2TokenMetadata.tokenAddress, tokenAddresses))),
+    readPrices({ chainId, tokenAddresses }),
+  ]);
+  return shareArrivalValuesUsd({ contents, arrivedAtByKey, tokenMetadataRows, pricePointRows });
 }
 
 export function hydrateAccountingInputWithPersistedPrices(input: {
