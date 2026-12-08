@@ -1954,3 +1954,26 @@ test("one position's profitable exit does not eat another position's capital in 
 
   assert.deepEqual(points.map((point) => point.strategyValueUsd), [200, 100]);
 });
+
+test("a pool's capital includes every liquidity increase of its deposits", () => {
+  const poolId = "8453:0xpool";
+  const token = "0x00000000000000000000000000000000000000aa";
+  const step = (id: string, day: number, eventType: string, direction: "in" | "out", usd: string) => ({
+    id, eventType, eventFamily: "deposit", chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001",
+    occurredAt: new Date(Date.UTC(2026, 0, day)), txHash: `0x${id}`, sequenceIndex: day,
+    coverageStatus: "full", confidence: "high", reasonCodes: [],
+    metadataJson: { depositId: "dep-1", tokenId: "1", poolId, valueUsd: usd },
+    evidenceJson: { movements: [{ direction, tokenAddress: token, amountRaw: usd, amountUsd: usd }] },
+  });
+  const accounting = runChronologicalAccounting({
+    events: [
+      step("mint", 1, "manual_position_created", "out", "100"),
+      step("increase", 2, "manual_position_increase", "out", "50"),
+      step("exit", 3, "manual_position_withdraw", "in", "150"),
+    ],
+  });
+
+  const [row] = materializePoolRows(accounting, buildContext());
+
+  assert.equal((row?.rowJson as { capitalEnteredUsd?: number }).capitalEnteredUsd, 150);
+});

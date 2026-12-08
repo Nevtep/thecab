@@ -1785,8 +1785,9 @@ export function materializePoolRows(
         const currentResidualValueUsd = Number(sumDecimals(currentResiduals.map((residual) => residual.valueUsdAtEvent)));
         const currentAttributedValueUsd = addUsd(currentManualValueUsd, currentStrategyValueUsd);
         const capitalEnteredUsd = Number(sumDecimals([
-          ...accounting.deposits.filter((deposit) => deposit.poolId === pool.poolId).map((deposit) => deposit.openedValueUsd),
-          ...poolStrategies.map((strategy) => strategy.depositedValueUsd),
+          // The same capital Deposits and Strategies report: increases and costed share arrivals included.
+          ...accounting.deposits.filter((deposit) => deposit.poolId === pool.poolId).map((deposit) => deposit.capitalInUsd),
+          ...poolStrategies.flatMap((strategy) => [strategy.depositedValueUsd, ...strategyShareCost(strategy, context).arrivals.values()]),
         ]));
         const capitalWithdrawnUsd = Number(sumDecimals([
           ...accounting.deposits.filter((deposit) => deposit.poolId === pool.poolId).map((deposit) => deposit.capitalOutUsd),
@@ -1815,7 +1816,9 @@ export function materializePoolRows(
         const depositsEvidenced = accounting.deposits
           .filter((deposit) => deposit.poolId === pool.poolId && !deposit.migratedToDepositId)
           .every((deposit) => deposit.coverageStatus === "full");
-        const hasCapitalBasis = pool.coverageStatus === "full" && depositsEvidenced && capitalDays !== null && capitalDays > 0;
+        const shareCostsKnown = poolStrategies.every((strategy) => !strategyShareCost(strategy, context).unknown);
+        const hasCapitalBasis = pool.coverageStatus === "full" && depositsEvidenced && shareCostsKnown
+          && capitalDays !== null && capitalDays > 0;
         // User rule: a closed pool whose only gap, its own or a deposit's, is unresolved evidence is estimated, when
         // every position shows its capital coming in and going out with a value.
         const poolDeposits = transferredShares.deposits;
