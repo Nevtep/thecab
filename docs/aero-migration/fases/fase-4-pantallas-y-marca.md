@@ -80,3 +80,22 @@ La Fase 3 se cerró como parcial el 2026-12-08. Se resuelven antes de la Fase 5.
 - [ ] Actividad: la leyenda de la distribución se superpone; hay 268 eventos "Desconocido" aunque la tarjeta dice que excluye los no resueltos; se ven códigos de razón sin traducir.
 - [ ] Depósitos: revisar la etiqueta de comisión (0,01 % en CL50 y 0 % en CL10) y el texto que dice Aerodrome.
 - [ ] Clasificación: `engine-v2-classification.task.ts` borra eventos y vínculos y después inserta sin transacción (anterior a la Fase 3; un reintento los restaura).
+
+## Resultado de la implementación (2026-12-08)
+
+La fase queda **parcial**. El detalle por requisito está en `odd/tasks/aero-fase-4-pantallas-y-marca.md` (L3 a L13) y la firma manual por pantalla en `specs/017-aero-protocol-support/quickstart.md`.
+
+**Hecho**: arreglos por pantalla, KPIs independientes de los filtros, textos traducidos para estados y motivos, pendientes en vivo en Rewards y Depósitos, copy de Aero, retiro de gauges CL con su posición y escritura atómica de eventos.
+
+**Sin hacer (se resuelven antes de la Fase 5)**:
+- F3-T6 (liquidación y reasignación), y con él OVR-2 y POOL-10.
+- F3-T5 (retorno total e IL por pool), F3-T8 (sumas exactas en `materializers/`) y F3-T9 (comparaciones adicionales de conciliación).
+- Depósitos abiertos que la wallet ya no posee y consumo de residuales.
+- Valores de eventos de rebalanceo en el detalle de pool (sin diagnosticar).
+- Contrato único de dinero (F4-T1) y componente compartido de cobertura (F4-T3).
+- Rótulo "Aerodrome (legacy)" en eventos de actividad y depósitos (los read models no incluyen `protocolVersion`).
+- GOV-1: rediseño centrado en el lock.
+
+**Decisiones abiertas**: serie histórica de la cantidad bloqueada (U1), ícono de AERO que requiere tocar `design-system/` (U2, REW-2) y base del retorno estimado de gobernanza (U3, GOV-7).
+
+**Sin verificar**: aspecto visual de las pantallas, igualdad de valores entre pantallas con datos reales y un análisis nuevo sobre los datos almacenados.

@@ -12,7 +12,7 @@ import { GovernanceRewardBreakdown } from "@/features/governance/components/Gove
 import { GovernanceRewardsTable } from "@/features/governance/components/GovernanceRewardsTable";
 import { SelectedGovernanceRail } from "@/features/governance/components/SelectedGovernanceRail";
 import type { GovernanceUrlState, GovernanceViewModel } from "@/features/governance/governance.types";
-import { formatDateTime, formatPercentPoints, formatTokenAmount, formatUsd } from "@/i18n/formatters";
+import { formatDateTime, formatTokenAmount, formatUsd } from "@/i18n/formatters";
 
 import { governanceKpiMeta, governanceKpiValue } from "@/features/governance/governance.kpis";
 import styles from "@/features/governance/GovernanceWorkspace.module.css";
