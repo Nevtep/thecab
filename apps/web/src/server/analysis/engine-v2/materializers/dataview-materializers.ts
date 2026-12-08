@@ -964,17 +964,18 @@ function buildPoolHistoryPoints(input: {
     buckets.set(dayUtc, current);
     return current;
   };
-  const rebalancedPrimitiveEventIds = new Set(
-    input.accounting.rebalances
-      .filter((rebalance) => rebalance.poolId === input.poolId)
-      .flatMap((rebalance) => [
-        rebalance.sourceWithdrawalId,
-        rebalance.withdrawalEventId,
-        rebalance.depositEventId,
-        ...rebalance.swapEventIds,
-      ])
-      .filter((eventId): eventId is string => typeof eventId === "string" && eventId.length > 0),
-  );
+  // The reused part of a rebalance is neither capital out nor in. Null: not priced.
+  const reused = new Map<string, number | null>();
+  const addReused = (eventId: string | null, valueUsd: string | null) => {
+    if (!eventId) return;
+    const current = reused.get(eventId);
+    reused.set(eventId, current === null || valueUsd === null ? null : addUsd(current ?? 0, toNumber(valueUsd)));
+  };
+  for (const rebalance of input.accounting.rebalances) {
+    if (rebalance.poolId !== input.poolId) continue;
+    addReused(rebalance.sourceWithdrawalId, rebalance.withdrawnCapitalUsd);
+    addReused(rebalance.depositEventId, rebalance.redeployedCapitalUsd);
+  }
 
   // Capital is followed per position, so one exit never takes another position's capital.
   const manualKeys = new Set<string>();
@@ -990,22 +991,24 @@ function buildPoolHistoryPoints(input: {
     endedAt: Date | null,
   ) => {
     for (const event of position.lifecycle) {
-      // A rebalance's own legs move value but are not capital in or out of the pool.
-      const rebalanced = Boolean(event.eventId && rebalancedPrimitiveEventIds.has(event.eventId));
+      const reusedUsd = event.eventId ? reused.get(event.eventId) : undefined;
       const effect = eventEffect(event.eventType);
       const valueUsd = toNumber(event.valueUsd);
       const bucket = upsertBucket(event.occurredAt);
-      if (!rebalanced) bucket.activityCount += 1;
+      // A rebalance leg is counted once, by the rebalance itself.
+      if (reusedUsd === undefined) bucket.activityCount += 1;
+      // Only what did not come from, or go back into, the pool is capital in or out.
+      const externalUsd = reusedUsd === null ? 0 : Math.max(0, addUsd(valueUsd, -(reusedUsd ?? 0)));
       // A migration moves the basis between pools without being capital in or out.
       move(event.occurredAt, key, addUsd(
         toNumber(event.basisDeltaUsd),
         (event.eventId ? arrivals.get(event.eventId) : undefined) ?? 0,
       ));
       if (effect === "capital_in") {
-        if (!rebalanced) bucket.capitalInUsd = addUsd(bucket.capitalInUsd, valueUsd);
+        bucket.capitalInUsd = addUsd(bucket.capitalInUsd, externalUsd);
         move(event.occurredAt, key, valueUsd);
       } else if (effect === "capital_out") {
-        if (!rebalanced) bucket.capitalOutUsd = addUsd(bucket.capitalOutUsd, valueUsd);
+        bucket.capitalOutUsd = addUsd(bucket.capitalOutUsd, externalUsd);
         move(event.occurredAt, key, -valueUsd);
       }
     }

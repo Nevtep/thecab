@@ -219,6 +219,88 @@ test("materializePoolRows applies same-pool rebalances as capital delta in histo
   assert.ok(pool.timeline?.items?.some((item) => item.eventType === "rebalance_same_pool"));
 });
 
+test("materializePoolRows keeps the part of a rebalanced flow that was not reused", () => {
+  const poolId = "8453:0xpool";
+  const token0 = "0x00000000000000000000000000000000000000aa";
+  const token1 = "0x00000000000000000000000000000000000000bb";
+  const baseEvent = {
+    chainId: 8453,
+    walletAddress: "0x0000000000000000000000000000000000000001",
+    eventFamily: "deposit",
+    coverageStatus: "full",
+    confidence: "high",
+    reasonCodes: [],
+  };
+  const accounting = runChronologicalAccounting({
+    poolTokensByPoolId: new Map([[poolId, [token0, token1]]]),
+    events: [
+      {
+        ...baseEvent,
+        id: "initial-deposit",
+        eventType: "manual_position_created",
+        occurredAt: new Date("2026-01-01T00:00:00.000Z"),
+        txHash: "0xinitial",
+        sequenceIndex: 0,
+        metadataJson: { depositId: "dep-1", tokenId: "1", poolId, valueUsd: "100" },
+        evidenceJson: { movements: [{ direction: "out", tokenAddress: token0, amountRaw: "100", amountUsd: "100" }] },
+      },
+      {
+        ...baseEvent,
+        id: "withdraw-1",
+        eventType: "manual_position_withdraw",
+        occurredAt: new Date("2026-01-02T00:00:00.000Z"),
+        txHash: "0xwithdraw",
+        sequenceIndex: 1,
+        metadataJson: { depositId: "dep-1", tokenId: "1", poolId, valueUsd: "100" },
+        evidenceJson: { movements: [{ direction: "in", tokenAddress: token0, amountRaw: "100", amountUsd: "100" }] },
+      },
+      {
+        ...baseEvent,
+        id: "swap-1",
+        eventType: "swap",
+        eventFamily: "swap",
+        occurredAt: new Date("2026-01-02T00:01:00.000Z"),
+        txHash: "0xswap",
+        sequenceIndex: 2,
+        evidenceJson: {
+          movements: [
+            { direction: "out", tokenAddress: token0, amountRaw: "100", amountUsd: "100" },
+            { direction: "in", tokenAddress: token1, amountRaw: "90", amountUsd: "90" },
+          ],
+        },
+      },
+      {
+        ...baseEvent,
+        id: "redeposit-1",
+        eventType: "manual_position_created",
+        occurredAt: new Date("2026-01-03T00:00:00.000Z"),
+        txHash: "0xredeposit",
+        sequenceIndex: 3,
+        metadataJson: { depositId: "dep-2", tokenId: "2", poolId, valueUsd: "140" },
+        evidenceJson: { movements: [{ direction: "out", tokenAddress: token1, amountRaw: "90", amountUsd: "90" }] },
+      },
+    ],
+  });
+
+  const [poolRow] = materializePoolRows(accounting, buildContext());
+  const pool = poolRow?.rowJson as {
+    history?: { points?: Array<{ dayUtc: string; deployedValueUsd: number; residualValueUsd: number; totalValueUsd: number; capitalOutUsd: number }> };
+    timeline?: { items?: Array<{ eventType: string; metadataJson?: Record<string, unknown> }> };
+  };
+
+  // Between the withdrawal and the redeposit the value is idle in the pool, not gone.
+  assert.deepEqual(
+    pool.history?.points?.map((point) => [point.dayUtc, point.deployedValueUsd, point.residualValueUsd, point.totalValueUsd, point.capitalOutUsd]),
+    [
+      ["2026-01-01", 100, 0, 100, 0],
+      ["2026-01-02", 0, 90, 90, 0],
+      ["2026-01-03", 140, 0, 140, 10],
+    ],
+  );
+  // 90 came from the idle balance; the other 50 is new capital.
+  assert.equal((pool.history?.points?.at(-1) as { capitalInUsd?: number }).capitalInUsd, 50);
+});
+
 test("materializeResidualRows keeps same withdrawal token lots unique by source event", () => {
   const accounting = {
     events: [{
