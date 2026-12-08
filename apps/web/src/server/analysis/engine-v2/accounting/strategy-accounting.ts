@@ -1,3 +1,4 @@
+import { addDecimal } from "./money";
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
 import { eventEffect } from "./event-effects";
 
@@ -33,12 +34,6 @@ function addBigInt(left: string, right: string | null, sign: 1 | -1 = 1) {
   } catch {
     return left;
   }
-}
-
-function addNumberString(left: string, right: string | null) {
-  if (!right) return left;
-  const total = Number(left) + Number(right);
-  return Number.isFinite(total) ? String(total) : left;
 }
 
 function linkForEvent(links: EngineV2EntityLinkLike[], event: EngineV2DomainEventLike, entityType: string) {
@@ -145,15 +140,15 @@ export function accountStrategies(input: { events: EngineV2DomainEventLike[]; li
 
     const effect = eventEffect(event.eventType);
     if (effect === "capital_in") {
-      existing.depositedValueUsd = addNumberString(existing.depositedValueUsd, valueUsd);
+      existing.depositedValueUsd = addDecimal(existing.depositedValueUsd, valueUsd);
       existing.sharesReceivedRaw = addBigInt(existing.sharesReceivedRaw, sharesRaw);
       existing.currentSharesRaw = addBigInt(existing.currentSharesRaw, sharesRaw);
     } else if (effect === "capital_out") {
-      existing.withdrawnValueUsd = addNumberString(existing.withdrawnValueUsd, valueUsd);
+      existing.withdrawnValueUsd = addDecimal(existing.withdrawnValueUsd, valueUsd);
       existing.sharesRedeemedRaw = addBigInt(existing.sharesRedeemedRaw, sharesRaw);
       existing.currentSharesRaw = addBigInt(existing.currentSharesRaw, sharesRaw, -1);
     } else if (effect === "reward_income") {
-      existing.rewardsUsd = addNumberString(existing.rewardsUsd, valueUsd);
+      existing.rewardsUsd = addDecimal(existing.rewardsUsd, valueUsd);
     }
     existing.lifecycle.push({
       eventId: event.id ?? null,

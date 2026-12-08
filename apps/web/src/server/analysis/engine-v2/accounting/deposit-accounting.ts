@@ -1,3 +1,4 @@
+import { addDecimal, subtractDecimal } from "./money";
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
 import { eventEffect } from "./event-effects";
 import { AMBIGUOUS_TOKEN_ID_REASON, eventPositionManager, isAeroEvent, parseNftDepositId } from "./deposit-identity";
@@ -112,12 +113,6 @@ function basicClosure(held: bigint | null, removed: string | null) {
   return { closure: left === 0n ? "emptied" : "remaining", held: left };
 }
 
-function addDecimal(left: string, right: string | null) {
-  if (!right) return left;
-  const total = Number(left) + Number(right);
-  return Number.isFinite(total) ? String(total) : left;
-}
-
 function linkForEvent(links: EngineV2EntityLinkLike[], event: EngineV2DomainEventLike, entityType: string) {
   if (!event.id) return null;
   return links.find((link) => link.domainEventId === event.id && link.entityType === entityType) ?? null;
@@ -222,7 +217,7 @@ function applyMigration(input: {
     deposit.reasonCodes = [...new Set([...deposit.reasonCodes, MIGRATION_SOURCE_HISTORY_MISSING_REASON])];
   }
   if (source) {
-    const basisUsd = String(Number(source.capitalInUsd) - Number(source.capitalOutUsd));
+    const basisUsd = subtractDecimal(source.capitalInUsd, source.capitalOutUsd);
     deposit.migratedFromDepositId = source.depositId;
     deposit.openedAt = source.openedAt;
     deposit.openedValueUsd = source.openedValueUsd;
@@ -242,7 +237,7 @@ function applyMigration(input: {
     source.capitalInUsd = "0";
     source.capitalOutUsd = "0";
     source.rewardsUsd = "0";
-    source.lifecycle.push({ ...lifecycleEntry(event, null), migrationSide: "source", basisDeltaUsd: String(-Number(basisUsd)) });
+    source.lifecycle.push({ ...lifecycleEntry(event, null), migrationSide: "source", basisDeltaUsd: subtractDecimal("0", basisUsd) });
   }
   deposit.openedAt ??= event.occurredAt;
   deposit.lifecycle.push(entry);
@@ -392,10 +387,11 @@ export function accountManualDeposits(input: {
 
   // An open position stands at the capital still in it; its first add alone would hide later ones.
   for (const deposit of deposits.values()) {
-    const netCapitalUsd = Number(deposit.capitalInUsd) - Number(deposit.capitalOutUsd);
+    const netCapital = subtractDecimal(deposit.capitalInUsd, deposit.capitalOutUsd);
+    const netCapitalUsd = Number(netCapital);
     // Once the withdrawals cover the capital none is left in it; a withdrawal is never its value.
     if (deposit.status === "open" && (netCapitalUsd > 0 || Number(deposit.capitalOutUsd) > 0)) {
-      deposit.currentOrCloseValueUsd = String(Math.max(netCapitalUsd, 0));
+      deposit.currentOrCloseValueUsd = netCapitalUsd > 0 ? netCapital : "0";
     }
   }
 
