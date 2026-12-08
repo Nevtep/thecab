@@ -117,6 +117,7 @@ export function RewardsComponent(input: RewardsComponentProps) {
           getLabel: labels.getLabel,
           getCoverageLabel: labels.getCoverage,
           formatValue: (kpi) => formatKpi(i18n.language, kpi),
+          formatUsd: (value) => formatCompactUsd(value, i18n.language),
         }}
       />
       <RewardsFiltersBar

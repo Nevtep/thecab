@@ -1,3 +1,4 @@
+import { collectedByKind } from "@/server/rewards/rewardKinds";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import {
@@ -150,7 +151,8 @@ export function buildRewardsSummary(rows: RewardEventRow[], historicalCapital: H
   };
 }
 
-function buildKpis(summary: RewardsSummary) {
+function buildKpis(summary: RewardsSummary, rows: RewardEventRow[]) {
+  const kinds = collectedByKind(rows);
   return [
     {
       id: "totalClaimedRewards",
@@ -158,6 +160,11 @@ function buildKpis(summary: RewardsSummary) {
       value: summary.totalClaimedRewardsUsd,
       valueKind: "currency" as const,
       context: { labelKey: "rewards:kpis.coverage", value: summary.coveragePercent },
+      breakdown: [
+        { labelKey: "rewards:kpis.emissions", value: kinds.emissionsUsd },
+        { labelKey: "rewards:kpis.tradingFees", value: kinds.tradingFeesUsd },
+        { labelKey: "rewards:kpis.governance", value: kinds.governanceUsd },
+      ],
       coverageState: summary.coverageState,
     },
     {
@@ -360,7 +367,7 @@ export function buildReadyResponse(input: {
       activeChips: createActiveChips(input.request),
     },
     summary,
-    kpis: buildKpis(summary),
+    kpis: buildKpis(summary, summaryRows),
     overTime: {
       grouping: "daily",
       coveragePercent: summary.coveragePercent,

@@ -16,7 +16,10 @@
     "allHistory": "all history",
     "estimated": "estimated",
     "unavailable": "unavailable",
-    "ofTotal": "of total"
+    "ofTotal": "of total",
+    "emissions": "Emissions",
+    "tradingFees": "Trading fees",
+    "governance": "Governance"
   },
   "filters": {
     "search": "Search",
