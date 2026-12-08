@@ -49,6 +49,7 @@ import type {
   OverviewRequest,
   OverviewResponse,
 } from "@/server/overview/overview.types";
+import { collectedByKind } from "@/server/rewards/rewardKinds";
 
 export const DEFAULT_OVERVIEW_RANGE: OverviewRange = "30d";
 
@@ -2273,10 +2274,23 @@ type OverviewAnalyzedRewardTotalRow = {
 
 function isOverviewPositionReward(row: OverviewAnalyzedRewardTotalRow) {
   const ownerStatus = row.owner?.status ?? row.sourceSurface ?? null;
-  if (ownerStatus !== "manual_deposit" && ownerStatus !== "strategy") {
-    return false;
+  return ownerStatus === "manual_deposit" || ownerStatus === "strategy";
+}
+
+// Same kinds as the Rewards screen, limited to the rewards the Overview total holds.
+export function splitAnalyzedOverviewRewards(rows: OverviewAnalyzedRewardTotalRow[] | null) {
+  if (!rows || rows.length === 0) {
+    return null;
   }
-  return !(row.rewardType ?? "").includes("fee");
+
+  const { emissionsUsd, tradingFeesUsd, unidentifiedUsd } = collectedByKind(
+    rows.filter(isOverviewPositionReward).map((row) => ({
+      rewardType: row.rewardType,
+      owner: { status: row.owner?.status ?? row.sourceSurface ?? "" },
+      usdValueAtClaim: row.usdValueAtClaim ?? null,
+    })),
+  );
+  return { emissionsUsd, tradingFeesUsd, unidentifiedUsd };
 }
 
 export function sumAnalyzedOverviewRewardTotals(rows: OverviewAnalyzedRewardTotalRow[] | null) {
@@ -2512,6 +2526,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
   const analyzedAccumulatedRewardsUsd = sumAnalyzedOverviewRewardTotals(analyzedRewardRows);
   const rangeRewards = buildOverviewRangeRewards({ rows: analyzedRewardRows, startAt: rangeStartAt, endAt: now });
   const estimatedRealizedRewardsUsd = analyzedAccumulatedRewardsUsd ?? sumRewardEventValueUsd(realizedRewardRows);
+  const realizedRewardsByKind = splitAnalyzedOverviewRewards(analyzedRewardRows);
   const snapshotValuesByBucket = buildSnapshotValueLookup({
     range: input.range,
     granularity: bucketConfig.granularity,
@@ -2588,6 +2603,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
     coverageStatus: "partial",
     coverageReasonCodes,
     estimatedRealizedRewardsUsd,
+    realizedRewardsByKind,
   };
   response.chart = {
     ...response.chart,
@@ -2822,6 +2838,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   const analyzedAccumulatedRewardsUsd = sumAnalyzedOverviewRewardTotals(analyzedRewardRows);
   const rangeRewards = buildOverviewRangeRewards({ rows: analyzedRewardRows, startAt: rangeStartAt, endAt: now });
   const estimatedRealizedRewardsUsd = analyzedAccumulatedRewardsUsd ?? sumRewardEventValueUsd(realizedRewardRows);
+  const realizedRewardsByKind = splitAnalyzedOverviewRewards(analyzedRewardRows);
 
   const tokenPricingContexts = tokens.map((token) => {
     const tokenAddress = asString(token.token_address)?.toLowerCase() ?? null;
@@ -3295,6 +3312,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     changeOverSelectedPeriodPct:
       chartRows.length > 0 ? null : calculatePercentChange(lastChartValue, firstChartValue),
     estimatedRealizedRewardsUsd,
+    realizedRewardsByKind,
     manualDepositsValueUsd,
     automatedStrategiesValueUsd,
     residualAttributedValueUsd,

@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   buildOverviewRangeRewards,
   revalueAnalyzedSnapshotRows,
+  splitAnalyzedOverviewRewards,
   sumAnalyzedOverviewRewardTotals,
 } from "@/server/overview/getRecentOverview";
 import {
@@ -14,13 +15,20 @@ import {
   shouldPreserveAnalyzedPortfolioSnapshot,
 } from "@/server/overview/overview.repository";
 
-test("sumAnalyzedOverviewRewardTotals aggregates analyzed reward rows and excludes fee claims", () => {
-  assert.equal(sumAnalyzedOverviewRewardTotals([
+test("sumAnalyzedOverviewRewardTotals includes trading fees and leaves governance out", () => {
+  const rows = [
     { usdValueAtClaim: 1200.5, rewardType: "strategy_reward", owner: { status: "strategy" } },
     { usdValueAtClaim: "300", rewardType: "manual_reward", owner: { status: "manual_deposit" } },
-    { usdValueAtClaim: 999999, rewardType: "fee_claim", owner: { status: "manual_deposit" } },
+    { usdValueAtClaim: 99, rewardType: "fee_claim", owner: { status: "manual_deposit" } },
     { usdValueAtClaim: 42, rewardType: "governance_fee", owner: { status: "governance" } },
-  ]), 1500.5);
+  ];
+  assert.equal(sumAnalyzedOverviewRewardTotals(rows), 1599.5);
+  assert.deepEqual(splitAnalyzedOverviewRewards(rows), {
+    emissionsUsd: 1500.5,
+    tradingFeesUsd: 99,
+    unidentifiedUsd: 0,
+  });
+  assert.equal(splitAnalyzedOverviewRewards(null), null);
 });
 
 test("sumAnalyzedOverviewRewardTotals returns null when no analyzed reward rows exist", () => {
@@ -280,8 +288,8 @@ test("buildOverviewRangeRewards keeps position rewards inside the range only", (
     ],
   });
 
-  assert.equal(rewards?.totalUsd, 120);
-  assert.equal(rewards?.rewardRows.length, 2);
+  assert.equal(rewards?.totalUsd, 127);
+  assert.equal(rewards?.rewardRows.length, 3);
   assert.equal(buildOverviewRangeRewards({ ...range, rows: [] }), null);
 });
 

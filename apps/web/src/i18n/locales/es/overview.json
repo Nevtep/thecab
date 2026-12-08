@@ -19,6 +19,7 @@
     "idleValue": "Valor idle",
     "change": "Cambio",
     "estimatedRealizedRewards": "Recompensas realizadas estimadas",
+    "realizedRewardKinds": { "emissions": "Emisiones", "tradingFees": "Comisiones de trading", "unidentified": "Sin identificar" },
     "manualDeposits": "Depósitos manuales",
     "automatedStrategies": "Estrategias automatizadas",
     "residualAttributed": "Residual atribuido",

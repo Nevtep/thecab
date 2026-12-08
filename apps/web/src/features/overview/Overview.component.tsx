@@ -456,6 +456,20 @@ export function OverviewComponent({
     resolvedChartViewModel?.metrics.estimatedRealizedRewardsUsd ??
     shellViewModel?.metrics.estimatedRealizedRewardsUsd ??
     null;
+  const realizedRewardsByKind =
+    overviewViewModel?.metrics.realizedRewardsByKind ??
+    resolvedChartViewModel?.metrics.realizedRewardsByKind ??
+    shellViewModel?.metrics.realizedRewardsByKind ??
+    null;
+  const realizedRewardsKindParts = realizedRewardsByKind
+    ? ([
+        ["emissions", realizedRewardsByKind.emissionsUsd],
+        ["tradingFees", realizedRewardsByKind.tradingFeesUsd],
+        ["unidentified", realizedRewardsByKind.unidentifiedUsd],
+      ] as const)
+        .filter(([kind, value]) => kind !== "unidentified" || value > 0)
+        .map(([kind, value]) => `${t(`metrics.realizedRewardKinds.${kind}`)} ${formatCurrencyValue(value, locale, t("states.unavailableValue"))}`)
+    : [];
   const changeOverSelectedPeriodPct =
     overviewViewModel?.metrics.changeOverSelectedPeriodPct ??
     shellViewModel?.metrics.changeOverSelectedPeriodPct ??
@@ -634,7 +648,10 @@ export function OverviewComponent({
                     iconName="rewards"
                     accentColor={portfolioEvolutionSeriesMeta.rewards.color}
                     series={portfolioEvolutionModel?.data.map((point) => point.cumulativeRewardValueUsd) ?? []}
-                    meta={portfolioEvolutionModel ? t("portfolioEvolution.tooltip.eventCount", { count: portfolioEvolutionModel.footer.markerCount }) : null}
+                    meta={[
+                      ...realizedRewardsKindParts,
+                      ...(portfolioEvolutionModel ? [t("portfolioEvolution.tooltip.eventCount", { count: portfolioEvolutionModel.footer.markerCount })] : []),
+                    ].join(" · ") || null}
                   />
                 ) : null}
               </>

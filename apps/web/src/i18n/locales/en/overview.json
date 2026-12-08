@@ -19,6 +19,7 @@
     "idleValue": "Idle value",
     "change": "Change",
     "estimatedRealizedRewards": "Estimated realized rewards",
+    "realizedRewardKinds": { "emissions": "Emissions", "tradingFees": "Trading fees", "unidentified": "Unidentified" },
     "manualDeposits": "Manual deposits",
     "automatedStrategies": "Automated strategies",
     "residualAttributed": "Residual attributed",
