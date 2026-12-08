@@ -1,6 +1,7 @@
 import { lookupProtocolContract } from "@/server/protocols/registry";
 
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
+import { eventEffect } from "./event-effects";
 import { MIGRATION_EVENT_TYPES, MIGRATION_SOURCE_HISTORY_MISSING_REASON } from "./migration-links";
 
 export type EngineV2CashFlowProjection = {
@@ -147,15 +148,11 @@ function poolIdsForEvent(links: EngineV2EntityLinkLike[], event: EngineV2DomainE
 }
 
 function isProtocolWithdrawal(event: EngineV2DomainEventLike) {
-  const source = `${event.eventFamily} ${event.eventType}`.toLowerCase();
-  return (source.includes("deposit") || source.includes("strategy"))
-    && (source.includes("withdraw") || source.includes("decrease") || source.includes("close") || source.includes("burn") || source.includes("unstake"));
+  return eventEffect(event.eventType) === "capital_out";
 }
 
 function isProtocolDeployment(event: EngineV2DomainEventLike) {
-  const source = `${event.eventFamily} ${event.eventType}`.toLowerCase();
-  return (source.includes("deposit") || source.includes("strategy"))
-    && (source.includes("deposit") || source.includes("increase") || source.includes("open") || source.includes("mint") || source.includes("created") || source.includes("stake"));
+  return eventEffect(event.eventType) === "capital_in";
 }
 
 function subtractStringNumbers(left: string | null, right: string | null) {
