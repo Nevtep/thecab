@@ -1203,7 +1203,7 @@ test("materializeAllDataViewRows enriches governance rows from persisted lock me
   const metricSnapshot = (metricRow?.rowJson as { metricSnapshot: { summary: Record<string, unknown> } }).metricSnapshot;
   const eventMetadata = governanceEvent.metadata as Record<string, unknown>;
 
-  assert.equal(lockPanel.lockedAeroAmount, "2203245000000000000000");
+  assert.equal(lockPanel.lockedAeroAmount, "2203.245");
   assert.equal(lockPanel.lockedAeroValueUsd, "48264.31");
   assert.equal(lockPanel.veAeroExposure, "1845.771");
   assert.equal(lockPanel.lockKind, "direct");
@@ -1217,7 +1217,7 @@ test("materializeAllDataViewRows enriches governance rows from persisted lock me
   assert.equal((((governanceReward.pool as Record<string, unknown>).label)), "WETH / USDC 100");
   assert.equal(governanceEpoch.epochStartAt, "2026-01-02T00:00:00.000Z");
   assert.equal(governanceEpoch.epochEndAt, "2026-01-09T00:00:00.000Z");
-  assert.equal(metricSnapshot.summary.lockedAero, "2203245000000000000000");
+  assert.equal(metricSnapshot.summary.lockedAero, "2203.245");
   assert.equal(metricSnapshot.summary.veAeroExposure, "1845.771");
 });
 
@@ -1387,7 +1387,7 @@ test("materializeAllDataViewRows uses the primary direct lock in governance summ
   const metricRow = rows.find((row) => (row.rowJson as Record<string, unknown>)?.kind === "metric");
   const metricSnapshot = (metricRow?.rowJson as { metricSnapshot: { summary: Record<string, unknown> } }).metricSnapshot;
 
-  assert.equal(metricSnapshot.summary.lockedAero, "2203245000000000000000");
+  assert.equal(metricSnapshot.summary.lockedAero, "2203.245");
   assert.equal(metricSnapshot.summary.veAeroExposure, "1845.771");
 });
 

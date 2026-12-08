@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { applyLiveGovernance } from "./governanceOverlay";
+
+const AERO = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+const lock = (over: object = {}) => ({
+  chainId: 8453, protocolVersion: "aerodrome", votingEscrow: "0xve", tokenId: "20366", lockedAmountRaw: "12742500000000000000000",
+  endTimestamp: "0", isPermanent: true, votingPowerRaw: "12742500000000000000000", state: "normal", expired: false, reasonCodes: [],
+  relay: { address: "0xrelay", name: "Autopilot" }, ...over,
+});
+const response = () => ({
+  screenKind: "ready",
+  summary: { lockedAero: { value: "x", coverageState: "full", reasonCodes: [] }, veAeroExposure: { value: null, coverageState: "full", reasonCodes: [] } },
+  locks: { rows: [{ lockId: "10137", managedTokenId: "20366", lockExposureId: "k", status: "active", lifecycle: [], createdAt: null }], primaryLockId: "k", primaryLock: null },
+}) as never;
+const result = (locks: object[], reasonCodes: string[] = []) =>
+  ({ status: "ok", snapshot: { chainId: 8453, locks, reasonCodes, tokenInfo: { [AERO]: { decimals: 18, price: { usd: 0.5 } } } } }) as never;
+
+test("locked AERO, veAERO and the primary lock come from the chain, in real units", () => {
+  const out = applyLiveGovernance(response(), result([lock()]));
+  assert.equal(out.summary.lockedAero.value, "12742.5");
+  assert.equal(out.summary.lockedAero.valueUsd, "6371.25");
+  assert.equal(out.summary.veAeroExposure.value, "12742.5");
+  assert.equal(out.locks.primaryLock?.lockId, "20366");
+  assert.equal(out.locks.primaryLock?.lockKind, "managed_or_relay");
+  assert.equal(out.locks.primaryLock?.lockExposureId, "k");
+});
+
+test("an incomplete lock list keeps the persisted figures, flagged", () => {
+  const out = applyLiveGovernance(response(), result([lock()], ["relay_enumeration_unavailable:aero"]));
+  assert.equal(out.summary.lockedAero.value, "x");
+  assert.equal(out.summary.lockedAero.coverageState, "partial");
+});

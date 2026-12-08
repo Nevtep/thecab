@@ -1,3 +1,4 @@
+import { formatUnits } from "viem";
 import { eventEffect } from "@/server/analysis/engine-v2/accounting/event-effects";
 import { depositDecomposition, exitPrices, holdValueUsd } from "@/server/deposits/depositReturn";
 import type { EngineV2AccountingOutput } from "@/server/analysis/engine-v2/accounting";
@@ -635,6 +636,11 @@ function poolCapitalDays(
   ];
   if (positions.length === 0 || positions.some((days) => days === null)) return null;
   return positions.reduce<number>((sum, days) => sum + (days ?? 0), 0);
+}
+
+/** On-chain AERO quantities are integers of 18 decimals. */
+function aeroUnits(raw: string | null) {
+  return raw && /^\d+$/.test(raw) ? formatUnits(BigInt(raw), 18) : raw;
 }
 
 function strategyDisplayLabel(input: {
@@ -1821,7 +1827,7 @@ export function materializeGovernanceRows(
         createdAt: toIso(createdAt),
         expiresAt: toIso(expiresAt),
         managedTokenId: lock.managedTokenId,
-        lockedAeroAmount: latestAmount,
+        lockedAeroAmount: aeroUnits(latestAmount),
         lockedAeroValueUsd,
         veAeroExposure,
         coverageState: governanceCoverageStatus(lock.coverageStatus),
@@ -1832,7 +1838,10 @@ export function materializeGovernanceRows(
           eventType: normalizeGovernanceEventType(event.eventType),
           occurredAt: event.occurredAt.toISOString(),
           // A migration carries the same amount over; it is not a change.
-          amountDelta: event.eventType === "lock_migrated" ? null : event.amountRaw,
+          // Claims are paid in other tokens: only amounts of AERO are a change of the lock.
+          amountDelta: event.eventType === "lock_migrated" || /claim|bribe|fee/.test(event.eventType) && !event.eventType.includes("rebase")
+            ? null
+            : aeroUnits(event.amountRaw),
           durationDeltaDays: governanceDurationDeltaDays({
             currentLockEnd: event.lockEnd,
             previousLockEnd: index > 0 ? lifecycleEvents[index - 1]?.lockEnd ?? null : null,

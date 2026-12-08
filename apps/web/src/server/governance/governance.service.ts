@@ -1,3 +1,5 @@
+import { applyLiveGovernance } from "@/server/live/governanceOverlay";
+import { getLiveSnapshot } from "@/server/live/snapshot";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import { getExplorerTxUrl } from "@/server/chains";
@@ -715,5 +717,6 @@ export async function getGovernanceDataView(input: GovernanceRequest): Promise<G
   }
 
   const repository = await findGovernanceDataView(input);
-  return buildReadyGovernanceResponse({ request: input, repository, analysis: { ...analysis, status: readable, isStale: readable === "stale" } });
+  const accounted = buildReadyGovernanceResponse({ request: input, repository, analysis: { ...analysis, status: readable, isStale: readable === "stale" } });
+  return applyLiveGovernance(accounted, await getLiveSnapshot(input).catch(() => null));
 }
