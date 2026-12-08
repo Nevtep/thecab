@@ -298,3 +298,21 @@ test("resetting votes is a governance event of that lock", () => {
   assert.equal(reset?.eventType, "governance_reset");
   assert.equal(reset?.metadataJson?.lockTokenId, "9");
 });
+
+test("taking a lock out of a managed lock reports what came back", () => {
+  const abiOut = [{ type: "function", name: "withdrawManaged", stateMutability: "nonpayable", inputs: [{ name: "_tokenId", type: "uint256" }], outputs: [] }] as const;
+  const result = classifyGovernanceTransaction({
+    walletAddress,
+    registry: new Map([[voter, { ...voterEntry(), abi: abiOut }]]),
+    tx: {
+      hash: "0x4", from_address: walletAddress, to_address: voter, receipt_status: "1",
+      input: encodeFunctionData({ abi: abiOut, functionName: "withdrawManaged", args: [4n] }),
+      logs: [{ address: "0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4", decoded_event: { label: "WithdrawManaged", params: [{ name: "_tokenId", value: "4" }, { name: "_mTokenId", value: "7" }, { name: "_weight", value: "310" }] } }],
+    },
+  });
+
+  assert.equal(result?.eventType, "governance_managed_exit");
+  assert.equal(result?.metadataJson?.lockTokenId, "4");
+  assert.equal(result?.metadataJson?.managedTokenId, "7");
+  assert.equal(result?.metadataJson?.lockTotalAmountRaw, "310");
+});

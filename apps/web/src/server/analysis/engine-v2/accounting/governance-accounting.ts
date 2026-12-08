@@ -185,6 +185,10 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
       if (event.eventType.includes("grant") || event.eventType.includes("transfer_in")) current.originKind = "protocol_grant_or_external_transfer";
       if (event.eventType.includes("depositManaged") || event.eventType.includes("deposit_managed")) current.status = "deposited_managed";
       if (managedTokenId) current.managedTokenId = managedTokenId;
+      if (event.eventType === "governance_managed_exit") {
+        current.status = "unknown";
+        current.managedTokenId = null;
+      }
       current.reasonCodes = [...new Set([...current.reasonCodes, ...event.reasonCodes])];
       if (event.eventType === "lock_migrated") {
         const fromKey = migratedFromEntityId(allLinks, event, "governance_lock");

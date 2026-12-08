@@ -120,6 +120,26 @@ function governanceClassificationFromCall(input: {
     };
   }
 
+  if (functionName === "withdrawManaged") {
+    // The escrow says which managed lock it left and how much came back.
+    const out = votingEscrowAddress ? soleEscrowLog(input.tx, votingEscrowAddress, "WithdrawManaged") : null;
+    return {
+      eventType: "governance_managed_exit",
+      eventFamily: "governance",
+      coverageStatus: out ? "full" : "partial",
+      confidence: "high",
+      reasonCodes: out ? [] : ["missing_explicit_evidence"],
+      evidence,
+      metadataJson: {
+        tokenId,
+        lockTokenId: tokenId,
+        managedTokenId: out?.get("_mTokenId") ?? null,
+        lockTotalAmountRaw: out?.get("_weight") ?? null,
+        votingEscrowAddress,
+      },
+    };
+  }
+
   if (functionName === "claimBribes" || functionName === "claimFees") {
     const distributorAddresses = Array.from(new Set(input.call.args.flatMap((arg) => flattenAddresses(arg))));
     const distributorAddress = distributorAddresses[0] ?? null;
