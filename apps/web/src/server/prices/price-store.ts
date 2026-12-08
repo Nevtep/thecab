@@ -51,7 +51,8 @@ export async function readPrices(input: {
       input.endAt ? lte(engineV2PricePoints.pricedAt, input.endAt) : undefined,
       input.resolutions ? inArray(engineV2PricePoints.resolution, input.resolutions) : undefined,
     ))
-    .orderBy(asc(engineV2PricePoints.tokenAddress), asc(engineV2PricePoints.pricedAt));
+    // Resolution breaks ties between prices of the same instant.
+    .orderBy(asc(engineV2PricePoints.tokenAddress), asc(engineV2PricePoints.pricedAt), asc(engineV2PricePoints.resolution));
 
   return rows as StoredPrice[];
 }

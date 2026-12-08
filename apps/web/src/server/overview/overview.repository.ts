@@ -1303,7 +1303,7 @@ export async function readOverviewRealizedRewardEvents(input: ScopedWalletInput 
           and pp.status = 'resolved'
           and pp.price_usd is not null
             and pp.priced_at <= re.occurred_at
-          order by pp.priced_at desc
+          order by pp.priced_at desc, pp.resolution
           limit 1
         ) earlier
         left join lateral (
@@ -1315,7 +1315,7 @@ export async function readOverviewRealizedRewardEvents(input: ScopedWalletInput 
           and pp.price_usd is not null
             and pp.priced_at > re.occurred_at
             and pp.priced_at - re.occurred_at < re.occurred_at - earlier.priced_at
-          order by pp.priced_at asc
+          order by pp.priced_at asc, pp.resolution
           limit 1
         ) later on true
       ) priced_movement on true
@@ -1334,7 +1334,7 @@ export async function readOverviewRealizedRewardEvents(input: ScopedWalletInput 
           and pp.status = 'resolved'
           and pp.price_usd is not null
             and pp.priced_at <= re.occurred_at
-          order by pp.priced_at desc
+          order by pp.priced_at desc, pp.resolution
           limit 1
         ) earlier
         left join lateral (
@@ -1346,7 +1346,7 @@ export async function readOverviewRealizedRewardEvents(input: ScopedWalletInput 
           and pp.price_usd is not null
             and pp.priced_at > re.occurred_at
             and pp.priced_at - re.occurred_at < re.occurred_at - earlier.priced_at
-          order by pp.priced_at asc
+          order by pp.priced_at asc, pp.resolution
           limit 1
         ) later on true
     ) pp on true

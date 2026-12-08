@@ -18,6 +18,7 @@ import {
   strategies,
   strategyExposures,
 } from "@/server/db/schema";
+import { closestToLatestEarlier } from "@/server/prices/closest-price";
 import { readPrices } from "@/server/prices/price-store";
 import {
   readOverviewRealizedRewardEvents,
@@ -412,21 +413,14 @@ function buildDailyPriceSeriesByToken(input: {
 
   for (const [tokenAddress, rows] of priceRowsByToken.entries()) {
     const daySeries = new Map<string, number>();
-    let lastSeenPrice: number | null = null;
-    let cursor = 0;
-
     for (const dayUtc of input.dayRows) {
       const boundary = dayUtc === input.dayRows[input.dayRows.length - 1]
         ? input.capturedAt
         : endOfDayUtc(dayUtc);
 
-      while (cursor < rows.length && rows[cursor].pricedAt.getTime() <= boundary.getTime()) {
-        lastSeenPrice = rows[cursor].priceUsd;
-        cursor += 1;
-      }
-
-      if (lastSeenPrice !== null) {
-        daySeries.set(dayUtc, lastSeenPrice);
+      const price = closestToLatestEarlier(rows, boundary);
+      if (price) {
+        daySeries.set(dayUtc, price.priceUsd);
       }
     }
 

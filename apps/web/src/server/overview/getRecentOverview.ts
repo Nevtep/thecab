@@ -1873,6 +1873,37 @@ async function hydrateCurrentPriceLookup(input: {
   return priceFetchFailed || missingAddresses.some((address) => !input.priceLookup.has(address));
 }
 
+/**
+ * Stored prices as one value per bucket, or null when they hold no series of the
+ * range's resolution: isolated prices are never spread across the range.
+ */
+export function buildCachedBucketSeries(input: {
+  rows: Array<{ pricedAt: Date; priceUsd: string; resolution: string }>;
+  bucketTimestamps: string[];
+  granularity: "hour" | "day";
+  cacheResolution: string;
+}) {
+  if (!input.rows.some((row) => row.resolution === input.cacheResolution)) return null;
+
+  const priceSeriesByBucket = new Map<string, number>();
+  let latest: { priceUsd: number; pricedAt: Date } | null = null;
+  // Newest first, so each bucket keeps its latest price.
+  for (const row of [...input.rows].sort((left, right) => right.pricedAt.getTime() - left.pricedAt.getTime())) {
+    const priceUsd = Number(row.priceUsd);
+    if (!Number.isFinite(priceUsd)) continue;
+    latest ??= { priceUsd, pricedAt: row.pricedAt };
+    const bucketTimestamp = toBucketTimestamp(row.pricedAt.toISOString(), input.granularity);
+    if (!priceSeriesByBucket.has(bucketTimestamp)) priceSeriesByBucket.set(bucketTimestamp, priceUsd);
+  }
+  if (!latest) return null;
+
+  fillMissingBucketPrices(input.bucketTimestamps, priceSeriesByBucket, latest.priceUsd);
+  return {
+    priceSeriesByBucket,
+    latestHistoricalPoint: { priceUsd: latest.priceUsd, pricedAt: latest.pricedAt.toISOString() },
+  };
+}
+
 async function hydrateHistoricalPriceLookup(input: {
   walletAddress: string;
   chainId: number;
@@ -1923,51 +1954,20 @@ async function hydrateHistoricalPriceLookup(input: {
   const addressesNeedingRemoteLookup: string[] = [];
 
   for (const address of normalizedAddresses) {
-    const priceSeriesByBucket = new Map<string, number>();
-    let latestHistoricalPoint: { priceUsd: number; pricedAt: string | null } | null = null;
+    const cached = buildCachedBucketSeries({
+      rows: cachedRowsByAddress.get(address) ?? [],
+      bucketTimestamps: input.bucketTimestamps,
+      granularity: input.granularity,
+      cacheResolution,
+    });
 
-    for (const cachedPriceRow of cachedRowsByAddress.get(address) ?? []) {
-      const priceUsd = Number(cachedPriceRow.priceUsd);
-      if (!Number.isFinite(priceUsd)) {
-        continue;
-      }
-
-      if (
-        !latestHistoricalPoint ||
-        cachedPriceRow.pricedAt.getTime() > new Date(latestHistoricalPoint.pricedAt ?? 0).getTime()
-      ) {
-        latestHistoricalPoint = {
-          priceUsd,
-          pricedAt: cachedPriceRow.pricedAt.toISOString(),
-        };
-      }
-
-      const bucketTimestamp = toBucketTimestamp(cachedPriceRow.pricedAt.toISOString(), input.granularity);
-      if (!priceSeriesByBucket.has(bucketTimestamp)) {
-        priceSeriesByBucket.set(bucketTimestamp, priceUsd);
-      }
-    }
-
-    fillMissingBucketPrices(
-      input.bucketTimestamps,
-      priceSeriesByBucket,
-      latestHistoricalPoint?.priceUsd ?? null,
-    );
-
-    if (priceSeriesByBucket.size > 0) {
-      input.historicalPriceLookup.set(address, priceSeriesByBucket);
-
-      if (latestHistoricalPoint) {
-        input.latestHistoricalPriceLookup.set(address, latestHistoricalPoint);
-      }
-    }
-
-    // Isolated prices of another resolution do not replace the series for this range.
-    if ((cachedRowsByAddress.get(address) ?? []).some((row) => row.resolution === cacheResolution)) {
+    if (!cached) {
+      addressesNeedingRemoteLookup.push(address);
       continue;
     }
 
-    addressesNeedingRemoteLookup.push(address);
+    input.historicalPriceLookup.set(address, cached.priceSeriesByBucket);
+    input.latestHistoricalPriceLookup.set(address, cached.latestHistoricalPoint);
   }
 
   if (addressesNeedingRemoteLookup.length === 0) {
