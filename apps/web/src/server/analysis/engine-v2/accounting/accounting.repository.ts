@@ -145,6 +145,7 @@ export function toResidualInventoryValues(input: EngineV2ResidualInventoryInput)
 export type EngineV2AccountingRepositoryDb = {
   insert(table: unknown): any;
   select(): any;
+  delete(table: unknown): any;
 };
 
 function isUuid(value: string | null | undefined) {
@@ -314,19 +315,23 @@ export async function persistAccountingOutputs(input: {
   governance?: EngineV2GovernanceProjection;
   rewards?: EngineV2RewardProjection[];
 }) {
-  if (input.lots?.length) {
-    await input.db.insert(engineV2AccountingLots).values(input.lots).onConflictDoNothing();
-  }
-  if (input.cashFlows?.length) {
-    await input.db.insert(engineV2CashFlows).values(input.cashFlows).onConflictDoNothing();
+  // These rows are derived from the wallet's whole history, so each run replaces them.
+  const replaced = [
+    [engineV2AccountingLots, input.lots],
+    [engineV2CashFlows, input.cashFlows],
+    [engineV2ResidualInventory, input.residualInventory],
+  ] as const;
+  for (const [table, rows] of replaced) {
+    if (!rows || !input.chainId || !input.walletAddress) continue;
+    await input.db.delete(table).where(and(
+      eq(table.chainId, input.chainId),
+      eq(table.walletAddress, input.walletAddress.toLowerCase()),
+    ));
+    if (rows.length > 0) await input.db.insert(table).values(rows).onConflictDoNothing();
   }
   if (input.valuations?.length) {
     await input.db.insert(engineV2Valuations).values(input.valuations).onConflictDoNothing();
   }
-  if (input.residualInventory?.length) {
-    await input.db.insert(engineV2ResidualInventory).values(input.residualInventory).onConflictDoNothing();
-  }
-
   if (input.governance && input.chainId && input.walletAddress) {
     const governanceLockRows = input.governance.locks
       .map((lock) => toGovernanceLockValues({ chainId: input.chainId!, walletAddress: input.walletAddress!, lock }))
