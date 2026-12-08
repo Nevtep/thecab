@@ -45,7 +45,7 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 - S8.21 (inherited) "Clasificación: `engine-v2-classification.task.ts` borra eventos y vínculos y después inserta sin transacción (anterior a la Fase 3; un reintento los restaura)."
 
 ## Tasks
-- [ ] T1 Overview — S4.OVR, S8 (rewards card count, pending-analysis notice, event names) — inline
+- [ ] T1 Overview — S4.OVR, S8 (rewards card count, pending-analysis notice, event names) — inline — done except OVR-2, which waits for T10 residuals (L3)
 - [ ] T2 Pools — S4.POOL, S8 pool return notes — inline
 - [ ] T3 Deposits — S4.DEP, S8 (fee label, open deposit without live value, pending) — inline
 - [ ] T4 Strategies — S4.STRAT — inline
@@ -63,3 +63,4 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 ## Log
 - L1 (2026-12-08, user, verbatim): "ya lo mergié, arrancá la fase 4 con el skill y metodologia y seguí hasta terminarla". PR #5 merged as e0149b8.
 - L2 (2026-12-08): of the three phase 3 Copilot threads, one was resolved before the user stopped that call; two stay open (lock series, stale governance age).
+- L3 (2026-12-08) T1. OVR-1: position values come priced from the server (existing test); the remaining symbol fallback for addressed tokens removed. OVR-3: no change, markers exist (`deposit-activity.test.ts` restores rebalance and swap markers; user screenshots). OVR-2: needs the F3-T6 residual rules, tracked under T10. Rewards card: the marker count is removed, it was not a reward count. Pending notice and internal event names fixed with RED then GREEN (the pending helper is new code).
