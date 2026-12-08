@@ -74,3 +74,8 @@ La Fase 3 se cerró como parcial el 2026-12-08. Se resuelven antes de la Fase 5.
 - [ ] Retornos por pool (notas del verificador): una pool cerrada con residual muestra el capital promedio y no el residual; la columna Valor ordena las cerradas por valor actual; "Tiempo invertido" cuenta todo el período y no solo los días con capital; la tarjeta de resultado total omite sin aviso los depósitos sin porcentaje.
 - [ ] Un depósito abierto sin valor en vivo sigue mostrando en dólares un resultado que solo contiene recompensas.
 - [ ] El detalle de pool muestra valores de eventos de rebalanceo difíciles de interpretar y la serie de rendimiento parece omitir capital de estrategias (observado en capturas, sin diagnosticar).
+- [ ] Rewards: se ven claves sin traducir (`rewards:evidence.resolvedOwner`, `rewards:countingRules.unresolved`), el hash de la transacción se superpone con el gráfico de tokens, hay dos filas "AERO" que no se distinguen y un reward de relay muestra contribución a pool "unresolved".
+- [ ] Gobernanza: se ven `explicitReturnUnavailable` y `missingGovernanceCurrentState`; la segunda aparece junto a "Valor actual leído en vivo".
+- [ ] Overview: la tarjeta de recompensas muestra la cantidad de marcadores del gráfico como si fueran eventos de reward (153; la pantalla de Rewards cuenta 119); dice que el análisis histórico está pendiente con el análisis al día; la actividad muestra nombres internos de eventos.
+- [ ] Actividad: la leyenda de la distribución se superpone; hay 268 eventos "Desconocido" aunque la tarjeta dice que excluye los no resueltos; se ven códigos de razón sin traducir.
+- [ ] Depósitos: revisar la etiqueta de comisión (0,01 % en CL50 y 0 % en CL10) y el texto que dice Aerodrome.
