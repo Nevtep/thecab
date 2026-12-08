@@ -46,6 +46,22 @@ export function exitPrices(lifecycle: DepositReturnLifecycle) {
   return (tokenAddress: string) => prices.get(tokenAddress) ?? null;
 }
 
+/**
+ * Value change of a deposit, never mixed with its rewards. Null when its capital
+ * is not evidenced, or it is open and has no value today.
+ */
+export function knownValueChangeUsd(deposit: {
+  status: string;
+  totalReturnPct: number | null;
+  realizedPnlUsd: number;
+  unrealizedPnlUsd: number;
+  coverageReasonCodes: string[];
+}) {
+  if (deposit.totalReturnPct === null) return null;
+  if (deposit.status !== "closed" && deposit.coverageReasonCodes.includes("live_value_unavailable")) return null;
+  return deposit.realizedPnlUsd + deposit.unrealizedPnlUsd;
+}
+
 export function depositDecomposition(input: {
   rewardsUsd: number;
   feesUsd: number;

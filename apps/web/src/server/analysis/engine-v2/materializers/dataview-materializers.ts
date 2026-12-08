@@ -1405,9 +1405,10 @@ export function materializeDepositRows(
           decomposition.realizedPnlUsd = 0;
         }
         const totalReturnUsd = decomposition.totalReturnUsd;
-        const totalReturnPct = evidenced ? totalReturnUsd / capitalEnteredUsd : null;
+        // Return is what the deposit paid; its value change is shown apart.
+        const totalReturnPct = evidenced ? resolvedRewardsUsd / capitalEnteredUsd : null;
         const estimatedAnnualizedReturnPct = averageCapitalUsd && investedDays
-          ? (totalReturnUsd / averageCapitalUsd) * (365 / investedDays)
+          ? (resolvedRewardsUsd / averageCapitalUsd) * (365 / investedDays)
           : null;
 
         return {
@@ -1534,8 +1535,9 @@ export function materializeStrategyRows(
         const costReason = shareCost.unknown ? SHARE_COST_UNKNOWN_REASON : shareCost.estimated ? SHARE_COST_ESTIMATED_REASON : null;
         const reasonCodes = costReason ? [...new Set([...strategy.reasonCodes, costReason])] : strategy.reasonCodes;
         // Without the cost of every share, what came out cannot be told apart from profit.
+        // Value change only: rewards are reported on their own.
         const totalReturnUsd = !shareCostUnknown && displayValueUsd !== null
-          ? displayValueUsd + withdrawnWhileActiveUsd + totalRewardsUsd - depositedValueUsd
+          ? displayValueUsd + withdrawnWhileActiveUsd - depositedValueUsd
           : null;
         const totalReturnPct = totalReturnUsd !== null && depositedValueUsd > 0
           ? totalReturnUsd / depositedValueUsd

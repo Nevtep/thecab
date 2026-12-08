@@ -23,7 +23,7 @@
       "totalDepositsValue": "{{count}} positions",
       "currentValue": "Latest valuation",
       "totalRewards": "Total rewards",
-      "totalReturn": "Total result",
+      "totalReturn": "Value change",
       "openPositions": "Open positions",
       "capitalDeployedHint": "Share of manual capital still deployed.",
       "returnExcluded_one": "{{count}} deposit without a result is left out",
@@ -38,7 +38,7 @@
         "closed": "Closed"
       },
       "returnSign": {
-        "label": "Return",
+        "label": "Value change",
         "all": "All",
         "positive": "Positive",
         "negative": "Negative"
@@ -75,8 +75,8 @@
       "totalRewards": "Total rewards",
       "realizedPnl": "Realized PnL",
       "unrealizedPnl": "Unrealized PnL",
-      "totalReturn": "Total return",
-      "returnPct": "Return %",
+      "totalReturn": "Value change",
+      "returnPct": "Rewards return %",
       "coverage": "Coverage",
       "confidence": "Confidence",
       "performance": "Performance"
@@ -124,7 +124,7 @@
   "detail": {
     "loading": "Loading deposit detail…",
     "currentValue": "Latest valuation",
-    "totalReturn": "Total return",
+    "totalReturn": "Value change",
     "viewInExplorer": "View in explorer",
     "share": "Share",
     "close": "Close",
@@ -183,10 +183,10 @@
     },
     "decomposition": {
       "title": "Performance decomposition",
-      "totalReturn": "Total return",
-      "returnPct": "Return on capital",
+      "totalReturn": "Value change",
+      "returnPct": "Rewards on capital",
       "attribution": {
-        "title": "Return attribution"
+        "title": "Rewards and value change"
       },
       "flow": {
         "title": "Capital flow",
@@ -203,7 +203,8 @@
         "unrealizedPnl": "Unrealized PnL",
         "unattributed": "Unattributed"
       }
-    }
+    },
+    "rewardsReturn": "Rewards return"
   },
   "events": {
     "mint_position": "Mint position",

@@ -1,3 +1,4 @@
+import { knownValueChangeUsd } from "@/server/deposits/depositReturn";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -99,7 +100,7 @@ test("an open basic deposit takes its live value from the wallet's pool shares, 
   assert.equal(first.currentValueAsOf, CAPTURED);
 });
 
-test("an open deposit's return is its value change plus what it already collected", () => {
+test("an open deposit's value change and its reward return stay apart", () => {
   const accounted = row({
     capitalEnteredUsd: 120, capitalWithdrawnUsd: 0, totalRewardsUsd: 12, realizedPnlUsd: 0, unrealizedPnlUsd: 0, totalReturnUsd: 12,
     averageCapitalUsd: 120, investedDays: 73, estimatedAnnualizedReturnPct: 0.5,
@@ -107,8 +108,8 @@ test("an open deposit's return is its value change plus what it already collecte
   const [out] = applyLiveDepositValues([accounted], result([live(90)]));
   assert.equal(out.unrealizedPnlUsd, -30);
   assert.equal(out.totalReturnUsd, -18);
-  assert.equal(out.totalReturnPct, -0.15);
-  assert.equal(out.estimatedAnnualizedReturnPct, -0.15 * 5);
+  assert.equal(out.totalReturnPct, 0.1);
+  assert.equal(out.estimatedAnnualizedReturnPct, 0.5);
 });
 
 test("a live return is annualized over the time up to the live read", () => {
@@ -120,12 +121,13 @@ test("a live return is annualized over the time up to the live read", () => {
   assert.ok(Math.abs(out!.estimatedAnnualizedReturnPct! - (10 * 365) / (1000 * 11)) < 1e-9);
 });
 
-test("an open deposit without a live value shows no return percentage", () => {
+test("an open deposit without a live value keeps its reward return and has no value change", () => {
   const [row] = applyLiveDepositValues([{
     depositId: "1", status: "open_active", totalReturnPct: 0.05, coverageStatus: "full", coverageReasonCodes: [], coveredEndDayUtc: "2026-01-01",
   } as unknown as Parameters<typeof applyLiveDepositValues>[0][number]], null);
 
-  assert.equal(row!.totalReturnPct, null);
+  assert.equal(row!.totalReturnPct, 0.05);
+  assert.equal(knownValueChangeUsd(row!), null);
 });
 
 test("a live strategy value moves its return with it", () => {

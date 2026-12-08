@@ -464,8 +464,8 @@ test("materializeStrategyRows uses close value for closed strategies and annuali
   assert.equal(strategy.currentEstimatedValueUsd, 900);
   assert.equal(strategy.closeValueUsd, 900);
   assert.equal(strategy.displayValueUsd, 900);
-  assert.equal(strategy.totalReturnUsd, 20);
-  assert.equal(strategy.totalReturnPct, 0.02);
+  assert.equal(strategy.totalReturnUsd, -100);
+  assert.equal(strategy.totalReturnPct, -0.1);
   assert.equal(strategy.investedDays, 10);
   assert.equal(strategy.estimatedAnnualizedReturnPct, 4.38);
 });

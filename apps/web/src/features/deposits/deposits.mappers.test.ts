@@ -115,7 +115,8 @@ test("mapDepositsListResponseToViewModel derives total-return sign", () => {
 
   assert.equal(viewModel.items[0]?.totalReturnSign, "positive");
   assert.equal(viewModel.items[1]?.totalReturnSign, "negative");
-  assert.equal(viewModel.items[0]?.knownTotalReturnUsd, 300);
+  // Value change only: the rewards of the deposit are not added to it.
+  assert.equal(viewModel.items[0]?.knownTotalReturnUsd, 200);
 
   // Without a live value an open deposit has no result, only its rewards.
   const unpriced = mapDepositsListResponseToViewModel({
@@ -330,7 +331,8 @@ test("an open deposit without a live value shows no total in the decomposition",
   });
 
   assert.equal(view.totalReturnValue, "—");
-  assert.equal(view.returnPctValue, "—");
+  // What the rewards paid is known without a value today.
+  assert.notEqual(view.returnPctValue, "—");
   assert.equal(view.rows[0]?.shareLabel, "—");
   assert.match(view.rows[0]!.valueLabel, /10/);
 });

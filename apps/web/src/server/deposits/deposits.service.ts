@@ -1,3 +1,4 @@
+import { knownValueChangeUsd } from "@/server/deposits/depositReturn";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { getLiveSnapshot } from "@/server/live/snapshot";
 import { depositPending, pendingContext } from "@/server/live/pending";
@@ -38,8 +39,9 @@ export function buildDepositsListResponse(input: {
   const allFiltered = input.rows.filter((row) => {
     if (input.request.status !== "all" && row.status !== input.request.status) return false;
     if (input.request.poolId && row.poolId !== input.request.poolId) return false;
-    if (input.request.returnSign === "positive" && row.totalReturnUsd < 0) return false;
-    if (input.request.returnSign === "negative" && row.totalReturnUsd >= 0) return false;
+    const valueChange = knownValueChangeUsd(row);
+    if (input.request.returnSign === "positive" && (valueChange === null || valueChange < 0)) return false;
+    if (input.request.returnSign === "negative" && (valueChange === null || valueChange >= 0)) return false;
     if (!matchesDateRange(row, input.request.startDayUtc, input.request.endDayUtc)) return false;
     return true;
   });
@@ -54,7 +56,7 @@ export function buildDepositsListResponse(input: {
         cmp = left.currentValueUsd - right.currentValueUsd;
         break;
       case "totalReturn":
-        cmp = left.totalReturnUsd - right.totalReturnUsd;
+        cmp = compareNullableNumber(knownValueChangeUsd(left), knownValueChangeUsd(right));
         break;
       case "totalRewards":
         cmp = left.totalRewardsUsd - right.totalRewardsUsd;
@@ -155,8 +157,9 @@ function aggregateSummary(items: DepositSummaryView[]): DepositsListSummary {
       currentDeployed += item.currentValueUsd;
     }
 
-    if (item.totalReturnPct !== null) {
-      evidencedReturnUsd += item.totalReturnUsd;
+    const valueChange = knownValueChangeUsd(item);
+    if (valueChange !== null) {
+      evidencedReturnUsd += valueChange;
       evidencedReturnCount += 1;
     }
 

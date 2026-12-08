@@ -19,8 +19,7 @@ function withReason<T extends DepositSummaryView>(row: T, reason: string, partia
 
 /** The persisted value kept as a fallback, dated with the last day the analysis covers. */
 function persisted<T extends DepositSummaryView>(row: T): T {
-  // Without a value today the analysed return holds rewards only, which is not a percentage gain or loss.
-  return { ...withReason(row, LIVE_VALUE_UNAVAILABLE_REASON, true), totalReturnPct: null, currentValueAsOf: row.coveredEndDayUtc };
+  return { ...withReason(row, LIVE_VALUE_UNAVAILABLE_REASON, true), currentValueAsOf: row.coveredEndDayUtc };
 }
 
 type LiveDeposit = { pool: string | null; principalUsd: number | null; inRange: boolean | null };
@@ -54,12 +53,12 @@ function liveDeposits(snapshot: LiveSnapshot | null): Map<string, LiveDeposit> {
  * Annualized over the capital-days up to the live read: those the analysis accounted,
  * plus the capital still in the position for the time since.
  */
-function annualizedAt(row: DepositSummaryView, totalReturnUsd: number, netCapitalUsd: number, capturedAt: string) {
+function annualizedAt(row: DepositSummaryView, rewardsUsd: number, netCapitalUsd: number, capturedAt: string) {
   if (!row.averageCapitalUsd || !row.investedDays) return null;
   const elapsed = row.openedAt ? (Date.parse(capturedAt) - Date.parse(row.openedAt)) / 86_400_000 : row.investedDays;
   const since = Math.max(elapsed - row.investedDays, 0);
   const capitalDays = row.averageCapitalUsd * row.investedDays + Math.max(netCapitalUsd, 0) * since;
-  return (totalReturnUsd * 365) / capitalDays;
+  return (rewardsUsd * 365) / capitalDays;
 }
 
 /** Return of an open deposit at its live value; untouched when its capital is not fully evidenced. */
@@ -83,8 +82,8 @@ function withLiveReturn<T extends DepositSummaryView>(row: T, valueUsd: number, 
     ...(valueWasUnknown ? { coverageStatus: "full", coverageReasonCodes: reasonCodes } : {}),
     unrealizedPnlUsd,
     totalReturnUsd,
-    totalReturnPct: totalReturnUsd / row.capitalEnteredUsd,
-    estimatedAnnualizedReturnPct: annualizedAt(row, totalReturnUsd, netCapitalUsd, snapshot.capturedAt),
+    totalReturnPct: row.totalRewardsUsd / row.capitalEnteredUsd,
+    estimatedAnnualizedReturnPct: annualizedAt(row, row.totalRewardsUsd, netCapitalUsd, snapshot.capturedAt),
     ...(accounted ? {
       decomposition: depositDecomposition({
         rewardsUsd: accounted.rewardsUsd,

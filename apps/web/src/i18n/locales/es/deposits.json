@@ -23,7 +23,7 @@
       "totalDepositsValue": "{{count}} posiciones",
       "currentValue": "Última valuación",
       "totalRewards": "Recompensas totales",
-      "totalReturn": "Resultado total",
+      "totalReturn": "Variación de valor",
       "openPositions": "Posiciones abiertas",
       "capitalDeployedHint": "Porcentaje del capital manual que sigue desplegado.",
       "returnExcluded_one": "Queda fuera {{count}} depósito sin resultado",
@@ -38,7 +38,7 @@
         "closed": "Cerrada"
       },
       "returnSign": {
-        "label": "Retorno",
+        "label": "Variación de valor",
         "all": "Todos",
         "positive": "Positivo",
         "negative": "Negativo"
@@ -75,8 +75,8 @@
       "totalRewards": "Recompensas totales",
       "realizedPnl": "PnL realizado",
       "unrealizedPnl": "PnL no realizado",
-      "totalReturn": "Retorno total",
-      "returnPct": "Retorno %",
+      "totalReturn": "Variación de valor",
+      "returnPct": "Retorno por recompensas %",
       "coverage": "Cobertura",
       "confidence": "Confianza",
       "performance": "Rendimiento"
@@ -124,7 +124,7 @@
   "detail": {
     "loading": "Cargando el detalle del depósito…",
     "currentValue": "Última valuación",
-    "totalReturn": "Retorno total",
+    "totalReturn": "Variación de valor",
     "viewInExplorer": "Ver en el explorador",
     "share": "Compartir",
     "close": "Cerrar",
@@ -183,10 +183,10 @@
     },
     "decomposition": {
       "title": "Descomposición del rendimiento",
-      "totalReturn": "Retorno total",
-      "returnPct": "Retorno sobre el capital",
+      "totalReturn": "Variación de valor",
+      "returnPct": "Recompensas sobre capital",
       "attribution": {
-        "title": "Atribución del retorno"
+        "title": "Recompensas y variación de valor"
       },
       "flow": {
         "title": "Flujo de capital",
@@ -203,7 +203,8 @@
         "unrealizedPnl": "PnL no realizado",
         "unattributed": "Sin atribuir"
       }
-    }
+    },
+    "rewardsReturn": "Retorno por recompensas"
   },
   "events": {
     "mint_position": "Crear posición",

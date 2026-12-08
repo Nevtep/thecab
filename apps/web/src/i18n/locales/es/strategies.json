@@ -13,7 +13,7 @@
     "currentValue": "Valor actual de estrategias",
     "activeCount": "Estrategias activas",
     "claimedRewards": "Recompensas reclamadas",
-    "totalReturn": "Retorno total",
+    "totalReturn": "Variación de valor",
     "protocolCoverage": "Cobertura del protocolo",
     "unavailable": "No disponible"
   },
@@ -23,7 +23,7 @@
     "protocol": "Protocolo",
     "pool": "Pool",
     "coverage": "Cobertura",
-    "returnSign": "Retorno",
+    "returnSign": "Variación de valor",
     "sort": "Orden",
     "shareLevel": "Nivel de shares",
     "partial": "Parcial"
@@ -54,7 +54,7 @@
       "shares": "Shares",
       "claimedRewards": "Recompensas reclamadas",
       "result": "Resultado",
-      "returnPct": "Retorno %",
+      "returnPct": "Variación de valor %",
       "coverage": "Cobertura",
       "confidence": "Confianza"
     }
@@ -70,7 +70,7 @@
     "sharesRedeemed": "Shares redimidas",
     "currentShares": "Shares actuales",
     "currentValue": "Valor estimado actual",
-    "totalReturn": "Retorno total",
+    "totalReturn": "Variación de valor",
     "transaction": "Transacción",
     "status": "Estado",
     "poolUnavailable": "Pool subyacente no disponible",
