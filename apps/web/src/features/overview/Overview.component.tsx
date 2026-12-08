@@ -465,6 +465,7 @@ export function OverviewComponent({
     ? ([
         ["emissions", realizedRewardsByKind.emissionsUsd],
         ["tradingFees", realizedRewardsByKind.tradingFeesUsd],
+        ["governance", realizedRewardsByKind.governanceUsd],
         ["unidentified", realizedRewardsByKind.unidentifiedUsd],
       ] as const)
         .filter(([kind, value]) => kind !== "unidentified" || value > 0)

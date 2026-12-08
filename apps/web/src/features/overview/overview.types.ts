@@ -129,7 +129,7 @@ export type OverviewViewModel = {
     idleValueUsd: number | null;
     changeOverSelectedPeriodPct: number | null;
     estimatedRealizedRewardsUsd: number | null;
-    realizedRewardsByKind?: { emissionsUsd: number; tradingFeesUsd: number; unidentifiedUsd: number } | null;
+    realizedRewardsByKind?: { emissionsUsd: number; tradingFeesUsd: number; governanceUsd: number; unidentifiedUsd: number } | null;
     manualDepositsValueUsd: number | null;
     automatedStrategiesValueUsd: number | null;
     residualAttributedValueUsd: number | null;

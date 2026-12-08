@@ -2272,9 +2272,9 @@ type OverviewAnalyzedRewardTotalRow = {
   } | null;
 };
 
-function isOverviewPositionReward(row: OverviewAnalyzedRewardTotalRow) {
+function isOverviewRealizedReward(row: OverviewAnalyzedRewardTotalRow) {
   const ownerStatus = row.owner?.status ?? row.sourceSurface ?? null;
-  return ownerStatus === "manual_deposit" || ownerStatus === "strategy";
+  return ownerStatus === "manual_deposit" || ownerStatus === "strategy" || ownerStatus === "governance";
 }
 
 // Same kinds as the Rewards screen, limited to the rewards the Overview total holds.
@@ -2283,14 +2283,14 @@ export function splitAnalyzedOverviewRewards(rows: OverviewAnalyzedRewardTotalRo
     return null;
   }
 
-  const { emissionsUsd, tradingFeesUsd, unidentifiedUsd } = collectedByKind(
-    rows.filter(isOverviewPositionReward).map((row) => ({
+  const kinds = collectedByKind(
+    rows.filter(isOverviewRealizedReward).map((row) => ({
       rewardType: row.rewardType,
       owner: { status: row.owner?.status ?? row.sourceSurface ?? "" },
       usdValueAtClaim: row.usdValueAtClaim ?? null,
     })),
   );
-  return { emissionsUsd, tradingFeesUsd, unidentifiedUsd };
+  return kinds;
 }
 
 export function sumAnalyzedOverviewRewardTotals(rows: OverviewAnalyzedRewardTotalRow[] | null) {
@@ -2300,7 +2300,7 @@ export function sumAnalyzedOverviewRewardTotals(rows: OverviewAnalyzedRewardTota
   }
 
   return normalizedRows
-    .filter(isOverviewPositionReward)
+    .filter(isOverviewRealizedReward)
     .reduce((sum, row) => sum + (asNumber(row.usdValueAtClaim) ?? 0), 0);
 }
 
@@ -2315,7 +2315,7 @@ export function buildOverviewRangeRewards(input: {
     return null;
   }
 
-  const rewardRows = rows.filter(isOverviewPositionReward).flatMap((row) => {
+  const rewardRows = rows.filter(isOverviewRealizedReward).flatMap((row) => {
     const occurredAt = row.occurredAt ? new Date(row.occurredAt) : null;
     if (!occurredAt || !(occurredAt >= input.startAt && occurredAt <= input.endAt)) {
       return [];

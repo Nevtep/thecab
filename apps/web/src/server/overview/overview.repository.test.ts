@@ -15,17 +15,20 @@ import {
   shouldPreserveAnalyzedPortfolioSnapshot,
 } from "@/server/overview/overview.repository";
 
-test("sumAnalyzedOverviewRewardTotals includes trading fees and leaves governance out", () => {
+test("sumAnalyzedOverviewRewardTotals counts position and governance rewards, not unowned ones", () => {
   const rows = [
     { usdValueAtClaim: 1200.5, rewardType: "strategy_reward", owner: { status: "strategy" } },
     { usdValueAtClaim: "300", rewardType: "manual_reward", owner: { status: "manual_deposit" } },
     { usdValueAtClaim: 99, rewardType: "fee_claim", owner: { status: "manual_deposit" } },
     { usdValueAtClaim: 42, rewardType: "governance_fee", owner: { status: "governance" } },
+    { usdValueAtClaim: 7000, rewardType: "reward_claim", owner: { status: "unresolved" } },
+    { usdValueAtClaim: 8000, rewardType: "reward_claim", owner: { status: "excluded" } },
   ];
-  assert.equal(sumAnalyzedOverviewRewardTotals(rows), 1599.5);
+  assert.equal(sumAnalyzedOverviewRewardTotals(rows), 1641.5);
   assert.deepEqual(splitAnalyzedOverviewRewards(rows), {
     emissionsUsd: 1500.5,
     tradingFeesUsd: 99,
+    governanceUsd: 42,
     unidentifiedUsd: 0,
   });
   assert.equal(splitAnalyzedOverviewRewards(null), null);
@@ -272,7 +275,7 @@ test("buildOverviewDeployedSnapshotsFromEngineV2 values each day with the positi
   assert.deepEqual(rows.map((row) => Number(row.deployedValueUsd)), [0, 1000, 1000, 0, 500]);
 });
 
-test("buildOverviewRangeRewards keeps position rewards inside the range only", () => {
+test("buildOverviewRangeRewards keeps owned rewards inside the range only", () => {
   const range = { startAt: new Date("2026-11-07T00:00:00.000Z"), endAt: new Date("2026-12-07T00:00:00.000Z") };
   const row = (occurredAt: string, usdValueAtClaim: string, status = "manual_deposit", rewardType = "emission") =>
     ({ occurredAt, usdValueAtClaim, rewardType, owner: { status } });
@@ -288,8 +291,8 @@ test("buildOverviewRangeRewards keeps position rewards inside the range only", (
     ],
   });
 
-  assert.equal(rewards?.totalUsd, 127);
-  assert.equal(rewards?.rewardRows.length, 3);
+  assert.equal(rewards?.totalUsd, 136);
+  assert.equal(rewards?.rewardRows.length, 4);
   assert.equal(buildOverviewRangeRewards({ ...range, rows: [] }), null);
 });
 

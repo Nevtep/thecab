@@ -118,7 +118,7 @@ El historial se arma desde las transacciones del lock, no con fotos diarias: cre
 
 ## Estado al 2026-12-08
 - **Hecho**: tabla única de precios (T0); tabla cerrada de efectos y unstake como custodia (T3, B-4 confirmado); B-9 resuelto desde la Fase 1; retorno de depósitos con variación de valor; retorno por recompensas de pools ponderado por capital y solo con cobertura completa; valor en vivo de pools básicos y de locks, también en la serie de Overview; sumas exactas en `accounting/`; comando `npm run accounting:reconcile -- <wallet>`.
-- **Recompensas realizadas de Overview** (decisión del usuario): incluyen las comisiones de trading cobradas de posiciones, igual que Rewards, con el desglose en la tarjeta. Las de governance quedan fuera de ese total.
+- **Recompensas realizadas de Overview** (decisión del usuario): incluyen las comisiones de trading cobradas de posiciones, igual que Rewards, y las de governance, con el desglose en la tarjeta. Los cobros sin dueño resuelto o excluidos quedan fuera de ese total.
 - **Requiere volver a correr el análisis**: los read models guardados son anteriores a estos cambios.
 - **Pendiente**:
   - [ ] F3-T6: clasificar liquidación y reasignación y aplicar el orden de reparto de la spec §2.7 (hoy el swap conserva la atribución al pool sea cual sea el token recibido; los tokens del par no llegan al accounting).
