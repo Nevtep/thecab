@@ -52,7 +52,7 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 - [x] T5 Rewards — S4.REW, S7.3, S8 (raw keys, overlap, duplicate AERO rows, pending) — inline (L7; REW-2 waits for U2)
 - [x] T6 Governance — S4.GOV, S7.1, S7.2, S8 (epochs, votes, raw keys, data age) — inline (L8; GOV-1 partial, GOV-7 waits for U3)
 - [x] T7 Activity — S4.ACT, S7.4, S8 (legend, unknown events, raw codes) — inline (L9)
-- [ ] T8 Shared format, KPIs, coverage states — S1, S2, S3, S7.5 — inline
+- [ ] T8 Shared format, KPIs, coverage states — S1, S2, S3, S7.5 — inline — S2 and S7.5 done, S1 and S3 partial (L11)
 - [x] T9 Aero copy — S5 — inline (L10, partial)
 - [ ] T10 Inherited accounting and classification — S8 (F3-T6, F3-T5, F3-T8, F3-T9, stale deposits, CL gauge withdraw, transaction, baseline) — inline
 - [ ] T11 Audit, PR, review cycles — S6 — inline
@@ -73,3 +73,4 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 - U3 (open) GOV-7: basis of the estimated governance return.
 - L9 (2026-12-08) T7. Fixed: wallet-level rows (swaps, approvals, cash flows, failed) were shown as "Unknown" surface; unmapped calls stay unknown. Event names translated instead of internal keys; ACT-5 per the user decision (label `Retiro de liquidez`, neutral tone); reason codes fall back to the shared texts; donut given more height (needs a visual check). The example transaction of ACT-5 is stored as unstake, withdraw and gauge claim, with no cash-out event (read-only DB query). No change needed: ACT-1 to ACT-4 (action taxonomy), ACT-6 (sorting), ACT-7 (formatted amounts), ACT-8 and ACT-9 (activity charts and flow KPIs), ACT-10 (selection cleared).
 - L10 (2026-12-08) T9. Interface texts and page metadata say Aero (guard `i18n/brand.test.ts`); pools of the previous protocol read "Aerodrome (legacy)". No external Aerodrome links exist in the interface, so none changed. Partial: activity and deposit events do not carry `protocolVersion` in their read models, so they are not labelled legacy.
+- L11 (2026-12-08) T8. S2: activity KPIs now come from every row, filters only change rows and charts; the other screens already did. S7.5: statuses translated (L6). S1 partial: raw units are closed on every screen (REW-3, GOV-5, ACT-7), but the single money response contract is not introduced. S3 partial: reasons are readable everywhere, but screens do not share one "partial: reason" component.

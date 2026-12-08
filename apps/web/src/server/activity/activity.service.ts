@@ -248,6 +248,8 @@ export function buildLockedActivityResponse(input: ActivityRequest, analysis: Ac
 export function buildReadyActivityResponse(input: {
   request: ActivityRequest;
   repository: {
+    /** Every row of the screen, before filters. */
+    summaryRows?: ActivityEventRow[];
     allRows: ActivityEventRow[];
     rows: ActivityEventRow[];
     totalRows: number;
@@ -255,7 +257,7 @@ export function buildReadyActivityResponse(input: {
   };
   analysis: ActivityResponse["analysis"];
 }): ActivityResponse {
-  const summary = buildActivitySummary(input.repository.allRows);
+  const summary = buildActivitySummary(input.repository.summaryRows ?? input.repository.allRows);
   const charts = buildActivityCharts(input.repository.allRows);
   const selectedActivity =
     input.repository.rows.find((row) => row.activityId === input.request.selectedActivityId) ??

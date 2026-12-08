@@ -93,6 +93,7 @@ export type ActivityAvailableFilters = {
 };
 
 export type ActivityRepositoryResult = {
+  summaryRows?: ActivityEventRow[];
   allRows: ActivityEventRow[];
   rows: ActivityEventRow[];
   totalRows: number;
