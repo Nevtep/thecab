@@ -221,6 +221,14 @@ function buildDistribution(
     existing.count += 1;
     map.set(key.id, existing);
   }
+  // Two tokens can share a symbol; their rows carry the short address to stay apart.
+  const labelUses = new Map<string, number>();
+  for (const item of map.values()) labelUses.set(item.label, (labelUses.get(item.label) ?? 0) + 1);
+  for (const [id, item] of map) {
+    if ((labelUses.get(item.label) ?? 0) > 1 && /^0x[0-9a-fA-F]{40}$/.test(id)) {
+      item.label = `${item.label} (${id.slice(0, 6)}…${id.slice(-4)})`;
+    }
+  }
   return {
     totalUsd: toFixedString(total),
     coverageState: rows.some((row) => row.coverageState !== "full") ? "partial" : "full",

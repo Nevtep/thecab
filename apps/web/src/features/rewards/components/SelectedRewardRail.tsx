@@ -70,7 +70,7 @@ export function SelectedRewardRail({ chainId, selectedReward, loading = false, l
     <aside className={styles.rail}>
       <CabCard padding={12} gap="$2" density="default" className={styles.railSummary}>
         <CabText variant="mono" fontSize={12} color="$muted">{labels.title}</CabText>
-        <CabStack row justifyContent="space-between" alignItems="flex-start" gap="$3">
+        <CabStack row flexWrap="wrap" justifyContent="space-between" alignItems="flex-start" gap="$3">
           <CabStack row alignItems="center" gap="$2.5" minWidth={0}>
             <CabTokenIcon
               chainId={chainId}
@@ -86,7 +86,7 @@ export function SelectedRewardRail({ chainId, selectedReward, loading = false, l
               </CabText>
             </CabStack>
           </CabStack>
-          <CabStack gap="$1" alignItems="flex-end" minWidth={0}>
+          <CabStack gap="$1" alignItems="flex-end" minWidth={0} className={styles.railHeroValue}>
             <CabText className={styles.numeric} variant="heading" fontSize={18}>
               {labels.formatAmount(selectedReward.summary.tokenAmount)}
             </CabText>
