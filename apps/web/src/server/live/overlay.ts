@@ -277,6 +277,11 @@ export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSn
     const failed = (hasManual && !manualLive) || (hasStrategy && !strategyLive);
     const reason = failed ? LIVE_VALUE_UNAVAILABLE_REASON : stale ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON;
 
+    // A position the books do not have yet has no capital recorded: counting its value would read as gain.
+    const booked = new Set(openDeposits.map((deposit) => liveDepositKey(deposit.depositId)));
+    const bookedWrappers = new Set(entries.flatMap((entry) => matched.get(entry.exposureId)?.wrapperAddress.toLowerCase() ?? []));
+    const allBooked = [...live.keys()].every((key) => booked.has(key))
+      && liveStrategies.every((strategy) => bookedWrappers.has(strategy.wrapperAddress.toLowerCase()));
     // Value change counts the open positions only: idle balance was already withdrawn capital.
     const strategiesReadable = !hasStrategy || (!strategiesIncomplete
       && entries.every((entry) => matched.get(entry.exposureId)?.poolAddress?.toLowerCase() === pool)
@@ -286,7 +291,7 @@ export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSn
       ...[...live.values()].map((position) => position.principalUsd ?? 0),
       ...liveStrategies.map((strategy) => strategy.valueUsd ?? 0),
     ]);
-    const valueChangeUsd = row.valueChangeBasisKnown && manualReadable && strategiesReadable
+    const valueChangeUsd = row.valueChangeBasisKnown && allBooked && manualReadable && strategiesReadable
       ? openValueUsd + (row.capitalWithdrawnUsd ?? 0) - (row.capitalEnteredUsd ?? 0)
       : null;
 

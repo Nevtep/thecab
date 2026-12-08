@@ -415,13 +415,14 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       }
     }
 
-    for (const movement of movements.filter((item) => item.direction === "in")) {
+    const proceeds = movements.filter((item) => item.direction === "in" && parseAmount(item.amountRaw) > 0n
+      && item.tokenAddress && !item.positionOrLockNft);
+    for (const movement of proceeds) {
       const received = parseAmount(movement.amountRaw);
-      if (received <= 0n || !movement.tokenAddress || movement.positionOrLockNft) continue;
       let kept = 0n;
       for (const source of total > 0n ? sources.values() : []) {
         const poolId = source.lot.poolId!;
-        if (!tokensByPoolId.get(poolId)?.has(movement.tokenAddress.toLowerCase())) continue;
+        if (!tokensByPoolId.get(poolId)?.has(movement.tokenAddress!.toLowerCase())) continue;
         const amount = (received * source.amount) / total;
         const lot = addResidualLot({
           event,
@@ -432,13 +433,14 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
           inheritedSwapEventIds: source.lot.consumedBySwapEventIds,
           inheritedReasonCodes: [...source.lot.reasonCodes],
           inheritedOriginalAmount: source.lot.originalAmount,
-          inheritedOriginalValueUsdAtEvent: source.originValueUsd,
+          // Nothing says how the withdrawal's value splits across several received tokens.
+          inheritedOriginalValueUsdAtEvent: proceeds.length === 1 ? source.originValueUsd : null,
         });
         if (!lot) continue;
         balanceBackedLots.add(lot);
         kept += amount;
       }
-      addFreeFunds(movement.tokenAddress, received - kept);
+      addFreeFunds(movement.tokenAddress!, received - kept);
     }
   };
 

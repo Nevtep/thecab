@@ -610,7 +610,11 @@ function buildSelectedDetail(input: {
   if (target?.kind === "lock") return selectedDetailFromLock(target.lock);
   if (target?.kind === "reward") return selectedDetailFromReward(target.reward, input.request.chainId);
   if (target?.kind === "event") return selectedDetailFromEvent(target.event, input.request.chainId);
-  if (target?.kind === "epoch") return selectedDetailFromEpoch(target.epoch, input.request.chainId);
+  if (target?.kind === "epoch") {
+    // The same slice of the epoch its card shows for the selected lock.
+    const [epoch] = scopeEpochsToLock([target.epoch], input.request.lock).epochs;
+    return epoch ? selectedDetailFromEpoch(epoch, input.request.chainId) : emptySelectedDetail();
+  }
   return emptySelectedDetail();
 }
 
@@ -763,16 +767,29 @@ export async function getGovernanceDataView(input: GovernanceRequest): Promise<G
   return withGovernanceReturn(live, repository, input).catch(() => live);
 }
 
+/** Whether the lock's own history adds up to what it holds now. */
+function historyExplains(lock: GovernanceLockPanel, chainId: number, address: string, amount: number) {
+  const migratedAt = lock.lifecycle.findIndex((item) => item.eventType === "lock_migrated");
+  // A migrated successor repeats its predecessor's events: its own history starts at the migration.
+  const own = migratedAt > 0 ? { ...lock, lifecycle: lock.lifecycle.slice(migratedAt) } : lock;
+  const explained = lockQuantityHistory([{ kind: "lock", lockPanel: own }], chainId).changes
+    .filter((change) => change.tokenAddress === address)
+    .reduce((sum, change) => sum + change.amount, 0);
+  return Math.abs(explained - amount) < 1e-6;
+}
+
 /**
  * What each held lock holds now, for the return's average. A lock whose own history does
  * not say when it began (such as one only the live read knows) has no usable amount:
- * the start of another lock of the same token cannot stand in for it.
+ * the start of another lock of the same token cannot stand in for it. Nor has one whose
+ * live balance changed since the analysis.
  */
 export function heldLockAmounts(rows: GovernanceLockPanel[], chainId: number) {
   return rows.filter((row) => row.status !== "withdrawn").map((row) => {
     const address = lockTokenAddress(chainId, row.lockExposureId);
     const started = address ? lockQuantityHistory([{ kind: "lock", lockPanel: row }], chainId).heldFrom.has(address) : false;
-    return { address, amount: started ? asNumber(row.lockedAeroAmount) : null };
+    const amount = asNumber(row.lockedAeroAmount);
+    return { address, amount: started && amount !== null && historyExplains(row, chainId, address!, amount) ? amount : null };
   });
 }
 

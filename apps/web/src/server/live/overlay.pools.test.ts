@@ -158,3 +158,12 @@ test("stored pools are compared with the live positions of the same read", () =>
 
   assert.deepEqual(compareLivePositions(rows, null, exposures), ["live positions could not be read"]);
 });
+
+test("a live position the books do not have yet leaves the value change unavailable", () => {
+  const booked = { ...pool(), valueChangeBasisKnown: true, capitalEnteredUsd: 100, capitalWithdrawnUsd: 0, positions: { manualDeposits: pool().positions.manualDeposits, automatedStrategies: [] } };
+  const changeOf = (live: object) => (applyLivePoolValues([booked], result(live), [])[0] as { valueChangeUsd?: number | null }).valueChangeUsd;
+
+  assert.equal(changeOf({ positions: [position("1", 120)] }), 20);
+  assert.equal(changeOf({ positions: [position("1", 120), position("2", 100)] }), null);
+  assert.equal(changeOf({ positions: [position("1", 120)], strategies: [strategy(100)] }), null);
+});

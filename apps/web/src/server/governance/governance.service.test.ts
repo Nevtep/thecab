@@ -586,3 +586,29 @@ test("a held lock without its own history leaves the governance return without a
 
   assert.deepEqual(heldLockAmounts([lock("1", [created]), lock("2", [])], 8453).map((row) => row.amount), [5, null]);
 });
+
+test("the detail of an epoch describes the same lock as its card", () => {
+  const slice = { ...epoch170, votedPools: [], feesUsd: "1.00", bribesUsd: "2.00", rebasesUsd: null };
+  const wallet = { ...epoch170, byLock: { a: slice } };
+  const response = buildReadyGovernanceResponse({
+    request: request({ lock: "a" }),
+    repository: repository({ epochs: [wallet], selectedDetailTarget: { kind: "epoch", epoch: wallet } }),
+    analysis: readyAnalysis,
+  });
+  const whole = buildReadyGovernanceResponse({
+    request: request(),
+    repository: repository({ epochs: [wallet], selectedDetailTarget: { kind: "epoch", epoch: wallet } }),
+    analysis: readyAnalysis,
+  });
+
+  assert.notDeepEqual(response.selectedDetail, whole.selectedDetail);
+  assert.equal(JSON.stringify(response.selectedDetail).includes("USDC / cbBTC"), false);
+});
+
+test("a live lock balance its history does not explain gives the return no basis", () => {
+  const escrow = "0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4";
+  const created = { eventId: "e1", eventType: "lock_created" as const, occurredAt: "2026-01-01T00:00:00.000Z", amountDelta: "5", durationDeltaDays: null, coverageState: "full" as const, confidence: "high" as const };
+  const lock = { ...lockPanel, lockExposureId: `8453:${escrow}:1`, lockId: "1", lockedAeroAmount: "8", lifecycle: [created] };
+
+  assert.deepEqual(heldLockAmounts([lock], 8453).map((row) => row.amount), [null]);
+});

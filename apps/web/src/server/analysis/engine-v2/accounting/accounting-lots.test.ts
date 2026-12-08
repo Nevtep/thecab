@@ -328,3 +328,16 @@ test("swap proceeds keep one lot per source withdrawal of the same pool", () => 
   const open = result.residualInventory.filter((item) => item.poolId);
   assert.deepEqual(open.map((item) => [item.sourceWithdrawalId, item.amountRaw]), [["first", "200"], ["second", "600"]]);
 });
+
+test("a swap that returns two pool tokens never gives each the whole withdrawal value", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("withdraw", 0, "manual_position_withdraw", [move("in", PAIR_A, "100")], POOL),
+      step("swap", 1, "swap", [move("out", PAIR_A, "100"), move("in", PAIR_B, "80", "80"), move("in", PAIR_A, "20", "20")]),
+      step("deposit", 2, "manual_position_created", [move("out", PAIR_B, "80", "80"), move("out", PAIR_A, "20", "20")], POOL),
+    ],
+  });
+
+  assert.deepEqual(result.rebalances.map((item) => [item.withdrawnCapitalUsd, item.capitalDeltaUsd]), [[null, null]]);
+});
