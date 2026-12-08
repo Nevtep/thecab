@@ -167,3 +167,11 @@ test("a live position the books do not have yet leaves the value change unavaila
   assert.equal(changeOf({ positions: [position("1", 120), position("2", 100)] }), null);
   assert.equal(changeOf({ positions: [position("1", 120)], strategies: [strategy(100)] }), null);
 });
+
+test("reconciliation does not pass on a partly read wallet or an unbooked strategy", () => {
+  const partial = compareLivePositions([], result({ reasonCodes: ["wallet_enumeration_unavailable:aero"] }), []);
+  assert.match(partial.join(), /partly read/);
+
+  assert.match(compareLivePositions([], result({ strategies: [strategy(100)] }), []).join(), /not in the books/);
+  assert.match(compareLivePositions([], result({}), exposures).join(), /not held/);
+});

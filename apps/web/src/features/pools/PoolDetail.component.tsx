@@ -200,6 +200,7 @@ export function PoolDetailComponent(input: PoolDetailComponentProps) {
         <CabImpactMetricCard
           label={t("pools:metrics.valueChange")}
           value={header.formattedValueChangeUsd ?? t("pools:values.unavailable")}
+          meta={t("pools:metrics.valueChangeBasis")}
           iconName="dashboard"
           accentColor={cabColors.brand.electricBlue}
           size="compact"

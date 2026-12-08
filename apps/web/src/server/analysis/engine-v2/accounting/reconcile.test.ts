@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { reconcileAccounting } from "@/server/analysis/engine-v2/accounting/reconcile";
+import { lockHistoryEventIds, reconcileAccounting } from "@/server/analysis/engine-v2/accounting/reconcile";
 
 const poolId = "8453:0xpool";
 const consistent = {
@@ -45,4 +45,15 @@ test("each broken invariant names what does not add up", () => {
   });
 
   assert.deepEqual(result.map((item) => item.failures.length), [1, 1, 1, 1, 0, 0]);
+});
+
+test("lock history events come from the persisted lock lifecycles, copies aside", () => {
+  const lifecycle = [{ eventId: "g" }, { eventId: "h" }];
+  const ids = lockHistoryEventIds([
+    { kind: "lock", lockPanel: { supersededByLockExposureId: "new", lifecycle } },
+    { kind: "lock", lockPanel: { supersededByLockExposureId: null, lifecycle } },
+    { kind: "epoch" },
+  ]);
+
+  assert.deepEqual(ids, ["g", "h"]);
 });

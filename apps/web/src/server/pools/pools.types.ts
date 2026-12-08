@@ -117,7 +117,7 @@ export type PoolHistoryPoint = {
   dayUtc: string;
   totalValueUsd: number;
   deployedValueUsd: number;
-  residualValueUsd: number;
+  residualValueUsd: number | null;
   manualValueUsd: number;
   strategyValueUsd: number;
   rewardValueUsd: number;

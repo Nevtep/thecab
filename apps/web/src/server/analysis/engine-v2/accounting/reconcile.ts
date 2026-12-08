@@ -24,6 +24,17 @@ const isCashEvent = (event: ReconcileInput["events"][number]) =>
 
 const differs = (left: number, right: number) => Math.abs(left - right) > TOLERANCE_USD;
 
+type StoredLockRow = {
+  kind?: string;
+  lockPanel?: { supersededByLockExposureId?: string | null; lifecycle?: Array<{ eventId?: string | null }> };
+};
+
+/** Events in the stored lock histories. A migrated lock's history is copied by its successor, so it is left out. */
+export function lockHistoryEventIds(rows: StoredLockRow[]) {
+  return rows.filter((row) => row.kind === "lock" && !row.lockPanel?.supersededByLockExposureId)
+    .flatMap((row) => (row.lockPanel?.lifecycle ?? []).flatMap((item) => item.eventId ?? []));
+}
+
 export function reconcileAccounting(input: ReconcileInput) {
   // Persisted strategy rows name their pool `primaryPoolId`.
   const strategies = input.strategies.map((row) => ({ ...row, poolId: row.primaryPoolId }));

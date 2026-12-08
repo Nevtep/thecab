@@ -26,7 +26,8 @@
     "totalReturn": "Retorno por recompensas",
     "apr": "APR",
     "estimatedReturn": "APR por recompensas (pools con cobertura completa)",
-    "activeInRange": "Pools en rango activo"
+    "activeInRange": "Pools en rango activo",
+    "valueChangeBasis": "Capital según el último análisis"
   },
   "filters": {
     "searchPlaceholder": "Buscar pools",

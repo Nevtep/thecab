@@ -11,7 +11,7 @@ export function PoolHistoryChart(input: {
   data: Array<{
     timestamp: string;
     deployedValueUsd: number;
-    residualValueUsd: number;
+    residualValueUsd: number | null;
     rewardValueUsd: number;
     cumulativeRewardsUsd: number;
   }>;

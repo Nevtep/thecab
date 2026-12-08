@@ -26,7 +26,8 @@
     "totalReturn": "Reward return",
     "apr": "APR",
     "estimatedReturn": "Reward APR (fully covered pools)",
-    "activeInRange": "Pools in active range"
+    "activeInRange": "Pools in active range",
+    "valueChangeBasis": "Capital as of the last analysis"
   },
   "filters": {
     "searchPlaceholder": "Search pools",

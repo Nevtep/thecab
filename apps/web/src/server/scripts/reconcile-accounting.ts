@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { runChronologicalAccounting } from "@/server/analysis/engine-v2/accounting";
-import { reconcileAccounting, type ReconcileInput } from "@/server/analysis/engine-v2/accounting/reconcile";
+import { lockHistoryEventIds, reconcileAccounting, type ReconcileInput } from "@/server/analysis/engine-v2/accounting/reconcile";
 import { loadPoolTokensByPoolId, readEngineV2SurfaceRows } from "@/server/analysis/engine-v2/materializers";
 import { closeDb, getDb } from "@/server/db/client";
 import { engineV2DomainEventLinks, engineV2DomainEvents } from "@/server/db/schema";
@@ -109,7 +109,7 @@ async function main() {
       .map((position) => position.lifecycle.flatMap((item) => item.eventId ?? [])),
     rewardEventIds: accounting.rewards.flatMap((reward) => reward.sourceDomainEventId ?? []),
     cashFlowEventIds: accounting.cashFlows.flatMap((flow) => flow.eventId ?? []),
-    governanceEventIds: accounting.governance.events.flatMap((event) => event.eventId ?? []),
+    governanceEventIds: lockHistoryEventIds(await rows<Parameters<typeof lockHistoryEventIds>[0][number]>("governance")),
   });
   // The one network read of this command: the same live positions the screens use.
   const [poolRows, exposures, live] = await Promise.all([

@@ -272,7 +272,8 @@ export async function getPoolDetail(input: PoolDetailRequest): Promise<PoolDetai
         dayUtc: row.dayUtc,
         totalValueUsd: row.totalValueUsd,
         deployedValueUsd: row.deployedValueUsd,
-        residualValueUsd: row.residualValueUsd,
+        // An unpriced movement leaves the idle balance unknown from then on, never at a partial figure.
+        residualValueUsd: row.metadata.residualValueMissing ? null : row.residualValueUsd,
         manualValueUsd: row.manualValueUsd,
         strategyValueUsd: row.strategyValueUsd,
         rewardValueUsd: row.rewardValueUsd,

@@ -56,3 +56,13 @@ test("a migration moves the quantity between tokens and nothing is locked before
   // Nothing before it arrived, 100 then 110 of the old token, 110 of the new one after migrating.
   assert.deepEqual(out.map((point) => point.totalValueUsd), [0, 100, 110, 220]);
 });
+
+test("a migrated successor alone still says since when the old token was locked", () => {
+  const created = item("c", "lock_created", 2, "100");
+  const migrated = item("m", "lock_migrated", 4, "100");
+  const history = lockQuantityHistory([lockRow(AERO_ESCROW, "9", [created, migrated])], 8453);
+  const old = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+
+  assert.equal(history.heldFrom.get(old)?.toISOString(), new Date(day(2)).toISOString());
+  assert.deepEqual(history.changes.filter((change) => change.tokenAddress === old).map((change) => change.amount).sort((a, b) => a - b), [-100, 100]);
+});
