@@ -30,7 +30,19 @@ Deuda técnica: unos procesos leen de una tabla, otros de la otra, y la escritur
 - Rutas relativas a `apps/web/src/server/`. Relevadas en el commit `552299c`.
 - En la base de desarrollo (2026-12-07): 5582 filas y 35 tokens en `price_points`; 1404 filas y 27 tokens en `engine_v2_price_points`; 14 tokens tienen precio solo en la segunda.
 - `providers/priced-tokens.repository.ts` lee las dos como paliativo.
-- Objetivo: una sola fuente de verdad, con un dueño claro de la escritura y todos los lectores migrados. Definir qué pasa con los datos existentes.
+- Hoy no hay regla de precedencia: cada proceso usa el precio de su tabla, así que el mismo token puede valer distinto en Overview y en el detalle.
+
+**Regla**: no puede haber dos tablas de precios. Una sola tabla (`engine_v2_price_points`), un solo camino de escritura y todos los procesos leyendo de ahí.
+
+Orden:
+1. Confirmar qué lectores y escritores de `price_points` siguen en uso. El código del motor v1 que ya no corre se borra en vez de migrarse.
+2. Adaptar `engine_v2_price_points`: resoluciones `daily` y `spot`, qué se hace con `confidence` (no existe en v2 y Overview la lee) y un índice único que no duplique filas con `block_number` nulo.
+3. Definir con el usuario qué precio queda cuando las dos tablas se solapan.
+4. Copiar los datos. En la base de desarrollo hay 22 tokens y 4465 precios diarios que v2 no tiene.
+5. Mover los escritores.
+6. Mover los lectores, también las consultas SQL directas. Cada lector filtra por resolución y `status`.
+7. Comparar los valores calculados antes y después.
+8. Eliminar `price_points` con una migración (`DROP TABLE`) y quitar la lectura doble.
 - A auditar junto con esto (observado, sin relevar): las tablas del motor v1 conviven con las de v2, y `persistProtocolPositions` (`enginePersistence.ts`) no tiene quién lo llame desde `04fee0a`.
 
 ## Criterios de salida
@@ -38,4 +50,4 @@ Deuda técnica: unos procesos leen de una tabla, otros de la otra, y la escritur
 - [ ] Los locks se ven en su sección y no como posiciones.
 - [ ] Un swap hecho fuera de Aero mueve los saldos de ambos tokens.
 - [ ] Los saldos reconstruidos coinciden con los on-chain en las wallets de referencia, o la diferencia queda visible.
-- [ ] Los precios se escriben y se leen en una sola tabla, y el paliativo de lectura doble ya no existe.
+- [ ] Los precios se escriben y se leen solo en `engine_v2_price_points`, `price_points` ya no existe y no queda lectura doble.
