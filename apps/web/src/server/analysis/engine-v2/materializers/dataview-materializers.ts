@@ -669,6 +669,23 @@ function lastCapitalMovementAt(position: CapitalPosition) {
   return times.length > 0 ? new Date(Math.max(...times)) : null;
 }
 
+/**
+ * Whether the position's capital is seen coming in before it moves any other way.
+ * Liquidity staked or withdrawn first was funded outside the analysed history.
+ */
+function startsWithEntry(position: CapitalPosition, arrivals: Map<string, number> = new Map()) {
+  const first = [...position.lifecycle]
+    .sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime())
+    .find((event) => {
+      const effect = eventEffect(event.eventType);
+      return effect === "capital_in" || effect === "capital_out" || effect === "custody_change"
+        || event.basisDeltaUsd !== undefined || SHARE_TRANSFERS.has(event.eventType);
+    });
+  if (!first) return false;
+  return eventEffect(first.eventType) === "capital_in" || first.basisDeltaUsd !== undefined
+    || Boolean(first.eventId && arrivals.has(first.eventId));
+}
+
 /** Days covered by at least one interval: gaps do not count and overlaps count once. */
 function coveredDays(intervals: Array<[number, number]>) {
   let total = 0;
@@ -1657,13 +1674,17 @@ export function materializePoolRows(
           .filter((deposit) => deposit.poolId === pool.poolId && !deposit.migratedToDepositId)
           .every((deposit) => deposit.coverageStatus === "full");
         const hasCapitalBasis = pool.coverageStatus === "full" && depositsEvidenced && capitalDays !== null && capitalDays > 0;
-        // User rule: a strategy-only pool with a valued entry and exit is estimated despite its coverage.
+        // User rule: a closed pool whose only gap is unresolved evidence is estimated, when
+        // every position shows its capital coming in and going out with a value.
+        const poolDeposits = accounting.deposits.filter((deposit) => deposit.poolId === pool.poolId);
+        const onlyUnresolved = (codes: string[]) => codes.every((code) =>
+          code === "missing_explicit_evidence" || code === SHARE_COST_ESTIMATED_REASON);
         const estimatedReturn = !hasCapitalBasis
-          && poolStrategies.length > 0
-          && activePoolStrategies.length === 0
+          && !hasCurrentExposure
           && pool.reasonCodes.length > 0
-          && !accounting.deposits.some((deposit) => deposit.poolId === pool.poolId)
-          && pool.reasonCodes.every((code) => code === "missing_explicit_evidence")
+          && onlyUnresolved(pool.reasonCodes)
+          && poolDeposits.every((deposit) => onlyUnresolved(deposit.reasonCodes) && startsWithEntry(deposit))
+          && poolStrategies.every((strategy) => startsWithEntry(strategy, strategyShareCost(strategy, context).arrivals))
           && capitalDays !== null && capitalDays > 0;
         const averageCapitalUsd = capitalDays !== null && capitalDays > 0 && fundedDays > 0 ? capitalDays / fundedDays : null;
         // Transferred shares are costed by estimate, whatever the pool coverage says.

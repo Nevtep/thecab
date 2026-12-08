@@ -114,7 +114,7 @@
     "position_token_unresolved": "A token of the position could not be identified",
     "position_cost_incomplete": "Part of the invested capital has no value, so no return is shown",
     "position_current_value_unknown": "The current value of this position is unknown",
-    "pool_return_estimated": "The return is estimated from the strategy's valued entry and exit: figures marked ≈ are estimates",
+    "pool_return_estimated": "The return is estimated from the valued entries and exits of the positions: figures marked ≈ are estimates",
     "strategy_share_cost_estimated": "Shares that arrived by transfer are costed at what they held that day: figures marked ≈ are estimates",
     "strategy_share_cost_unknown": "The cost of shares moved by transfer is unknown, so the return is not shown",
     "position_remaining_liquidity_unknown": "The liquidity left in this position is unknown, so it is not marked as closed",

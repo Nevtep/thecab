@@ -1762,3 +1762,29 @@ test("a closed strategy stops holding capital at its exit, even after a loss and
   assert.equal(pool.totalReturnPct, 2);
   assert.equal(pool.annualizedReturnPct, null);
 });
+
+function closedDepositPool(lifecycle: Array<[string, number, string | null]>, reasonCodes = ["missing_explicit_evidence"]) {
+  const [row] = materializePoolRows({
+    events: [{ chainId: 8453, walletAddress }],
+    pools: [{ poolId: "8453:0xpool", rewardValueUsd: "10", coverageStatus: "partial", reasonCodes }],
+    deposits: [{
+      depositId: "d", tokenId: "1", poolId: "8453:0xpool", status: "closed", coverageStatus: "partial", reasonCodes,
+      openedValueUsd: "1000", capitalInUsd: "1000", capitalOutUsd: "1000", currentOrCloseValueUsd: "1000",
+      openedAt: new Date(Date.UTC(2026, 0, 1)), closedAt: new Date(Date.UTC(2026, 0, 11)),
+      lifecycle: lifecycle.map(([eventType, day, valueUsd]) => ({ eventId: `${eventType}${day}`, eventType, txHash: `${eventType}${day}`, occurredAt: new Date(Date.UTC(2026, 0, day)), valueUsd })),
+    }],
+    strategies: [], rewards: [], residualInventory: [], rebalances: [],
+  } as unknown as Parameters<typeof materializePoolRows>[0], buildContext());
+  return row!.rowJson as { annualizedReturnPct: number | null; coverageReasonCodes: string[] };
+}
+
+test("a closed pool with unresolved deposits but valued entries and exits gets an estimated APR", () => {
+  const pool = closedDepositPool([["manual_position_created", 1, "1000"], ["manual_gauge_stake", 1, null], ["manual_position_withdraw", 11, "1000"]]);
+  assert.equal(Math.round(pool.annualizedReturnPct! * 10), 365);
+  assert.deepEqual(pool.coverageReasonCodes, ["missing_explicit_evidence", "pool_return_estimated"]);
+});
+
+test("liquidity staked before any recorded entry leaves the pool without an estimate", () => {
+  const pool = closedDepositPool([["manual_gauge_stake", 1, null], ["manual_position_created", 5, "1000"], ["manual_position_withdraw", 11, "3000"]]);
+  assert.equal(pool.annualizedReturnPct, null);
+});

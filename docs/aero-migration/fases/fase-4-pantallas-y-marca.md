@@ -71,7 +71,7 @@ La Fase 3 se cerró como parcial el 2026-12-08. Se resuelven antes de la Fase 5.
 - [ ] F3-T9: comparar los pools con las posiciones en vivo de Overview y controlar también eventos de caja, swaps y gobernanza.
 - [ ] Decisión del usuario: la serie histórica de Overview arrastra hacia atrás la cantidad bloqueada de hoy; la spec §10.20 excluye los locks hasta tener su historial.
 - [ ] F3-T7: las tarjetas de epoch no muestran los pools votados; en Governance se ven claves sin traducir y veAERO y vencimiento "No disponible".
-- [ ] Cuatro pools cerradas (WETH/cbBTC 100, WETH/USDC 100, USDC/cbBTC 100, USDC/AERO) sin APR porque mezclan depósitos con transacciones `needs_resolution`. Mostrar un estimado requiere decisión del usuario.
+- [ ] USDC/AERO volátil (Aerodrome) sin APR: se hizo stake de LP antes de cualquier entrada registrada, así que el capital inicial es anterior al historial analizado.
 - [ ] Retornos por pool (notas del verificador): una pool cerrada con residual muestra el capital promedio y no el residual; la columna Valor ordena las cerradas por valor actual; "Tiempo invertido" cuenta todo el período y no solo los días con capital; la tarjeta de resultado total omite sin aviso los depósitos sin porcentaje.
 - [ ] Un depósito abierto sin valor en vivo sigue mostrando en dólares un resultado que solo contiene recompensas.
 - [ ] El detalle de pool muestra valores de eventos de rebalanceo difíciles de interpretar y la serie de rendimiento parece omitir capital de estrategias (observado en capturas, sin diagnosticar).
