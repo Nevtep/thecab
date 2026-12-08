@@ -228,7 +228,7 @@ function lpDrafts(input: MigrationInput): MigrationDrafts {
 
   if (source && separable) {
     const split = splitCollect(source, input.positionsBefore(keyOf(source)));
-    const collectedTokens = sourceFlow(source).tokens;
+    const { tokens: collectedTokens, short } = sourceFlow(source);
     const depositedTokens = target ? targetFlow(target).tokens : [null, null];
     const deposited = target?.increase ?? [0n, 0n];
     const amountsByToken = new Map<string, { fees: bigint; principal: bigint; deposited: bigint; returned: bigint }>();
@@ -245,8 +245,15 @@ function lpDrafts(input: MigrationInput): MigrationDrafts {
         else unreconciled = true;
       });
     };
-    add(split.fees, "fees");
-    add(split.principal, "principal");
+    // Book what arrived: take the rounding shortfall out of the part that holds it.
+    const fromFees = [...split.fees] as Amounts;
+    const fromPrincipal = [...split.principal] as Amounts;
+    short.forEach((missing, index) => {
+      const holder = [fromFees, fromPrincipal].find((part) => part[index]! >= missing);
+      if (holder) holder[index] = holder[index]! - missing;
+    });
+    add(fromFees, "fees");
+    add(fromPrincipal, "principal");
     add(deposited as Amounts, "deposited");
     for (const movement of leftovers) of(movement.tokenAddress!).returned += BigInt(movement.amountRaw ?? "0");
 

@@ -143,9 +143,7 @@ export function mapStrategiesListResponseToViewModel(
       currentStrategyValueUsd: formatNullableUsd(response.kpis.currentStrategyValueUsd, locale),
       activeStrategyCount: formatCompactNumber(response.kpis.activeStrategyCount, locale),
       totalClaimedRewardsUsd: formatNullableUsd(response.kpis.totalClaimedRewardsUsd, locale),
-      totalReturnUsd: markEstimated(formatNullableUsd(response.kpis.totalReturnUsd, locale), {
-        coverageReasonCodes: response.strategies.flatMap((item) => item.coverageReasonCodes),
-      }),
+      totalReturnUsd: markEstimated(formatNullableUsd(response.kpis.totalReturnUsd, locale), response.kpis),
       protocolCoveragePct: formatNullablePercent(response.kpis.protocolCoveragePct, locale),
     },
     items: response.strategies.map((item) => ({

@@ -718,12 +718,23 @@ export async function getGovernanceDataView(input: GovernanceRequest): Promise<G
 
   const repository = await findGovernanceDataView(input);
   const accounted = buildReadyGovernanceResponse({ request: input, repository, analysis: { ...analysis, status: readable, isStale: readable === "stale" } });
-  return withLiveLockDetail(applyLiveGovernance(accounted, await getLiveSnapshot(input).catch(() => null)));
+  return withLiveLockDetail(applyLiveGovernance(accounted, await getLiveSnapshot(input).catch(() => null)), input);
 }
 
-/** A selected lock shows the same current figures as its panel. */
-export function withLiveLockDetail(response: GovernanceResponse): GovernanceResponse {
-  if (response.selectedDetail.selectionKind !== "lock") return response;
-  const panel = response.locks.rows.find((row) => governanceLockIdentity(row) === response.selectedDetail.selectionId);
+/**
+ * A selected lock shows the same current figures as its panel. A lock that only the live read
+ * knows is not resolved from stored rows, so the requested one is looked up here first.
+ */
+export function withLiveLockDetail(
+  response: GovernanceResponse,
+  request: Pick<GovernanceRequest, "selectedKind" | "selectedGovernanceId">,
+): GovernanceResponse {
+  const requestedId = request.selectedKind === "lock" || !request.selectedKind ? request.selectedGovernanceId : null;
+  const requested = requestedId
+    ? response.locks.rows.find((row) => governanceLockIdentity(row) === requestedId || row.lockId === requestedId)
+    : undefined;
+  if (!requested && response.selectedDetail.selectionKind !== "lock") return response;
+  const panel = requested
+    ?? response.locks.rows.find((row) => governanceLockIdentity(row) === response.selectedDetail.selectionId);
   return panel ? { ...response, selectedDetail: selectedDetailFromLock(panel) } : response;
 }

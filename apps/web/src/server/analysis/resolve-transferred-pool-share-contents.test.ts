@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { resolveTransferredPoolShareContents } from "./resolve-transferred-share-contents";
+import { poolShareTransfers, resolveTransferredPoolShareContents } from "./resolve-transferred-share-contents";
 
 const occurredAt = new Date("2026-01-01T00:00:00.000Z");
 const arrival = {
@@ -23,8 +23,11 @@ test("received pool shares are read from the pool at the block of the transfer",
   assert.equal(arrivedAtByKey.get("e1:0xpool"), occurredAt);
 });
 
-test("a pool with more than one deposit gets no transferred shares assigned", async () => {
-  const { contents } = await resolve([deposit, { ...deposit, depositId: "8453:basic_amm:0xpool:2" }]);
+test("a pool with more than one deposit reports the transfer without assigning it", async () => {
+  const deposits = [deposit, { ...deposit, depositId: "8453:basic_amm:0xpool:2" }];
 
-  assert.equal(contents.size, 0);
+  assert.deepEqual(poolShareTransfers({ events: [arrival], deposits }).map(({ depositId, poolId }) => [depositId, poolId]), [
+    [null, "8453:0xpool"],
+  ]);
+  assert.equal((await resolve(deposits)).contents.size, 0);
 });

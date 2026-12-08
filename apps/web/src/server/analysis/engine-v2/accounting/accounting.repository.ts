@@ -146,6 +146,7 @@ export type EngineV2AccountingRepositoryDb = {
   insert(table: unknown): any;
   select(): any;
   delete(table: unknown): { where(condition: unknown): PromiseLike<unknown> };
+  transaction?<T>(run: (tx: EngineV2AccountingRepositoryDb) => Promise<T>): Promise<T>;
 };
 
 function isUuid(value: string | null | undefined) {
@@ -304,7 +305,15 @@ function toGovernanceClaimItemValues(input: {
   };
 }
 
-export async function persistAccountingOutputs(input: {
+export async function persistAccountingOutputs(input: Parameters<typeof writeAccountingOutputs>[0]) {
+  // Rows are deleted before they are written again, so both must succeed or neither.
+  if (typeof input.db.transaction === "function") {
+    return input.db.transaction((tx) => writeAccountingOutputs({ ...input, db: tx }));
+  }
+  return writeAccountingOutputs(input);
+}
+
+async function writeAccountingOutputs(input: {
   db: EngineV2AccountingRepositoryDb;
   chainId?: number;
   walletAddress?: string;

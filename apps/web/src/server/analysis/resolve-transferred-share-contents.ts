@@ -86,21 +86,24 @@ type PoolShareAccounting = {
 const WALLET_TRANSFER_EVENTS = new Set(["cash_in_token_transfer", "cash_out_token_transfer"]);
 
 /**
- * Basic pool shares moved by plain transfer. The share token is the pool itself; they are
- * assigned only when the pool had one deposit, so no episode has to be chosen.
+ * Basic pool shares moved by plain transfer. The share token is the pool itself. With more
+ * than one deposit in the pool no episode is chosen: `depositId` stays null.
  */
 export function poolShareTransfers(accounting: PoolShareAccounting) {
-  return accounting.deposits.flatMap((deposit) => {
-    const poolAddress = deposit.depositId.split(":basic_amm:")[1]?.split(":")[0]?.toLowerCase();
-    if (!poolAddress || accounting.deposits.filter((other) => other.poolId === deposit.poolId).length !== 1) return [];
+  const depositsByPool = Map.groupBy(
+    accounting.deposits.filter((deposit) => deposit.depositId.includes(":basic_amm:")),
+    (deposit) => deposit.depositId.split(":basic_amm:")[1]!.split(":")[0]!.toLowerCase(),
+  );
+  return [...depositsByPool].flatMap(([poolAddress, deposits]) => {
+    const only = deposits.length === 1 ? deposits[0]! : null;
     return accounting.events.flatMap((event) => {
       const { id, eventType, txHash, occurredAt } = event;
       if (!id || !eventType || !txHash || !occurredAt || !WALLET_TRANSFER_EVENTS.has(eventType)) return [];
-      if (deposit.closedAt && occurredAt > deposit.closedAt) return [];
+      if (deposits.every((deposit) => deposit.closedAt && occurredAt > deposit.closedAt)) return [];
       const direction = eventType === "cash_in_token_transfer" ? "in" as const : "out" as const;
       const shares = transferredSharesRaw(event.evidenceJson, poolAddress, direction);
       return shares > 0n
-        ? [{ key: `${id}:${poolAddress}`, depositId: deposit.depositId, eventId: id, txHash, occurredAt, direction, poolAddress, sharesRaw: shares.toString() }]
+        ? [{ key: `${id}:${poolAddress}`, depositId: only?.depositId ?? null, poolId: deposits[0]!.poolId, eventId: id, txHash, occurredAt, direction, poolAddress, sharesRaw: shares.toString() }]
         : [];
     });
   });
@@ -111,7 +114,7 @@ export async function resolveTransferredPoolShareContents(input: PoolShareAccoun
   readBlockNumbers: (txHashes: string[]) => Promise<Map<string, bigint>>;
   readContents: (request: { poolAddress: string; sharesRaw: string; blockNumber: bigint }) => Promise<HeldQuantity[]>;
 }) {
-  const arrivals = poolShareTransfers(input).filter((transfer) => transfer.direction === "in");
+  const arrivals = poolShareTransfers(input).filter((transfer) => transfer.direction === "in" && transfer.depositId);
   const contents = new Map<string, HeldQuantity[]>();
   const arrivedAtByKey = new Map<string, Date>();
   if (arrivals.length === 0) return { contents, arrivedAtByKey };

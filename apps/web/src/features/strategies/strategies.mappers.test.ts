@@ -64,6 +64,14 @@ test("mapStrategiesListResponseToViewModel derives row signs and selected state"
 
   const viewModel = mapStrategiesListResponseToViewModel(response);
 
+  // The KPI covers every strategy, so it stays marked when a filter hides the estimated row.
+  const filtered = mapStrategiesListResponseToViewModel({
+    ...response,
+    kpis: { ...response.kpis, coverageReasonCodes: ["strategy_share_cost_estimated"] },
+    strategies: [],
+  });
+  assert.match(filtered.formattedKpis.totalReturnUsd, /^≈ /);
+
   assert.equal(viewModel.items[0]?.totalReturnSign, "positive");
   assert.equal(viewModel.items[0]?.isSelected, false);
   assert.equal(viewModel.formattedKpis.activeStrategyCount, "1");
@@ -198,7 +206,7 @@ test("a figure that rests on an estimated cost is marked as approximate", () => 
 
 test("the estimated APR takes its tone from its own sign, not from the result", () => {
   const view = mapStrategiesListResponseToViewModel({
-    kpis: { currentStrategyValueUsd: 0, activeStrategyCount: 0, totalClaimedRewardsUsd: 0, totalReturnUsd: -10, protocolCoveragePct: null },
+    kpis: { currentStrategyValueUsd: 0, activeStrategyCount: 0, totalClaimedRewardsUsd: 0, totalReturnUsd: -10, protocolCoveragePct: null, coverageReasonCodes: [] },
     strategies: [{ strategyExposureId: "s", totalReturnUsd: -10, totalReturnPct: -0.02, estimatedAnnualizedReturnPct: 0.27, coverageReasonCodes: [] }],
     selectedStrategy: null,
   } as unknown as StrategiesListResponse);

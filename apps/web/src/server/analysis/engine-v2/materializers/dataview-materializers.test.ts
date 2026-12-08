@@ -1767,17 +1767,17 @@ function closedDepositPool(
   lifecycle: Array<[string, number, string | null]>,
   reasonCodes = ["missing_explicit_evidence"],
   pool: { coverageStatus: string; poolReasonCodes: string[] } = { coverageStatus: "partial", poolReasonCodes: reasonCodes },
-  extra: { depositId?: string; events?: unknown[]; shareValues?: Map<string, string> } = {},
+  extra: { depositId?: string; events?: unknown[]; shareValues?: Map<string, string>; episodes?: number } = {},
 ) {
   const [row] = materializePoolRows({
     events: [{ chainId: 8453, walletAddress }, ...extra.events ?? []],
     pools: [{ poolId: "8453:0xpool", rewardValueUsd: "10", coverageStatus: pool.coverageStatus, reasonCodes: pool.poolReasonCodes }],
-    deposits: [{
-      depositId: extra.depositId ?? "d", tokenId: "1", poolId: "8453:0xpool", status: "closed", coverageStatus: "partial", reasonCodes,
+    deposits: Array.from({ length: extra.episodes ?? 1 }, (_, episode) => ({
+      depositId: `${extra.depositId ?? "d"}${episode ? `:${episode}` : ""}`, tokenId: "1", poolId: "8453:0xpool", status: "closed", coverageStatus: "partial", reasonCodes,
       openedValueUsd: "1000", capitalInUsd: "1000", capitalOutUsd: "1000", currentOrCloseValueUsd: "1000",
       openedAt: new Date(Date.UTC(2026, 0, 1)), closedAt: new Date(Date.UTC(2026, 0, 11)),
       lifecycle: lifecycle.map(([eventType, day, valueUsd]) => ({ eventId: `${eventType}${day}`, eventType, txHash: `${eventType}${day}`, occurredAt: new Date(Date.UTC(2026, 0, day)), valueUsd })),
-    }],
+    })),
     strategies: [], rewards: [], residualInventory: [], rebalances: [],
   } as unknown as Parameters<typeof materializePoolRows>[0], { ...buildContext(), shareArrivalValueUsdByKey: extra.shareValues });
   return row!.rowJson as { annualizedReturnPct: number | null; coverageReasonCodes: string[] };
@@ -1823,4 +1823,14 @@ test("pool shares received by transfer count at their arrival value, as an estim
 test("pool shares moved by transfer without a value leave the pool without a return", () => {
   assert.equal(basicPool([lpTransfer("in", 1)]).annualizedReturnPct, null);
   assert.equal(basicPool([lpTransfer("in", 1), lpTransfer("out", 5)], new Map([["lp-in:0xpool", "1000"]])).annualizedReturnPct, null);
+});
+
+test("shares transferred in a pool with two deposits leave the pool without a return", () => {
+  const lifecycle: Array<[string, number, string | null]> = [["manual_position_created", 1, "1000"], ["manual_position_withdraw", 11, "1000"]];
+  const priced = (events: unknown[]) => closedDepositPool(
+    lifecycle, undefined, undefined, { depositId: "8453:basic_amm:0xpool", events, episodes: 2 },
+  );
+
+  assert.notEqual(priced([]).annualizedReturnPct, null);
+  assert.equal(priced([lpTransfer("in", 5)]).annualizedReturnPct, null);
 });

@@ -728,7 +728,8 @@ function withTransferredPoolShares(
   context: EngineV2MaterializationContext,
 ) {
   const transfers = poolShareTransfers(accounting);
-  let unknown = false;
+  // A transfer no deposit can claim still leaves the capital of its pool unknown.
+  let unknown = transfers.some((transfer) => !transfer.depositId && deposits.some((deposit) => deposit.poolId === transfer.poolId));
   let estimated = false;
   const adjusted = deposits.map((deposit) => {
     const arrivals = transfers.filter((transfer) => transfer.depositId === deposit.depositId).flatMap((transfer) => {
