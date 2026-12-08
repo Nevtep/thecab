@@ -70,7 +70,7 @@ Findings from the user's starting snapshot (screenshots of 2026-12-08, wallet `0
 - [ ] T4 Manual sign-off — S4 — the user signs; starting snapshot S8 to S16
 - [ ] T5 Independent verification — S5 — needs the user's permission for a verifier subagent
 - [ ] T6 Documentation — S6 — inline
-- [ ] T7 Snapshot defects — S8 to S15 — inline — partial (6e4259f, 7ee7b1e, 425fb21, b01ddf0, 2fff28f, a17a239); not checked on screen
+- [ ] T7 Snapshot defects — S8 to S15 — inline — partial (6e4259f, 7ee7b1e, 425fb21, b01ddf0, 2fff28f, a17a239, 3c1f732); not checked on screen
 
 ## Log
 
@@ -80,3 +80,6 @@ Findings from the user's starting snapshot (screenshots of 2026-12-08, wallet `0
 - L4 (2026-12-08) Verdicts. S8 met (test). S9 met in code, not seen on screen. S10 met (test). S11 partial: the linked entity id `Gov-0xab...m:18` is still shown. S12 met for the strings listed. S13 partial: strategies badges, governance rail header and activity legend changed, not seen on screen; the Rewards chart axis (design-system chart) and the owner chip overlap are unchanged. S14: "0 claims" fixed (claims named the migrated lock #110971). veAERO is not read for a Relay stake by design of the live read (`locks.ts` sets it to null); the Relay lock has no expiry date. The estimated return stays unavailable because one bribe (0.0000038 of the token `propaganda`, 2026-10-15) has no price; excluding it needs the user's decision. S15: the figure is the share of reward events with full coverage (77 of 119); label changed. The 42 partial events are 22 bribes without a distributor-pool link, 19 legacy rows without explicit evidence and 1 unpriced bribe.
 - L5 (observed, not changed) The Activity donut slices are actions, but its legend lists surfaces and movements with the same colors.
 
+- L6 (user, 2026-12-08) "Sí, sin ese bribe": compute the estimated governance return leaving the unpriced bribe out, saying so on screen. Applied to bribes only; an unpriced fee or Relay reward still makes the return unavailable (assumption).
+- L7 (user, 2026-12-08) "el veAERO y vencimiento en vez de mostrar \"no disponible\" cuando está en un relay, podria decir perpetual o delegated": veAERO shows Delegated for a Relay stake; expiry shows Perpetual only when the chain read says the lock is permanent. With locks of both kinds, the summary cards are unchanged.
+- L8 (2026-12-08) L6 and L7 done in 3c1f732. Tests 1262/1262, tsc and i18n pass, lint as base (3 errors, 16 warnings). Not seen on screen.
