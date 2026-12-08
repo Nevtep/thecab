@@ -213,6 +213,7 @@
       "unstake": "Unstake",
       "claim": "Claim",
       "governance": "Governance",
+      "migration": "Migration",
       "other": "Other"
     }
   },
@@ -305,6 +306,7 @@
       "staked": "Staked",
       "unknown": "Unknown"
     },
+    "fullRange": "0 – ∞",
     "rangeStatus": {
       "active": "Active",
       "inactive": "Inactive",

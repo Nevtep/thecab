@@ -1,3 +1,4 @@
+export * from "./aero-classifier";
 export * from "./base-classifiers";
 export * from "./canonical-call-decoder";
 export * from "./classified-transaction";

@@ -1,5 +1,14 @@
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
 import type { EngineV2DepositProjection } from "./deposit-accounting";
+import {
+  AMBIGUOUS_TOKEN_ID_REASON,
+  UNKNOWN_DEPOSIT_FOR_MANAGER_REASON,
+  eventPositionManager,
+  isAeroEvent,
+  knownPositionManager,
+  parseNftDepositId,
+} from "./deposit-identity";
+import { ownLinks } from "./migration-links";
 
 export type EngineV2RewardProjection = {
   rewardId: string;
@@ -21,7 +30,26 @@ export type EngineV2RewardProjection = {
   reasonCodes: string[];
   txHash: string;
   occurredAt: Date;
+  /** A listed reward item without a historical price: its USD value is unknown, not zero. */
+  priceUnavailable?: true;
 };
+
+export const MISSING_PRICE_REASON = "missing_historical_price";
+export const BASIC_DEPOSIT_NOT_OPEN_REASON = "basic_deposit_not_open";
+
+/** The deposit that holds a reward today: evidenced migrations carry rewards forward. */
+export function owningDeposit(
+  depositsById: Map<string, EngineV2DepositProjection>,
+  depositId: string,
+) {
+  let deposit = depositsById.get(depositId) ?? null;
+  const seen = new Set<string>();
+  while (deposit?.migratedToDepositId && !seen.has(deposit.depositId)) {
+    seen.add(deposit.depositId);
+    deposit = depositsById.get(deposit.migratedToDepositId) ?? deposit;
+  }
+  return deposit;
+}
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -166,12 +194,25 @@ function resolveBasicDepositAtEventTime(input: {
   };
 }
 
-function rewardItemsForEvent(input: {
+function readRewardItems(input: {
   event: EngineV2DomainEventLike;
   metadata: Record<string, unknown>;
   evidence: Record<string, unknown>;
   baseRewardId: string;
 }) {
+  // An event that lists its own reward items (one per token) is split by them.
+  const listed = movementRecords(input.metadata.rewardItems);
+  if (listed.length > 0) {
+    return listed.map((item, index) => ({
+      rewardId: listed.length === 1 ? input.baseRewardId : `${input.baseRewardId}:${index}`,
+      itemIndex: index,
+      tokenAddress: asString(item.tokenAddress),
+      amountRaw: asString(item.amountRaw),
+      amountUsd: asString(item.amountUsd) ?? asString(item.valueUsdAtEvent),
+      priceUnavailable: !(asString(item.amountUsd) ?? asString(item.valueUsdAtEvent)),
+    }));
+  }
+
   if (input.event.eventType !== "manual_pool_fee_claim") {
     return [{
       rewardId: input.baseRewardId,
@@ -210,19 +251,73 @@ function rewardItemsForEvent(input: {
   }));
 }
 
+/**
+ * Totals count a reward without a historical price as zero, so its coverage must
+ * say so. Listed items are always flagged; the other shapes only on Aero events,
+ * so that Aerodrome history is computed as before.
+ */
+function rewardItemsForEvent(input: Parameters<typeof readRewardItems>[0]) {
+  const items = readRewardItems(input);
+  if (!isAeroEvent(input.metadata)) return items;
+  return items.map((item) => (
+    item.tokenAddress && item.amountRaw && !item.amountUsd ? { ...item, priceUnavailable: true } : item
+  ));
+}
+
+function resolveDepositByTokenId(input: {
+  deposits: EngineV2DepositProjection[];
+  event: EngineV2DomainEventLike;
+  links: EngineV2EntityLinkLike[];
+  tokenId: string;
+}) {
+  const { chainId } = input.event;
+  const matches = input.deposits.filter((deposit) => (
+    deposit.tokenId === input.tokenId
+    && (parseNftDepositId(deposit.depositId)?.chainId ?? chainId) === chainId
+  ));
+  if (matches.length === 0) return { depositId: null, reasonCode: null };
+
+  const positionManager = eventPositionManager({ event: input.event, links: input.links, tokenId: input.tokenId });
+  if (!positionManager) {
+    return matches.length === 1
+      ? { depositId: matches[0]!.depositId, reasonCode: null }
+      : { depositId: null, reasonCode: AMBIGUOUS_TOKEN_ID_REASON };
+  }
+
+  const managerOf = (deposit: EngineV2DepositProjection) => (
+    knownPositionManager(chainId, parseNftDepositId(deposit.depositId)?.positionManagerAddress)
+  );
+  const owned = matches.find((deposit) => managerOf(deposit) === positionManager)
+    ?? (matches.length === 1 && !managerOf(matches[0]!) ? matches[0] : undefined);
+  return owned
+    ? { depositId: owned.depositId, reasonCode: null }
+    : { depositId: null, reasonCode: UNKNOWN_DEPOSIT_FOR_MANAGER_REASON };
+}
+
+/** Deposits the wallet staked, keyed by `chainId:gauge:tokenId`. */
+function stakedDepositsByGaugeToken(events: EngineV2DomainEventLike[]) {
+  const staked = new Map<string, Set<string>>();
+  for (const event of events) {
+    if (event.eventType !== "manual_gauge_stake") continue;
+    const metadata = asRecord(event.metadataJson);
+    const gauge = asString(metadata.gaugeAddress)?.toLowerCase();
+    const tokenId = asString(metadata.tokenId);
+    const depositId = asString(metadata.depositId);
+    if (!gauge || !tokenId || !depositId) continue;
+    const key = `${event.chainId}:${gauge}:${tokenId}`;
+    staked.set(key, (staked.get(key) ?? new Set()).add(depositId));
+  }
+  return staked;
+}
+
 export function accountRewards(input: {
   events: EngineV2DomainEventLike[];
   links?: EngineV2EntityLinkLike[];
   deposits?: EngineV2DepositProjection[];
   gaugePoolIdByGaugeAddress?: Map<string, string>;
 }) {
-  const links = input.links ?? [];
+  const links = ownLinks(input.links ?? []);
   const depositsById = new Map((input.deposits ?? []).map((deposit) => [deposit.depositId, deposit] as const));
-  const depositIdByTokenId = new Map(
-    (input.deposits ?? [])
-      .filter((deposit) => typeof deposit.tokenId === "string" && deposit.tokenId.length > 0)
-      .map((deposit) => [deposit.tokenId, deposit.depositId] as const),
-  );
   const depositsByPoolId = new Map<string, EngineV2DepositProjection[]>();
   for (const deposit of input.deposits ?? []) {
     if (!deposit.poolId) continue;
@@ -230,6 +325,10 @@ export function accountRewards(input: {
     bucket.push(deposit);
     depositsByPoolId.set(deposit.poolId, bucket);
   }
+  const stakedDeposits = stakedDepositsByGaugeToken(input.events);
+  // The episode that deposit accounting booked each event into.
+  const depositIdByEventId = new Map((input.deposits ?? []).flatMap((deposit) => deposit.lifecycle
+    .flatMap((entry) => (entry.eventId ? [[entry.eventId, deposit.depositId] as const] : []))));
   const seen = new Set<string>();
   const rewards: EngineV2RewardProjection[] = [];
 
@@ -257,7 +356,25 @@ export function accountRewards(input: {
       ? `${event.chainId}:${gaugeAddress}`
       : null;
     const explicitPoolId = poolLink?.entityId ?? asString(metadata.poolId) ?? poolContractPoolId ?? gaugePoolId ?? null;
-    const basicDepositResolution = (
+    // Aero claims are owned only by explicit identity.
+    const aeroEvent = isAeroEvent(metadata);
+    // A basic pool identity names every episode of that pool: the owner is the one open at the claim.
+    const aeroBasic = aeroEvent && asString(metadata.depositKind) === "basic_amm" && !metadataTokenId;
+    const basicEpisodeId = aeroBasic && event.id ? depositIdByEventId.get(event.id) ?? null : null;
+    const explicitDepositId = aeroBasic ? basicEpisodeId : depositLink?.entityId ?? metadataDepositId;
+    const tokenResolution = !explicitDepositId && metadataTokenId
+      ? resolveDepositByTokenId({ deposits: input.deposits ?? [], event, links, tokenId: metadataTokenId })
+      : { depositId: null, reasonCode: null };
+    // For a CL claim: the position the wallet itself staked in the claimed gauge.
+    const claimTokenIds = Array.isArray(metadata.claimTokenIds) ? metadata.claimTokenIds.map(String) : [];
+    const stakedCandidates = aeroEvent && claimTokenIds.length === 1 && gaugeAddress
+      ? [...stakedDeposits.get(`${event.chainId}:${gaugeAddress}:${claimTokenIds[0]}`) ?? []]
+      : [];
+    const stakedDepositId = stakedCandidates.length === 1 ? stakedCandidates[0]! : null;
+    const missingStakeEvidence = aeroEvent && event.eventType === "manual_gauge_reward_claim"
+      && !aeroBasic && !explicitDepositId && !tokenResolution.depositId && !stakedDepositId;
+    // A tokenId that cannot be resolved must not be re-attributed by pool and time.
+    const basicDepositResolution = !aeroEvent && !tokenResolution.reasonCode && (
       event.eventType === "manual_gauge_reward_claim" || event.eventType === "manual_pool_fee_claim"
     )
       ? resolveBasicDepositAtEventTime({
@@ -266,14 +383,20 @@ export function accountRewards(input: {
         occurredAt: event.occurredAt,
       })
       : { depositId: null, deposit: null, ambiguityReasonCode: null, activeMatchCount: 0 };
-    const resolvedDepositId = depositLink?.entityId
-      ?? metadataDepositId
-      ?? (metadataTokenId ? depositIdByTokenId.get(metadataTokenId) ?? null : null)
+    const resolvedDepositId = explicitDepositId
+      ?? tokenResolution.depositId
+      ?? stakedDepositId
       ?? basicDepositResolution.depositId;
     const resolvedDeposit = resolvedDepositId
       ? depositsById.get(resolvedDepositId) ?? basicDepositResolution.deposit ?? null
       : basicDepositResolution.deposit ?? null;
-    const resolvedPoolId = explicitPoolId ?? resolvedDeposit?.poolId ?? null;
+    // Pool totals follow the deposit that owns the reward, so after a migration it counts in the new pool.
+    const owner = resolvedDepositId && !strategyLink && !metadataStrategyExposureId
+      ? owningDeposit(depositsById, resolvedDepositId)
+      : null;
+    const resolvedPoolId = owner && owner.depositId !== resolvedDepositId
+      ? owner.poolId
+      : explicitPoolId ?? resolvedDeposit?.poolId ?? null;
     const ownerStatus = isExcluded ? "excluded" :
       strategyLink ? "strategy" :
       metadataStrategyExposureId ? "strategy" :
@@ -301,8 +424,11 @@ export function accountRewards(input: {
       "unresolved";
     const reasonCodes = [...new Set([
       ...event.reasonCodes,
+      ...(tokenResolution.reasonCode ? [tokenResolution.reasonCode] : []),
       ...(basicDepositResolution.ambiguityReasonCode ? [basicDepositResolution.ambiguityReasonCode] : []),
       ...(ownerStatus === "unresolved" ? ["missing_explicit_owner"] : []),
+      ...(missingStakeEvidence ? ["missing_gauge_position_evidence"] : []),
+      ...(aeroBasic && !basicEpisodeId && !strategyLink ? [BASIC_DEPOSIT_NOT_OPEN_REASON] : []),
       ...(poolContribution === "unresolved" && event.eventFamily === "governance" ? ["missing_distributor_pool_link"] : []),
     ])];
 
@@ -330,9 +456,14 @@ export function accountRewards(input: {
         poolId: resolvedPoolId,
         affectsTotals,
         poolContribution,
-        coverageStatus: isExcluded ? "excluded" : event.coverageStatus,
+        coverageStatus: isExcluded ? "excluded"
+          : "priceUnavailable" in rewardItem && rewardItem.priceUnavailable && event.coverageStatus === "full" ? "partial"
+          : event.coverageStatus,
         confidence: event.confidence,
-        reasonCodes,
+        reasonCodes: "priceUnavailable" in rewardItem && rewardItem.priceUnavailable
+          ? [...new Set([...reasonCodes, MISSING_PRICE_REASON])]
+          : reasonCodes,
+        ...("priceUnavailable" in rewardItem && rewardItem.priceUnavailable ? { priceUnavailable: true as const } : {}),
         txHash: event.txHash,
         occurredAt: event.occurredAt,
       });

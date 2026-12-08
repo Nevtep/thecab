@@ -2,9 +2,15 @@ import type { AbiRegistryEntry, Address, MoralisDecodedTransaction } from "@/ser
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization/canonical-movements";
 import { isCoreChainToken } from "@/chains/chains";
 import { resolveKnownProtocolAssetMatch } from "@/server/asset-trust/knownProtocolAssets";
-import { lookupProtocolContract } from "@/server/protocols/registry";
+import { NO_AERO_BASIC_FACTS, type AeroBasicFacts } from "@/server/protocols/aero/catalog";
+import { lookupProtocolContract, resolveTransactionProtocolVersions, type ProtocolVersion } from "@/server/protocols/registry";
 import { dedupeDecodedTransactions, sortDecodedTransactionsChronologically } from "@/server/analysis/engine-v2/collection";
 
+import { isPoolShareTokenCall, lookupAeroContract } from "./aero-basic-contracts";
+import { classifyAeroTransaction } from "./aero-classifier";
+import { classifyAeroDirectTransaction } from "./aero-direct-classifier";
+import { toEventMovement } from "./aero-draft";
+import { buildPositionLedger } from "./position-ledger";
 import { classifyBaseTransaction, type EngineV2Classification } from "./base-classifiers";
 import { classifyGovernanceTransaction } from "./governance-classifier";
 import { classifyManualDepositTransaction } from "./manual-deposit-classifier";
@@ -13,7 +19,10 @@ import { classifyStrategyTransaction } from "./strategy-classifier";
 export type EngineV2ClassifiedTransaction = {
   tx: MoralisDecodedTransaction;
   sequenceIndex: number;
+  /** The transaction's first event. */
   classification: EngineV2Classification;
+  /** Further events of the same transaction, in execution order. */
+  additionalClassifications?: EngineV2Classification[];
 };
 
 const KNOWN_PROTOCOL_ROLES = new Set(["aero_token", "voting_escrow", "position_manager"]);
@@ -187,23 +196,110 @@ function isZeroAmount(amountRaw: string | null | undefined) {
   }
 }
 
+/** Registry evidence, plus the pools and gauges of the Aero catalog, which are Aero's. */
+function protocolVersionsOf(chainId: number, tx: MoralisDecodedTransaction, facts: AeroBasicFacts): ProtocolVersion[] {
+  const versions = resolveTransactionProtocolVersions(chainId, tx);
+  const verified = [tx.to_address, ...(tx.logs ?? []).map((log) => log.address)]
+    .map((address) => address?.toLowerCase() ?? "")
+    .some((address) => facts.catalog.pools.has(address) || facts.catalog.gauges.has(address));
+  return verified && !versions.includes("aero") ? [...versions, "aero" as const].sort() : versions;
+}
+
+/**
+ * Records the protocol version evidenced by the transaction on the event. It is
+ * null without registry evidence, and also when both generations take part, in
+ * which case `protocolVersions` lists them.
+ */
+function withProtocolVersion(
+  classification: EngineV2Classification,
+  versions: ProtocolVersion[],
+): EngineV2Classification {
+  const fields = {
+    protocolVersion: versions.length === 1 ? versions[0] : null,
+    ...(versions.length > 1 ? { protocolVersions: versions } : {}),
+  };
+  return {
+    ...classification,
+    evidence: { ...classification.evidence, ...fields },
+    metadataJson: { ...(classification.metadataJson ?? {}), ...fields },
+  };
+}
+
+/**
+ * A call to an Aero contract that no classifier recognizes is unresolved (S12):
+ * nothing of it is booked, and what moved stays as evidence only.
+ */
+function unresolvedAeroCall(
+  classification: EngineV2Classification,
+  input: { tx: MoralisDecodedTransaction; walletAddress: Address; chainId: number; basicFacts: AeroBasicFacts },
+): EngineV2Classification {
+  if (isPoolShareTokenCall(input.tx, input.basicFacts)) return classification;
+  const target = lookupAeroContract(input.chainId, input.tx.to_address, input.basicFacts);
+  // The base fallbacks only know registry entries: for a catalog contract, tokens
+  // that went into it must not read as capital leaving the wallet either (S3).
+  const fallback = target && !lookupProtocolContract(input.chainId, input.tx.to_address)
+    && (classification.eventType === "cash_out_token_transfer" || classification.eventType === "unclassified_transaction");
+  if (target?.protocolVersion !== "aero"
+    || (classification.eventType !== "protocol_contract_call_unmapped" && !fallback)) return classification;
+  const walletMovements = extractCanonicalMovements({ walletAddress: input.walletAddress, transaction: input.tx })
+    .filter((movement) => (movement.direction === "in" || movement.direction === "out")
+      && movement.movementKind !== "failed_internal_transfer")
+    .map(toEventMovement);
+  return {
+    ...classification,
+    eventType: "protocol_contract_call_unmapped",
+    eventFamily: "activity",
+    coverageStatus: "unresolved",
+    confidence: "none",
+    movements: [],
+    metadataJson: { ...(classification.metadataJson ?? {}), walletMovements },
+  };
+}
+
 export function classifyTransactionsChronologically(input: {
   transactions: MoralisDecodedTransaction[];
   walletAddress: Address;
   chainId: number;
   registry?: Map<Address, AbiRegistryEntry>;
+  /** Earlier transactions of the wallet: context for position state, never classified. */
+  historyTransactions?: MoralisDecodedTransaction[];
+  /** The Aero catalog and the basic pools the wallet touched, as the caller read them. */
+  basicFacts?: AeroBasicFacts;
 }) {
   const registry = input.registry ?? new Map();
-  return sortDecodedTransactionsChronologically(dedupeDecodedTransactions(input.transactions)).map((tx, index): EngineV2ClassifiedTransaction => ({
-    tx,
-    sequenceIndex: index,
-    classification: isThirdPartyTransaction(tx, input.walletAddress)
-      ? classifyThirdPartyTransaction({ tx, walletAddress: input.walletAddress, chainId: input.chainId, registry })
-      : (
+  const basicFacts = input.basicFacts ?? NO_AERO_BASIC_FACTS;
+  const positionsBefore = buildPositionLedger({
+    transactions: sortDecodedTransactionsChronologically(
+      dedupeDecodedTransactions([...input.transactions, ...(input.historyTransactions ?? [])]),
+    ),
+    walletAddress: input.walletAddress,
+    chainId: input.chainId,
+    registry,
+    gauges: basicFacts.catalog.gauges,
+  });
+  const classify = (tx: MoralisDecodedTransaction): EngineV2Classification[] => {
+    if (isThirdPartyTransaction(tx, input.walletAddress)) {
+      return [classifyThirdPartyTransaction({ tx, walletAddress: input.walletAddress, chainId: input.chainId, registry })];
+    }
+    const aero = {
+      tx, walletAddress: input.walletAddress, chainId: input.chainId, positionsBefore: positionsBefore(tx.hash), basicFacts,
+    };
+    return classifyAeroDirectTransaction(aero) ?? classifyAeroTransaction(aero) ?? [unresolvedAeroCall(
       classifyManualDepositTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyStrategyTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyGovernanceTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
-      classifyBaseTransaction({ tx, walletAddress: input.walletAddress, registry })
-    ),
-  }));
+      classifyBaseTransaction({ tx, walletAddress: input.walletAddress, registry, chainId: input.chainId }),
+      { tx, walletAddress: input.walletAddress, chainId: input.chainId, basicFacts },
+    )];
+  };
+  return sortDecodedTransactionsChronologically(dedupeDecodedTransactions(input.transactions)).map((tx, index): EngineV2ClassifiedTransaction => {
+    const versions = protocolVersionsOf(input.chainId, tx, basicFacts);
+    const [classification, ...additional] = classify(tx).map((item) => withProtocolVersion(item, versions));
+    return {
+      tx,
+      sequenceIndex: index,
+      classification: classification!,
+      ...(additional.length > 0 ? { additionalClassifications: additional } : {}),
+    };
+  });
 }

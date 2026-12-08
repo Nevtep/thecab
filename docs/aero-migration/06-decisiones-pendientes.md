@@ -26,4 +26,5 @@ Cada una trae causa, propuesta (por defecto) y qué bloquea. Si aceptás todas l
 
 ## Respuestas del usuario (2026-12-06) — todas las decisiones cerradas
 - D1 aprobado (enmienda acotada a estado actual). D2 ok (caché 45 s, degradar a último valor con edad). D3 ok (24 h, incremental). D5 la `.env.local` ya existe en el root del repo principal con variables de Neon (comentadas); se usa sin exponer valores. D6 se pide una wallet con interacciones directas a Carlos (usó CryptoRange); además **las interacciones directas pasan a "nice to have"** y pueden probarse solo con ABIs. D7 ok: las estrategias automáticas de Mellow **todavía no existen en Aero**; se integran cuando las habiliten. Un "automático propio de The Cab" queda como idea futura fuera del plan. D8 ok (ver herramienta elegida en F2-T0). D9, D10, D11 ok. Las fases las implementa Claude con revisión del usuario.
-- Fuera del plan actual: cuentas multi-dirección, interacciones directas NPM/gauge (nice to have), estrategias automáticas.
+- Fuera del plan actual: cuentas multi-dirección y estrategias automáticas.
+- 2026-12-07: las interacciones directas NPM/gauge (F2-T6) **entran en la Fase 2**. Wallet de referencia aportada por Carlos para estas interacciones: `0x8d23…bbC8` (todavía sin analizar).

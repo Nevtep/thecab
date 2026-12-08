@@ -341,3 +341,44 @@ test("resolveRewardOwnership resolves v2 fee aggregate without guessing deposit 
   assert.equal(result.resolutionBasis, "wallet_pool_aggregate");
   assert.equal(result.feeAttributionBasis, "wallet_pool_aggregate");
 });
+
+const LEGACY_MANAGER = "0x827922686190790b37229fd06084350e74485b72";
+const AERO_MANAGER = "0x4857db576ee0e45f10525ec59527bfd10beec60b";
+
+function buildCollidingTargets(): RewardDepositTarget[] {
+  return [
+    buildDepositTarget({ depositId: "deposit-legacy", positionManagerAddress: LEGACY_MANAGER }),
+    buildDepositTarget({ depositId: "deposit-aero", positionManagerAddress: AERO_MANAGER }),
+  ];
+}
+
+test("resolveRewardOwnership leaves a token id shared by two position managers unresolved", () => {
+  for (const candidate of [buildCandidate({ targetTokenId: "123" }), buildCandidate({ sameTxTokenId: "123" })]) {
+    const result = resolveRewardOwnership({ candidate, depositTargets: buildCollidingTargets(), strategyTargets: [] });
+
+    assert.equal(result.resolutionStatus, "unresolved");
+    assert.equal(result.depositId, null);
+    assert.deepEqual(result.resolutionReasonCodes, ["ambiguous_position_manager_token_id"]);
+  }
+});
+
+test("resolveRewardOwnership picks the deposit of the candidate's position manager", () => {
+  const result = resolveRewardOwnership({
+    candidate: buildCandidate({ chainId: 8453, targetTokenId: "123", targetPositionManagerAddress: AERO_MANAGER }),
+    depositTargets: buildCollidingTargets(),
+    strategyTargets: [],
+  });
+
+  assert.equal(result.depositId, "deposit-aero");
+});
+
+test("resolveRewardOwnership does not move a reward to another position manager's deposit", () => {
+  const result = resolveRewardOwnership({
+    candidate: buildCandidate({ chainId: 8453, targetTokenId: "123", targetPositionManagerAddress: AERO_MANAGER }),
+    depositTargets: [buildCollidingTargets()[0]!],
+    strategyTargets: [],
+  });
+
+  assert.equal(result.depositId, null);
+  assert.deepEqual(result.resolutionReasonCodes, ["unknown_deposit_for_position_manager"]);
+});

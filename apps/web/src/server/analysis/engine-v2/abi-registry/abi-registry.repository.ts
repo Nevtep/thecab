@@ -15,6 +15,7 @@ import {
   contractAbiSelectors,
   engineV2ProtocolKnownAddresses,
 } from "@/server/db/schema";
+import { getBundledAbi } from "@/server/protocols/aero/bundledAbis";
 
 import { selectorEventRowsFromAbi } from "./selector-event-index";
 
@@ -177,6 +178,10 @@ export async function ensureAbiForSeed(input: FetchVerifiedContractAbiInput & {
   retryDelaysMs?: readonly number[];
   sleep?: (ms: number) => Promise<void>;
 }): Promise<AbiRegistryFetchResult> {
+  // Bundled ABIs are checked first: no download, and a stored empty row cannot shadow them.
+  const bundled = getBundledAbi(input.chainId, String(input.seed.address));
+  if (bundled) return { status: "hit", entry: bundled };
+
   const existing = await input.repository.getContractAbi({
     chainId: input.chainId,
     address: String(input.seed.address),

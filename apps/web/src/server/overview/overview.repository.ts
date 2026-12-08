@@ -17,6 +17,9 @@ import {
   rawProviderRecords,
   rewardEvents,
   walletContexts,
+  canonicalAssetMovements,
+  canonicalTransactions,
+  engineV2TokenMetadata,
 } from "@/server/db/schema";
 import type { DepositDetailView } from "@/server/deposits/deposits.types";
 import type { OverviewRequest } from "@/server/overview/overview.types";
@@ -214,8 +217,48 @@ function resolveTokenPriceForDay(input: {
     ?? null;
 }
 
-type OverviewDepositHistoryRow = Pick<DepositDetailView, "token0Address" | "token1Address" | "lifecycle">;
-type OverviewStrategyHistoryRow = Pick<StrategyDetailView, "wrapperAddress" | "lifecycle">;
+type OverviewDepositHistoryRow = Pick<DepositDetailView, "token0Address" | "token1Address" | "lifecycle">
+  & Partial<Pick<DepositDetailView, "status" | "closedAt" | "tokenId" | "poolId">>;
+type OverviewStrategyHistoryRow = Pick<StrategyDetailView, "wrapperAddress" | "lifecycle">
+  & Partial<Pick<StrategyDetailView, "status">>;
+
+// Events that bring a position what it already held: a migration or shares received by transfer.
+const HELD_ON_ARRIVAL_EVENTS = new Set(["transfer_in", "strategy_baseline_transfer_in"]);
+// Only these events move a position's principal; fee and reward claims do not.
+const DEPOSIT_PRINCIPAL_EVENTS = new Set(["mint_position", "increase_liquidity", "decrease_liquidity", "withdraw", "close", "burn", "transfer_in"]);
+const STRATEGY_PRINCIPAL_EVENTS = new Set(["strategy_deposit", "strategy_withdraw", "strategy_share_redeem", "strategy_baseline_transfer_in"]);
+
+type PositionHistory = {
+  closedDayUtc: string | null;
+  events: Array<{ occurredAt: Date; dayUtc: string; tokenAddress: string; signedAmount: number }>;
+};
+
+/**
+ * Principal held at the end of a day, adding up the positions still open. Each
+ * position keeps its own balances: a pool returns a different token mix than the
+ * one deposited, so netting all positions together would leave phantom balances.
+ */
+function heldByOpenPositions(positions: PositionHistory[], dayUtc: string) {
+  const total = new Map<string, number>();
+  for (const position of positions) {
+    if (position.closedDayUtc !== null && position.closedDayUtc <= dayUtc) {
+      continue;
+    }
+
+    const held = new Map<string, number>();
+    for (const event of position.events) {
+      if (event.dayUtc > dayUtc) {
+        break;
+      }
+      held.set(event.tokenAddress, Math.max(0, (held.get(event.tokenAddress) ?? 0) + event.signedAmount));
+    }
+    for (const [tokenAddress, amount] of held) {
+      total.set(tokenAddress, (total.get(tokenAddress) ?? 0) + amount);
+    }
+  }
+
+  return total;
+}
 
 function mergeLiveOverviewSnapshotRows(input: {
   deployedRows: MergedAnalyzedPerformanceSnapshotRow[];
@@ -261,6 +304,32 @@ function mergeLiveOverviewSnapshotRows(input: {
   return Array.from(byDay.values()).sort((left, right) => left.capturedAt.getTime() - right.capturedAt.getTime());
 }
 
+/**
+ * Idle balances at the end of each day, adding the wallet's own movements from its
+ * first one. The last day is what the wallet holds now.
+ */
+export function buildIdleBalancesByDay(input: {
+  dayRows: string[];
+  movements: Array<{ tokenAddress: string; dayUtc: string; signedAmount: number }>;
+  currentBalances: Map<string, number>;
+}) {
+  const movements = [...input.movements].sort((left, right) => left.dayUtc.localeCompare(right.dayUtc));
+  const held = new Map<string, number>();
+  const byDay = new Map<string, Map<string, number>>();
+  let cursor = 0;
+
+  input.dayRows.forEach((dayUtc, index) => {
+    for (; cursor < movements.length && movements[cursor].dayUtc <= dayUtc; cursor += 1) {
+      const { tokenAddress, signedAmount } = movements[cursor];
+      const next = (held.get(tokenAddress) ?? 0) + signedAmount;
+      held.set(tokenAddress, Math.abs(next) < 1e-12 ? 0 : next);
+    }
+    byDay.set(dayUtc, new Map(index === input.dayRows.length - 1 ? input.currentBalances : held));
+  });
+
+  return byDay;
+}
+
 async function readOverviewIdleSnapshotsFromCurrentTokens(input: ScopedWalletInput & {
   currentIdleTokens: CurrentOverviewIdleTokenInput[];
   strategyRows: OverviewStrategyHistoryRow[];
@@ -269,7 +338,7 @@ async function readOverviewIdleSnapshotsFromCurrentTokens(input: ScopedWalletInp
 }) {
   const db = getDb();
   const dayRows = iterateUtcDays(dayUtcFromDate(input.startAt), dayUtcFromDate(input.endAt));
-  if (dayRows.length === 0 || input.currentIdleTokens.length === 0) {
+  if (dayRows.length === 0) {
     return [] as MergedAnalyzedPerformanceSnapshotRow[];
   }
 
@@ -316,43 +385,45 @@ async function readOverviewIdleSnapshotsFromCurrentTokens(input: ScopedWalletInp
     }
   }
 
+  // Native ETH is left out: gas is not recorded as a movement.
   const movementRows = await db
     .select({
-      tokenAddress: assetMovements.tokenAddress,
-      directionIn: assetMovements.directionIn,
-      amountRaw: assetMovements.amountRaw,
-      metadataJson: assetMovements.metadataJson,
-      occurredAt: ledgerEvents.occurredAt,
+      tokenAddress: canonicalAssetMovements.tokenAddress,
+      direction: canonicalAssetMovements.direction,
+      amountRaw: canonicalAssetMovements.amountRaw,
+      occurredAt: canonicalTransactions.blockTimestamp,
     })
-    .from(assetMovements)
-    .innerJoin(ledgerEvents, eq(assetMovements.ledgerEventId, ledgerEvents.id))
+    .from(canonicalAssetMovements)
+    .innerJoin(canonicalTransactions, eq(canonicalAssetMovements.canonicalTransactionId, canonicalTransactions.id))
     .where(
       and(
-        eq(assetMovements.walletAddress, input.walletAddress.toLowerCase()),
-        eq(assetMovements.chainId, input.chainId),
-        gte(ledgerEvents.occurredAt, input.startAt),
-        lte(ledgerEvents.occurredAt, endOfDayUtc(dayUtcFromDate(input.endAt))),
+        eq(canonicalAssetMovements.walletAddress, input.walletAddress.toLowerCase()),
+        eq(canonicalAssetMovements.chainId, input.chainId),
+        eq(canonicalAssetMovements.assetType, "erc20"),
+        inArray(canonicalAssetMovements.direction, ["in", "out"]),
+        lte(canonicalTransactions.blockTimestamp, endOfDayUtc(dayUtcFromDate(input.endAt))),
       ),
     );
 
-  for (const row of movementRows) {
-    const tokenAddress = row.tokenAddress.toLowerCase();
-    if (excludedTokenAddresses.has(tokenAddress)) {
-      continue;
-    }
-
-    if (!tokenMeta.has(tokenAddress)) {
-      const metadataJson = asRecord(row.metadataJson);
-      tokenMeta.set(tokenAddress, {
-        symbol: asString(metadataJson.symbol),
-        name: asString(metadataJson.name),
-        decimals: asNumber(metadataJson.decimals),
-        possibleSpam: typeof metadataJson.possibleSpam === "boolean" ? metadataJson.possibleSpam : null,
-        verifiedContract: typeof metadataJson.verifiedContract === "boolean" ? metadataJson.verifiedContract : null,
-        isNativeAsset: tokenAddress === "0x4200000000000000000000000000000000000006",
-      });
-      currentBalanceByToken.set(tokenAddress, 0);
-    }
+  const unknownAddresses = Array.from(new Set(movementRows.flatMap((row) => {
+    const tokenAddress = row.tokenAddress?.toLowerCase();
+    return tokenAddress && !tokenMeta.has(tokenAddress) && !excludedTokenAddresses.has(tokenAddress) ? [tokenAddress] : [];
+  })));
+  const metadataRows = unknownAddresses.length === 0
+    ? []
+    : await db
+      .select()
+      .from(engineV2TokenMetadata)
+      .where(and(eq(engineV2TokenMetadata.chainId, input.chainId), inArray(engineV2TokenMetadata.tokenAddress, unknownAddresses)));
+  for (const row of metadataRows) {
+    tokenMeta.set(row.tokenAddress.toLowerCase(), {
+      symbol: row.symbol,
+      name: row.name,
+      decimals: row.decimals,
+      possibleSpam: row.possibleSpam,
+      verifiedContract: row.verified,
+      isNativeAsset: false,
+    });
   }
 
   const relevantTokenAddresses = Array.from(tokenMeta.keys()).filter((tokenAddress) => !protocolAddressSet.has(tokenAddress));
@@ -388,41 +459,19 @@ async function readOverviewIdleSnapshotsFromCurrentTokens(input: ScopedWalletInp
     }
   }
 
-  const netInflowByDayToken = new Map<string, Map<string, number>>();
-  for (const row of movementRows) {
-    const tokenAddress = row.tokenAddress.toLowerCase();
-    if (excludedTokenAddresses.has(tokenAddress) || protocolAddressSet.has(tokenAddress)) {
-      continue;
-    }
-
-    const meta = tokenMeta.get(tokenAddress);
-    if (!meta || meta.decimals === null || meta.decimals < 0) {
-      continue;
-    }
-
-    const dayUtc = dayUtcFromDate(row.occurredAt);
-    const tokenAmount = dividePow10(row.amountRaw, meta.decimals);
-    const signedAmount = row.directionIn ? tokenAmount : -tokenAmount;
-    const bucket = netInflowByDayToken.get(dayUtc) ?? new Map<string, number>();
-    bucket.set(tokenAddress, (bucket.get(tokenAddress) ?? 0) + signedAmount);
-    netInflowByDayToken.set(dayUtc, bucket);
-  }
-
-  const balancesPerDay = new Map<string, Map<string, number>>();
-  const workingBalances = new Map(currentBalanceByToken);
-  for (let index = dayRows.length - 1; index >= 0; index -= 1) {
-    const dayUtc = dayRows[index];
-    balancesPerDay.set(dayUtc, new Map(workingBalances));
-    const dayDelta = netInflowByDayToken.get(dayUtc);
-    if (!dayDelta) {
-      continue;
-    }
-
-    for (const [tokenAddress, delta] of dayDelta.entries()) {
-      const nextBalance = (workingBalances.get(tokenAddress) ?? 0) - delta;
-      workingBalances.set(tokenAddress, Math.abs(nextBalance) < 1e-12 ? 0 : nextBalance);
-    }
-  }
+  const balancesPerDay = buildIdleBalancesByDay({
+    dayRows,
+    movements: movementRows.flatMap((row) => {
+      const tokenAddress = row.tokenAddress?.toLowerCase();
+      const decimals = tokenAddress ? tokenMeta.get(tokenAddress)?.decimals ?? null : null;
+      if (!tokenAddress || row.amountRaw === null || decimals === null || decimals < 0) {
+        return [];
+      }
+      const amount = dividePow10(row.amountRaw, decimals);
+      return [{ tokenAddress, dayUtc: dayUtcFromDate(row.occurredAt), signedAmount: row.direction === "in" ? amount : -amount }];
+    }),
+    currentBalances: currentBalanceByToken,
+  });
 
   return dayRows.map((dayUtc) => {
     const idleTokens: Array<{ tokenAddress: string; symbol: string | null; balanceFormatted: number; valueUsd: number }> = [];
@@ -468,11 +517,21 @@ async function readOverviewIdleSnapshotsFromCurrentTokens(input: ScopedWalletInp
         snapshotKind: "analysis_engine_daily",
         source: "analyzed_history",
         sourceSurface: "wallet_idle_asset_movements",
-        valueBasis: "historical_idle_balances_priced_daily",
+        valueBasis: "wallet_movement_balances_priced_daily",
         idleTokens,
       },
     } satisfies MergedAnalyzedPerformanceSnapshotRow;
   });
+}
+
+// "out" of the wallet is into the position.
+function asArrival(held: Array<{ tokenAddress: string | null; amountFormatted: string | null }> | undefined) {
+  return (held ?? []).map((delta) => ({ ...delta, direction: "out" }));
+}
+
+// "in" to the wallet is out of the position.
+function asDeparture(held: Array<{ tokenAddress: string | null; amountFormatted: string | null }>) {
+  return held.map((delta) => ({ ...delta, direction: "in" }));
 }
 
 export function buildOverviewDeployedSnapshotsFromEngineV2(input: {
@@ -482,9 +541,45 @@ export function buildOverviewDeployedSnapshotsFromEngineV2(input: {
   startAt: Date;
   endAt: Date;
   currentTokenBalances?: CurrentOverviewDeployedTokenInput[];
+  /** Basic pools whose live amounts are already part of `currentTokenBalances`. */
+  liveBasicPoolAddresses?: string[];
 }) {
-  const events: Array<{ occurredAt: Date; dayUtc: string; tokenAddress: string; signedAmount: number }> = [];
+  const positions: PositionHistory[] = [];
   const relevantTokenAddresses = new Set<string>();
+
+  function addPosition(
+    lifecycle: Array<{ eventType: string; occurredAt: string }>,
+    principalEvents: Set<string>,
+    closedDayUtc: string | null,
+    deltasOf: (index: number) => Array<{ tokenAddress?: unknown; amountFormatted?: unknown; direction?: unknown }>,
+    accepts: (tokenAddress: string) => boolean,
+  ) {
+    const position: PositionHistory = { closedDayUtc, events: [] };
+    lifecycle.forEach((event, index) => {
+      const occurredAt = new Date(event.occurredAt);
+      if (Number.isNaN(occurredAt.getTime()) || !principalEvents.has(event.eventType)) {
+        return;
+      }
+
+      for (const delta of deltasOf(index)) {
+        const tokenAddress = asString(delta.tokenAddress)?.toLowerCase() ?? null;
+        const amount = asNumber(delta.amountFormatted as string | number | null | undefined);
+        if (!tokenAddress || amount === null || amount <= 0 || !accepts(tokenAddress)) {
+          continue;
+        }
+
+        relevantTokenAddresses.add(tokenAddress);
+        position.events.push({
+          occurredAt,
+          dayUtc: occurredAt.toISOString().slice(0, 10),
+          tokenAddress,
+          signedAmount: delta.direction === "out" ? amount : -amount,
+        });
+      }
+    });
+    position.events.sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime());
+    positions.push(position);
+  }
 
   for (const row of input.depositRows) {
     const allowedTokenAddresses = new Set(
@@ -492,61 +587,53 @@ export function buildOverviewDeployedSnapshotsFromEngineV2(input: {
         .map((value) => asString(value)?.toLowerCase() ?? null)
         .filter((value): value is string => Boolean(value)),
     );
+    const closedDayUtc = row.status === "closed" && row.closedAt ? row.closedAt.slice(0, 10) : null;
 
-    for (const event of row.lifecycle) {
-      const occurredAt = new Date(event.occurredAt);
-      if (Number.isNaN(occurredAt.getTime())) {
-        continue;
-      }
-
-      for (const delta of event.signedTokenDeltas) {
-        const tokenAddress = asString(delta.tokenAddress)?.toLowerCase() ?? null;
-        const amount = asNumber(delta.amountFormatted);
-        if (!tokenAddress || amount === null || amount <= 0 || !allowedTokenAddresses.has(tokenAddress)) {
-          continue;
-        }
-
-        relevantTokenAddresses.add(tokenAddress);
-        events.push({
-          occurredAt,
-          dayUtc: occurredAt.toISOString().slice(0, 10),
-          tokenAddress,
-          signedAmount: delta.direction === "out" ? amount : -amount,
-        });
-      }
-    }
+    addPosition(
+      row.lifecycle,
+      DEPOSIT_PRINCIPAL_EVENTS,
+      closedDayUtc,
+      (index) => HELD_ON_ARRIVAL_EVENTS.has(row.lifecycle[index].eventType)
+        ? asArrival(row.lifecycle[index].heldTokenDeltas)
+        : row.lifecycle[index].signedTokenDeltas,
+      (tokenAddress) => allowedTokenAddresses.has(tokenAddress),
+    );
   }
 
   for (const row of input.strategyRows) {
     const wrapperAddress = asString(row.wrapperAddress)?.toLowerCase() ?? null;
+    // A closed exposure ends with its last redemption.
+    const lastExit = row.status === "closed"
+      ? row.lifecycle
+        .filter((event) => event.eventType === "strategy_withdraw" || event.eventType === "strategy_share_redeem")
+        .map((event) => event.occurredAt)
+        .sort()
+        .at(-1)
+      : undefined;
 
-    for (const event of row.lifecycle) {
-      if (event.eventType === "strategy_claim" || event.eventType === "unresolved_strategy_reward") {
-        continue;
-      }
-
-      const occurredAt = new Date(event.occurredAt);
-      if (Number.isNaN(occurredAt.getTime())) {
-        continue;
-      }
-
-      for (const delta of event.tokenDeltas) {
-        const tokenAddress = asString(delta.tokenAddress)?.toLowerCase() ?? null;
-        const amount = asNumber(delta.amountFormatted);
-        if (!tokenAddress || amount === null || amount <= 0 || tokenAddress === wrapperAddress) {
-          continue;
-        }
-
-        relevantTokenAddresses.add(tokenAddress);
-        events.push({
-          occurredAt,
-          dayUtc: occurredAt.toISOString().slice(0, 10),
-          tokenAddress,
-          signedAmount: delta.direction === "out" ? amount : -amount,
-        });
-      }
-    }
+    addPosition(
+      row.lifecycle,
+      STRATEGY_PRINCIPAL_EVENTS,
+      lastExit ? lastExit.slice(0, 10) : null,
+      (index) => {
+        const event = row.lifecycle[index];
+        if (HELD_ON_ARRIVAL_EVENTS.has(event.eventType)) return asArrival(event.heldTokenDeltas);
+        // Only a plain transfer out carries held quantities on a redemption.
+        if (event.eventType === "strategy_share_redeem" && event.heldTokenDeltas) return asDeparture(event.heldTokenDeltas);
+        return event.tokenDeltas;
+      },
+      (tokenAddress) => tokenAddress !== wrapperAddress,
+    );
   }
+
+  const events = positions.flatMap((position) => position.events);
+  // Deposits are pushed first and in order. A basic pool position (no token id) the live
+  // balances do not cover keeps its entry quantities on the last day.
+  const liveBasicPools = new Set(input.liveBasicPoolAddresses ?? []);
+  const unreadBasicPositions = positions.filter((_, index) => {
+    const row = index < input.depositRows.length ? input.depositRows[index] : null;
+    return row?.tokenId === null && !liveBasicPools.has(row.poolId?.split(":").at(-1)?.toLowerCase() ?? "");
+  });
 
   if (events.length === 0) {
     return [] as MergedAnalyzedPerformanceSnapshotRow[];
@@ -561,87 +648,20 @@ export function buildOverviewDeployedSnapshotsFromEngineV2(input: {
     capturedAt: input.endAt,
   });
 
-  const eventsByDay = new Map<string, Array<{ occurredAt: Date; tokenAddress: string; signedAmount: number }>>();
-  for (const event of events) {
-    const bucket = eventsByDay.get(event.dayUtc) ?? [];
-    bucket.push({ occurredAt: event.occurredAt, tokenAddress: event.tokenAddress, signedAmount: event.signedAmount });
-    eventsByDay.set(event.dayUtc, bucket);
-  }
-
-  const balancesByToken = new Map<string, number>();
-
-  if (input.currentTokenBalances && input.currentTokenBalances.length > 0) {
-    for (const balance of input.currentTokenBalances) {
-      if (balance.amount <= 0) {
-        continue;
-      }
-
-      const tokenAddress = balance.tokenAddress.toLowerCase();
-      relevantTokenAddresses.add(tokenAddress);
-      balancesByToken.set(tokenAddress, balance.amount);
-    }
-
-    const balancesPerDay = new Map<string, Map<string, number>>();
-    for (let index = dayRows.length - 1; index >= 0; index -= 1) {
-      const dayUtc = dayRows[index];
-      balancesPerDay.set(dayUtc, new Map(balancesByToken));
-      const dayEvents = eventsByDay.get(dayUtc) ?? [];
-
-      for (const event of dayEvents) {
-        const nextBalance = (balancesByToken.get(event.tokenAddress) ?? 0) - event.signedAmount;
-        balancesByToken.set(event.tokenAddress, Math.max(0, nextBalance));
-      }
-    }
-
-    return dayRows.map((dayUtc) => {
-      let deployedValueUsd = 0;
-      const underlyingTokenBalances: Array<{ tokenAddress: string; amount: number; valueUsd: number | null }> = [];
-
-      for (const [tokenAddress, amount] of (balancesPerDay.get(dayUtc) ?? new Map()).entries()) {
-        if (amount <= 0) {
-          continue;
-        }
-
-        const priceUsd = priceSeriesByToken.get(tokenAddress)?.get(dayUtc) ?? latestPriceByToken.get(tokenAddress) ?? null;
-        const valueUsd = priceUsd === null ? null : amount * priceUsd;
-        deployedValueUsd += valueUsd ?? 0;
-        underlyingTokenBalances.push({ tokenAddress, amount, valueUsd });
-      }
-
-      return {
-        capturedAt: new Date(`${dayUtc}T00:00:00.000Z`),
-        totalValueUsd: null,
-        deployedValueUsd: formatSnapshotUsd(deployedValueUsd),
-        idleValueUsd: null,
-        metadataJson: {
-          dayUtc,
-          rewardValueUsd: 0,
-          snapshotKind: "analysis_engine_daily",
-          source: "analyzed_history",
-          sourceSurface: "engine_v2_deposits+strategies",
-          valueBasis: "historical_token_balances_priced_daily",
-          underlyingTokenBalances,
-        },
-      } satisfies MergedAnalyzedPerformanceSnapshotRow;
-    });
-  }
-
-  const seededEvents = events
-    .filter((event) => event.dayUtc < startDayUtc)
-    .sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime());
-
-  for (const event of seededEvents) {
-    const nextBalance = (balancesByToken.get(event.tokenAddress) ?? 0) + event.signedAmount;
-    balancesByToken.set(event.tokenAddress, Math.max(0, nextBalance));
-  }
+  const currentBalances = (input.currentTokenBalances ?? []).filter((balance) => balance.amount > 0);
 
   return dayRows.map((dayUtc) => {
-    const dayEvents = (eventsByDay.get(dayUtc) ?? []).sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime());
-    for (const event of dayEvents) {
-      const nextBalance = (balancesByToken.get(event.tokenAddress) ?? 0) + event.signedAmount;
-      balancesByToken.set(event.tokenAddress, Math.max(0, nextBalance));
+    // The last day is what the wallet holds now; earlier days are rebuilt forward.
+    let balancesByToken: Map<string, number>;
+    if (dayUtc === endDayUtc && currentBalances.length > 0) {
+      balancesByToken = heldByOpenPositions(unreadBasicPositions, dayUtc);
+      for (const balance of currentBalances) {
+        const tokenAddress = balance.tokenAddress.toLowerCase();
+        balancesByToken.set(tokenAddress, (balancesByToken.get(tokenAddress) ?? 0) + balance.amount);
+      }
+    } else {
+      balancesByToken = heldByOpenPositions(positions, dayUtc);
     }
-
     let deployedValueUsd = 0;
     const underlyingTokenBalances: Array<{ tokenAddress: string; amount: number; valueUsd: number | null }> = [];
 
@@ -667,7 +687,7 @@ export function buildOverviewDeployedSnapshotsFromEngineV2(input: {
         snapshotKind: "analysis_engine_daily",
         source: "analyzed_history",
         sourceSurface: "engine_v2_deposits+strategies",
-        valueBasis: "historical_token_balances_priced_daily",
+        valueBasis: "open_position_entry_quantities_priced_daily",
         underlyingTokenBalances,
       },
     } satisfies MergedAnalyzedPerformanceSnapshotRow;
@@ -1133,6 +1153,7 @@ export async function readOverviewAnalyzedPortfolioSnapshots(input: ScopedWallet
   endAt: Date;
   currentIdleTokens?: CurrentOverviewIdleTokenInput[];
   currentDeployedTokenBalances?: CurrentOverviewDeployedTokenInput[];
+  liveBasicPoolAddresses?: string[];
 }) {
   const db = getDb();
 
@@ -1196,9 +1217,10 @@ export async function readOverviewAnalyzedPortfolioSnapshots(input: ScopedWallet
     startAt: input.startAt,
     endAt: input.endAt,
     currentTokenBalances: input.currentDeployedTokenBalances,
+    liveBasicPoolAddresses: input.liveBasicPoolAddresses,
   });
 
-  const idleSnapshots = input.currentIdleTokens && input.currentIdleTokens.length > 0
+  const idleSnapshots = input.currentIdleTokens
     ? await readOverviewIdleSnapshotsFromCurrentTokens({
       walletAddress: input.walletAddress,
       chainId: input.chainId,

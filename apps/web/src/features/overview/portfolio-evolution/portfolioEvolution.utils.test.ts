@@ -260,3 +260,27 @@ test("buildPortfolioEvolutionModel formats 30d bucket labels in UTC day buckets"
 
   assert.equal(model.data[0]?.axisLabel, "May 25");
 });
+
+test("buildPortfolioEvolutionModel counts only the rewards of the selected range", () => {
+  const viewModel = createViewModel();
+  viewModel.metrics.estimatedRealizedRewardsUsd = 51084;
+  viewModel.chart.rangeRewardsUsd = 1985.32;
+  viewModel.chart.events = [
+    {
+      id: "fee-claim",
+      type: "claim",
+      occurredAt: "2026-05-18T10:00:00.000Z",
+      capturedAt: "2026-05-18T00:00:00.000Z",
+      detail: "Fee claim",
+      txHash: "0xfee",
+      rewardValueUsd: 40,
+    },
+  ];
+
+  const model = buildPortfolioEvolutionModel({ viewModel, range: "30d", locale: "en", activity: null });
+
+  assert.equal(model.summary.accumulatedRewardsUsd, 1985.32);
+  assert.equal(model.footer.accumulatedRewardsUsd, 1985.32);
+  assert.equal(model.data.at(-1)?.cumulativeRewardValueUsd, 1985.32);
+  assert.equal(model.data[0]?.rewardValueUsd, 0);
+});

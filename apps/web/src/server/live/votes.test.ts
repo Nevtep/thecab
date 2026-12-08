@@ -48,3 +48,29 @@ test("a vote list with a gap or an undecodable entry is not reported as complete
   assert.equal(await readLockVotes({ ...base, version: "aerodrome", multicall: broken(0, "call_reverted") as never }), null);
   assert.equal(await readLockVotes({ ...base, version: "aerodrome", multicall: broken(2, "decode_failed") as never }), null);
 });
+
+const LEAF = "0x382409fad8503fbcdbb27a4211551fa03e884078" as `0x${string}`;
+const GAUGE_A = "0x00000000000000000000000000000000000000b1";
+
+const aeroVoter = (leafFails: boolean) => async ({ calls }: { calls: LiveCall[] }) => calls.map((c): LiveCallResult => {
+  if (c.functionName === "allocationChainIds") return ok([8453n]);
+  if (c.functionName === "allocationChainAmounts") return ok(500n);
+  if (leafFails) return fail;
+  assert.equal(c.target, LEAF);
+  if (c.functionName === "allocatedGauges") return ok([GAUGE_A]);
+  return ok(500n);
+});
+
+test("Aero votes per gauge come from the chain's LeafVoter", async () => {
+  const votes = await readLockVotes({ ...base, version: "aero", leafVoter: LEAF, multicall: aeroVoter(false) as never });
+  assert.deepEqual(votes, {
+    kind: "chain_allocations",
+    chains: [{ chainId: "8453", amountRaw: "500" }],
+    gauges: [{ gauge: GAUGE_A, weightRaw: "500" }],
+  });
+});
+
+test("an unreadable LeafVoter keeps the chain allocation and says the gauges are unknown", async () => {
+  const votes = await readLockVotes({ ...base, version: "aero", leafVoter: LEAF, multicall: aeroVoter(true) as never });
+  assert.deepEqual(votes, { kind: "chain_allocations", chains: [{ chainId: "8453", amountRaw: "500" }], gauges: null });
+});

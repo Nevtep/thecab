@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import type { OverviewProtocolPosition } from "@/server/protocol-positions/protocolPositions.types";
+
 import {
   extractAerodromeMintParamsFromTransactionInput,
   extractAerodromeRewardRecordTokenId,
   extractAerodromeRewardTokenIdFromTransactionInput,
   resolveAerodromeRewardCandidateTokenId,
+  filterReconstructedRows,
+  listAerodromeReaderTokenIds,
+  selectRangeBackfillInputs,
 } from "@/server/protocols/aerodrome/decodeDepositLifecycle";
 
 test("extractAerodromeRewardRecordTokenId reads a single nested token id from decoded input", () => {
@@ -68,4 +73,67 @@ test("extractAerodromeMintParamsFromTransactionInput decodes Aerodrome mint call
     tickLower: -200100,
     tickUpper: -199400,
   });
+});
+const LEGACY_MANAGER = "0x827922686190790b37229fd06084350e74485b72";
+const AERO_MANAGER = "0x4857db576ee0e45f10525ec59527bfd10beec60b";
+
+function record(tokenId: string, positionManagerAddress: string | null, txHash = "0xmint") {
+  return {
+    txHash,
+    occurredAt: new Date("2026-05-20T00:00:00.000Z"),
+    tokenId,
+    action: "mint" as const,
+    positionManagerAddress,
+    poolAddress: null,
+    category: null,
+    methodLabel: null,
+    summary: null,
+  };
+}
+
+function reconstructedRow(tokenId: string, positionContractAddress: string | null) {
+  return {
+    protocol: "aerodrome",
+    family: "manual_deposit",
+    tokenId,
+    metadata: { positionContractAddress },
+  } as unknown as OverviewProtocolPosition;
+}
+
+test("listAerodromeReaderTokenIds skips token ids that only exist on another position manager", () => {
+  assert.deepEqual(
+    listAerodromeReaderTokenIds(8453, [
+      record("1", LEGACY_MANAGER),
+      record("2", AERO_MANAGER),
+      record("3", AERO_MANAGER),
+      record("3", LEGACY_MANAGER),
+      record("4", null),
+    ]),
+    ["1", "3", "4"],
+  );
+});
+
+test("filterReconstructedRows keeps another manager's row that shares a legacy token id", () => {
+  const aeroRow = reconstructedRow("1", AERO_MANAGER);
+  const rows = filterReconstructedRows({
+    chainId: 8453,
+    rows: [reconstructedRow("1", LEGACY_MANAGER), reconstructedRow("1", null), aeroRow],
+    currentTokenIds: new Set(["1"]),
+    failedTokenIds: new Set(),
+  });
+
+  assert.deepEqual(rows, [aeroRow]);
+});
+
+test("selectRangeBackfillInputs never backfills a legacy row from another manager's mint", () => {
+  const legacyRow = reconstructedRow("1", LEGACY_MANAGER);
+  const result = selectRangeBackfillInputs({
+    chainId: 8453,
+    lifecycle: [record("1", LEGACY_MANAGER, "0xlegacy"), record("1", AERO_MANAGER, "0xaero"), record("1", null, "0xunknown")],
+    reconstructedRows: [legacyRow, reconstructedRow("1", AERO_MANAGER), reconstructedRow("1", null)],
+    failedTokenIds: new Set(["1"]),
+  });
+
+  assert.deepEqual(result.candidateRows, [legacyRow]);
+  assert.equal(result.mintRecordByTokenId.get("1")?.txHash, "0xlegacy");
 });

@@ -144,6 +144,7 @@ export function StrategiesComponent(input: StrategiesComponentProps) {
               result: t("strategies:table.columns.result"),
               apr: t("strategies:table.columns.estimatedApr"),
               coverage: t("strategies:table.columns.coverage"),
+              emptyTitle: t("strategies:states.emptyFilteredTitle"),
             }}
             getCoverageLabel={(coverage) => t(getStrategyCoverageLabelKey(coverage))}
             onSelect={input.onSelectStrategy}

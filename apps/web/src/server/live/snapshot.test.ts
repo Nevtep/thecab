@@ -150,3 +150,31 @@ test("an unpriced lock makes the snapshot partial and keeps the valued fallback"
   assert.match(second.snapshot.reasonCodes.join(), /^price_unavailable:0x/);
   assert.equal((await lastGood.get(`8453:${input.walletAddress}`))!.snapshot.reasonCodes.length, 0);
 });
+
+test("claimable Relay rewards travel with the snapshot, its token info and its stale fallback", async () => {
+  clearLiveSnapshotMemoryForTests();
+  const reward = { relay: "0x00000000000000000000000000000000000000f1" as const, token: "0x00000000000000000000000000000000000000e1" as const, amountRaw: "25" };
+  let down = false;
+  const requested: string[] = [];
+  const shared = { cache: store(), lastGood: store() };
+  let clock = 1_000_000;
+  const d = deps({
+    ...shared,
+    now: () => clock,
+    readBlock: async () => { if (down) throw new Error("rpc down"); return { number: 5n, timestamp: null }; },
+    readLocks: async () => ({ locks: [], relayRewards: [reward], coverage: "full", reasonCodes: [] }),
+    loadInfo: async ({ tokens }) => { requested.push(...tokens); return new Map(); },
+  });
+  const fresh = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d);
+  assert.ok(fresh.status === "ok");
+  assert.deepEqual(fresh.status === "ok" && fresh.snapshot.relayRewards, [reward]);
+  assert.deepEqual(requested, [reward.token]);
+  // Without decimals the amount cannot be shown as a confident total.
+  assert.ok(fresh.status === "ok" && fresh.snapshot.reasonCodes.includes(`decimals_unavailable:${reward.token}`));
+
+  down = true;
+  clock += 120_000;
+  const stale = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d);
+  assert.ok(stale.status === "stale" && stale.ageSeconds === 120);
+  assert.deepEqual(stale.status === "stale" && stale.snapshot.relayRewards, [reward]);
+});

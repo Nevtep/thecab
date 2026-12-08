@@ -1,10 +1,11 @@
 import { task } from "@trigger.dev/sdk/v3";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gte } from "drizzle-orm";
 
 import { updateAnalysisRunProgress } from "@/server/analysis/analysis-run.repository";
 import { normalizeAddress } from "@/server/analysis/decoded-history/address";
 import { decodeTransactionInput } from "@/server/analysis/decoded-history";
-import { parseStoredHistoryPage } from "@/server/history-source";
+import { getHistorySource, parseStoredHistoryPage } from "@/server/history-source";
+import type { ContractLogRequest } from "@/server/history-source/types";
 import { decodeTransactionLogs } from "@/server/history-source/decode-logs";
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization";
 import {
@@ -15,7 +16,10 @@ import {
   toClassifiedTransactionValues,
   toClassificationTraceValues,
   toDomainEventValues,
+  type EngineV2Classification,
 } from "@/server/analysis/engine-v2/classification";
+import { aeroTouchedContracts, mayInvolveAeroContracts } from "@/server/analysis/engine-v2/classification/aero-basic-contracts";
+import { basicAmmIdentity } from "@/server/analysis/engine-v2/classification/basic-amm-identity";
 import type { AbiRegistryEntry, Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { getDb } from "@/server/db/client";
@@ -27,21 +31,44 @@ import {
   engineV2DomainEventLinks,
   engineV2DomainEvents,
 } from "@/server/db/schema";
+import { loadAeroCatalog, resolveAeroFacts, type AeroCatalogSource, type EthCall } from "@/server/protocols/aero/catalog";
+import { aeroCatalogDbStore } from "@/server/protocols/aero/catalogStore";
+import { withBundledAbis } from "@/server/protocols/aero/bundledAbis";
+import { lookupProtocolContract, resolveVotingEscrowAddress } from "@/server/protocols/registry";
+import { alchemyRpc } from "@/server/providers/alchemy";
 import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
 import { taskInfo } from "@/server/trigger/tasks/task-logging";
 
 export type EngineV2ClassificationDeps = {
   loadTransactions?: (input: { chainId: number; walletAddress: string }) => Promise<MoralisDecodedTransaction[]>;
+  loadPositionHistory?: (input: { chainId: number; walletAddress: string }) => Promise<MoralisDecodedTransaction[]>;
   loadRegistry?: (input: { chainId: number; walletAddress: string }) => Promise<Map<Address, AbiRegistryEntry>>;
   persistClassifications?: (items: ReturnType<typeof classifyTransactionsChronologically>) => Promise<void>;
   trigger?: (taskId: string, payload: Record<string, unknown>, options: { idempotencyKey: string }) => Promise<unknown>;
+  /** Reads that verify basic pools and gauges on chain. */
+  ethCall?: EthCall;
+  aeroCatalog?: AeroCatalogSource;
 };
+
+const alchemyEthCall: EthCall = (chainId, to, data) =>
+  alchemyRpc<`0x${string}`>("eth_call", [{ to, data }, "latest"], { chainId });
 
 async function loadTransactionsFromProviderPages(input: { collectionRunId?: string | null }) {
   if (!input.collectionRunId) return [];
   const pages = await getDb().query.engineV2ProviderPages.findMany({
     where: (table, { eq }) => eq(table.collectionRunId, input.collectionRunId as string),
     orderBy: (table, { asc }) => [asc(table.pageIndex)],
+  });
+  return pages.flatMap((page) => parseStoredHistoryPage(page.rawJson).transactions);
+}
+
+/** Every stored page of the wallet: an incremental run only holds the new transactions. */
+async function loadWalletHistoryFromProviderPages(input: { chainId: number; walletAddress: string }) {
+  const pages = await getDb().query.engineV2ProviderPages.findMany({
+    where: (table, { and, eq }) => and(
+      eq(table.chainId, input.chainId),
+      eq(table.walletAddress, input.walletAddress.toLowerCase()),
+    ),
   });
   return pages.flatMap((page) => parseStoredHistoryPage(page.rawJson).transactions);
 }
@@ -80,7 +107,7 @@ async function loadAbiRegistryFromDb(input: { chainId: number }) {
       warnings: [],
     });
   }
-  return registry;
+  return withBundledAbis(input.chainId, registry);
 }
 
 async function persistClassificationsToDb(input: {
@@ -117,52 +144,95 @@ async function persistClassificationsToDb(input: {
       movementKind: movement.movementKind,
       assetType: movement.assetType,
     }));
-    const movements = isThirdParty
-      ? thirdPartyEventMovements(allMovements, item.classification.coverageStatus)
-      : allMovements;
-    const classification = {
-      ...item.classification,
-      evidence: {
-        ...item.classification.evidence,
-        movements,
-      },
-      metadataJson: {
-        ...extractDomainMetadata({
-          chainId: input.chainId,
-          tx: item.tx,
-          registry: input.registry,
-          eventType: item.classification.eventType,
-          eventFamily: item.classification.eventFamily,
+    const classifications = [item.classification, ...(item.additionalClassifications ?? [])];
+    for (const [txEventIndex, eventClassification] of classifications.entries()) {
+      const selfContained = eventClassification.movements !== undefined;
+      const movements = eventClassification.movements ?? (isThirdParty
+        ? thirdPartyEventMovements(allMovements, eventClassification.coverageStatus)
+        : allMovements);
+      const classification = {
+        ...eventClassification,
+        evidence: {
+          ...eventClassification.evidence,
           movements,
-        }),
-        ...(item.classification.metadataJson ?? {}),
-      },
-    };
-    const values = toDomainEventValues({
-      chainId: input.chainId,
-      walletAddress: input.walletAddress,
-      canonicalTransactionId,
-      txHash,
-      occurredAt: item.tx.block_timestamp ? new Date(item.tx.block_timestamp) : new Date(0),
-      sequenceIndex: item.sequenceIndex,
-      classification,
-    });
-    const [event] = await db.insert(engineV2DomainEvents).values(values).onConflictDoUpdate({
-      target: DOMAIN_EVENT_IDENTITY_COLUMNS,
-      set: {
-        // The wallet-wide position shifts when history grows; the event keeps its identity.
-        sequenceIndex: values.sequenceIndex,
-        occurredAt: values.occurredAt,
-        canonicalTransactionId: values.canonicalTransactionId,
-        eventType: values.eventType,
-        eventFamily: values.eventFamily,
-        coverageStatus: values.coverageStatus,
-        confidence: values.confidence,
-        reasonCodes: values.reasonCodes,
-        evidenceJson: values.evidenceJson,
-        metadataJson: values.metadataJson,
-      },
-    }).returning();
+        },
+        metadataJson: {
+          ...(selfContained ? {} : extractDomainMetadata({
+            chainId: input.chainId,
+            tx: item.tx,
+            registry: input.registry,
+            eventType: eventClassification.eventType,
+            eventFamily: eventClassification.eventFamily,
+            movements,
+          })),
+          ...(eventClassification.metadataJson ?? {}),
+        },
+      };
+      const values = toDomainEventValues({
+        chainId: input.chainId,
+        walletAddress: input.walletAddress,
+        canonicalTransactionId,
+        txHash,
+        occurredAt: item.tx.block_timestamp ? new Date(item.tx.block_timestamp) : new Date(0),
+        sequenceIndex: item.sequenceIndex,
+        txEventIndex,
+        classification,
+      });
+      const [event] = await db.insert(engineV2DomainEvents).values(values).onConflictDoUpdate({
+        target: DOMAIN_EVENT_IDENTITY_COLUMNS,
+        set: {
+          // The wallet-wide position shifts when history grows; the event keeps its identity.
+          sequenceIndex: values.sequenceIndex,
+          occurredAt: values.occurredAt,
+          canonicalTransactionId: values.canonicalTransactionId,
+          eventType: values.eventType,
+          eventFamily: values.eventFamily,
+          coverageStatus: values.coverageStatus,
+          confidence: values.confidence,
+          reasonCodes: values.reasonCodes,
+          evidenceJson: values.evidenceJson,
+          metadataJson: values.metadataJson,
+        },
+      }).returning();
+      if (canonicalTransactionId) {
+        await db.insert(engineV2ClassificationTraces).values(toClassificationTraceValues({
+          canonicalTransactionId,
+          chainId: input.chainId,
+          txHash,
+          classification,
+        })).onConflictDoNothing();
+      }
+      const links = event ? linksFromMetadata({
+        chainId: input.chainId,
+        metadata: classification.metadataJson,
+        eventType: classification.eventType,
+        evidence: classification.evidence,
+      }) : [];
+      // An event keeps its identity across runs, so its links are replaced with
+      // the ones of the current classification instead of accumulating.
+      if (event) {
+        await db.delete(engineV2DomainEventLinks).where(eq(engineV2DomainEventLinks.domainEventId, event.id));
+      }
+      if (event && links.length > 0) {
+        await db.insert(engineV2DomainEventLinks).values(links.map((link) => ({
+          domainEventId: event.id,
+          chainId: input.chainId,
+          entityType: link.entityType,
+          entityId: link.entityId,
+          linkKind: link.linkKind,
+          confidence: link.confidence,
+          evidenceJson: link.evidenceJson,
+        }))).onConflictDoNothing();
+      }
+    }
+    // Events keep their identity by position inside the transaction, so positions
+    // that the current classification no longer produces are removed.
+    await db.delete(engineV2DomainEvents).where(and(
+      eq(engineV2DomainEvents.chainId, input.chainId),
+      eq(engineV2DomainEvents.walletAddress, input.walletAddress.toLowerCase()),
+      eq(engineV2DomainEvents.txHash, txHash),
+      gte(engineV2DomainEvents.txEventIndex, classifications.length),
+    ));
     const classifiedValues = toClassifiedTransactionValues({
       canonicalTransactionId,
       chainId: input.chainId,
@@ -171,6 +241,7 @@ async function persistClassificationsToDb(input: {
       registry: input.registry,
       sequenceIndex: item.sequenceIndex,
       thirdPartyClassification: isThirdParty ? item.classification : undefined,
+      operationClassification: summarizeOperations(classifications),
     });
     const {
       canonicalTransactionId: _classifiedCanonicalTransactionId,
@@ -180,37 +251,19 @@ async function persistClassificationsToDb(input: {
       target: [engineV2ClassifiedTransactions.canonicalTransactionId],
       set: classifiedUpdateValues,
     });
-    if (canonicalTransactionId) {
-      await db.insert(engineV2ClassificationTraces).values(toClassificationTraceValues({
-        canonicalTransactionId,
-        chainId: input.chainId,
-        txHash,
-        classification,
-      })).onConflictDoNothing();
-    }
-    const links = event ? linksFromMetadata({
-      chainId: input.chainId,
-      metadata: classification.metadataJson,
-      eventType: classification.eventType,
-      evidence: classification.evidence,
-    }) : [];
-    // An event keeps its identity across runs, so its links are replaced with
-    // the ones of the current classification instead of accumulating.
-    if (event) {
-      await db.delete(engineV2DomainEventLinks).where(eq(engineV2DomainEventLinks.domainEventId, event.id));
-    }
-    if (event && links.length > 0) {
-      await db.insert(engineV2DomainEventLinks).values(links.map((link) => ({
-        domainEventId: event.id,
-        chainId: input.chainId,
-        entityType: link.entityType,
-        entityId: link.entityId,
-        linkKind: link.linkKind,
-        confidence: link.confidence,
-        evidenceJson: link.evidenceJson,
-      }))).onConflictDoNothing();
-    }
   }
+}
+
+/** The transaction-level row of a self-contained classification: first event, every reason, weakest coverage. */
+function summarizeOperations(classifications: EngineV2Classification[]): EngineV2Classification | undefined {
+  const [first] = classifications;
+  if (!first?.movements) return undefined;
+  const incomplete = classifications.find((item) => item.coverageStatus !== "full");
+  return {
+    ...first,
+    coverageStatus: incomplete?.coverageStatus ?? first.coverageStatus,
+    reasonCodes: [...new Set(classifications.flatMap((item) => item.reasonCodes))],
+  };
 }
 
 function asString(value: unknown) {
@@ -252,12 +305,6 @@ function findProtocolPoolAddress(tx: MoralisDecodedTransaction, positionManagerA
   return null;
 }
 
-function poolTypeFromStableFlag(stable: boolean | null) {
-  if (stable === true) return "stable";
-  if (stable === false) return "volatile";
-  return null;
-}
-
 function basicPoolMetadata(input: {
   chainId: number;
   eventType: string;
@@ -295,27 +342,7 @@ function basicPoolMetadata(input: {
   const stable = input.decodedFunction === "addLiquidity" || input.decodedFunction === "removeLiquidity"
     ? asBoolean(input.decodedArgs[2])
     : null;
-  const poolId = `${input.chainId}:${poolAddress}`;
-
-  return {
-    depositKind: "basic_amm",
-    depositId: `${input.chainId}:basic_amm:${poolAddress}`,
-    poolAddress,
-    poolId,
-    primaryPoolId: poolId,
-    poolType: poolTypeFromStableFlag(stable),
-    stable,
-    shareTokenAddress: poolAddress,
-  } satisfies Record<string, unknown>;
-}
-
-function votingEscrowAddressFromRegistry(registry: Map<Address, AbiRegistryEntry>) {
-  for (const [address, entry] of registry.entries()) {
-    if (entry.expectedKind === "governance-lock" || entry.source?.contractName === "VotingEscrow") {
-      return address;
-    }
-  }
-  return null;
+  return basicAmmIdentity(input.chainId, poolAddress, stable);
 }
 
 function linksFromMetadata(input: {
@@ -352,13 +379,28 @@ function linksFromMetadata(input: {
   append("strategy_exposure", asString(metadata.strategyExposureId), "explicit_strategy_identity");
   append("strategy", asString(metadata.strategyId), "explicit_strategy_identity");
 
+  // `migrated_from` names the old identity; the event's other links name the new one.
+  const appendMigratedFrom = (entityType: string, fromEntityId: string | null, toEntityId: string | null) => {
+    if (!fromEntityId || !toEntityId) return;
+    links.push({
+      entityType,
+      entityId: fromEntityId,
+      linkKind: "migrated_from",
+      confidence: "high",
+      evidenceJson: {
+        source: "engine_v2_migration_logs",
+        eventType: input.eventType,
+        migratedToEntityId: toEntityId,
+      },
+    });
+  };
+  appendMigratedFrom("deposit", asString(metadata.migratedFromDepositId), asString(metadata.depositId));
+
   const tokenId = asString(metadata.lockTokenId) ?? asString(metadata.tokenId);
   const votingEscrowAddress = asString(metadata.votingEscrowAddress);
-  append(
-    "governance_lock",
-    votingEscrowAddress && tokenId ? `${input.chainId}:${votingEscrowAddress.toLowerCase()}:${tokenId}` : null,
-    "explicit_lock_identity",
-  );
+  const lockKey = votingEscrowAddress && tokenId ? `${input.chainId}:${votingEscrowAddress.toLowerCase()}:${tokenId}` : null;
+  append("governance_lock", lockKey, "explicit_lock_identity");
+  appendMigratedFrom("governance_lock", asString(metadata.migratedFromLockKey), lockKey);
   append(
     "managed_lock",
     asString(metadata.managedTokenId) ? `${input.chainId}:${asString(metadata.managedTokenId)}` : null,
@@ -416,7 +458,11 @@ function extractDomainMetadata(input: {
     const managedTokenId = functionName === "depositManaged" ? asString(decoded.args[1]) : null;
     const votingEscrowAddress = decoded.entry?.expectedKind === "governance-lock"
       ? decoded.entry.address
-      : votingEscrowAddressFromRegistry(input.registry);
+      : resolveVotingEscrowAddress({
+        chainId: input.chainId,
+        targetAddress: input.tx.to_address,
+        logAddresses: (input.tx.logs ?? []).map((log) => log.address),
+      });
     if (tokenId) metadata.lockTokenId = tokenId;
     if (tokenId) metadata.tokenId = tokenId;
     if (managedTokenId) metadata.managedTokenId = managedTokenId;
@@ -514,7 +560,40 @@ export async function runEngineV2ClassifyChronological(
     transactionCount: transactions.length,
     registrySize: registry.size,
   });
+  // Only a position collect or decrease depends on what happened in earlier runs.
+  const needsHistory = transactions.some((tx) => tx.logs?.some((log) => (
+    (log.decoded_event?.label === "Collect" || log.decoded_event?.label === "DecreaseLiquidity")
+    && lookupProtocolContract(payload.chainId, log.address)?.role === "position_manager"
+  )));
+  const history = needsHistory
+    ? await (deps.loadPositionHistory?.(payload)
+      ?? (deps.loadTransactions ? Promise.resolve([]) : loadWalletHistoryFromProviderPages(payload)))
+    : [];
+  // Like the stored history, Aero is only read for the stored transactions or when readers are given.
+  const ethCall = deps.ethCall ?? (deps.loadTransactions ? null : alchemyEthCall);
+  const aeroCatalog = deps.aeroCatalog ?? (deps.loadTransactions ? null : {
+    store: aeroCatalogDbStore,
+    findLogs: (request: ContractLogRequest) => getHistorySource().findContractLogs(request),
+  });
+  const historyTransactions = history.map((tx) => decodeTransactionLogs(tx, registry));
+  // What this run needs recognized: it can refresh a catalog that is behind it.
+  const references = transactions.flatMap((tx) => aeroTouchedContracts({
+    tx, walletAddress: payload.walletAddress as Address, chainId: payload.chainId,
+  }).map((address) => ({ address, blockNumber: tx.block_number ? BigInt(tx.block_number) : null })));
+  // A failed scan or read throws here, before anything is persisted, so the task is retried.
+  const basicFacts = ethCall && aeroCatalog
+    && [...transactions, ...historyTransactions].some((tx) => mayInvolveAeroContracts(payload.chainId, tx))
+    ? await resolveAeroFacts({
+      chainId: payload.chainId,
+      catalog: await loadAeroCatalog({ chainId: payload.chainId, references, ...aeroCatalog }),
+      touched: references.map((reference) => reference.address),
+      ethCall,
+      store: aeroCatalog.store,
+    })
+    : undefined;
   const classified = classifyTransactionsChronologically({
+    basicFacts,
+    historyTransactions,
     transactions,
     walletAddress: payload.walletAddress as Address,
     chainId: payload.chainId,
@@ -530,8 +609,9 @@ export async function runEngineV2ClassifyChronological(
       registry,
     });
   }
-  const eventTypeCounts = classified.reduce<Record<string, number>>((acc, item) => {
-    acc[item.classification.eventType] = (acc[item.classification.eventType] ?? 0) + 1;
+  const events = classified.flatMap((item) => [item.classification, ...(item.additionalClassifications ?? [])]);
+  const eventTypeCounts = events.reduce<Record<string, number>>((acc, classification) => {
+    acc[classification.eventType] = (acc[classification.eventType] ?? 0) + 1;
     return acc;
   }, {});
   taskInfo("engine-v2-classify-chronological", "classification summary", {
@@ -552,12 +632,15 @@ export async function runEngineV2ClassifyChronological(
 
   return {
     classifiedCount: classified.length,
-    eventTypes: classified.map((item) => item.classification.eventType),
+    eventTypes: classified.flatMap((item) => [item.classification, ...(item.additionalClassifications ?? [])]
+      .map((classification) => classification.eventType)),
   };
 }
 
 export const engineV2ClassifyChronologicalTask = task({
   id: "engine-v2-classify-chronological",
+  // Verification reads can fail for a while; nothing is persisted until all of them succeed.
+  retry: { maxAttempts: 5, minTimeoutInMs: 5_000, maxTimeoutInMs: 60_000, factor: 2 },
   run: async (payload: unknown) => withPipelineTask(
     "engine-v2-classify-chronological",
     payload,

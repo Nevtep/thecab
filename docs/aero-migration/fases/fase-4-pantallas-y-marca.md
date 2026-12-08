@@ -16,7 +16,7 @@ Los IDs de bug están en [`../../informe-frontend-calculation-bugfix-plan.md`](.
 | Strategies | read models + snapshot | STRAT-1…8 | `strategy_exposure_id`; valor por shares |
 | Rewards | read models | REW-1…7 | Totales por categoría concilian con pools |
 | Governance | read models + snapshot | GOV-1…8 | Lock con monto y estado |
-| Activity | read models | ACT-1…11 | Todo evento clasificado o con motivo; tx de Aero visibles |
+| Activity | read models | ACT-1…11 | Todo evento clasificado o con motivo; tx de Aero visibles; `withdraw` se lee "Retiro de liquidez" en tono neutro (ACT-5, decisión 2026-12-07) |
 | Settings / Landing | — | Copy de protocolo | Brand spec + guías de copy |
 
 ## Tareas

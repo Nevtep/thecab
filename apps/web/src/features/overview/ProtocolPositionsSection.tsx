@@ -611,7 +611,9 @@ export function ProtocolPositionsSection({
 
                             <div className={styles.cell}>
                               <CabEyebrow>{t("protocolPositions.columns.range")}</CabEyebrow>
-                              {row.metadata.rangeLowerPrice !== null &&
+                              {row.metadata.isFullRange ? (
+                                <CabText variant="label">{t("protocolPositions.fullRange")}</CabText>
+                              ) : row.metadata.rangeLowerPrice !== null &&
                               row.metadata.rangeUpperPrice !== null &&
                               row.metadata.rangeQuoteTokenSymbol ? (
                                 <CabRangeIndicator

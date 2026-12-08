@@ -83,6 +83,15 @@ function createDetailShell(summary: StrategySummaryView): StrategyDetailView {
   };
 }
 
+/** A closed strategy holds nothing now; its exit amount stays in `closeValueUsd`. */
+export function withoutCurrentValueWhenClosed<T extends {
+  status: string;
+  currentEstimatedValueUsd: number | null;
+  displayValueUsd?: number | null;
+}>(rows: T[]): T[] {
+  return rows.map((row) => row.status === "closed" ? { ...row, currentEstimatedValueUsd: null, displayValueUsd: null } : row);
+}
+
 export function buildStrategiesListResponse(input: {
   walletAddress: string;
   chainId: number;
@@ -103,6 +112,15 @@ export function buildStrategiesListResponse(input: {
     .map((row) => row.totalReturnUsd)
     .filter((value): value is number => value !== null);
   const coverage = combineCoverage(kpiRows);
+  const openRows = kpiRows.filter((row) => row.status !== "closed");
+  // Only closed strategies means nothing is held now; no strategies at all means unknown.
+  const currentStrategyValueUsd = openRows.length === 0
+    ? kpiRows.length > 0 ? 0 : null
+    : openRows.some((row) => row.currentEstimatedValueUsd !== null)
+      ? openRows
+        .filter((row) => row.status === "active")
+        .reduce((total, row) => total + (row.currentEstimatedValueUsd ?? 0), 0)
+      : null;
   const selected: StrategyDetailView | null =
     input.selectedStrategy ??
     (input.rows.find((row) => row.strategyExposureId === input.request.selectedStrategyId)
@@ -120,11 +138,7 @@ export function buildStrategiesListResponse(input: {
       endDayUtc: null,
     },
     kpis: {
-      currentStrategyValueUsd: kpiRows.some((row) => row.currentEstimatedValueUsd !== null)
-        ? kpiRows
-          .filter((row) => row.status === "active")
-          .reduce((total, row) => total + (row.currentEstimatedValueUsd ?? 0), 0)
-        : null,
+      currentStrategyValueUsd,
       activeStrategyCount: kpiRows.filter((row) => row.status === "active").length,
       totalClaimedRewardsUsd: kpiRows.reduce((total, row) => total + row.totalRewardsUsd, 0),
       totalReturnUsd: totalReturnValues.length > 0
@@ -154,6 +168,7 @@ export function buildStrategiesListResponse(input: {
       totalItems: input.pageInfo?.totalItems ?? input.rows.length,
     },
     strategies: input.rows,
+    totalStrategyCount: kpiRows.length,
     selectedStrategy: selected,
   };
 }
@@ -162,7 +177,7 @@ export async function getStrategiesList(input: StrategiesListRequest) {
   const { analysisStatus } = await assertStrategiesAccessible(input);
   const liveSnapshot = await getLiveSnapshot({ chainId: input.chainId, walletAddress: input.walletAddress }).catch(() => null);
   const [listResult, availablePools] = await Promise.all([
-    findStrategySummaries(input, (rows) => applyLiveStrategyValues(rows, liveSnapshot)),
+    findStrategySummaries(input, (rows) => withoutCurrentValueWhenClosed(applyLiveStrategyValues(rows, liveSnapshot))),
     findAvailableStrategyPools(input),
   ]);
   const detail = listResult.selectedStrategyId
@@ -233,8 +248,9 @@ export async function getStrategyDetail(input: StrategyDetailRequest) {
     getLiveSnapshot({ chainId: input.chainId, walletAddress: input.walletAddress }).catch(() => null),
     findStrategyExposures(input),
   ]);
-  const strategy = applyLiveStrategyValues(exposures, liveSnapshot)
-    .find((row) => row.strategyExposureId === persisted.strategyExposureId) ?? persisted;
+  const strategy = withoutCurrentValueWhenClosed(applyLiveStrategyValues(exposures, liveSnapshot))
+    .find((row) => row.strategyExposureId === persisted.strategyExposureId)
+    ?? withoutCurrentValueWhenClosed([persisted])[0];
   return buildStrategyDetailResponse({
     walletAddress: input.walletAddress,
     chainId: input.chainId,

@@ -35,6 +35,13 @@ export type EngineV2ReadModelDb = {
   };
 };
 
+/** Surfaces a run rebuilt from the wallet's whole history: one without rows is now empty. */
+export type EngineV2RecomputedReadModels = {
+  chainId: number;
+  walletAddress: string;
+  surfaces: readonly string[];
+};
+
 /**
  * Replaces a wallet's read model rows. Views stay readable while a refresh runs, so the delete and
  * upsert are published together: a reader sees the previous dataset or the new one, never a mix.
@@ -42,10 +49,11 @@ export type EngineV2ReadModelDb = {
 export async function persistReadModelRows(input: {
   db: EngineV2ReadModelDb;
   rows: EngineV2ReadModelRowInput[];
+  recomputed?: EngineV2RecomputedReadModels;
 }): Promise<void> {
-  if (input.rows.length === 0) return;
+  if (input.rows.length === 0 && !input.recomputed?.surfaces.length) return;
   if (typeof input.db.transaction === "function") {
-    return input.db.transaction((tx) => replaceReadModelRows({ db: tx, rows: input.rows }));
+    return input.db.transaction((tx) => replaceReadModelRows({ ...input, db: tx }));
   }
   return replaceReadModelRows(input);
 }
@@ -53,6 +61,7 @@ export async function persistReadModelRows(input: {
 async function replaceReadModelRows(input: {
   db: EngineV2ReadModelDb;
   rows: EngineV2ReadModelRowInput[];
+  recomputed?: EngineV2RecomputedReadModels;
 }) {
 
   if (typeof input.db.delete === "function") {
@@ -62,18 +71,22 @@ async function replaceReadModelRows(input: {
       acc.set(row.surface, current);
       return acc;
     }, new Map());
-    const chainId = input.rows[0]?.chainId ?? 0;
-    const walletAddress = input.rows[0]?.walletAddress.toLowerCase() ?? "";
+    for (const surface of input.recomputed?.surfaces ?? []) {
+      if (!rowKeysBySurface.has(surface)) rowKeysBySurface.set(surface, []);
+    }
+    const chainId = input.recomputed?.chainId ?? input.rows[0]?.chainId ?? 0;
+    const walletAddress = (input.recomputed?.walletAddress ?? input.rows[0]?.walletAddress ?? "").toLowerCase();
 
     for (const [surface, rowKeys] of rowKeysBySurface) {
       await input.db.delete(engineV2ReadModelRows).where(and(
         eq(engineV2ReadModelRows.chainId, chainId),
         eq(engineV2ReadModelRows.walletAddress, walletAddress),
         eq(engineV2ReadModelRows.surface, surface),
-        notInArray(engineV2ReadModelRows.rowKey, rowKeys),
+        rowKeys.length > 0 ? notInArray(engineV2ReadModelRows.rowKey, rowKeys) : undefined,
       ));
     }
   }
+  if (input.rows.length === 0) return;
 
   await input.db.insert(engineV2ReadModelRows)
     .values(input.rows.map(toReadModelRowValues))

@@ -58,6 +58,7 @@
 - [x] F1-T6: las cabeceras de Pools y Strategies toman el valor actual del snapshot; lo que no se puede leer conserva el persistido y queda marcado.
 - [x] F1-T5: votos en el snapshot (Aerodrome: pools del epoch; Aero: asignación por cadena). Su presentación es F3-T7.
 - [x] F1-T6: `getLiveSnapshot().strategies` trae las exposiciones; el Overview las lee de ahí.
+- [ ] Faltó: posiciones de pools básicos/volátiles de Aero en la lectura en vivo (p. ej. AERO/USDC volátil `0xf634058d…`, gauge `0xd424BA8c…`). Detectado en la prueba local de la fase 2; se hace al final (F7-T1).
 
 ## Auditoría final (2026-12-07)
 - Corregido: los gauges CL nuevos no exponen `rewardToken()`, por lo que el AERO pendiente se leía pero no se mostraba. El token es el AERO nuevo del registro: en las tx `0x53bd1521…` y `0xe6993633…` la wallet recibió exactamente el `earned(wallet)` previo.

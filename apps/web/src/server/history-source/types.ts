@@ -42,6 +42,28 @@ export type NftTransfer = {
   toAddress: string;
 };
 
+export type ContractLogRequest = {
+  chainId: number;
+  address: string;
+  /** Event signatures to keep (any of them). */
+  topic0s: string[];
+  fromBlock: bigint;
+};
+
+export type ContractLog = {
+  blockNumber: bigint;
+  address: string;
+  /** `topic0` first; trailing empty topics are dropped. */
+  topics: string[];
+  data: string;
+};
+
+export type ContractLogResult = {
+  logs: ContractLog[];
+  /** Last block the scan covered; the next scan starts after it. */
+  scannedToBlock: bigint;
+};
+
 export type HistorySource = {
   /** Stable id persisted in `engine_v2_provider_pages.source_provider`. */
   readonly id: string;
@@ -52,6 +74,8 @@ export type HistorySource = {
   fetchPage(request: HistorySourceRequest): Promise<HistorySourcePage>;
   /** Full ERC-721 transfer history of one token id, oldest first (lock origin backfill). */
   findNftTransfers(request: NftTransferRequest): Promise<NftTransfer[]>;
+  /** Every log of one contract from a block to the tip, or an error: never a partial answer. */
+  findContractLogs(request: ContractLogRequest): Promise<ContractLogResult>;
   /** Re-reads a stored raw page (finalization works from persisted pages only). */
   parsePage(rawPage: unknown): { cursor: string | null; transactions: MoralisDecodedTransaction[]; providerRowCount: number };
 };

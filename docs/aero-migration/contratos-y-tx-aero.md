@@ -41,6 +41,12 @@ Conteo post-migración (tx desde 2026-10-22 17:06): 121 `Metarouter.execute`, 48
 | Router previo | UniversalRouter | Aerodrome | 8 `execute` hasta 2026-09-22 |
 | Destinatario no identificado | `0x9Beb95ccED809C0667bbb6577EE4066aC5cC1156` | Aero | recibe AERO en cada `claimEmissions` en cantidad distinta a la de la wallet. **Sin evidencia de su rol; no atribuir a la wallet.** |
 
+Pools básicos (verificados en Sourcify, leídos el 2026-12-07 en Base):
+- `FactoryRegistry` `0x7b2a2c12dc5ea2a31455952a05031c3e4bb28f3e` (`FACTORY_REGISTRY()` del LeafVoter); primer bloque con código: 52688310.
+- `VolatilePoolFactory` `0x8e6a9fcd1d638cc760ffba397605fe3355de76d2` y `StablePoolFactory` `0x78589e876edcebdce72ee3436ab3c9ad3a7cef2d`; la tercera factory de destino del registro es `CLFactory` `0x9cb220581b91b0c83223012fe69688b92ad07a76`.
+- Los pools básicos no tienen `stable()` ni `tickSpacing()`; `POOL_TYPE()` devuelve `V2_VOLATILE` o `V2_STABLE`.
+- La implementación del gauge V2 (`0xbce3a68f9c22d18ddfff308eb77ce32c31853b03`) no está verificada; su bytecode contiene `deposit(uint256)`, `withdraw(uint256)`, `claimEmissions(address,address)` y `stakingToken()`.
+
 Pendiente: `0x5b14d6D1…` (`setApprovalForAll` 2026-10-24), `0x784E539F…` (pool que recibe el mint en el Metarouter) y el `Voter`/`RewardsDistributor` de Aero (no hubo `vote` posterior a la migración en las 385 tx).
 
 ---
@@ -105,14 +111,14 @@ Todas son de la wallet; se listan en orden.
 - Patrón en **todas** las tx observadas (`0xac13a4ff…`, `0x71531d24…`, `0x0ab498d1…`, `0x1dfbaf99…`, `0x26420338…`):
   1. `xAERO` minteado a `0x8C37F3…` y quemado en la misma tx (paso intermedio);
   2. `AERO` nuevo minteado **a la wallet** por el mismo monto;
-  3. `AERO` nuevo minteado a `0x9Beb95…` por **otro** monto (la razón varía por tx: 0,5× y 5× del de la wallet);
+  3. `AERO` nuevo minteado a `0x9Beb95…` por **otro** monto (en los dos claims reales guardados como fixture es exactamente 1/20 del de la wallet);
   4. eventos `EmissionsClaimed`, `Minter:Minted`, `LeafVoter:Redeemed`, `LeafVoter:EmissionsMinted`.
-- **Regla contable propuesta (a validar contigo)**: el reward de la wallet es el **AERO recibido por la wallet**; el xAERO se ignora como paso intermedio; lo recibido por `0x9Beb95…` **no** es de la wallet y no se contabiliza. Hoy no hay evidencia de qué es `0x9Beb95…`.
+- **Regla contable propuesta (a validar contigo)**: el reward de la wallet es el **AERO recibido por la wallet**; el xAERO se ignora como paso intermedio; lo recibido por `0x9Beb95…` **no** es de la wallet y no se contabiliza. `0x9Beb95…` es el contrato verificado *Splitter* (Q3).
 - El AERO se emite al reclamar (`Minter:Minted`): el valor pendiente (`earned`) sigue siendo la fuente para "AERO sin cobrar" (F1).
 
 ### 4.3 Aprobaciones y custodia
 - `setApprovalForAll` a gauges CL y al VotingEscrow nuevo: neutral. Es la autorización del NFT para stake/gestión; **no** es el stake.
-- `0x09902477` en gauges `0x14018f…` y `0x4262b2…` (3 tx: 2026-10-28, 2026-11-03 ×2): **función no decodificada**. Es candidata a stake/unstake o a `deposit(tokenId)`; **sin evidencia**: hay que decodificar con el ABI verificado antes de clasificar.
+- `0x09902477` en gauges `0x14018f…` y `0x4262b2…` (3 tx: 2026-10-28, 2026-11-03 ×2): **resuelto en F2**: es el selector de `claimEmissions(address,address,uint256[])`; no es stake ni unstake.
 
 ---
 
@@ -130,8 +136,8 @@ Todas son de la wallet; se listan en orden.
 
 | # | Pregunta | Cómo se cierra |
 |---|---|---|
-| Q1 | ¿Qué es `0x09902477` en los gauges CL nuevos? | ABI verificado del gauge en Basescan |
-| Q2 | Tabla de comandos del Metarouter (`0x00`, `0x24`, …) | Código verificado del Metarouter |
+| Q1 | ~~¿Qué es `0x09902477` en los gauges CL nuevos?~~ **Resuelta**: `claimEmissions(address,address,uint256[])` | — |
+| Q2 | ~~Tabla de comandos del Metarouter~~ **Resuelta**: tomada del código verificado (`protocols/aero/metarouterCommands.ts`). Falta contrastarla con logs reales de mint y swap | — |
 | Q3 | ~~Rol de `0x9Beb95…`~~ **Resuelta**: contrato verificado *Splitter* (parte del equipo de las emisiones). Se confirma la regla: solo cuenta el AERO recibido por la wallet del usuario | — |
 | Q4 | ¿Los votos y bribes de Aero se hacen en el mismo `Voter`? (no hay `vote` post-migración en esta wallet) | Otra wallet o la UI de Aero |
 | Q5 | ¿Las estrategias Mellow siguen vigentes en Aero? (la wallet las retiró el 2026-10-15) | Docs/UI de Aero |
@@ -174,3 +180,11 @@ Ya cubiertos (legacy, con ABI en el repo): `0xb6b55f25`/`0x2e1a7d4d`/`0x1c4b774b
 4. Salida: tabla `(contrato, selector|comando) → clase de evento`, con la tx de evidencia, y test por fila. Lo que no se pueda explicar queda `unresolved`.
 
 Hallazgo F0-T2 (Blockscout `is_verified`): Metarouter, NPM nuevo, VotingEscrow nuevo, AERO nuevo, AerodromeMigration y LpMigrator tienen **código verificado**. Los cuatro CLGauge nuevos (`0x14018f5A…57c91`, `0x4262b2d1…8539`, `0x46a9dCa7…89fB`, `0x74a30B33…cb3F`), el V2Gauge `0xd424BA8c…5cD1` y `0x5b14d6D1…f8B5` **no están verificados**: requieren Heimdall en F2-T0 y quedan fuera del registro hasta probar su rol.
+
+Actualización F2 (2026-12-07): los ABIs verificados se obtuvieron de Sourcify. Los gauges con un `claimEmissions` observado (`0x14018f5A…`, `0x4262b2d1…`, `0xd424BA8c…`) entraron al registro con rol `gauge`, sin ABI y marcados como no verificados. `0x46a9dCa7…`, `0x74a30B33…` y `0x5b14d6D1…` (solo `setApprovalForAll`) siguen fuera.
+
+Logs reales del Metarouter (2026-12-07): mint `0x15572693…` y `0x200ba44f…`, swap `0x36096207…`, retiro `0x53bd1521…`. El unstake paga las emisiones pendientes en la misma tx sin comando `CLAIM_GAUGE_REWARDS`, y el gauge registra `EmissionsClaimed` con el `tokenId`. Los gauges `0x46a9dCa7…` y `0x74a30B33…` quedan registrados (no verificados).
+
+Actualización (2026-12-07): la wallet **sí** hace interacciones directas después de la migración (retiro directo en gauge `0xd2d92c11…`, `multicall` en el NPM `0xa5321bd4…`, llamada directa a un pool básico `0x214cd827…`). `0x5b14d6D1…` es un CLGauge (no verificado), identificado por sus logs y registrado.
+
+Actualización (2026-12-07, S13): los gauges, el pool básico y las factories de pools ya no se listan a mano. Todo pool y gauge Aero sale de los logs del `FactoryRegistry` (ver `fases/fase-2-soporte-protocolo-aero.md`); las direcciones de esta sección quedan como evidencia histórica.

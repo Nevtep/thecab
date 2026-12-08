@@ -21,7 +21,7 @@ export const STRATEGIES_SEARCH_MAX_LENGTH = 64;
 export const STRATEGIES_MAX_PAGE = 10_000;
 
 export function normalizeStrategiesStatusFilter(value: string | null | undefined): StrategiesStatusFilter {
-  return normalizeOneOf(value, STRATEGIES_STATUS_FILTER_VALUES, "active");
+  return normalizeOneOf(value, STRATEGIES_STATUS_FILTER_VALUES, "all");
 }
 
 export function normalizeStrategiesProtocolFilter(value: string | null | undefined): StrategiesProtocolFilter {

@@ -10,6 +10,8 @@ export type ProtocolVersion = "aerodrome" | "aero";
 
 export type ProtocolContractRole =
   | "aero_token"
+  | "emissions_receipt_token"
+  | "gauge"
   | "voting_escrow"
   | "position_manager"
   | "metarouter"
@@ -20,7 +22,13 @@ export type ProtocolContractRole =
   | "rewards_distributor"
   | "relay_factory"
   | "lp_sugar"
-  | "root_voter";
+  | "root_voter"
+  | "leaf_voter"
+  | "relay"
+  | "relay_implementation"
+  | "basic_pool"
+  | "pool_implementation"
+  | "factory_registry";
 
 export type ProtocolContractEntry = {
   chainId: number;
@@ -49,7 +57,82 @@ function entry(
   return { ...input, chainId: BASE_CHAIN_ID, address: input.address.toLowerCase() };
 }
 
+/**
+ * Autopilot Relays enumerated by `RelayFactory.allRelays` on 2026-12-07. A Relay
+ * created later is not listed, so its logs stay undecoded and unclassified in
+ * history (the live reader enumerates the factory and does not depend on this).
+ */
+const AUTOPILOT_RELAYS = [
+  "0xf588F86577C472D83E5F84403951AA0B92fc1Dd6",
+  "0xAfa7cA53e0A63d94218728842ED286308435DD86",
+  "0xB34A22d4f12C3888f336f833aD87321d1E97fae8",
+  "0x61e7e019DE1d6970b23f42754dc500D28bB66085",
+  "0x71f9FcbB27E0896C718392344DC0f8398AD47B5e",
+  "0x5907ffF0d2706577D169d9035ada5482D469cA72",
+  "0x47b113c43c43D0F0B80B868BBd14f530AeE18139",
+  "0x412ee0CD2875a23F5555C8D384F9A0D3E4E1Bf59",
+  "0xc58a08Af8769a9B9D335A96098909B86e066b2D7",
+];
+
 export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
+  ...AUTOPILOT_RELAYS.map((address) => entry({
+    address,
+    role: "relay",
+    protocolVersion: "aero",
+    label: "Autopilot Relay",
+    // A clone of one of the verified implementations below.
+    sourceVerified: false,
+    firstObservedBlock: null,
+    evidence: "RelayFactory.allRelays() read 2026-12-07",
+  })),
+  entry({
+    address: "0x3909f8b833a8beba57cef8c6e713e885b6c359ce",
+    role: "relay_implementation",
+    protocolVersion: "aero",
+    label: "MaxiRelay implementation",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "RelayFactory.MAXI_IMPLEMENTATION(), read 2026-12-07; verified on Sourcify",
+  }),
+  entry({
+    address: "0xd5e7843396308aeb6c6d790200923a18aeeb1fa0",
+    role: "relay_implementation",
+    protocolVersion: "aero",
+    label: "ProtocolRelay implementation",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "RelayFactory.PROTOCOL_IMPLEMENTATION(), read 2026-12-07; verified on Sourcify",
+  }),
+  entry({
+    address: "0x0526cf035c1156b5c598b0d3c2445e38af2e8bde",
+    role: "pool_implementation",
+    protocolVersion: "aero",
+    label: "VolatilePool implementation",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "EIP-1167 target of pool 0xf634058d; verified on Sourcify",
+  }),
+  entry({
+    address: "0x382409fad8503fbcdbb27a4211551fa03e884078",
+    role: "leaf_voter",
+    protocolVersion: "aero",
+    label: "LeafVoter (Base)",
+    sourceVerified: true,
+    firstObservedBlock: 53034356,
+    evidence: "tx 0x26420338 emits Redeemed and EmissionsMinted; verified on Sourcify",
+  }),
+  entry({
+    address: "0x7b2a2c12dc5ea2a31455952a05031c3e4bb28f3e",
+    role: "factory_registry",
+    protocolVersion: "aero",
+    label: "FactoryRegistry (Base)",
+    sourceVerified: true,
+    // The deployment block: first block with code. Every Aero pool and gauge is
+    // read from this contract's logs from here (protocols/aero/catalog.ts), so
+    // none of them is listed by hand.
+    firstObservedBlock: 52688310,
+    evidence: "FACTORY_REGISTRY() of the LeafVoter; verified on Sourcify; eth_getCode search read 2026-12-07",
+  }),
   entry({
     address: "0x49d7d4f17Ec56Ef8fA04E464AF5D1A4942CC31e6",
     role: "root_voter",
@@ -92,8 +175,8 @@ export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
     protocolVersion: "aero",
     label: "AERO (new)",
     sourceVerified: true,
-    firstObservedBlock: 52949848,
-    evidence: "tx 0x6ac5c603 depositLiquid, 1:1 via LiquidMigrated",
+    firstObservedBlock: 52949817,
+    evidence: "tx 0xa6664b6d depositVeNFT emits Transfer; tx 0x6ac5c603 depositLiquid, 1:1 via LiquidMigrated",
   }),
   entry({
     address: "0xeBf418Fe2512e7E6bd9b87a8F0f294aCDC67e6B4",
@@ -185,6 +268,15 @@ export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
     firstObservedBlock: null,
     evidence: "legacy Aerodrome RewardsDistributor; reuse by Aero is NOT verified (the 2026-10-22 claim is legacy preparation); Q4 open",
   }),
+  entry({
+    address: "0x6CdDa0E730744DC6fF67654B35350Adad05EceE7",
+    role: "emissions_receipt_token",
+    protocolVersion: "aero",
+    label: "xAERO (emissions receipt token)",
+    sourceVerified: true,
+    firstObservedBlock: 53034356,
+    evidence: "tx 0x26420338 claimEmissions mint and burn",
+  }),
 ];
 
 const BY_ADDRESS = new Map(
@@ -222,4 +314,59 @@ export function listProtocolContracts(filter: {
       (!filter.role || item.role === filter.role) &&
       (!filter.protocolVersion || item.protocolVersion === filter.protocolVersion),
   );
+}
+
+type ProtocolTransactionEvidence = {
+  to_address?: string | null;
+  logs?: ReadonlyArray<{ address?: string | null }> | null;
+};
+
+/**
+ * Protocol versions evidenced by a transaction: its call target and its log
+ * emitters. Empty means no registry evidence, two means both generations take
+ * part (a migration); neither case is ever collapsed into a guess.
+ */
+export function resolveTransactionProtocolVersions(chainId: number, tx: ProtocolTransactionEvidence): ProtocolVersion[] {
+  const versions = new Set<ProtocolVersion>();
+  for (const address of [tx.to_address, ...(tx.logs ?? []).map((log) => log.address)]) {
+    const version = resolveProtocolVersion(chainId, address);
+    if (version && version !== "shared") versions.add(version);
+  }
+  return [...versions].sort();
+}
+
+/** Roles whose registry evidence ties them to the voting escrow of their own version. */
+const ESCROW_BOUND_ROLES = new Set<ProtocolContractRole>(["voter", "root_voter", "rewards_distributor", "relay_factory"]);
+
+/** Contracts the governance classification rules may apply to, among registered ones. */
+export function isGovernanceContractRole(role: ProtocolContractRole) {
+  return role === "voting_escrow" || ESCROW_BOUND_ROLES.has(role);
+}
+
+/**
+ * The voting escrow a governance call refers to, by address only. A call to an
+ * escrow names it. Otherwise the target's own version and any escrow that
+ * emitted a log must point to one single escrow, or it stays unresolved.
+ */
+export function resolveVotingEscrowAddress(input: {
+  chainId: number;
+  targetAddress: string | null | undefined;
+  logAddresses?: ReadonlyArray<string | null | undefined>;
+}) {
+  const target = lookupProtocolContract(input.chainId, input.targetAddress);
+  if (target?.role === "voting_escrow") return target.address;
+
+  const candidates = new Set<string>();
+  if (target && ESCROW_BOUND_ROLES.has(target.role) && target.protocolVersion !== "shared") {
+    for (const escrow of listProtocolContracts({
+      chainId: input.chainId,
+      role: "voting_escrow",
+      protocolVersion: target.protocolVersion,
+    })) candidates.add(escrow.address);
+  }
+  for (const address of input.logAddresses ?? []) {
+    const emitter = lookupProtocolContract(input.chainId, address);
+    if (emitter?.role === "voting_escrow") candidates.add(emitter.address);
+  }
+  return candidates.size === 1 ? [...candidates][0]! : null;
 }

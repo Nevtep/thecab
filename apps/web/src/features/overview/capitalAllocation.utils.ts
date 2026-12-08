@@ -159,9 +159,11 @@ export function buildDistributionCompositionBreakdown(
       const tokenPriceUsd = tokenAddress
         ? priceByAddress.get(tokenAddress) ?? priceBySymbol.get(token.symbol) ?? null
         : priceBySymbol.get(token.symbol) ?? null;
-      const nextEstimatedValueUsd = tokenPriceUsd === null
+      // The position's own valuation first; idle asset prices only where it brings none.
+      const tokenValueUsd = token.valueUsd ?? (tokenPriceUsd === null ? null : token.amount * tokenPriceUsd);
+      const nextEstimatedValueUsd = tokenValueUsd === null
         ? existingToken?.estimatedValueUsd ?? null
-        : (existingToken?.estimatedValueUsd ?? 0) + (token.amount * tokenPriceUsd);
+        : (existingToken?.estimatedValueUsd ?? 0) + tokenValueUsd;
 
       tokenTotals.set(tokenKey, {
         symbol: token.symbol,

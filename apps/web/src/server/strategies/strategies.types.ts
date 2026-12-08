@@ -125,6 +125,8 @@ export type StrategyLifecycleEventView = {
   usdValue: number | null;
   shareDeltaRaw: string | null;
   tokenDeltas: StrategyLifecycleTokenDelta[];
+  /** What the position already held when it arrived by migration or share transfer. */
+  heldTokenDeltas?: Array<{ tokenAddress: string | null; amountFormatted: string | null }>;
   priceSource: StrategyPriceSource | null;
   confidence: StrategyConfidence;
   coverageStatus: StrategyCoverageStatus;
@@ -157,6 +159,8 @@ export type StrategyDetailView = StrategySummaryView & {
 };
 
 export type StrategiesListResponse = {
+  /** Every strategy of the wallet, whatever the filters match. */
+  totalStrategyCount: number;
   chainId: number;
   walletAddress: string;
   analysisStatus: StrategiesAnalysisStatus;

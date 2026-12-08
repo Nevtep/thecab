@@ -3,12 +3,13 @@ import type { Address } from "viem";
 import { getRedisClient } from "@/server/cache/redis";
 import { listProtocolContracts } from "@/server/protocols/registry";
 
-import { readLiveLocks, type LiveLock, type LiveLocksResult } from "./locks";
+import { readLiveLocks, type LiveLock, type LiveLocksResult, type LiveRelayReward } from "./locks";
 import { readBlockTimestamp, readLatestBlockNumber } from "./multicall";
 import { createDurableLastGoodStore } from "./persistedStore";
 import { readLivePositions, type LiveGaugeEmissions, type LivePosition, type LivePositionsResult } from "./positions";
 import { readLiveStrategies, type LiveStrategiesResult, type LiveStrategy } from "./strategies";
 import { loadTokenInfo, unvaluedReasonCodes, valuePositions, type PositionValuation, type TokenInfo } from "./valuation";
+import { readLiveBasicPositions, type LiveBasicPosition, type LiveBasicPositionsResult } from "./basicPools";
 
 export const LIVE_SNAPSHOT_TTL_MS = 45_000;
 const LAST_GOOD_TTL_SECONDS = 24 * 60 * 60;
@@ -24,9 +25,13 @@ export type LiveSnapshot = {
   positions: Array<LivePosition & { valuation: PositionValuation }>;
   locks: LiveLock[];
   gaugeEmissions?: LiveGaugeEmissions[];
+  /** Claimable Autopilot Relay rewards. */
+  relayRewards?: LiveRelayReward[];
   /** Tokens needed to value pending amounts, keyed by lowercase address. */
   tokenInfo?: Record<string, TokenInfo>;
   strategies: LiveStrategy[];
+  /** Absent in fallbacks persisted before basic positions were part of the snapshot. */
+  basicPositions?: LiveBasicPosition[];
   coverage: "full" | "partial";
   reasonCodes: string[];
 };
@@ -55,6 +60,7 @@ export type LiveSnapshotDeps = {
   readLocks?: (input: { chainId: number; walletAddress: string; block: bigint }) => Promise<LiveLocksResult>;
   loadInfo?: typeof loadTokenInfo;
   readStrategies?: (input: { chainId: number; walletAddress: string; block: bigint }) => Promise<LiveStrategiesResult>;
+  readBasicPositions?: (input: { chainId: number; walletAddress: string; block: bigint }) => Promise<LiveBasicPositionsResult>;
 };
 
 /** Process-local copies, expired with their store's TTL and capped so wallets do not accumulate. */
@@ -117,31 +123,43 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
   const { number: block, timestamp } = await readBlock(input.chainId);
   const args = { chainId: input.chainId, walletAddress: input.walletAddress, block };
   // One pinned block for the whole snapshot keeps positions, locks and prices consistent.
-  const [positions, locks, strategies] = await Promise.all([
+  // Injected readers mean no live environment, so nothing else is read behind the caller's back.
+  const readBasic = deps.readBasicPositions
+    ?? (deps.readPositions ? async () => ({ positions: [], reasonCodes: [] }) : readLiveBasicPositions);
+  const [positions, locks, strategies, basic] = await Promise.all([
     (deps.readPositions ?? readLivePositions)(args),
     (deps.readLocks ?? readLiveLocks)(args),
     (deps.readStrategies ?? readLiveStrategies)(args),
+    readBasic(args),
   ]);
   // Pool tokens plus what pending emissions and lock balances are denominated in (each protocol
   // version has its own AERO, priced separately: FR-009).
   const lockTokens = new Map(
     listProtocolContracts({ chainId: input.chainId })
-      .filter((entry) => entry.role === "aero_token" && locks.locks.some((lock) => lock.protocolVersion === entry.protocolVersion))
+      .filter((entry) => entry.role === "aero_token" && (locks.locks.some((lock) => lock.protocolVersion === entry.protocolVersion)
+        // Basic gauges pay the new AERO.
+        || (basic.positions.length > 0 && entry.protocolVersion === "aero")))
       .map((entry) => [entry.protocolVersion as string, entry.address as Address]),
   );
-  const rewardTokens = positions.positions.flatMap((p) => (p.rewardToken ? [p.rewardToken] : []));
-  const tokens = [...new Set([...positions.positions.flatMap((p) => [p.token0, p.token1]), ...rewardTokens, ...lockTokens.values()])];
+  const relayRewards = locks.relayRewards ?? [];
+  const rewardTokens = [
+    ...positions.positions.flatMap((p) => (p.rewardToken ? [p.rewardToken] : [])),
+    ...relayRewards.map((reward) => reward.token),
+  ];
+  const basicTokens = basic.positions.flatMap((p) => [p.token0, p.token1]);
+  const tokens = [...new Set([...positions.positions.flatMap((p) => [p.token0, p.token1]), ...basicTokens, ...rewardTokens, ...lockTokens.values()])];
   const info = await (deps.loadInfo ?? loadTokenInfo)({ chainId: input.chainId, tokens, block });
   const valuations = valuePositions(positions.positions, info);
   const rewards = [
     ...positions.positions.flatMap((p) => (p.rewardToken && p.pendingEmissionsRaw !== null ? [{ token: p.rewardToken, amountRaw: p.pendingEmissionsRaw }] : [])),
     ...(positions.gaugeEmissions ?? []).flatMap((e) => (e.rewardToken ? [{ token: e.rewardToken, amountRaw: e.amountRaw }] : [])),
+    ...relayRewards,
   ];
   const valuationCodes = [
     ...valuations.flatMap((v) => v.reasonCodes),
     ...unvaluedReasonCodes({ locks: locks.locks, lockTokens, rewards, infoByToken: info }),
   ];
-  const reasonCodes = new Set([...positions.reasonCodes, ...locks.reasonCodes, ...strategies.reasonCodes, ...valuationCodes]);
+  const reasonCodes = new Set([...positions.reasonCodes, ...locks.reasonCodes, ...strategies.reasonCodes, ...basic.reasonCodes, ...valuationCodes]);
 
   return {
     chainId: input.chainId,
@@ -152,9 +170,11 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
     positions: positions.positions.map((p, i) => ({ ...p, valuation: valuations[i] })),
     locks: locks.locks,
     gaugeEmissions: positions.gaugeEmissions ?? [],
+    relayRewards,
     tokenInfo: Object.fromEntries(info),
     strategies: strategies.strategies,
-    coverage: positions.coverage === "full" && locks.coverage === "full" && strategies.reasonCodes.length === 0 && valuationCodes.length === 0 ? "full" : "partial",
+    basicPositions: basic.positions,
+    coverage: positions.coverage === "full" && locks.coverage === "full" && strategies.reasonCodes.length === 0 && basic.reasonCodes.length === 0 && valuationCodes.length === 0 ? "full" : "partial",
     reasonCodes: [...reasonCodes].sort(),
   };
 }

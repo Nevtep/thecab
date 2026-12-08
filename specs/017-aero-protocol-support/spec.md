@@ -21,7 +21,7 @@ The Cab understands and displays the Aero protocol on Base (merger of Aerodrome 
 - **FR-012** Accounting tracks per-asset underlying quantities through deposits, withdrawals, swaps, and rebalances (withdrawal + swap + re-deposit), so screens can show whether each asset's quantity rose, fell, or held over time, separately from its USD value (product spec §1.2, "Underlying asset quantity accounting").
 
 ## Out of scope
-Multi-address accounts and fund backtracing; direct NPM/gauge interactions (nice to have, F2-T6); Mellow automatic strategies (not yet in Aero); a Cab-owned automation; replacing Trigger or Postgres (Moralis replacement is in scope via `HistorySource`).
+Multi-address accounts and fund backtracing; Mellow automatic strategies (not yet in Aero); a Cab-owned automation; replacing Trigger or Postgres (Moralis replacement is in scope via `HistorySource`).
 
 ## Success criteria
 - Three-way reconciliation (DB read models, live reads, on-chain truth set) matches within the tolerances defined in F5 for the reference wallets.

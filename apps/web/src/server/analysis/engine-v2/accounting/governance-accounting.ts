@@ -1,4 +1,8 @@
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
+import { matchLockByEscrow, votingEscrowFromLockKey } from "./governance-lock-identity";
+import {
+  MIGRATION_SOURCE_HISTORY_MISSING_REASON, migratedFromEntityId, ownLinks, weakerConfidence, weakerCoverage,
+} from "./migration-links";
 
 export type EngineV2GovernanceProjection = {
   locks: EngineV2GovernanceLockProjection[];
@@ -14,6 +18,8 @@ export type EngineV2GovernanceLockProjection = {
   originKind: string;
   status: string;
   managedTokenId: string | null;
+  /** Lock this one continues, with evidence of the migration. */
+  migratedFromLockKey?: string | null;
   coverageStatus: string;
   confidence: string;
   reasonCodes: string[];
@@ -130,7 +136,8 @@ function isGovernanceEvent(event: EngineV2DomainEventLike) {
 }
 
 export function accountGovernance(input: { events: EngineV2DomainEventLike[]; links?: EngineV2EntityLinkLike[] }): EngineV2GovernanceProjection {
-  const links = input.links ?? [];
+  const allLinks = input.links ?? [];
+  const links = ownLinks(allLinks);
   const locks = new Map<string, EngineV2GovernanceLockProjection>();
   const managedLinks: EngineV2ManagedLockProjection[] = [];
   const epochs = new Map<string, EngineV2GovernanceEpochProjection>();
@@ -142,7 +149,8 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
     const evidence = asRecord(event.evidenceJson);
     const lockLink = linkForEvent(links, event, "governance_lock");
     const tokenId = asString(metadata.lockTokenId) ?? asString(metadata.tokenId) ?? asString(evidence.lockTokenId);
-    const votingEscrowAddress = asString(metadata.votingEscrowAddress) ?? asString(evidence.votingEscrowAddress);
+    const votingEscrowAddress = asString(metadata.votingEscrowAddress) ?? asString(evidence.votingEscrowAddress)
+      ?? votingEscrowFromLockKey(lockLink?.entityId);
     const lockKey = lockLink?.entityId ?? (votingEscrowAddress && tokenId ? `${event.chainId}:${votingEscrowAddress.toLowerCase()}:${tokenId}` : null);
     const managedTokenId = asString(metadata.managedTokenId);
 
@@ -154,6 +162,7 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
         originKind: "unknown",
         status: "unknown",
         managedTokenId: null,
+        migratedFromLockKey: null,
         coverageStatus: event.coverageStatus,
         confidence: event.confidence,
         reasonCodes: [],
@@ -163,6 +172,24 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
       if (event.eventType.includes("depositManaged") || event.eventType.includes("deposit_managed")) current.status = "deposited_managed";
       if (managedTokenId) current.managedTokenId = managedTokenId;
       current.reasonCodes = [...new Set([...current.reasonCodes, ...event.reasonCodes])];
+      if (event.eventType === "lock_migrated") {
+        const fromKey = migratedFromEntityId(allLinks, event, "governance_lock");
+        const source = fromKey ? locks.get(fromKey) ?? null : null;
+        current.coverageStatus = weakerCoverage(current.coverageStatus, event.coverageStatus);
+        current.confidence = weakerConfidence(current.confidence, event.confidence);
+        if (!fromKey && metadata.migrationSide === "source") current.status = "withdrawn";
+        if (fromKey) current.migratedFromLockKey = fromKey;
+        if (source) {
+          source.status = "withdrawn";
+          current.coverageStatus = weakerCoverage(current.coverageStatus, source.coverageStatus);
+          current.confidence = weakerConfidence(current.confidence, source.confidence);
+          current.originKind = source.originKind;
+          current.reasonCodes = [...new Set([...source.reasonCodes, ...current.reasonCodes])];
+        } else if (fromKey) {
+          if (current.coverageStatus === "full") current.coverageStatus = "partial";
+          current.reasonCodes = [...new Set([...current.reasonCodes, MIGRATION_SOURCE_HISTORY_MISSING_REASON])];
+        }
+      }
       locks.set(lockKey, current);
     }
 
@@ -210,6 +237,16 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
       confidence: event.confidence,
       reasonCodes: event.reasonCodes,
     });
+  }
+
+  // An event without escrow is not assigned to either lock when two share its token id.
+  for (const event of events) {
+    if (!event.tokenId || event.votingEscrowAddress) continue;
+    const candidates = [...locks.values()].filter((lock) => lock.tokenId === event.tokenId);
+    const { reasonCode } = matchLockByEscrow(candidates, null);
+    if (!reasonCode) continue;
+    event.coverageStatus = "unresolved";
+    event.reasonCodes = [...new Set([...event.reasonCodes, reasonCode])];
   }
 
   return {

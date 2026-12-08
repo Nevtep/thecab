@@ -17,9 +17,12 @@ import { engineV2EnrichmentBatchPayloadSchema, engineV2WalletPayloadSchema } fro
 import { getHistoricalTokenPricesByAddress, alchemyRpc } from "@/server/providers/alchemy";
 import { getAlchemyTokenMetadata } from "@/server/providers/alchemy/getTokenMetadata";
 import { getHistorySource } from "@/server/history-source";
+import { loadAeroCatalog, resolveAeroFacts } from "@/server/protocols/aero/catalog";
+import { aeroCatalogDbStore } from "@/server/protocols/aero/catalogStore";
 import { getDb } from "@/server/db/client";
 import {
   canonicalTransactionLogs,
+  canonicalTransactions,
   engineV2DistributorPoolLinks,
   engineV2DomainEvents,
   engineV2EnrichmentNeeds,
@@ -249,17 +252,21 @@ export function planNeedsFromDomainEventRows(rows: Array<typeof engineV2DomainEv
 
     const lockTokenId = asString(metadata.lockTokenId) ?? asString(metadata.tokenId);
     if (event.eventFamily === "governance" && lockTokenId) {
+      // Token ids repeat across voting escrows, so a need is identified by chainId:escrow:tokenId.
+      const votingEscrowAddress = asString(metadata.votingEscrowAddress);
       appendNeed(needs, {
         chainId: event.chainId,
         walletAddress: event.walletAddress,
         sourceDomainEventId: event.id,
         needType: "lock_identity",
         targetType: "governance_lock",
-        targetId: lockTokenId,
+        targetId: votingEscrowAddress
+          ? `${event.chainId}:${votingEscrowAddress.toLowerCase()}:${lockTokenId}`
+          : lockTokenId,
         reasonCodes: ["missing_lock_identity"],
         requestJson: {
           lockTokenId,
-          votingEscrowAddress: asString(metadata.votingEscrowAddress),
+          votingEscrowAddress,
           txHash: event.txHash,
         },
       });
@@ -452,6 +459,39 @@ async function resolveHistoricalPriceNeed(need: EngineV2EnrichmentNeedInput & { 
   });
 }
 
+/** The block of a stored transaction, or null when it is not known. */
+async function storedBlockNumber(chainId: number, txHash: string | null) {
+  if (!txHash) return null;
+  const [row] = await getDb().select({ blockNumber: canonicalTransactions.blockNumber }).from(canonicalTransactions).where(and(
+    eq(canonicalTransactions.chainId, chainId),
+    eq(canonicalTransactions.txHash, txHash),
+  )).limit(1);
+  return row ? BigInt(row.blockNumber) : null;
+}
+
+/**
+ * A liquidity add names no pool, so classification cannot ask for a pool newer
+ * than the catalog: the same early refresh rule applies here, with the block of
+ * the transaction that raised the need.
+ */
+async function aeroBasicPoolType(chainId: number, poolAddress: string, txHash: string | null) {
+  const store = aeroCatalogDbStore;
+  const catalog = await loadAeroCatalog({
+    chainId,
+    store,
+    findLogs: (request) => getHistorySource().findContractLogs(request),
+    references: [{ address: poolAddress, blockNumber: await storedBlockNumber(chainId, txHash) }],
+  });
+  const facts = await resolveAeroFacts({
+    chainId,
+    catalog,
+    touched: [poolAddress],
+    ethCall: (callChainId, to, data) => alchemyRpc<`0x${string}`>("eth_call", [{ to, data }, "latest"], { chainId: callChainId }),
+    store,
+  });
+  return facts.pools.get(poolAddress) ?? null;
+}
+
 async function resolvePoolDefinitionNeed(need: EngineV2EnrichmentNeedInput & { id?: string }) {
   const db = getDb();
   const poolAddress = normalizeAddress(asRecord(need.requestJson).poolAddress) ?? normalizeAddress(need.targetId);
@@ -488,7 +528,11 @@ async function resolvePoolDefinitionNeed(need: EngineV2EnrichmentNeedInput & { i
   const stable = typeof stableHex === "string"
     ? decodeFunctionResult({ abi: AERODROME_POOL_ABI, functionName: "stable", data: stableHex as `0x${string}` })
     : null;
-  const poolType = stable === true ? "stable" : stable === false ? "volatile" : null;
+  // Aero basic pools have neither `stable()` nor `tickSpacing()`: a verified one says its type.
+  const poolType = stable === true ? "stable" : stable === false ? "volatile"
+    : tickSpacing === null
+      ? await aeroBasicPoolType(need.chainId, poolAddress, asString(asRecord(need.requestJson).txHash))
+      : null;
   if (!token0 || !token1 || (!Number.isFinite(tickSpacing ?? Number.NaN) && !poolType)) {
     return markNeedUnresolved(need);
   }

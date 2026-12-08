@@ -97,7 +97,7 @@ export function StrategiesContainer() {
         : "error";
     }
 
-    if (!strategiesQuery.data || strategiesQuery.data.strategies.length === 0) {
+    if (!strategiesQuery.data || strategiesQuery.data.totalStrategyCount === 0) {
       return "empty" as const;
     }
 

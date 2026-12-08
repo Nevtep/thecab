@@ -2,19 +2,40 @@ import type { Address } from "viem";
 
 import type { ProtocolVersion } from "@/server/protocols/registry";
 
-import { rootVoterAbi, veVoterAbi } from "./abis";
+import { leafVoterAbi, rootVoterAbi, veVoterAbi } from "./abis";
 import { multicall as defaultMulticall } from "./multicall";
 
 export type LiveLockVotes =
   /** Aerodrome: pools voted in the current weekly epoch. */
   | { kind: "epoch_pools"; pools: Array<{ pool: Address; weightRaw: string }> }
-  /** Aero: AERO allocated per chain. Pool-level votes live in each chain's voter. */
-  | { kind: "chain_allocations"; chains: Array<{ chainId: string; amountRaw: string }> };
+  /**
+   * Aero: AERO allocated per chain by the root voter, and per gauge by this chain's LeafVoter
+   * (`null` when unreadable). No verified read names the pool of a gauge, so none is claimed.
+   */
+  | {
+    kind: "chain_allocations";
+    chains: Array<{ chainId: string; amountRaw: string }>;
+    gauges?: Array<{ gauge: Address; weightRaw: string }> | null;
+  };
 
 const WEEK = 7n * 24n * 60n * 60n;
 /** `poolVote` is an array getter, read until it reverts; batches this size. */
 const POOL_VOTE_BATCH = 10;
 const MAX_POOL_VOTES = 100;
+
+async function readGaugeVotes(
+  mc: typeof defaultMulticall,
+  { chainId, block, target, tokenId }: { chainId: number; block: bigint; target: Address; tokenId: bigint },
+) {
+  const read = (calls: Array<{ functionName: string; args: readonly unknown[] }>) =>
+    mc({ chainId, block, calls: calls.map((call) => ({ target, abi: leafVoterAbi, ...call })) });
+  const [list] = await read([{ functionName: "allocatedGauges", args: [tokenId] }]);
+  if (list.status !== "success") return null;
+  const gauges = list.value as readonly Address[];
+  const weights = await read(gauges.map((gauge) => ({ functionName: "allocations", args: [tokenId, gauge] })));
+  if (weights.some((item) => item.status !== "success")) return null;
+  return gauges.map((gauge, i) => ({ gauge, weightRaw: String((weights[i] as { value: unknown }).value) }));
+}
 
 /** Current votes of one escrow NFT, or `null` when they cannot be read completely. */
 export async function readLockVotes(input: {
@@ -22,6 +43,8 @@ export async function readLockVotes(input: {
   block: bigint;
   version: ProtocolVersion;
   voter: Address;
+  /** Aero: the LeafVoter of `chainId`. */
+  leafVoter?: Address;
   tokenId: bigint;
   now: Date;
   multicall?: typeof defaultMulticall;
@@ -37,7 +60,9 @@ export async function readLockVotes(input: {
     const chains = ids.value as readonly bigint[];
     const amounts = await read(chains.map((id) => ({ functionName: "allocationChainAmounts", args: [tokenId, id] })), rootVoterAbi);
     if (amounts.some((item) => item.status !== "success")) return null;
-    return { kind: "chain_allocations", chains: chains.map((id, i) => ({ chainId: id.toString(), amountRaw: String((amounts[i] as { value: unknown }).value) })) };
+    const allocations = { kind: "chain_allocations" as const, chains: chains.map((id, i) => ({ chainId: id.toString(), amountRaw: String((amounts[i] as { value: unknown }).value) })) };
+    if (!input.leafVoter) return allocations;
+    return { ...allocations, gauges: await readGaugeVotes(mc, { chainId, block, target: input.leafVoter, tokenId }) };
   }
 
   const [last] = await read([{ functionName: "lastVoted", args: [tokenId] }], veVoterAbi);

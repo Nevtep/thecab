@@ -49,6 +49,8 @@ export const stakedVeAbi = parseAbi([
   "function tokenOfOwnerByIndex(address,uint256) view returns (uint256)",
   "function staked(uint256) view returns (uint128 amount,uint48 end,bool isPermanent)",
   "function balanceOfNFT(uint256) view returns (uint256)",
+  // The sAERO id this one delegates its voting power to.
+  "function delegates(uint256) view returns (uint256)",
 ]);
 
 /** Autopilot Relays pool sAERO stakes; holders own a principal token (PT) share of the backing. */
@@ -60,6 +62,8 @@ export const relayFactoryAbi = parseAbi([
 export const relayAbi = parseAbi([
   "function principalToken() view returns (address)",
   "function totalBacking() view returns (uint256)",
+  "function rewardTokens() view returns (address[])",
+  "function claimable(address,address) view returns (uint256)",
   "function relayConfig() view returns ((uint256 tokenId, uint256 minDeposit, uint256 keeperWindow, uint256 entrypointTimelock, uint48 lockWeeks, uint48 evacuationWindow, string name, string symbol))",
 ]);
 
@@ -73,6 +77,12 @@ export const veVoterAbi = parseAbi([
   "function lastVoted(uint256) view returns (uint256)",
   "function poolVote(uint256,uint256) view returns (address)",
   "function votes(uint256,address) view returns (uint256)",
+]);
+
+/** Aero LeafVoter of one chain: AERO allocated per gauge (verified source). */
+export const leafVoterAbi = parseAbi([
+  "function allocatedGauges(uint256) view returns (address[])",
+  "function allocations(uint256,address) view returns (uint128)",
 ]);
 
 /** Aero root Voter: AERO allocated per chain (verified source). */

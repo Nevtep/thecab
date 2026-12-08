@@ -1972,6 +1972,13 @@ Split display semantics:
 4. In charts/KPIs, keep protocol withdrawals separate from wallet cash-outs.
 5. Update docs and tests so `withdraw` no longer implies realized portfolio exit.
 
+#### User decision (2026-12-07)
+
+- Spanish label for the protocol `withdraw` action: `Retiro de liquidez`; use the matching wording in the other locales.
+- Tone: neutral instead of danger. Danger stays for `cash_out` and `failed`.
+- A full close is not labeled separately; it shows in the deposit status.
+- Example: `0x53bd1521c43ae44ccb80f0a7b8d4d46f9f3637be192afff9ef37e5c49768a6bc` closes a position (all liquidity removed, NFT burned) and reads today as a cash-out.
+
 ### ACT-6: Activity Table Uses DataTable But Sorting Is Disabled
 
 #### Symptom

@@ -107,6 +107,7 @@ export type OverviewChartEvent = {
 export type OverviewChart = OverviewBlockProvenance & {
   range: OverviewRange;
   hasRewardMarkers: boolean;
+  rangeRewardsUsd?: number | null;
   points: OverviewChartPoint[];
   events: OverviewChartEvent[];
 };
@@ -115,6 +116,7 @@ export type OverviewDistributionCompositionToken = {
   symbol: string;
   tokenAddress: string | null;
   amount: number | null;
+  valueUsd?: number | null;
 };
 
 export type OverviewDistributionCompositionEntry = {

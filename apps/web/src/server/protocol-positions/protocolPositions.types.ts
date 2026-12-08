@@ -65,6 +65,9 @@ export type OverviewProtocolPosition = {
   secondaryTokenAddress: string | null;
   primaryTokenAmount: number | null;
   secondaryTokenAmount: number | null;
+  /** USD of each asset at the price the position was valued with. */
+  primaryTokenValueUsd?: number | null;
+  secondaryTokenValueUsd?: number | null;
   poolLabel: string | null;
   strategyLabel: string | null;
   governanceLabel: string | null;
@@ -87,6 +90,8 @@ export type OverviewProtocolPosition = {
     rangeUpperPrice: number | null;
     rangeQuoteTokenSymbol: string | null;
     rangeDisplayFractionDigits: number | null;
+    /** A basic pool position: it covers every price, from zero to infinity. */
+    isFullRange?: boolean;
   };
 };
 

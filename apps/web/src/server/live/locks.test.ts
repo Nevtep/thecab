@@ -20,6 +20,10 @@ type World = {
   legacy?: Record<string, { locked: unknown; power: bigint; type: number }>;
   newStakes?: Record<string, { staked?: unknown; power?: bigint }>;
   relay?: { held: bigint; backing?: bigint; supply: bigint };
+  /** Reward tokens of the Relay and what the wallet can claim of each. */
+  rewards?: Record<string, bigint | null>;
+  rewardListFails?: boolean;
+  delegatee?: bigint;
   legacyBalanceFails?: boolean;
   relayListFails?: boolean;
 };
@@ -35,10 +39,18 @@ function mc(world: World) {
       return ok([RELAY]);
     }
     if (t === RELAY) {
+      if (c.functionName === "rewardTokens") return world.rewardListFails ? fail : ok(Object.keys(world.rewards ?? {}));
+      if (c.functionName === "claimable") {
+        assert.equal(c.args?.[0], WALLET);
+        const amount = world.rewards?.[String(c.args?.[1])];
+        return amount === null || amount === undefined ? fail : ok(amount);
+      }
       if (c.functionName === "principalToken") return ok(PT);
       if (c.functionName === "totalBacking") return world.relay?.backing === undefined ? fail : ok(world.relay.backing);
       return ok({ tokenId: 20366n, name: "Autopilot USDC Maxi" });
     }
+    if (c.functionName === "delegates") return world.delegatee === undefined ? fail : ok(world.delegatee);
+    if (c.functionName === "allocatedGauges") return ok([]);
     if (t === PT) return ok(c.functionName === "totalSupply" ? world.relay!.supply : world.relay!.held);
     if (c.functionName === "staked" && c.args?.[0] === 20366n) return ok([1_000_000n, 0, true]);
     const set: Record<string, unknown> = t === VE_LEGACY ? world.legacy ?? {} : world.newStakes ?? {};
@@ -74,7 +86,7 @@ test("normal, expired, permanent and managed locks are classified from chain sta
 });
 
 test("new sAERO stakes are read through staked() and an unreadable one stays visible", async () => {
-  const read = (newStakes: World["newStakes"]) => readLiveLocks({ chainId: 8453, walletAddress: WALLET, block: 1n, now: NOW, multicall: mc({ newStakes }) as never });
+  const read = (newStakes: World["newStakes"]) => readLiveLocks({ chainId: 8453, walletAddress: WALLET, block: 1n, now: NOW, multicall: mc({ newStakes, delegatee: 0n }) as never });
 
   const readable = await read({ "11": { staked: [500n, Number(nowS + 1000n), false], power: 400n }, "10137": { staked: [0n, Number(nowS + 1000n), false], power: 0n } });
   // An emptied NFT holds no stake, so it is not a lock of the wallet.
@@ -114,4 +126,34 @@ test("a failed enumeration is reported, a transferred lock (balance 0) yields no
   assert.ok(failed.reasonCodes.includes("lock_enumeration_unavailable:aerodrome"));
   const empty = await readLiveLocks({ chainId: 8453, walletAddress: WALLET, block: 1n, now: NOW, multicall: mc({}) as never });
   assert.deepEqual(empty.locks, []);
+});
+
+const REWARD_A = "0x00000000000000000000000000000000000000e1";
+const REWARD_B = "0x00000000000000000000000000000000000000e2";
+
+test("claimable Autopilot rewards are listed per reward token, even without a stake left", async () => {
+  const read = (world: World) => readLiveLocks({ chainId: 8453, walletAddress: WALLET, block: 1n, now: NOW, multicall: mc(world) as never });
+  const relay = { held: 0n, backing: 1100n, supply: 1000n };
+
+  const result = await read({ relay, rewards: { [REWARD_A]: 25n, [REWARD_B]: 0n } });
+  assert.deepEqual(result.relayRewards, [{ relay: RELAY, token: REWARD_A, amountRaw: "25" }]);
+  assert.equal(result.coverage, "full");
+
+  const unreadable = await read({ relay, rewards: { [REWARD_A]: null } });
+  assert.deepEqual(unreadable.relayRewards, []);
+  assert.ok(unreadable.reasonCodes.includes("relay_rewards_unavailable:aero"));
+
+  const noList = await read({ relay, rewardListFails: true });
+  assert.ok(noList.reasonCodes.includes("relay_rewards_unavailable:aero"));
+});
+
+test("the delegation of an owned sAERO stake is read from the escrow", async () => {
+  const read = (delegatee?: bigint) => readLiveLocks({
+    chainId: 8453, walletAddress: WALLET, block: 1n, now: NOW,
+    multicall: mc({ newStakes: { "11": { staked: [500n, 0, true], power: 500n } }, delegatee }) as never,
+  });
+  assert.equal((await read(77n)).locks[0].delegateTokenId, "77");
+  const unreadable = await read(undefined);
+  assert.equal(unreadable.locks[0].delegateTokenId, null);
+  assert.ok(unreadable.reasonCodes.includes("delegation_unavailable:aero"));
 });

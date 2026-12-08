@@ -45,3 +45,47 @@ test("accountStrategies tracks share-level lifecycle and rewards without manual 
   assert.equal(rows[0]?.rewardsUsd, "11");
   assert.equal(rows[0]?.coverageStatus, "share_level");
 });
+
+const wrapper = "0xcd975e6a5f55137755487f0918b8ca74acce7925";
+
+function shareMovement(direction: "in" | "out", amountRaw: string) {
+  return { movements: [{ assetType: "erc20", direction, amountRaw, tokenAddress: wrapper, movementKind: "transfer" }] };
+}
+
+test("accountStrategies counts shares received by plain transfer, so a full redemption leaves zero", () => {
+  const rows = accountStrategies({
+    events: [
+      strategyEvent({
+        id: "received", eventType: "cash_in_token_transfer", eventFamily: "cashflow", txHash: "0xin",
+        metadataJson: {}, evidenceJson: shareMovement("in", "30"),
+      }),
+      strategyEvent({
+        id: "withdraw", eventType: "strategy_withdraw", sequenceIndex: 1, txHash: "0xout",
+        metadataJson: { strategyExposureId: `8453:${wrapper}`, wrapperAddress: wrapper, sharesRaw: "30" },
+        evidenceJson: shareMovement("out", "30"),
+      }),
+    ],
+  });
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.sharesReceivedRaw, "30");
+  assert.equal(rows[0]?.sharesRedeemedRaw, "30");
+  assert.equal(rows[0]?.currentSharesRaw, "0");
+  assert.equal(rows[0]?.depositedValueUsd, "0");
+  assert.equal(rows[0]?.coverageStatus, "partial");
+});
+
+test("accountStrategies does not count the share movement twice when the deposit already carries the shares", () => {
+  const metadataJson = { strategyExposureId: `8453:${wrapper}`, wrapperAddress: wrapper, sharesRaw: "10" };
+  const rows = accountStrategies({
+    events: [
+      strategyEvent({ id: "deposit", txHash: "0xdep", metadataJson, evidenceJson: shareMovement("in", "10") }),
+      strategyEvent({
+        id: "sibling", eventType: "cash_in_token_transfer", eventFamily: "cashflow", txHash: "0xdep",
+        metadataJson: {}, evidenceJson: shareMovement("in", "10"),
+      }),
+    ],
+  });
+
+  assert.equal(rows[0]?.currentSharesRaw, "10");
+});

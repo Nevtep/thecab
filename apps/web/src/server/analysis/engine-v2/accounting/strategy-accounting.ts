@@ -45,6 +45,66 @@ function linkForEvent(links: EngineV2EntityLinkLike[], event: EngineV2DomainEven
   return links.find((link) => link.domainEventId === event.id && link.entityType === entityType) ?? null;
 }
 
+/**
+ * Shares can reach or leave the wallet by plain ERC-20 transfer, outside any
+ * deposit or withdrawal. They are the same shares, so they move the balance of
+ * the exposure that owns that wrapper. Their cost is unknown: no value is added
+ * and the exposure's coverage becomes partial.
+ */
+function applyShareTransfers(events: EngineV2DomainEventLike[], strategies: Map<string, EngineV2StrategyProjection>) {
+  const byWrapper = new Map<string, EngineV2StrategyProjection>();
+  for (const strategy of strategies.values()) {
+    const wrapper = strategy.wrapperAddress?.toLowerCase();
+    if (wrapper) byWrapper.set(wrapper, strategy);
+  }
+  const counted = new Set<string>();
+  for (const strategy of strategies.values()) {
+    for (const item of strategy.lifecycle) counted.add(`${strategy.strategyExposureId}:${item.txHash}`);
+  }
+
+  for (const event of events) {
+    if (event.eventFamily === "strategy" || event.eventType.startsWith("strategy_")) continue;
+    const movements = asRecord(event.evidenceJson).movements;
+    if (!Array.isArray(movements)) continue;
+    const applied = new Set<string>();
+    const listed = new Set<string>();
+    for (const entry of movements) {
+      const movement = asRecord(entry);
+      const strategy = byWrapper.get(asString(movement.tokenAddress)?.toLowerCase() ?? "");
+      const direction = asString(movement.direction);
+      if (!strategy || (direction !== "in" && direction !== "out")) continue;
+      const key = `${strategy.strategyExposureId}:${event.txHash}`;
+      if (counted.has(key)) continue;
+      const sharesRaw = asString(movement.amountRaw);
+      if (direction === "in") {
+        strategy.sharesReceivedRaw = addBigInt(strategy.sharesReceivedRaw, sharesRaw);
+        strategy.currentSharesRaw = addBigInt(strategy.currentSharesRaw, sharesRaw);
+      } else {
+        strategy.sharesRedeemedRaw = addBigInt(strategy.sharesRedeemedRaw, sharesRaw);
+        strategy.currentSharesRaw = addBigInt(strategy.currentSharesRaw, sharesRaw, -1);
+      }
+      strategy.coverageStatus = "partial";
+      applied.add(key);
+      // One entry per direction: its quantities are resolved for all the movements of the event.
+      if (listed.has(`${key}:${direction}`)) continue;
+      listed.add(`${key}:${direction}`);
+      strategy.lifecycle.push({
+        eventId: event.id ?? null,
+        eventType: direction === "in" ? "strategy_share_transfer_in" : "strategy_share_redeem_transfer",
+        txHash: event.txHash,
+        occurredAt: event.occurredAt,
+        valueUsd: null,
+      });
+    }
+    // Sibling events of one transaction repeat its movements.
+    for (const key of applied) counted.add(key);
+  }
+
+  for (const strategy of strategies.values()) {
+    strategy.lifecycle.sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime());
+  }
+}
+
 export function accountStrategies(input: { events: EngineV2DomainEventLike[]; links?: EngineV2EntityLinkLike[] }) {
   const links = input.links ?? [];
   const strategies = new Map<string, EngineV2StrategyProjection>();
@@ -102,6 +162,8 @@ export function accountStrategies(input: { events: EngineV2DomainEventLike[]; li
     });
     strategies.set(strategyExposureId, existing);
   }
+
+  applyShareTransfers(input.events, strategies);
 
   return [...strategies.values()];
 }

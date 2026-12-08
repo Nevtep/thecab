@@ -66,6 +66,10 @@ export function accountPools(input: {
     if (reward.ownerStatus !== "manual_deposit" && reward.ownerStatus !== "strategy") continue;
     const pool = upsertPool(pools, reward.poolId);
     pool.rewardValueUsd = addNumberString(pool.rewardValueUsd, reward.amountUsd);
+    if (reward.priceUnavailable) {
+      if (pool.coverageStatus === "full") pool.coverageStatus = "partial";
+      pool.reasonCodes = [...new Set([...pool.reasonCodes, ...reward.reasonCodes])];
+    }
   }
 
   for (const event of input.events) {

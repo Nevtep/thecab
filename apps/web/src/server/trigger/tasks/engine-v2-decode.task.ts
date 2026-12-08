@@ -22,6 +22,7 @@ import {
   planCanonicalLogDecodeWrites,
   type CanonicalLogDecodeUpdate,
 } from "@/server/history-source/decode-logs";
+import { withBundledAbis } from "@/server/protocols/aero/bundledAbis";
 import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
 import { taskInfo, taskLog, taskWarn } from "@/server/trigger/tasks/task-logging";
 
@@ -93,7 +94,7 @@ async function loadAbiRegistryFromDb(input: { chainId: number }): Promise<Map<Ad
       warnings: [],
     });
   }
-  return registry;
+  return withBundledAbis(input.chainId, registry);
 }
 
 function jsonSafe(value: unknown): unknown {

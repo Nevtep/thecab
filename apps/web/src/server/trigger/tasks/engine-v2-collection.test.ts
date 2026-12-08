@@ -21,6 +21,7 @@ function fakeHistorySource(page: { cursor: string | null; result: Array<{ hash: 
     fetchPage: async () => page as Awaited<ReturnType<HistorySource["fetchPage"]>>,
     parsePage: parseStoredHistoryPage,
     findNftTransfers: async () => [],
+    findContractLogs: async () => ({ logs: [], scannedToBlock: 0n }),
   };
 }
 
