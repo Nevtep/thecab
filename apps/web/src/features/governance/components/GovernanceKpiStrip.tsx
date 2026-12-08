@@ -33,7 +33,7 @@ type Props = {
 export function GovernanceKpiStrip({ summary: _summary, labels }: Props) {
   return (
     <CabBox className={styles.kpiGrid}>
-      {kpis.map((kpi, index) => (
+      {kpis.map((kpi) => (
         <CabImpactMetricCard
           key={kpi.id}
           label={labels.getLabel(kpi.labelKey)}
@@ -41,7 +41,6 @@ export function GovernanceKpiStrip({ summary: _summary, labels }: Props) {
           iconName={kpi.iconName}
           accentColor={kpi.accentColor}
           meta={labels.getMeta(kpi.id)}
-          series={index < 3 ? [1, 2, 2, 3, 2, 4, 3] : [2, 3, 2, 4, 5, 4, 6]}
           size="compact"
         />
       ))}

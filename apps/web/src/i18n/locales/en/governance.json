@@ -7,7 +7,8 @@
     "lockExpiry": "Lock expiry",
     "governanceRewards": "Governance rewards",
     "estimatedReturn": "Estimated governance return",
-    "coverage": "Coverage"
+    "coverage": "Coverage",
+    "lastRead": "read {{time}}"
   },
   "actions": {
     "refresh": "Refresh"

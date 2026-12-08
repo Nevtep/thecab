@@ -463,3 +463,12 @@ test("a lock that only the live read knows can be selected", () => {
     assert.equal(selected.selectedDetail.selectionId, liveLock.lockExposureId);
   }
 });
+
+test("a lock read live is not reported as missing from the stored data", () => {
+  const panel = { lockExposureId: "lock:1", lockId: "1", lockedAeroAmount: "5", lockedAeroValueUsd: "2", veAeroExposure: null, coverageState: "partial", confidence: "high", reasonCodes: ["live_current_value"], lifecycle: [] };
+  const response = { locks: { rows: [panel] }, selectedDetail: { selectionKind: "lock", selectionId: "lock:1" } } as never;
+
+  const out = withLiveLockDetail(response, { selectedKind: "lock", selectedGovernanceId: "lock:1" });
+
+  assert.deepEqual(out.selectedDetail.coverageNotes.reasonCodes, ["live_current_value"]);
+});

@@ -546,7 +546,9 @@ function selectedDetailFromEpoch(row: GovernanceEpochSummary, chainId: number): 
 function selectedDetailFromLock(row: GovernanceLockPanel): GovernanceSelectedDetail {
   const reasonCodes = dedupeStrings([
     ...row.reasonCodes,
-    ...(row.lockedAeroAmount === null || row.veAeroExposure === null ? ["missingGovernanceCurrentState"] : []),
+    // A lock read from the chain explains its own gaps with the live read's reasons.
+    ...(!row.reasonCodes.some((code) => code.startsWith("live_")) && (row.lockedAeroAmount === null || row.veAeroExposure === null)
+      ? ["missingGovernanceCurrentState"] : []),
   ]);
 
   return {

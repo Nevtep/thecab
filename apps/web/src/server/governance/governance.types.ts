@@ -30,6 +30,8 @@ export type GovernanceValueState = {
   coverageState: GovernanceCoverageState;
   confidence: GovernanceConfidence;
   reasonCodes: string[];
+  /** When a figure read from the chain was taken. */
+  asOf?: string | null;
 };
 
 export type GovernanceSummary = {

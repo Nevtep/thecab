@@ -35,6 +35,7 @@
 }
 
 .rail {
+  overflow-wrap: anywhere;
   position: sticky;
   top: 12px;
   max-height: calc(100vh - 96px);
@@ -42,11 +43,12 @@
 }
 
 .panelGrid {
-  grid-template-columns: minmax(360px, 0.82fr) minmax(0, 1fr);
+  grid-template-columns: minmax(300px, 0.82fr) minmax(0, 1fr);
+  align-items: start;
 }
 
 .epochList {
-  grid-template-columns: repeat(4, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
 }
 
 .epochCard {
@@ -54,6 +56,8 @@
 }
 
 .epochButton {
+  min-width: 0;
+  overflow-wrap: anywhere;
   border: 0;
   background: transparent;
   color: inherit;
@@ -177,9 +181,6 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .epochList {
-    grid-template-columns: repeat(2, minmax(190px, 1fr));
-  }
 }
 
 @media (max-width: 1180px) {
@@ -196,8 +197,7 @@
 }
 
 @media (max-width: 760px) {
-  .kpiGrid,
-  .epochList {
+  .kpiGrid {
     grid-template-columns: 1fr;
   }
 }

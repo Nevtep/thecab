@@ -7,7 +7,8 @@
     "lockExpiry": "Vencimiento del lock",
     "governanceRewards": "Rewards de gobernanza",
     "estimatedReturn": "Retorno de gobernanza estimado",
-    "coverage": "Cobertura"
+    "coverage": "Cobertura",
+    "lastRead": "leído el {{time}}"
   },
   "actions": {
     "refresh": "Actualizar"

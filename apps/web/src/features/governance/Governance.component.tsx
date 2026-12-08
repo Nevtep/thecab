@@ -14,6 +14,7 @@ import { SelectedGovernanceRail } from "@/features/governance/components/Selecte
 import type { GovernanceUrlState, GovernanceViewModel } from "@/features/governance/governance.types";
 import { formatDateTime, formatPercentPoints, formatTokenAmount, formatUsd } from "@/i18n/formatters";
 
+import { governanceKpiMeta, governanceKpiValue } from "@/features/governance/governance.kpis";
 import styles from "@/features/governance/GovernanceWorkspace.module.css";
 
 type Props = {
@@ -47,34 +48,6 @@ function formatCurrency(value: string | null | undefined, locale: string, unavai
 
 function formatDate(value: string | null | undefined, locale: string, unavailable: string) {
   return value ? formatDateTime(value, locale) : unavailable;
-}
-
-function formatKpiValue(viewModel: GovernanceViewModel, id: keyof GovernanceViewModel["summary"] | "coverage", locale: string, unavailable: string) {
-  if (id === "coverage") {
-    return viewModel.summary.overallCoverage.coverageState;
-  }
-  if (id === "lockExpiry") {
-    const days = viewModel.summary.lockExpiry.remainingDays;
-    return days === null ? unavailable : formatTokenAmount(days, locale, { maximumFractionDigits: 0 });
-  }
-  if (id === "governanceRewardsClaimedUsd") {
-    return formatCurrency(viewModel.summary.governanceRewardsClaimedUsd.valueUsd, locale, unavailable);
-  }
-  if (id === "estimatedGovernanceReturn") {
-    const value = parseNumeric(viewModel.summary.estimatedGovernanceReturn.value);
-    return value === null ? unavailable : formatPercentPoints(value, locale);
-  }
-  if (id === "lockedAero") return formatAmount(viewModel.summary.lockedAero.value, locale, unavailable, 2);
-  if (id === "veAeroExposure") return formatAmount(viewModel.summary.veAeroExposure.value, locale, unavailable, 2);
-  return unavailable;
-}
-
-function kpiMeta(viewModel: GovernanceViewModel, id: keyof GovernanceViewModel["summary"] | "coverage", locale: string, unavailable: string) {
-  if (id === "lockedAero") return formatCurrency(viewModel.summary.lockedAero.valueUsd, locale, unavailable);
-  if (id === "lockExpiry") return viewModel.summary.lockExpiry.expiresAt ? formatDate(viewModel.summary.lockExpiry.expiresAt, locale, unavailable) : null;
-  if (id === "coverage") return viewModel.summary.overallCoverage.confidence;
-  if (id === "estimatedGovernanceReturn") return viewModel.summary.estimatedGovernanceReturn.reasonCodes[0] ?? null;
-  return null;
 }
 
 export function GovernanceComponent(input: Props) {
@@ -170,8 +143,8 @@ export function GovernanceComponent(input: Props) {
         summary={input.viewModel.summary}
         labels={{
           getLabel: (key) => t(key),
-          formatValue: (id) => formatKpiValue(input.viewModel!, id, i18n.language, unavailable),
-          getMeta: (id) => kpiMeta(input.viewModel!, id, i18n.language, unavailable),
+          formatValue: (id) => governanceKpiValue(input.viewModel!, id, { locale: i18n.language, unavailable, t }),
+          getMeta: (id) => governanceKpiMeta(input.viewModel!, id, { locale: i18n.language, unavailable, t }),
         }}
       />
 
