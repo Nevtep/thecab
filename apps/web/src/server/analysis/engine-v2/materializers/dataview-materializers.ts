@@ -1546,7 +1546,7 @@ export function materializePoolRows(
           poolStrategies,
           new Date(),
         );
-        const hasCapitalBasis = capitalDays !== null && capitalDays > 0;
+        const hasCapitalBasis = pool.coverageStatus === "full" && capitalDays !== null && capitalDays > 0;
         // Plan F3: return over the time-weighted average capital of the period.
         const totalReturnPct = hasCapitalBasis && investedDays
           ? (totalRewardsUsd / (capitalDays / investedDays)) * 100
@@ -1582,6 +1582,7 @@ export function materializePoolRows(
       investedDays,
       totalReturnPct,
       annualizedReturnPct,
+      capitalDaysUsd: hasCapitalBasis ? capitalDays : null,
       isInRange,
       coverageStatus: coverageStatus(pool.coverageStatus),
       coverageReasonCodes: pool.reasonCodes,

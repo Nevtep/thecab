@@ -51,6 +51,8 @@ export type PoolsListItem = {
   investedDays: number | null;
   totalReturnPct: number | null;
   annualizedReturnPct: number | null;
+  /** Capital times the days it was deployed; the weight of this return in totals. */
+  capitalDaysUsd?: number | null;
   isInRange: boolean | null;
   coverageStatus: "full" | "share_level" | "partial" | "unknown";
   coverageReasonCodes: string[];

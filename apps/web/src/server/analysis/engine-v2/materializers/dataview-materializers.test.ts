@@ -1512,3 +1512,22 @@ test("a strategy whose shares arrived by transfer shows no return: their cost is
   assert.equal(json.totalReturnPct, null);
   assert.deepEqual(json.coverageReasonCodes, ["strategy_share_cost_unknown"]);
 });
+
+test("materializePoolRows gives no return for a pool without full coverage", () => {
+  const accounting = runChronologicalAccounting({
+    events: [{
+      chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", id: "a1", eventFamily: "deposit",
+      eventType: "manual_position_created", occurredAt: new Date("2026-01-01T00:00:00.000Z"), txHash: "0xa1", sequenceIndex: 0,
+      coverageStatus: "full", confidence: "high", reasonCodes: [], metadataJson: { depositId: "1", tokenId: "1", poolId: "8453:0xpool", valueUsd: "1000" },
+    }],
+  });
+  accounting.pools[0]!.rewardValueUsd = "10";
+  accounting.pools[0]!.coverageStatus = "partial";
+
+  const [row] = materializePoolRows(accounting, buildContext());
+  const pool = row?.rowJson as { totalReturnPct?: number | null; annualizedReturnPct?: number | null; capitalDaysUsd?: number | null };
+
+  assert.equal(pool.totalReturnPct, null);
+  assert.equal(pool.annualizedReturnPct, null);
+  assert.equal(pool.capitalDaysUsd, null);
+});

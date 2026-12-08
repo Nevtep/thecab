@@ -425,54 +425,6 @@ function normalizeEngineV2PoolTimelineItems(items: unknown[]) {
 }
 
 
-  const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
-
-  function endOfDayUtc(dayUtc: string) {
-    return new Date(`${dayUtc}T23:59:59.999Z`);
-  }
-
-  function deriveRewardPerformanceMetrics(input: {
-    firstParticipatedAt: Date | null;
-    lastParticipatedAt: Date | null;
-    coveredEndDayUtc: string;
-    status: PoolsListItem["status"];
-    capitalInvestedUsd: number;
-    totalRewardsUsd: number;
-    annualizedReturnPct?: number | null;
-  }) {
-    if (!input.firstParticipatedAt) {
-      return {
-        investedDays: null,
-        totalReturnPct: null,
-        annualizedReturnPct: null,
-      };
-    }
-
-    const coveredEndAt = endOfDayUtc(input.coveredEndDayUtc);
-    const effectiveEndAt = input.status === "active"
-      ? coveredEndAt
-      : input.lastParticipatedAt && input.lastParticipatedAt.getTime() < coveredEndAt.getTime()
-        ? input.lastParticipatedAt
-        : coveredEndAt;
-    const investedDays = Math.max((effectiveEndAt.getTime() - input.firstParticipatedAt.getTime()) / MILLISECONDS_PER_DAY, 1);
-
-    if (input.capitalInvestedUsd <= 0) {
-      return {
-        investedDays,
-        totalReturnPct: null,
-        annualizedReturnPct: null,
-      };
-    }
-
-    const totalReturnPct = (input.totalRewardsUsd / input.capitalInvestedUsd) * 100;
-    const derivedAnnualizedReturnPct = totalReturnPct * (365 / investedDays);
-
-    return {
-      investedDays,
-      totalReturnPct,
-      annualizedReturnPct: input.annualizedReturnPct ?? derivedAnnualizedReturnPct,
-    };
-  }
 function daysForRange(range: PoolDetailRange) {
   switch (range) {
     case "30d":

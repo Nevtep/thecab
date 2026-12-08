@@ -21,9 +21,9 @@
     "capitalWithdrawn": "Capital retirado",
     "timeInvested": "Tiempo invertido",
     "totalRewards": "Recompensas totales",
-    "totalReturn": "Retorno total",
+    "totalReturn": "Retorno por recompensas",
     "apr": "APR",
-    "estimatedReturn": "Estimación APY promedio",
+    "estimatedReturn": "APR estimado por recompensas",
     "activeInRange": "Pools en rango activo"
   },
   "filters": {

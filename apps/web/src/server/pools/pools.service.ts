@@ -1,3 +1,4 @@
+import { weightedPoolReturnPct } from "@/server/pools/poolReturn";
 import { applyLivePoolValues } from "@/server/live/overlay";
 import { getLiveSnapshot } from "@/server/live/snapshot";
 import { findStrategyExposures } from "@/server/strategies/strategies.repository";
@@ -141,18 +142,13 @@ export async function getPoolsList(input: PoolsListRequest): Promise<PoolsListRe
     chainId: input.chainId,
     poolIds: filtered.map((row) => row.poolId),
   });
-  const weightedReturnValues = filtered
-    .map((row) => row.annualizedReturnPct)
-    .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
   const coveredStartDays = filtered
     .map((row) => row.coveredStartDayUtc)
     .filter((value): value is string => typeof value === "string" && value.length > 0);
   const coveredEndDays = filtered
     .map((row) => row.coveredEndDayUtc)
     .filter((value): value is string => typeof value === "string" && value.length > 0);
-  const weightedAnnualizedReturnPct = weightedReturnValues.length > 0
-    ? weightedReturnValues.reduce((sum, value) => sum + value, 0) / weightedReturnValues.length
-    : summarySeries.estimatedAnnualizedReturnPct.at(-1) ?? null;
+  const weightedAnnualizedReturnPct = weightedPoolReturnPct(filtered);
 
   return {
     walletAddress: input.walletAddress,
