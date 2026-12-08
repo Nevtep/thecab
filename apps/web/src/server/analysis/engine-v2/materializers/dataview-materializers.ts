@@ -2250,6 +2250,9 @@ export function materializeGovernanceRows(
             governanceEventId: reward.sourceDomainEventId ?? null,
             txHash: reward.txHash,
             claimedAt: reward.occurredAt.toISOString(),
+            lockExposureId: asString(sourceMetadata.votingEscrowAddress) && asString(sourceMetadata.lockTokenId)
+              ? `${chainId}:${asString(sourceMetadata.votingEscrowAddress)!.toLowerCase()}:${asString(sourceMetadata.lockTokenId)}`
+              : null,
             rewardType,
             token: {
               address: reward.tokenAddress,

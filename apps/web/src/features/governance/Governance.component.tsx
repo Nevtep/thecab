@@ -7,7 +7,7 @@ import { GovernanceEmptyState } from "@/features/governance/components/Governanc
 import { GovernanceEpochTimeline } from "@/features/governance/components/GovernanceEpochTimeline";
 import { GovernanceFiltersBar } from "@/features/governance/components/GovernanceFiltersBar";
 import { GovernanceKpiStrip } from "@/features/governance/components/GovernanceKpiStrip";
-import { GovernanceLockPanel } from "@/features/governance/components/GovernanceLockPanel";
+import { GovernanceLockLifecycle, GovernanceLockPanel } from "@/features/governance/components/GovernanceLockPanel";
 import { GovernanceRewardBreakdown } from "@/features/governance/components/GovernanceRewardBreakdown";
 import { GovernanceRewardsTable } from "@/features/governance/components/GovernanceRewardsTable";
 import { SelectedGovernanceRail } from "@/features/governance/components/SelectedGovernanceRail";
@@ -120,6 +120,47 @@ export function GovernanceComponent(input: Props) {
     );
   }
 
+  const shownLockId = input.urlState.selectedKind === "lock"
+    ? input.urlState.selectedGovernanceId
+    : input.viewModel.locks.primaryLockId;
+  const lockLabels = {
+      title: t("governance:panels.lock"),
+      empty: t("governance:lock.empty"),
+      primary: t("governance:lock.primary", { defaultValue: "Primary" }),
+      kind: t("governance:lock.kind", { defaultValue: "Type" }),
+      status: t("governance:lock.status"),
+      lockId: t("governance:lock.lockId"),
+      platform: t("governance:lock.platform"),
+      managedTokenId: t("governance:lock.managedTokenId", { defaultValue: "Managed token" }),
+      createdAt: t("governance:lock.createdAt"),
+      expiresAt: t("governance:lock.expiresAt"),
+      lockedAero: t("governance:lock.lockedAero"),
+      veAero: t("governance:lock.veAero"),
+      coverage: t("governance:lock.coverage"),
+      confidence: t("governance:lock.confidence"),
+      lifecycle: t("governance:lock.lifecycle"),
+      noLifecycle: t("governance:lock.noLifecycle"),
+      getKind: (value: string) => t(`governance:lock.kinds.${value}`, {
+        defaultValue:
+          value === "direct"
+            ? "Direct wallet lock"
+            : value === "deposited_managed"
+              ? "Deposited-managed lock"
+              : value === "managed_or_relay"
+                ? "Managed or relay lock"
+                : value === "protocol_grant"
+                  ? "Protocol-grant lock"
+                  : "Unknown lock",
+      }),
+      getStatus: (value: string) => t(`governance:lock.statuses.${value}`, { defaultValue: value }),
+      getCoverage: (value: string) => t(`coverage:level.${value}`, { defaultValue: value }),
+      getConfidence: (value: string) => t(`governance:confidence.${value}`, { defaultValue: value }),
+      getEvent: (value: string) => t(`governance:events.${value}`, { defaultValue: value }),
+      unavailable,
+      formatDateTime: (value: string | null) => formatDate(value, i18n.language, unavailable),
+      formatAmount: (value: string | null) => formatAmount(value, i18n.language, unavailable, 2),
+      formatUsd: (value: string | null) => formatCurrency(value, i18n.language, unavailable),
+  };
   const selectedDetailIsLoading = Boolean(
     input.isRefreshing &&
     input.urlState.selectedGovernanceId &&
@@ -187,51 +228,14 @@ export function GovernanceComponent(input: Props) {
           <div className={styles.panelGrid}>
             <GovernanceLockPanel
               locks={input.viewModel.locks}
-              selectedLockId={input.urlState.selectedKind === "lock"
-                ? input.urlState.selectedGovernanceId
-                : input.viewModel.locks.primaryLockId}
-              labels={{
-                title: t("governance:panels.lock"),
-                empty: t("governance:lock.empty"),
-                primary: t("governance:lock.primary", { defaultValue: "Primary" }),
-                kind: t("governance:lock.kind", { defaultValue: "Type" }),
-                status: t("governance:lock.status"),
-                lockId: t("governance:lock.lockId"),
-                platform: t("governance:lock.platform"),
-                managedTokenId: t("governance:lock.managedTokenId", { defaultValue: "Managed token" }),
-                createdAt: t("governance:lock.createdAt"),
-                expiresAt: t("governance:lock.expiresAt"),
-                lockedAero: t("governance:lock.lockedAero"),
-                veAero: t("governance:lock.veAero"),
-                coverage: t("governance:lock.coverage"),
-                confidence: t("governance:lock.confidence"),
-                lifecycle: t("governance:lock.lifecycle"),
-                noLifecycle: t("governance:lock.noLifecycle"),
-                getKind: (value) => t(`governance:lock.kinds.${value}`, {
-                  defaultValue:
-                    value === "direct"
-                      ? "Direct wallet lock"
-                      : value === "deposited_managed"
-                        ? "Deposited-managed lock"
-                        : value === "managed_or_relay"
-                          ? "Managed or relay lock"
-                          : value === "protocol_grant"
-                            ? "Protocol-grant lock"
-                            : "Unknown lock",
-                }),
-                getStatus: (value) => t(`governance:lock.statuses.${value}`, { defaultValue: value }),
-                getCoverage: (value) => t(`coverage:level.${value}`, { defaultValue: value }),
-                getConfidence: (value) => t(`governance:confidence.${value}`, { defaultValue: value }),
-                getEvent: (value) => t(`governance:events.${value}`, { defaultValue: value }),
-                unavailable,
-                formatDateTime: (value) => formatDate(value, i18n.language, unavailable),
-                formatAmount: (value) => formatAmount(value, i18n.language, unavailable, 2),
-                formatUsd: (value) => formatCurrency(value, i18n.language, unavailable),
-              }}
+              selectedLockId={shownLockId}
+              labels={lockLabels}
               onSelectLock={(lockId) => input.onStateChange({
                 ...input.urlState,
                 selectedKind: "lock",
                 selectedGovernanceId: lockId,
+                lock: lockId,
+                page: 1,
               })}
             />
             <GovernanceEpochTimeline
@@ -261,6 +265,21 @@ export function GovernanceComponent(input: Props) {
               })}
             />
           </div>
+
+          <GovernanceLockLifecycle
+            locks={input.viewModel.locks}
+            selectedLockId={shownLockId}
+            labels={lockLabels}
+          />
+
+          {input.urlState.lock ? (
+            <CabStack row alignItems="center" justifyContent="space-between" gap="$3">
+              <CabText variant="caption">{t("governance:lock.rewardsOfLock", { lock: input.urlState.lock.split(":").at(-1) })}</CabText>
+              <CabButton tone="ghost" controlSize="sm" onPress={() => input.onStateChange({ ...input.urlState, lock: null, page: 1 })}>
+                <CabText variant="caption">{t("governance:lock.showAllRewards")}</CabText>
+              </CabButton>
+            </CabStack>
+          ) : null}
 
           <GovernanceRewardsTable
             viewModel={input.viewModel}

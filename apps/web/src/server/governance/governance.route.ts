@@ -40,6 +40,7 @@ const governanceQuerySchema = z.object({
   confidence: z.enum(GOVERNANCE_CONFIDENCE_STATES).nullable().default(null),
   selectedKind: z.enum(["lock", "event", "reward", "epoch", "metric"]).nullable().default(null),
   selectedGovernanceId: nullableSelectionId,
+  lock: nullableSelectionId,
   sort: z.enum(GOVERNANCE_SORT_KEYS).default("occurredAt"),
   direction: z.enum(["asc", "desc"]).default("desc"),
   page: z.coerce.number().int().min(1).default(1),
@@ -65,6 +66,7 @@ const allowedParams = new Set([
   "confidence",
   "selectedKind",
   "selectedGovernanceId",
+  "lock",
   "governanceEventId",
   "rewardEventId",
   "kind",
@@ -108,6 +110,7 @@ export function normalizeGovernanceQueryParams(searchParams: URLSearchParams) {
       searchParams.get("governanceEventId") ??
       searchParams.get("rewardEventId") ??
       null,
+    lock: searchParams.get("lock") ?? null,
     sort: searchParams.get("sort") ?? undefined,
     direction: searchParams.get("direction") ?? undefined,
     page: searchParams.get("page") ?? undefined,
@@ -141,6 +144,7 @@ export async function parseGovernanceRequest(request: Request): Promise<Governan
     confidence: normalized.confidence,
     selectedKind: normalized.selectedKind,
     selectedGovernanceId: normalized.selectedGovernanceId,
+    lock: normalized.lock,
     sort: {
       key: normalized.sort,
       direction: normalized.direction,

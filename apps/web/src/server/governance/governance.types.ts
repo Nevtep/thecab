@@ -111,6 +111,8 @@ export type GovernanceRewardRow = {
   governanceEventId: string | null;
   txHash: string | null;
   claimedAt: string | null;
+  /** Lock the claim names in its own evidence; null when it names none. */
+  lockExposureId?: string | null;
   rewardType: GovernanceRewardType;
   token: {
     address: string | null;
@@ -230,6 +232,8 @@ export type GovernanceFilters = {
   confidence: GovernanceConfidence | null;
   selectedKind: "lock" | "event" | "reward" | "epoch" | "metric" | null;
   selectedGovernanceId: string | null;
+  /** Lock whose rewards are listed; null lists every lock's. */
+  lock?: string | null;
   sort: {
     key: GovernanceSortKey;
     direction: "asc" | "desc";

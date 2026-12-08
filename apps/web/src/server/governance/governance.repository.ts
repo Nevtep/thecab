@@ -443,6 +443,7 @@ export function filterGovernanceRewards(rows: GovernanceRewardRow[], input: Gove
         "reward_distributor";
       if (rewardSurface !== input.protocolSurface) return false;
     }
+    if (input.lock && row.lockExposureId !== input.lock) return false;
     if (input.rewardType !== "all" && row.rewardType !== input.rewardType) return false;
     if (input.epochId && row.epochId !== input.epochId) return false;
     if (input.poolId && row.pool?.poolId !== input.poolId) return false;

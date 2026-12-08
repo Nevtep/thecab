@@ -1,3 +1,4 @@
+import { filterGovernanceRewards } from "@/server/governance/governance.repository";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -471,4 +472,12 @@ test("a lock read live is not reported as missing from the stored data", () => {
   const out = withLiveLockDetail(response, { selectedKind: "lock", selectedGovernanceId: "lock:1" });
 
   assert.deepEqual(out.selectedDetail.coverageNotes.reasonCodes, ["live_current_value"]);
+});
+
+test("selecting a lock keeps only the rewards evidenced for it", () => {
+  const key = "8453:0xescrow:7";
+  const rows = [reward({ governanceRewardId: "a", lockExposureId: key }), reward({ governanceRewardId: "b", lockExposureId: "8453:0xescrow:8" }), reward({ governanceRewardId: "c", lockExposureId: null })];
+
+  assert.deepEqual(filterGovernanceRewards(rows, request({ lock: key })).map((row) => row.governanceRewardId), ["a"]);
+  assert.equal(filterGovernanceRewards(rows, request({ lock: null })).length, 3);
 });

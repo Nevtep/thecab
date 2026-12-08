@@ -59,7 +59,9 @@
       "withdrawn": "Retirado",
       "partial": "Parcial",
       "unknown": "Desconocido"
-    }
+    },
+    "rewardsOfLock": "Recompensas del lock #{{lock}}",
+    "showAllRewards": "Ver todos los locks"
   },
   "timeline": {
     "empty": "Todavía no se materializaron resúmenes de voto por epoch.",

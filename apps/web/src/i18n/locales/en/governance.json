@@ -59,7 +59,9 @@
       "withdrawn": "Withdrawn",
       "partial": "Partial",
       "unknown": "Unknown"
-    }
+    },
+    "rewardsOfLock": "Rewards of lock #{{lock}}",
+    "showAllRewards": "Show all locks"
   },
   "timeline": {
     "empty": "No epoch vote summaries have been materialized yet.",

@@ -51,6 +51,38 @@ function lockIdentity(lockPanel: GovernanceViewModel["locks"]["rows"][number]) {
   return lockPanel.lockExposureId ?? lockPanel.lockId ?? null;
 }
 
+/** History of the selected lock, apart from the register. */
+export function GovernanceLockLifecycle({ locks, selectedLockId, labels }: Omit<Props, "onSelectLock">) {
+  const lockPanel = locks.rows.find((row) => lockIdentity(row) === selectedLockId);
+  if (!lockPanel) return null;
+  return (
+    <CabCard density="compact">
+      <CabStack gap="$2">
+        <CabText variant="label">{labels.lifecycle} · {lockPanel.lockId ?? labels.unavailable}</CabText>
+        {lockPanel.lifecycle.length === 0 ? (
+          <CabText variant="caption" color={cabColors.text.muted}>{labels.noLifecycle}</CabText>
+        ) : (
+          <CabStack className={styles.lockLifecycle}>
+            {lockPanel.lifecycle.map((item) => (
+              <CabStack key={item.eventId} row alignItems="center" justifyContent="space-between" gap="$3">
+                <CabStack gap="$1" minWidth={0}>
+                  <CabText variant="label" fontSize={12}>{labels.getEvent(item.eventType)}</CabText>
+                  <CabText variant="caption" fontSize={11} color={cabColors.text.secondary}>
+                    {labels.formatDateTime(item.occurredAt)}
+                  </CabText>
+                </CabStack>
+                <CabBadge tone={toneForCoverage(item.coverageState)} size="sm">
+                  {labels.getCoverage(item.coverageState)}
+                </CabBadge>
+              </CabStack>
+            ))}
+          </CabStack>
+        )}
+      </CabStack>
+    </CabCard>
+  );
+}
+
 export function GovernanceLockPanel({ locks, selectedLockId, labels, onSelectLock }: Props) {
   return (
     <CabCard density="compact">
@@ -112,28 +144,6 @@ export function GovernanceLockPanel({ locks, selectedLockId, labels, onSelectLoc
 
                   <CabKeyValueList items={items} />
 
-                  <CabStack gap="$2">
-                    <CabText variant="caption" fontSize={12} color={cabColors.text.secondary}>{labels.lifecycle}</CabText>
-                    {lockPanel.lifecycle.length === 0 ? (
-                      <CabText variant="caption" color={cabColors.text.muted}>{labels.noLifecycle}</CabText>
-                    ) : (
-                      <CabStack className={styles.lockLifecycle}>
-                        {lockPanel.lifecycle.map((item) => (
-                          <CabStack key={item.eventId} row alignItems="center" justifyContent="space-between" gap="$3">
-                            <CabStack gap="$1" minWidth={0}>
-                              <CabText variant="label" fontSize={12}>{labels.getEvent(item.eventType)}</CabText>
-                              <CabText variant="caption" fontSize={11} color={cabColors.text.secondary}>
-                                {labels.formatDateTime(item.occurredAt)}
-                              </CabText>
-                            </CabStack>
-                            <CabBadge tone={toneForCoverage(item.coverageState)} size="sm">
-                              {labels.getCoverage(item.coverageState)}
-                            </CabBadge>
-                          </CabStack>
-                        ))}
-                      </CabStack>
-                    )}
-                  </CabStack>
                 </CabStack>
                 </button>
               );
