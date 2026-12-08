@@ -26,6 +26,8 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - S21 Live data reads the blockchain, historical data reads the analysis. The current-state layer detects basic pools, volatile and stable (user, verbatim: "lo que es en vivo tiene que mirar la blockchain no el analisis", "fijate las tenencias de mi wallet y con eso identificas que tokens son de un pool basic").
 - S22 Each asset in the capital distribution shows the value its position was priced with, also when the wallet holds none of it idle (user, verbatim: "vi lo de no disponible, es un bug, aparte si suma el total bien como no tiene disponible esos valores? proponé un fix y aplicalo").
 - S23 Strategies lists every status by default (user, verbatim: "¿Podés hacer que por defecto el filtro traiga todas las posiciones, no solo las activas? Así las podría ver.").
+- S24 With any strategy the screen keeps its filters; the empty message shows only with none (user, verbatim: "quiero que si hay estrategias se muestre la pantalla con lo9s filtros y si no hay ninguna entonces si ese error").
+- S25 A closed strategy shows no current value.
 
 ## Tasks
 - [x] T1 S2 strategy shares and status (inline): RED 2026-12-07 shares received "0" expected "30"; GREEN
@@ -48,6 +50,7 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - [x] T18 S21 on-chain basic pool discovery from holdings and registry gauges (inline), 746c574
 - [x] T19 S22 per-asset values in the composition (inline), RED then GREEN, 0496437
 - [x] T20 S23 default status filter "all" in URL state and API (inline), RED then GREEN, aff332f
+- [x] T21 S24 S25 empty state by total count, closed strategies without current value (inline), RED then GREEN, 7094e54
 
 ## Log
 - L1 2026-12-07 Request in S7. Diagnosis from read-only queries of the local development database.
@@ -66,3 +69,4 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - L14 (2026-12-07): user saw no basic positions on an unanalyzed wallet; discovery was reading analysis rows (supersedes L8). Verified on Base with contract addresses only: FactoryRegistry resolves pool and gauge, the pool answers V2_VOLATILE, its gauge is among 27 of its factory, and the reader returns the pool for a holder. Staked case covered by unit test; not yet verified in the UI with the real wallet. Checks: 1032 unit tests, tsc, i18n pass; lint at base.
 - L15 (2026-12-07): the slice total used server row values; per-asset values were estimated in the client from idle token prices only (the user pointed at the same cause). Rows now carry per-asset USD. Checks: 1034 unit tests, tsc, i18n pass; lint at base. Not verified in the UI.
 - L16 (2026-12-07): the Strategies screen looked empty because all five analysed strategies are closed (since the S2 fix), the default filter was active, and an empty filtered list replaces the whole screen, filters included. That empty-state behaviour is unchanged. Closed rows still store a non-zero current value (not investigated). An earlier explanation given to the user (legacy tables never rebuilt) was wrong: the screen reads engine_v2_read_model_rows. Checks: 1036 unit tests, tsc, i18n pass; lint at base.
+- L17 (2026-12-07): user, verbatim: "Arraglá las dos como propusiste." The closed value was the close value (total withdrawn) shown as current; closeValueUsd and total return are unchanged, applied at read time so no re-analysis is needed. Deferred by the user: typing the strategies URL redirects to root and then Overview (router), and other UI issues. Checks: 1039 unit tests, tsc, i18n pass; lint at base. Not verified in the UI.
