@@ -287,7 +287,7 @@ export function positionDrafts(input: {
     }
 
     const collected = position.collect ?? [0n, 0n];
-    const flow = positionFlow({ movements: input.movements, events: position.collects, side: "fromAddress", excluded });
+    const flow = positionFlow({ movements: input.movements, events: position.collects, side: "fromAddress", excluded, tolerance: 1n });
     const { tokens, pool } = flow;
     const before = input.positionsBefore(`${position.manager}:${position.tokenId}`);
     const split = splitCollect(position, before);
@@ -297,10 +297,18 @@ export function positionDrafts(input: {
     // Without the opening, principal decreased earlier could be hiding in the excess.
     const fees: bigint[] = delivered && split.openingKnown ? split.fees : [0n, 0n];
     const unsplit: bigint[] = delivered && !split.openingKnown ? split.fees : [0n, 0n];
+    // Book what arrived: take the rounding shortfall out of the part that holds it.
+    const received = (amounts: bigint[], index: number) => {
+      const holder = [fees, unsplit, principal].find((part) => part[index]! >= flow.short[index]!);
+      return holder === amounts ? amounts[index]! - flow.short[index]! : amounts[index]!;
+    };
     const unsplitReasons = unsplit.some((amount) => amount > 0n) ? ["position_collect_split_unresolved"] : [];
     const unresolvedToken = delivered && collected.some((amount, index) => amount > 0n && !tokens[index]);
     const asQuantities = (amounts: bigint[]) =>
-      amounts.flatMap((amount, index) => (amount > 0n && tokens[index] ? [quantity("in", tokens[index]!, amount)] : []));
+      amounts.flatMap((_, index) => {
+        const amount = received(amounts, index);
+        return amount > 0n && tokens[index] ? [quantity("in", tokens[index]!, amount)] : [];
+      });
 
     if (position.decrease || position.burned || principal.some((amount) => amount > 0n)) {
       drafts.push({

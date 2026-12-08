@@ -465,3 +465,24 @@ test("the wallet's own stake in a catalog gauge is not a custody gap", () => {
   assert.deepEqual(events.map((event) => event.eventType), ["manual_position_fee_claim"]);
   assert.deepEqual(flows(events[0]!.movements), [`in:${TOKEN_A}:30`]);
 });
+
+// NonfungiblePositionManager.collect logs the amounts it asked for; the pool rounds down.
+test("a collect paid one unit short still identifies its tokens and books what arrived", () => {
+  const events = classify(buildTx({
+    data: executeData([{ byte: 0x27, input: commandInput(0x27, { tokenId: 5n, recipient: WALLET }) }]),
+    logs: [erc20(TOKEN_A, POOL, WALLET, 49n), erc20(TOKEN_B, POOL, WALLET, 19n), npmEvent("Collect", 5n, 50n, 20n)],
+  }), WALLET, [earlier("0xopen", 1, [nftMint(WALLET, 5n), npmEvent("IncreaseLiquidity", 5n, 100n, 100n)])]);
+
+  const claim = events.find((event) => event.eventType === "manual_position_fee_claim")!;
+  assert.deepEqual(flows(claim.movements), [`in:${TOKEN_A}:49`, `in:${TOKEN_B}:19`]);
+  assert.deepEqual(claim.reasonCodes, []);
+});
+
+test("a transfer more than one unit short of the collect identifies nothing", () => {
+  const events = classify(buildTx({
+    data: executeData([{ byte: 0x27, input: commandInput(0x27, { tokenId: 5n, recipient: WALLET }) }]),
+    logs: [erc20(TOKEN_A, POOL, WALLET, 48n), npmEvent("Collect", 5n, 50n, 0n)],
+  }));
+
+  assert.ok(events.some((event) => event.reasonCodes.includes("position_token_unresolved")));
+});

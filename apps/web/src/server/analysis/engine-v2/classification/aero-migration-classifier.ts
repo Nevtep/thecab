@@ -209,7 +209,7 @@ function lpDrafts(input: MigrationInput): MigrationDrafts {
     positionFlow({ movements: input.movements, events: target.increases, side: "toAddress", excluded });
   const targetPool = (target: Position) => targetFlow(target).pool;
   const sourceFlow = (source: Position) =>
-    positionFlow({ movements: input.movements, events: source.collects, side: "fromAddress", excluded });
+    positionFlow({ movements: input.movements, events: source.collects, side: "fromAddress", excluded, tolerance: 1n });
   const drafts: Draft[] = [];
   const sourcePools = new Map<string, string | null>();
   for (const source of sources) sourcePools.set(keyOf(source), sourceFlow(source).pool);
