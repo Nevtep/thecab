@@ -36,6 +36,8 @@ export type EngineV2AccountingInput = {
   events: EngineV2DomainEventLike[];
   links?: EngineV2EntityLinkLike[];
   gaugePoolIdByGaugeAddress?: Map<string, string>;
+  /** Pair of each pool, so a swap of idle balance can tell a rebalance step from a liquidation. */
+  poolTokensByPoolId?: Map<string, string[]>;
 };
 
 export type EngineV2AccountingOutput = {
@@ -44,6 +46,7 @@ export type EngineV2AccountingOutput = {
   residualInventory: ReturnType<typeof accountCashAndResidualInventory>["residualInventory"];
   residualLots: ReturnType<typeof accountCashAndResidualInventory>["residualLots"];
   rebalances: ReturnType<typeof accountCashAndResidualInventory>["rebalances"];
+  residualValueChanges?: ReturnType<typeof accountCashAndResidualInventory>["residualValueChanges"];
   deposits: ReturnType<typeof accountManualDeposits>;
   strategies: ReturnType<typeof accountStrategies>;
   pools: ReturnType<typeof accountPools>;
@@ -62,7 +65,7 @@ export function sortDomainEventsChronologically(events: EngineV2DomainEventLike[
 export function runChronologicalAccounting(input: EngineV2AccountingInput): EngineV2AccountingOutput {
   const events = sortDomainEventsChronologically(input.events);
   const links = input.links ?? [];
-  const cash = accountCashAndResidualInventory({ events, links });
+  const cash = accountCashAndResidualInventory({ events, links, poolTokensByPoolId: input.poolTokensByPoolId });
   const deposits = accountManualDeposits({ events, links });
   const strategies = accountStrategies({ events, links });
   const rewards = accountRewards({
@@ -96,6 +99,7 @@ export function runChronologicalAccounting(input: EngineV2AccountingInput): Engi
     residualInventory: cash.residualInventory,
     residualLots: cash.residualLots,
     rebalances: cash.rebalances,
+    residualValueChanges: cash.residualValueChanges,
     deposits,
     strategies,
     pools,

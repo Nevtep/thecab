@@ -2,6 +2,7 @@
   "title": "Pools",
   "subtitle": "Participación histórica en pools, recompensas y continuidad.",
   "sections": {
+    "idleBalances": "Saldos sin depositar",
     "detail": "Detalle del pool",
     "history": "Evolución del valor del pool",
     "performance": "Rendimiento del pool",
@@ -137,6 +138,7 @@
   },
   "valueAsOf": "Al {{value}}",
   "chart": {
+    "idleValue": "Saldo sin depositar",
     "deployedValue": "Valor desplegado",
     "cumulativeRewards": "Recompensas acumuladas"
   }

@@ -18,9 +18,12 @@ import {
 import { cabColors } from "@/design-system/tokens";
 import { PoolExposureBar } from "@/features/pools/components/PoolExposureBar";
 import { PoolHistoryChart } from "@/features/pools/components/PoolHistoryChart";
+import { PoolIdleBalances } from "@/features/pools/components/PoolIdleBalances";
 import { PoolMetadataFooter } from "@/features/pools/components/PoolMetadataFooter";
 import { PoolTimeline } from "@/features/pools/components/PoolTimeline";
 import { getPoolsCoverageLabelKey } from "@/features/pools/pools.mappers";
+import { formatPendingAmount } from "@/features/rewards/rewardsKpi";
+import { formatUsd } from "@/i18n/formatters";
 import type { PoolDetailRange, PoolDetailViewModel } from "@/features/pools/pools.types";
 
 import styles from "@/features/pools/PoolDetail.module.css";
@@ -50,7 +53,7 @@ function toneForStatus(status: PoolDetailViewModel["header"]["status"]) {
 }
 
 export function PoolDetailComponent(input: PoolDetailComponentProps) {
-  const { t } = useTranslation(["pools", "coverage"]);
+  const { t, i18n } = useTranslation(["pools", "coverage"]);
 
   if (input.screenState === "loading") {
     return <CabLoadingPanel label={t("pools:states.loadingDetail")} />;
@@ -235,6 +238,19 @@ export function PoolDetailComponent(input: PoolDetailComponentProps) {
             color: cabColors.dataViz.orange,
           },
         ]}
+      />
+      <PoolIdleBalances
+        title={t("pools:sections.idleBalances")}
+        rows={input.viewModel.segments.residual.tokens.map((token) => ({
+          key: token.tokenAddress,
+          token: token.symbol ?? token.tokenAddress,
+          amount: formatPendingAmount(
+            token.amountFormatted === null ? null : Number(token.amountFormatted),
+            i18n.language,
+            t("pools:values.unavailable"),
+          ),
+          value: token.valueUsd === null ? t("pools:values.unavailable") : formatUsd(token.valueUsd, i18n.language),
+        }))}
       />
       <PoolHistoryChart data={input.viewModel.chart} title={t("pools:sections.performance")} />
       <PoolTimeline

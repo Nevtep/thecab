@@ -19,7 +19,7 @@ import {
   type EngineV2EntityLinkLike,
 } from "@/server/analysis/engine-v2/accounting";
 import {
-  DATAVIEW_SURFACES, loadMaterializationContext, materializeAllDataViewRows, persistReadModelRows,
+  DATAVIEW_SURFACES, loadMaterializationContext, loadPoolTokensByPoolId, materializeAllDataViewRows, persistReadModelRows,
 } from "@/server/analysis/engine-v2/materializers";
 import { engineV2MaterializationPayloadSchema, engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { materializePoolReadModels } from "@/server/analysis/pool-read-models";
@@ -952,6 +952,13 @@ async function loadAccountingInputFromDb(input: { chainId: number; walletAddress
   });
 
   accountingInput.gaugePoolIdByGaugeAddress = gaugePoolIdByGaugeAddress;
+  accountingInput.poolTokensByPoolId = await loadPoolTokensByPoolId({
+    chainId: input.chainId,
+    poolIds: Array.from(new Set([
+      ...(accountingInput.links ?? []).filter((link) => link.entityType === "pool").map((link) => link.entityId),
+      ...accountingInput.events.flatMap((event) => asString(asRecord(event.metadataJson).poolId) ?? []),
+    ])),
+  });
 
   const tokenAddresses = Array.from(new Set(
     accountingInput.events.flatMap((event) => {

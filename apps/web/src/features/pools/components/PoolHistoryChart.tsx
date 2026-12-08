@@ -25,6 +25,7 @@ export function PoolHistoryChart(input: {
         day: "numeric",
       }),
       deployedValueUsd: point.deployedValueUsd,
+      residualValueUsd: point.residualValueUsd,
       cumulativeRewardsUsd: point.cumulativeRewardsUsd,
     }));
   }, [i18n.language, input.data]);
@@ -35,6 +36,7 @@ export function PoolHistoryChart(input: {
       xKey="dateLabel"
       series={[
         { key: "deployedValueUsd", label: t("pools:chart.deployedValue"), color: cabColors.brandExtended.signalTealUi },
+        { key: "residualValueUsd", label: t("pools:chart.idleValue"), color: cabColors.dataViz.orange },
         { key: "cumulativeRewardsUsd", label: t("pools:chart.cumulativeRewards"), color: cabColors.brand.cabGold },
       ]}
       title={input.title}

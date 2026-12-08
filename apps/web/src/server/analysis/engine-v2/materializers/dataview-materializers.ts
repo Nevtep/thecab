@@ -895,6 +895,31 @@ function classifyStrategyCapitalFlow(eventType: string) {
   return null;
 }
 
+/** Open idle balances of a pool, one row per token. A token with an unpriced part has no value. */
+function poolResidualTokens(
+  residuals: EngineV2AccountingOutput["residualInventory"],
+  context: EngineV2MaterializationContext,
+) {
+  const byToken = new Map<string, { amountRaw: bigint; valueUsd: number | null }>();
+  for (const residual of residuals) {
+    const current = byToken.get(residual.tokenAddress) ?? { amountRaw: 0n, valueUsd: 0 };
+    current.amountRaw += BigInt(residual.amountRaw);
+    current.valueUsd = current.valueUsd === null || residual.valueUsdAtEvent === null
+      ? null
+      : current.valueUsd + toNumber(residual.valueUsdAtEvent);
+    byToken.set(residual.tokenAddress, current);
+  }
+  return [...byToken.entries()].map(([tokenAddress, item]) => {
+    const metadata = getTokenMetadata(context, tokenAddress);
+    return {
+      tokenAddress,
+      symbol: metadata?.symbol ?? null,
+      amountFormatted: formatTokenAmount(item.amountRaw.toString(), metadata?.decimals ?? null, "erc20"),
+      valueUsd: item.valueUsd,
+    };
+  });
+}
+
 function buildPoolHistoryPoints(input: {
   poolId: string;
   accounting: EngineV2AccountingOutput;
@@ -908,6 +933,8 @@ function buildPoolHistoryPoints(input: {
     strategyDeltaUsd: number;
     rewardValueUsd: number;
     activityCount: number;
+    residualDeltaUsd: number;
+    residualValueMissing: boolean;
   }>();
 
   const upsertBucket = (occurredAt: Date) => {
@@ -920,6 +947,8 @@ function buildPoolHistoryPoints(input: {
       strategyDeltaUsd: 0,
       rewardValueUsd: 0,
       activityCount: 0,
+      residualDeltaUsd: 0,
+      residualValueMissing: false,
     };
     buckets.set(dayUtc, current);
     return current;
@@ -939,20 +968,19 @@ function buildPoolHistoryPoints(input: {
   for (const deposit of input.accounting.deposits) {
     if (deposit.poolId !== input.poolId) continue;
     for (const event of deposit.lifecycle) {
-      if (event.eventId && rebalancedPrimitiveEventIds.has(event.eventId)) {
-        continue;
-      }
+      // A rebalance's own legs move value but are not capital in or out of the pool.
+      const rebalanced = Boolean(event.eventId && rebalancedPrimitiveEventIds.has(event.eventId));
       const flow = classifyManualCapitalFlow(event.eventType);
       const valueUsd = toNumber(event.valueUsd);
       const bucket = upsertBucket(event.occurredAt);
-      bucket.activityCount += 1;
+      if (!rebalanced) bucket.activityCount += 1;
       // A migration moves the basis between pools without being capital in or out.
       bucket.manualDeltaUsd += toNumber(event.basisDeltaUsd);
       if (flow === 1) {
-        bucket.capitalInUsd += valueUsd;
+        if (!rebalanced) bucket.capitalInUsd += valueUsd;
         bucket.manualDeltaUsd += valueUsd;
       } else if (flow === -1) {
-        bucket.capitalOutUsd += valueUsd;
+        if (!rebalanced) bucket.capitalOutUsd += valueUsd;
         bucket.manualDeltaUsd -= valueUsd;
       }
     }
@@ -963,19 +991,17 @@ function buildPoolHistoryPoints(input: {
     // Shares received by transfer bring the capital they were costed at.
     const { arrivals } = strategyShareCost(strategy, input.context);
     for (const event of strategy.lifecycle) {
-      if (event.eventId && rebalancedPrimitiveEventIds.has(event.eventId)) {
-        continue;
-      }
+      const rebalanced = Boolean(event.eventId && rebalancedPrimitiveEventIds.has(event.eventId));
       const flow = classifyStrategyCapitalFlow(event.eventType);
       const valueUsd = toNumber(event.valueUsd);
       const bucket = upsertBucket(event.occurredAt);
-      bucket.activityCount += 1;
+      if (!rebalanced) bucket.activityCount += 1;
       bucket.strategyDeltaUsd += (event.eventId ? arrivals.get(event.eventId) : undefined) ?? 0;
       if (flow === 1) {
-        bucket.capitalInUsd += valueUsd;
+        if (!rebalanced) bucket.capitalInUsd += valueUsd;
         bucket.strategyDeltaUsd += valueUsd;
       } else if (flow === -1) {
-        bucket.capitalOutUsd += valueUsd;
+        if (!rebalanced) bucket.capitalOutUsd += valueUsd;
         bucket.strategyDeltaUsd -= valueUsd;
       }
     }
@@ -994,7 +1020,6 @@ function buildPoolHistoryPoints(input: {
     const capitalDeltaUsd = toNumber(rebalance.capitalDeltaUsd);
     const bucket = upsertBucket(rebalance.occurredAt);
     bucket.activityCount += 1;
-    bucket.manualDeltaUsd += capitalDeltaUsd;
     if (capitalDeltaUsd >= 0) {
       bucket.capitalInUsd += capitalDeltaUsd;
     } else {
@@ -1002,7 +1027,16 @@ function buildPoolHistoryPoints(input: {
     }
   }
 
+  for (const change of input.accounting.residualValueChanges ?? []) {
+    if (change.poolId !== input.poolId) continue;
+    const bucket = upsertBucket(change.occurredAt);
+    if (change.valueUsdDelta === null) bucket.residualValueMissing = true;
+    else bucket.residualDeltaUsd += change.valueUsdDelta;
+  }
+
   const days = [...buckets.keys()].sort((left, right) => left.localeCompare(right));
+  let runningResidualValueUsd = 0;
+  let residualValueMissing = false;
   let runningManualValueUsd = 0;
   let runningStrategyValueUsd = 0;
   let cumulativeRewardsUsd = 0;
@@ -1013,12 +1047,15 @@ function buildPoolHistoryPoints(input: {
     runningStrategyValueUsd = Math.max(0, runningStrategyValueUsd + bucket.strategyDeltaUsd);
     cumulativeRewardsUsd += bucket.rewardValueUsd;
     const deployedValueUsd = runningManualValueUsd + runningStrategyValueUsd;
+    // Idle balance of the pool, at the value of the events that moved it.
+    runningResidualValueUsd = Math.max(0, runningResidualValueUsd + bucket.residualDeltaUsd);
+    residualValueMissing ||= bucket.residualValueMissing;
 
     return {
       dayUtc,
-      totalValueUsd: deployedValueUsd,
+      totalValueUsd: deployedValueUsd + runningResidualValueUsd,
       deployedValueUsd,
-      residualValueUsd: 0,
+      residualValueUsd: runningResidualValueUsd,
       manualValueUsd: runningManualValueUsd,
       strategyValueUsd: runningStrategyValueUsd,
       rewardValueUsd: bucket.rewardValueUsd,
@@ -1028,6 +1065,7 @@ function buildPoolHistoryPoints(input: {
       metadata: {
         valueBasis: "event_flows",
         activityCount: bucket.activityCount,
+        ...(residualValueMissing ? { residualValueMissing: true } : {}),
       },
     };
   });
@@ -1817,6 +1855,7 @@ export function materializePoolRows(
       currentManualValueUsd,
       currentStrategyValueUsd,
       currentResidualValueUsd,
+      residualTokens: poolResidualTokens(currentResiduals, context),
       history: { points: historyPoints },
       timeline: { items: timelineItems },
       positions: {

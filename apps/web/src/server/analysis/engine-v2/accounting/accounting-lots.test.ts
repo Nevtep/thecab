@@ -185,3 +185,93 @@ test("cash-in and cash-out events only book movements in their own direction", (
   assert.deepEqual(result.cashFlows.map((flow) => [flow.flowKind, flow.amountRaw]), [["cash_in", "100"], ["cash_out", "20"]]);
   assert.equal(result.residualInventory[0]?.amountRaw, "80");
 });
+
+const PAIR_A = "0x00000000000000000000000000000000000000a1";
+const PAIR_B = "0x00000000000000000000000000000000000000b1";
+const OUTSIDE = "0x00000000000000000000000000000000000000c1";
+const POOL = "8453:0xpool";
+const OTHER_POOL = "8453:0xother";
+
+const move = (direction: "in" | "out", tokenAddress: string, amountRaw: string, amountUsd = amountRaw) =>
+  ({ direction, tokenAddress, amountRaw, amountUsd });
+
+function step(id: string, minute: number, eventType: string, movements: ReturnType<typeof move>[], poolId?: string) {
+  return event({
+    id,
+    eventType,
+    eventFamily: eventType === "swap" ? "swap" : "deposit",
+    sequenceIndex: minute,
+    occurredAt: new Date(Date.UTC(2026, 0, 1, 0, minute)),
+    txHash: `0x${id}`,
+    evidenceJson: { movements },
+    ...(poolId ? { metadataJson: { poolId } } : {}),
+  });
+}
+
+const pairs = new Map([[POOL, [PAIR_A, PAIR_B]], [OTHER_POOL, [PAIR_A, PAIR_B]]]);
+
+function openByPool(result: ReturnType<typeof accountCashAndResidualInventory>) {
+  return result.residualInventory
+    .filter((item) => item.poolId)
+    .map((item) => [item.poolId, item.tokenAddress, item.amountRaw, item.valueUsdAtEvent]);
+}
+
+test("a swap into the pool's other token keeps the idle balance in that pool without being a rebalance", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("withdraw", 0, "manual_position_withdraw", [move("in", PAIR_A, "100")], POOL),
+      step("swap", 1, "swap", [move("out", PAIR_A, "40"), move("in", PAIR_B, "80", "40")]),
+    ],
+  });
+
+  assert.deepEqual(openByPool(result), [[POOL, PAIR_A, "60", "60"], [POOL, PAIR_B, "80", "40"]]);
+  assert.deepEqual(result.rebalances, []);
+  assert.equal(result.residualValueChanges.reduce((sum, change) => sum + (change.valueUsdDelta ?? 0), 0), 100);
+});
+
+test("a swap into a token outside the pool pair is a liquidation", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("withdraw", 0, "manual_position_withdraw", [move("in", PAIR_A, "100")], POOL),
+      step("swap", 1, "swap", [move("out", PAIR_A, "100"), move("in", OUTSIDE, "7", "100")]),
+    ],
+  });
+
+  assert.deepEqual(openByPool(result), []);
+  assert.equal(result.residualValueChanges.reduce((sum, change) => sum + (change.valueUsdDelta ?? 0), 0), 0);
+});
+
+test("balances are spent in the order they arrived, and a swap splits its proceeds by source", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("cashin", 0, "cash_in", [move("in", PAIR_A, "30")]),
+      step("withdraw", 1, "manual_position_withdraw", [move("in", PAIR_A, "100")], POOL),
+      step("other", 2, "manual_position_withdraw", [move("in", PAIR_A, "100")], OTHER_POOL),
+      // 30 free, then 100 from the first pool and 20 from the second.
+      step("swap", 3, "swap", [move("out", PAIR_A, "150"), move("in", PAIR_B, "300", "150")]),
+    ],
+  });
+
+  assert.deepEqual(openByPool(result), [
+    [OTHER_POOL, PAIR_A, "80", "80"],
+    [POOL, PAIR_B, "200", "100"],
+    [OTHER_POOL, PAIR_B, "40", "20"],
+  ]);
+});
+
+test("a deposit spends its own pool's idle balance before older balances", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("other", 0, "manual_position_withdraw", [move("in", PAIR_A, "50")], OTHER_POOL),
+      step("withdraw", 1, "manual_position_withdraw", [move("in", PAIR_A, "100")], POOL),
+      step("deposit", 2, "manual_position_created", [move("out", PAIR_A, "100")], POOL),
+    ],
+  });
+
+  assert.deepEqual(openByPool(result), [[OTHER_POOL, PAIR_A, "50", "50"]]);
+  assert.deepEqual(result.rebalances.map((item) => item.poolId), [POOL]);
+});

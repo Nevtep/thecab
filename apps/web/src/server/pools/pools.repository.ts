@@ -1,6 +1,6 @@
 import { engineV2ReadModelsEnabled, readEngineV2SurfaceRows } from "@/server/analysis/engine-v2/materializers";
 import { densifyPoolHistoryPoints } from "@/server/pools/poolHistorySeries";
-import type { PoolDetailRange, PoolHistoryPoint, PoolPositions, PoolPositionToken, PoolsListItem } from "@/server/pools/pools.types";
+import type { PoolDetailRange, PoolHistoryPoint, PoolPositions, PoolPositionToken, PoolResidualToken, PoolsListItem } from "@/server/pools/pools.types";
 
 type PoolsListRepositoryItem = PoolsListItem & {
   coveredStartDayUtc: string | null;
@@ -15,6 +15,7 @@ type EngineV2PoolHistoryPoint = PoolHistoryPoint & {
 };
 
 type EngineV2PoolReadModelRow = PoolsListRepositoryItem & {
+  residualTokens?: PoolResidualToken[];
   history?: {
     points?: unknown[];
   };

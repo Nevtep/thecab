@@ -1,6 +1,14 @@
 export type PoolsAnalysisStatus = "ready" | "stale";
 
 export type PoolsStatusFilter = "active" | "inactive" | "closed" | "all";
+/** Idle balance of one token, valued as of the events that left it idle. */
+export type PoolResidualToken = {
+  tokenAddress: string;
+  symbol: string | null;
+  amountFormatted: string | null;
+  valueUsd: number | null;
+};
+
 export type PoolsExposureFilter = "manual" | "automated" | "mixed" | "residual_only" | "all";
 export type PoolsCoverageFilter = "full" | "share_level" | "partial" | "unknown" | "all";
 export type PoolsReturnBandFilter = "positive" | "negative" | "all";
@@ -200,7 +208,11 @@ export type PoolDetailResponse = {
   segments: {
     manual: { currentValueUsd: number; coverageStatus: "full" | "share_level" | "partial" | "unknown" };
     strategy: { currentValueUsd: number; coverageStatus: "full" | "share_level" | "partial" | "unknown" };
-    residual: { currentValueUsd: number; coverageStatus: "full" | "share_level" | "partial" | "unknown" };
+    residual: {
+      currentValueUsd: number;
+      coverageStatus: "full" | "share_level" | "partial" | "unknown";
+      tokens: PoolResidualToken[];
+    };
   };
   currentComposition: Array<{ tokenSymbol: string; amount: number | null; valueUsd: number | null; segment: "manual" | "strategy" | "residual" }>;
   history: {

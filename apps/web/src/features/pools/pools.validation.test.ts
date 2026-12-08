@@ -124,7 +124,7 @@ test("detail view model preserves coverage metadata across header, segments, and
     segments: {
       manual: { currentValueUsd: 0, coverageStatus: "full" },
       strategy: { currentValueUsd: 0, coverageStatus: "share_level" },
-      residual: { currentValueUsd: 0, coverageStatus: "partial" },
+      residual: { currentValueUsd: 0, coverageStatus: "partial", tokens: [] },
     },
     currentComposition: [],
     positions: {

@@ -2,6 +2,7 @@
   "title": "Pools",
   "subtitle": "Historical pool participation, rewards, and continuity.",
   "sections": {
+    "idleBalances": "Idle balances",
     "detail": "Pool detail",
     "history": "Pool value evolution",
     "performance": "Pool performance",
@@ -138,6 +139,7 @@
   "valueAsOf": "As of {{value}}",
   "chart": {
     "deployedValue": "Deployed value",
+    "idleValue": "Idle balance",
     "cumulativeRewards": "Cumulative rewards"
   }
 }

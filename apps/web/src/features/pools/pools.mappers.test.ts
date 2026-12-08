@@ -100,7 +100,7 @@ function createDetailResponse(): PoolDetailResponse {
     segments: {
       manual: { currentValueUsd: 3_000, coverageStatus: "full" },
       strategy: { currentValueUsd: 2_000, coverageStatus: "share_level" },
-      residual: { currentValueUsd: 0, coverageStatus: "full" },
+      residual: { currentValueUsd: 0, coverageStatus: "full", tokens: [] },
     },
     currentComposition: [],
     history: {

@@ -117,6 +117,33 @@ export function collectMaterializationPoolIds(accounting: EngineV2AccountingOutp
   ].filter((poolId): poolId is string => typeof poolId === "string" && poolId.length > 0)));
 }
 
+/** The pair of each pool, from its stored state. A pool without a snapshot is left out. */
+export async function loadPoolTokensByPoolId(input: { chainId: number; poolIds: string[] }) {
+  const poolIdByAddress = new Map(input.poolIds.flatMap((poolId) => {
+    const poolAddress = poolAddressFromPoolId(poolId);
+    return poolAddress ? [[poolAddress, poolId] as const] : [];
+  }));
+  const tokensByPoolId = new Map<string, string[]>();
+  if (poolIdByAddress.size === 0) return tokensByPoolId;
+
+  const rows = await getDb()
+    .select()
+    .from(engineV2ProtocolStateSnapshots)
+    .where(and(
+      eq(engineV2ProtocolStateSnapshots.chainId, input.chainId),
+      eq(engineV2ProtocolStateSnapshots.protocol, "aerodrome"),
+      eq(engineV2ProtocolStateSnapshots.subjectType, "pool"),
+      inArray(engineV2ProtocolStateSnapshots.subjectAddress, [...poolIdByAddress.keys()]),
+    ));
+  for (const row of rows) {
+    const poolId = poolIdByAddress.get(row.subjectAddress.toLowerCase());
+    const state = asRecord(row.stateJson);
+    const tokens = [asString(state.token0), asString(state.token1)].flatMap((token) => token ? [token.toLowerCase()] : []);
+    if (poolId && tokens.length === 2) tokensByPoolId.set(poolId, tokens);
+  }
+  return tokensByPoolId;
+}
+
 export async function loadMaterializationContext(input: {
   chainId: number;
   accounting: EngineV2AccountingOutput;

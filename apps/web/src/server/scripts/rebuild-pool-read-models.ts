@@ -5,7 +5,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { getAnalysisRunById } from "@/server/analysis/analysis-run.repository";
 import { runChronologicalAccounting } from "@/server/analysis/engine-v2/accounting";
-import { materializeAllDataViewRows, persistReadModelRows } from "@/server/analysis/engine-v2/materializers";
+import { loadPoolTokensByPoolId, materializeAllDataViewRows, persistReadModelRows } from "@/server/analysis/engine-v2/materializers";
 import { closeDb, getDb } from "@/server/db/client";
 import { engineV2DomainEventLinks, engineV2DomainEvents } from "@/server/db/schema";
 
@@ -50,7 +50,13 @@ async function loadAccountingInput(input: { chainId: number; walletAddress: stri
     ))
     : [];
 
+  const poolTokensByPoolId = await loadPoolTokensByPoolId({
+    chainId: input.chainId,
+    poolIds: Array.from(new Set(links.filter((link) => link.entityType === "pool").map((link) => link.entityId))),
+  });
+
   return {
+    poolTokensByPoolId,
     events: events.map((event) => ({
       id: event.id,
       chainId: event.chainId,

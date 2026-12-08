@@ -202,15 +202,17 @@ test("materializePoolRows applies same-pool rebalances as capital delta in histo
 
   const [poolRow] = materializePoolRows(accounting, buildContext());
   const pool = poolRow?.rowJson as {
-    history?: { points?: Array<{ dayUtc: string; deployedValueUsd: number; capitalOutUsd: number }> };
+    history?: { points?: Array<{ dayUtc: string; deployedValueUsd: number; residualValueUsd: number; totalValueUsd: number; capitalOutUsd: number }> };
     timeline?: { items?: Array<{ eventType: string; metadataJson?: Record<string, unknown> }> };
   };
 
+  // Between the withdrawal and the redeposit the value is idle in the pool, not gone.
   assert.deepEqual(
-    pool.history?.points?.map((point) => [point.dayUtc, point.deployedValueUsd, point.capitalOutUsd]),
+    pool.history?.points?.map((point) => [point.dayUtc, point.deployedValueUsd, point.residualValueUsd, point.totalValueUsd, point.capitalOutUsd]),
     [
-      ["2026-01-01", 100, 0],
-      ["2026-01-03", 90, 10],
+      ["2026-01-01", 100, 0, 100, 0],
+      ["2026-01-02", 0, 90, 90, 0],
+      ["2026-01-03", 90, 0, 90, 10],
     ],
   );
   assert.ok(pool.timeline?.items?.some((item) => item.eventType === "rebalance_same_pool"));

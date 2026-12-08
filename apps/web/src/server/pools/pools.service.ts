@@ -250,7 +250,11 @@ export async function getPoolDetail(input: PoolDetailRequest): Promise<PoolDetai
     segments: {
       manual: { currentValueUsd: summary.currentManualValueUsd, coverageStatus: summary.coverageStatus },
       strategy: { currentValueUsd: summary.currentStrategyValueUsd, coverageStatus: summary.coverageStatus },
-      residual: { currentValueUsd: summary.currentResidualValueUsd, coverageStatus: summary.coverageStatus },
+      residual: {
+        currentValueUsd: summary.currentResidualValueUsd,
+        coverageStatus: summary.coverageStatus,
+        tokens: summary.residualTokens ?? [],
+      },
     },
     currentComposition: [
       {
