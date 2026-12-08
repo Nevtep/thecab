@@ -6,7 +6,7 @@ import {
   canonicalAssetMovements,
   canonicalTransactions,
 } from "@/server/db/schema";
-import { readPricedTokenAddresses, readPrices, storePrice } from "@/server/prices/price-store";
+import { readDaysWithoutProviderPrice, readPricedTokenAddresses, readPrices, storePrice } from "@/server/prices/price-store";
 import { getCurrentTokenPricesByAddress, getHistoricalTokenPricesByAddress } from "@/server/providers/alchemy";
 
 // Native ETH movements are valued with the WETH price.
@@ -61,7 +61,11 @@ export async function backfillWalletDailyPrices(input: { chainId: number; wallet
     // Today has no closing price yet.
     endDayUtc: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
     readPricedDays: async (addresses) => {
-      const rows = await readPrices({ chainId: input.chainId, tokenAddresses: addresses, resolutions: ["daily"] });
+      // Days already settled: priced, or known to have no price at the provider.
+      const rows = [
+        ...await readPrices({ chainId: input.chainId, tokenAddresses: addresses, resolutions: ["daily"] }),
+        ...await readDaysWithoutProviderPrice(input.chainId, addresses),
+      ];
       const days = new Map<string, Set<string>>();
       for (const row of rows) {
         const address = row.tokenAddress.toLowerCase();
@@ -80,6 +84,16 @@ export async function backfillWalletDailyPrices(input: { chainId: number; wallet
         resolution: "daily",
         confidence: "high",
         metadataJson: { provider: "alchemy", backfill: true },
+      });
+    },
+    storeMiss: async (row) => {
+      await storePrice({
+        chainId: input.chainId,
+        tokenAddress: row.tokenAddress,
+        pricedAt: row.pricedAt,
+        priceUsd: null,
+        resolution: "daily",
+        metadataJson: { provider: "alchemy", backfill: true, reason: row.reason },
       });
     },
   });

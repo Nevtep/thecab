@@ -24,3 +24,10 @@ test("closestToLatestEarlier takes a later price only when it is nearer", () => 
 test("closestToLatestEarlier stays unavailable before the first price", () => {
   assert.equal(closestToLatestEarlier(rows, new Date("2025-12-31T23:00:00Z")), null);
 });
+
+test("closestToLatestEarlier applies the same rule inside a gap", () => {
+  const gap = [point("2026-09-08T00:00:00Z", 8), point("2026-09-11T00:00:00Z", 11)];
+
+  assert.equal(closestToLatestEarlier(gap, new Date("2026-09-09T00:00:00Z"))?.priceUsd, 8);
+  assert.equal(closestToLatestEarlier(gap, new Date("2026-09-10T00:00:00Z"))?.priceUsd, 11);
+});

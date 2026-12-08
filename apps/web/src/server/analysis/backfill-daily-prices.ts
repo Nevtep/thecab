@@ -1,12 +1,16 @@
 /**
  * Fills the days without a daily price, so history is valued with the price of
- * each day. Workers only: request paths read the stored prices.
+ * each day, and records the days that could not be obtained. Workers only:
+ * request paths read the stored prices.
  */
 
 const MAX_DAYS_PER_REQUEST = 360;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type PricePoint = { timestamp: string; value: string };
+
+/** Only a day the provider does not have is not asked again; a failed request is. */
+export type PriceMissReason = "provider_has_no_price" | "request_failed";
 
 const dayOf = (timeMs: number) => new Date(timeMs).toISOString().slice(0, 10);
 const startOfDay = (dayUtc: string) => Date.parse(`${dayUtc}T00:00:00.000Z`);
@@ -52,6 +56,7 @@ export async function backfillDailyPrices(input: {
   readPricedDays: (tokenAddresses: string[]) => Promise<Map<string, Set<string>>>;
   fetchDailyPrices: (request: { address: string; startTime: string; endTime: string }) => Promise<PricePoint[]>;
   storePrice: (row: { tokenAddress: string; pricedAt: Date; priceUsd: string }) => Promise<void>;
+  storeMiss: (row: { tokenAddress: string; pricedAt: Date; reason: PriceMissReason }) => Promise<void>;
 }) {
   const tokenAddresses = [...new Set(input.tokenAddresses.map((address) => address.toLowerCase()))];
   const pricedDays = await input.readPricedDays(tokenAddresses);
@@ -62,6 +67,14 @@ export async function backfillDailyPrices(input: {
 
   let storedCount = 0;
   const failedTokenAddresses: string[] = [];
+
+  const recordMisses = async (tokenAddress: string, missing: Set<string>, reason: PriceMissReason, untilMs: number) => {
+    for (const day of [...missing]) {
+      if (startOfDay(day) > untilMs) continue;
+      await input.storeMiss({ tokenAddress, pricedAt: new Date(startOfDay(day)), reason });
+      missing.delete(day);
+    }
+  };
 
   for (const address of tokenAddresses) {
     const missing = new Set(days.filter((day) => !pricedDays.get(address)?.has(day)));
@@ -84,9 +97,12 @@ export async function backfillDailyPrices(input: {
           await input.storePrice({ tokenAddress: address, pricedAt, priceUsd: point.value });
           storedCount += 1;
         }
+        // The provider answered: what it left out of this span it does not have.
+        await recordMisses(address, missing, "provider_has_no_price", to);
       }
     } catch {
       failedTokenAddresses.push(address);
+      await recordMisses(address, missing, "request_failed", lastMissing);
     }
   }
 

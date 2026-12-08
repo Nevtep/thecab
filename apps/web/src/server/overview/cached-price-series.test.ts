@@ -17,6 +17,12 @@ test("an isolated price of another resolution is not a series for the range", ()
 test("with a series of the range resolution, other prices add to it", () => {
   const series = build([row(4, "9", "spot"), row(2, "5", "daily")]);
 
-  assert.deepEqual(days.map((day) => series?.priceSeriesByBucket.get(day)), [5, 5, 5, 9, 9]);
+  assert.deepEqual(days.map((day) => series?.priceSeriesByBucket.get(day)), [5, 5, 9, 9, 9]);
   assert.equal(series?.latestHistoricalPoint.priceUsd, 9);
+});
+
+test("an asset is worth nothing before its first price", () => {
+  const series = build([row(4, "9", "daily")]);
+
+  assert.deepEqual(days.map((day) => series?.priceSeriesByBucket.get(day)), [0, 0, 9, 9, 9]);
 });

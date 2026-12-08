@@ -378,11 +378,8 @@ function resolveTokenPriceForDay(input: {
   tokenAddress: string;
   dayUtc: string;
   priceSeriesByToken: DailyPriceSeriesByToken;
-  latestPriceByToken: Map<string, number>;
 }) {
-  return input.priceSeriesByToken.get(input.tokenAddress)?.get(input.dayUtc) ??
-    input.latestPriceByToken.get(input.tokenAddress) ??
-    null;
+  return input.priceSeriesByToken.get(input.tokenAddress)?.get(input.dayUtc) ?? null;
 }
 
 function buildDailyPriceSeriesByToken(input: {
@@ -394,7 +391,6 @@ function buildDailyPriceSeriesByToken(input: {
   }>;
   capturedAt: Date;
 }) {
-  const latestPriceByToken = new Map<string, number>();
   const priceSeriesByToken: DailyPriceSeriesByToken = new Map();
   const priceRowsByToken = new Map<string, Array<{ priceUsd: number; pricedAt: Date }>>();
 
@@ -405,7 +401,6 @@ function buildDailyPriceSeriesByToken(input: {
       continue;
     }
 
-    latestPriceByToken.set(tokenAddress, priceUsd);
     const bucket = priceRowsByToken.get(tokenAddress) ?? [];
     bucket.push({ priceUsd, pricedAt: row.pricedAt });
     priceRowsByToken.set(tokenAddress, bucket);
@@ -428,7 +423,6 @@ function buildDailyPriceSeriesByToken(input: {
   }
 
   return {
-    latestPriceByToken,
     priceSeriesByToken,
   };
 }
@@ -683,20 +677,11 @@ export async function computeSnapshots(input: {
       endAt: input.capturedAt,
     });
 
-  const { latestPriceByToken, priceSeriesByToken } = buildDailyPriceSeriesByToken({
+  const { priceSeriesByToken } = buildDailyPriceSeriesByToken({
     dayRows,
     priceRows,
     capturedAt: input.capturedAt,
   });
-
-  // Fallback to usdPrice from Moralis snapshot if no stored price.
-  for (const token of idleTokenList) {
-    const addr = token.tokenAddress.toLowerCase();
-    if (latestPriceByToken.has(addr)) continue;
-    if (token.usdPrice && token.usdPrice > 0) {
-      latestPriceByToken.set(addr, token.usdPrice);
-    }
-  }
 
   const rewardValueByDay = new Map<string, number>();
   const rewardStartAt = new Date(`${input.startDayUtc}T00:00:00.000Z`);
@@ -792,7 +777,6 @@ export async function computeSnapshots(input: {
       tokenAddress: token,
       dayUtc,
       priceSeriesByToken,
-      latestPriceByToken,
     }) ?? 0;
     const valueUsd = asNumber(row.amountUsd) ?? tokenAmount * price;
     const bucket = cashFlowPerDay.get(dayUtc) ?? { cashInUsd: 0, cashOutUsd: 0 };
@@ -819,7 +803,6 @@ export async function computeSnapshots(input: {
         tokenAddress: token,
         dayUtc,
         priceSeriesByToken,
-        latestPriceByToken,
       }) ?? 0;
       const valueUsd = balance * price;
       const knownProtocolMatch = resolveKnownProtocolAssetMatch(input.chainId, token, protocolAddressRows);

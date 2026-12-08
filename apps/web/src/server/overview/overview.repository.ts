@@ -172,16 +172,10 @@ function buildDailyPriceSeriesByToken(input: {
     rowsByToken.set(tokenAddress, bucket);
   }
 
-  const latestPriceByToken = new Map<string, number>();
   const priceSeriesByToken = new Map<string, Map<string, number>>();
 
   for (const [tokenAddress, rows] of rowsByToken.entries()) {
     rows.sort((left, right) => left.pricedAt.getTime() - right.pricedAt.getTime());
-    const latestRow = rows[rows.length - 1];
-    if (latestRow) {
-      latestPriceByToken.set(tokenAddress, latestRow.priceUsd);
-    }
-
     const daySeries = new Map<string, number>();
 
     for (const dayUtc of input.dayRows) {
@@ -198,18 +192,15 @@ function buildDailyPriceSeriesByToken(input: {
     priceSeriesByToken.set(tokenAddress, daySeries);
   }
 
-  return { latestPriceByToken, priceSeriesByToken };
+  return { priceSeriesByToken };
 }
 
 function resolveTokenPriceForDay(input: {
   tokenAddress: string;
   dayUtc: string;
   priceSeriesByToken: Map<string, Map<string, number>>;
-  latestPriceByToken: Map<string, number>;
 }) {
-  return input.priceSeriesByToken.get(input.tokenAddress)?.get(input.dayUtc)
-    ?? input.latestPriceByToken.get(input.tokenAddress)
-    ?? null;
+  return input.priceSeriesByToken.get(input.tokenAddress)?.get(input.dayUtc) ?? null;
 }
 
 type OverviewDepositHistoryRow = Pick<DepositDetailView, "token0Address" | "token1Address" | "lifecycle">
@@ -358,7 +349,6 @@ async function readOverviewIdleSnapshotsFromCurrentTokens(input: ScopedWalletInp
     isNativeAsset: boolean;
   }>();
   const currentBalanceByToken = new Map<string, number>();
-  const fallbackCurrentPriceByToken = new Map<string, number>();
 
   for (const token of input.currentIdleTokens) {
     const tokenAddress = token.tokenAddress.toLowerCase();
@@ -375,9 +365,6 @@ async function readOverviewIdleSnapshotsFromCurrentTokens(input: ScopedWalletInp
       isNativeAsset: token.isNativeAsset,
     });
     currentBalanceByToken.set(tokenAddress, token.balanceFormatted);
-    if (token.currentPriceUsd !== null && token.currentPriceUsd > 0) {
-      fallbackCurrentPriceByToken.set(tokenAddress, token.currentPriceUsd);
-    }
   }
 
   // Native ETH is left out: gas is not recorded as a movement.
@@ -428,17 +415,11 @@ async function readOverviewIdleSnapshotsFromCurrentTokens(input: ScopedWalletInp
 
   const priceRows = await readPrices({ chainId: input.chainId, tokenAddresses: relevantTokenAddresses, endAt: input.endAt });
 
-  const { latestPriceByToken, priceSeriesByToken } = buildDailyPriceSeriesByToken({
+  const { priceSeriesByToken } = buildDailyPriceSeriesByToken({
     dayRows,
     priceRows,
     capturedAt: input.endAt,
   });
-
-  for (const [tokenAddress, currentPriceUsd] of fallbackCurrentPriceByToken.entries()) {
-    if (!latestPriceByToken.has(tokenAddress)) {
-      latestPriceByToken.set(tokenAddress, currentPriceUsd);
-    }
-  }
 
   const balancesPerDay = buildIdleBalancesByDay({
     dayRows,
@@ -472,7 +453,6 @@ async function readOverviewIdleSnapshotsFromCurrentTokens(input: ScopedWalletInp
         tokenAddress,
         dayUtc,
         priceSeriesByToken,
-        latestPriceByToken,
       });
       if (priceUsd === null || priceUsd <= 0) {
         continue;
@@ -623,7 +603,7 @@ export function buildOverviewDeployedSnapshotsFromEngineV2(input: {
   const startDayUtc = input.startAt.toISOString().slice(0, 10);
   const endDayUtc = input.endAt.toISOString().slice(0, 10);
   const dayRows = iterateUtcDays(startDayUtc, endDayUtc);
-  const { latestPriceByToken, priceSeriesByToken } = buildDailyPriceSeriesByToken({
+  const { priceSeriesByToken } = buildDailyPriceSeriesByToken({
     dayRows,
     priceRows: input.priceRows.filter((row) => relevantTokenAddresses.has(row.tokenAddress.toLowerCase())),
     capturedAt: input.endAt,
@@ -651,7 +631,7 @@ export function buildOverviewDeployedSnapshotsFromEngineV2(input: {
         continue;
       }
 
-      const priceUsd = priceSeriesByToken.get(tokenAddress)?.get(dayUtc) ?? latestPriceByToken.get(tokenAddress) ?? null;
+      const priceUsd = priceSeriesByToken.get(tokenAddress)?.get(dayUtc) ?? null;
       const valueUsd = priceUsd === null ? null : amount * priceUsd;
       deployedValueUsd += valueUsd ?? 0;
       underlyingTokenBalances.push({ tokenAddress, amount, valueUsd });

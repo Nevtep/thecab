@@ -1,5 +1,5 @@
 /** The only reader and writer of stored prices. */
-import { and, asc, eq, gte, inArray, isNotNull, lte } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 
 import { toPricePointValues } from "@/server/analysis/engine-v2/enrichment/pricing.worker";
 import { getDb } from "@/server/db/client";
@@ -57,6 +57,24 @@ export async function readPrices(input: {
   return rows as StoredPrice[];
 }
 
+/** Daily history the provider answered it does not have. */
+export async function readDaysWithoutProviderPrice(chainId: number, tokenAddresses: string[]) {
+  if (tokenAddresses.length === 0) return [];
+
+  const rows = await getDb()
+    .select({ tokenAddress: engineV2PricePoints.tokenAddress, pricedAt: engineV2PricePoints.pricedAt })
+    .from(engineV2PricePoints)
+    .where(and(
+      eq(engineV2PricePoints.chainId, chainId),
+      inArray(engineV2PricePoints.tokenAddress, normalize(tokenAddresses)),
+      eq(engineV2PricePoints.resolution, "daily"),
+      isNull(engineV2PricePoints.priceUsd),
+      sql`${engineV2PricePoints.metadataJson}->>'reason' = 'provider_has_no_price'`,
+    ));
+
+  return rows as Array<{ tokenAddress: string; pricedAt: Date }>;
+}
+
 /** Which of these tokens have had a price stored at least once. */
 export async function readPricedTokenAddresses(chainId: number, tokenAddresses: string[]) {
   if (tokenAddresses.length === 0) return new Set<string>();
@@ -86,13 +104,9 @@ export async function storePrice(input: {
   const values = toPricePointValues({ ...input, sourceProvider: "alchemy" });
   const insert = getDb().insert(engineV2PricePoints).values(values);
 
-  // A missing price never overwrites a known one.
-  if (values.priceUsd === null) {
-    await insert.onConflictDoNothing();
-    return;
-  }
-
   await insert.onConflictDoUpdate({
+    // A missing price only replaces another missing one, never a known price.
+    setWhere: values.priceUsd === null ? isNull(engineV2PricePoints.priceUsd) : undefined,
     target: [
       engineV2PricePoints.chainId,
       engineV2PricePoints.tokenAddress,

@@ -164,9 +164,6 @@ test("buildOverviewAnalyzedActivityReadInput keeps activity lists limited but ch
 
 test("resolveOverviewClaimRewardValueUsd backfills claim USD from historical prices when movement USD is null", () => {
   const rewardPriceState = buildOverviewRewardPriceState({
-    granularity: "day",
-    tokenAddresses: ["0x940181a94a35a4569e4529a3cdfb74e38fd98631"],
-    currentPriceLookup: new Map(),
     priceRows: [
       {
         tokenAddress: "0x940181a94a35a4569e4529a3cdfb74e38fd98631",
@@ -179,7 +176,6 @@ test("resolveOverviewClaimRewardValueUsd backfills claim USD from historical pri
   const rewardValueUsd = resolveOverviewClaimRewardValueUsd({
     chainId: 8453,
     occurredAt: new Date("2026-04-27T15:45:49.000Z"),
-    granularity: "day",
     movements: [
       {
         tokenAddress: "0x940181a94a35a4569e4529a3cdfb74e38fd98631",
@@ -233,9 +229,6 @@ test("buildOverviewChartEvents keeps governance reward-like activity out of over
     ],
     rewardValueByTxHash: new Map([["0xgov", 123]]),
     rewardPriceState: buildOverviewRewardPriceState({
-      granularity: "day",
-      tokenAddresses: ["0x940181a94a35a4569e4529a3cdfb74e38fd98631"],
-      currentPriceLookup: new Map(),
       priceRows: [
         {
           tokenAddress: "0x940181a94a35a4569e4529a3cdfb74e38fd98631",
@@ -334,4 +327,26 @@ test("LP and liquid AERO migrations are known neutral transfers, not unclassifie
   assert.equal(mapEngineV2ActionToActivityClassification("liquid_migrated"), "migration");
   // A lock migration was already shown as governance.
   assert.equal(mapEngineV2ActionToActivityClassification("lock_migrated"), "governance");
+});
+
+test("resolveOverviewClaimRewardValueUsd values a day without a price with the previous one, never today's", () => {
+  const tokenAddress = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+  const priceState = buildOverviewRewardPriceState({
+    priceRows: [
+      { tokenAddress, pricedAt: new Date("2026-09-08T00:00:00.000Z"), priceUsd: "2" },
+      { tokenAddress, pricedAt: new Date("2026-12-07T00:00:00.000Z"), priceUsd: "9" },
+    ],
+  });
+  const claim = (occurredAt: string) =>
+    resolveOverviewClaimRewardValueUsd({
+      chainId: 8453,
+      occurredAt: new Date(occurredAt),
+      movements: [
+        { tokenAddress, amountRaw: "1000000000000000000", directionIn: true, amountUsd: null, metadataJson: { decimals: 18 } },
+      ],
+      priceState,
+    });
+
+  assert.equal(claim("2026-09-09T12:00:00.000Z"), 2);
+  assert.equal(claim("2026-09-07T12:00:00.000Z") || null, null);
 });

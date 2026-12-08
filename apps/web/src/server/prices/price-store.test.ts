@@ -3,7 +3,7 @@ import test, { mock } from "node:test";
 
 import * as schema from "@/server/db/schema";
 
-const writes: Array<{ values: Record<string, unknown>; onConflict: "update" | "ignore" }> = [];
+const writes: Array<{ values: Record<string, unknown>; onlyOverMissing: boolean }> = [];
 let nearby: Array<Record<string, unknown>> = [];
 
 mock.module("@/server/db/client", {
@@ -13,8 +13,9 @@ mock.module("@/server/db/client", {
         values: (values: Record<string, unknown>) => {
           assert.equal(table, schema.engineV2PricePoints);
           return {
-            onConflictDoUpdate: async () => { writes.push({ values, onConflict: "update" }); },
-            onConflictDoNothing: async () => { writes.push({ values, onConflict: "ignore" }); },
+            onConflictDoUpdate: async (config: { setWhere?: unknown }) => {
+              writes.push({ values, onlyOverMissing: config.setWhere !== undefined });
+            },
           };
         },
       }),
@@ -32,9 +33,9 @@ test("a missing price never overwrites a stored one", async () => {
   await storePrice({ ...base, priceUsd: null });
   await storePrice({ ...base, priceUsd: "2" });
 
-  assert.deepEqual(writes.map((write) => [write.onConflict, write.values.status, write.values.tokenAddress]), [
-    ["ignore", "unavailable", "0xaa"],
-    ["update", "resolved", "0xaa"],
+  assert.deepEqual(writes.map((write) => [write.onlyOverMissing, write.values.status, write.values.tokenAddress]), [
+    [true, "unavailable", "0xaa"],
+    [false, "resolved", "0xaa"],
   ]);
 });
 

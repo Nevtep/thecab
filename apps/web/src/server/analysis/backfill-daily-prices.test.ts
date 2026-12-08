@@ -16,6 +16,7 @@ test("backfillDailyPrices requests only the missing span and stores only the mis
       requests.push(request);
       return ["2026-07-02", "2026-07-03", "2026-07-04"].map((day) => ({ timestamp: `${day}T00:00:00Z`, value: "10" }));
     },
+    storeMiss: async () => {},
     storePrice: async (row) => {
       stored.push(row.pricedAt.toISOString().slice(0, 10));
     },
@@ -39,6 +40,7 @@ test("backfillDailyPrices splits long spans and reports a failing token without 
       spans.push(`${request.startTime.slice(0, 10)}..${request.endTime.slice(0, 10)}`);
       return [];
     },
+    storeMiss: async () => {},
     storePrice: async () => {},
   });
 
@@ -81,4 +83,31 @@ test("priceUnknownTokens keeps the already priced tokens when the provider fails
   });
 
   assert.deepEqual(result, ["0xaaa"]);
+});
+
+test("backfillDailyPrices records the days the provider has no price for", async () => {
+  const misses: string[] = [];
+
+  await backfillDailyPrices({
+    tokenAddresses: ["0xaaa", "0xbbb"],
+    startDayUtc: "2026-07-01",
+    endDayUtc: "2026-07-03",
+    readPricedDays: async () => new Map(),
+    fetchDailyPrices: async ({ address }) => {
+      if (address === "0xbbb") throw new Error("rate limited");
+      return [{ timestamp: "2026-07-02T00:00:00Z", value: "10" }];
+    },
+    storePrice: async () => {},
+    storeMiss: async (row) => {
+      misses.push(`${row.tokenAddress}:${row.pricedAt.toISOString().slice(0, 10)}:${row.reason}`);
+    },
+  });
+
+  assert.deepEqual(misses, [
+    "0xaaa:2026-07-01:provider_has_no_price",
+    "0xaaa:2026-07-03:provider_has_no_price",
+    "0xbbb:2026-07-01:request_failed",
+    "0xbbb:2026-07-02:request_failed",
+    "0xbbb:2026-07-03:request_failed",
+  ]);
 });

@@ -10,6 +10,7 @@ import {
 } from "@/server/asset-trust/assetTrust.types";
 import { classifyWalletAssetTrust } from "@/server/asset-trust/classifyWalletAssetTrust";
 import { resolveKnownProtocolAssetMatch } from "@/server/asset-trust/knownProtocolAssets";
+import { closestToLatestEarlier } from "@/server/prices/closest-price";
 import {
   getCurrentTokenPricesByAddress,
 } from "@/server/providers/alchemy";
@@ -174,9 +175,7 @@ function sumMovementUsd(
 }
 
 type OverviewRewardPriceState = {
-  latestPriceByToken: Map<string, number>;
-  earliestBucketByToken: Map<string, string>;
-  priceByTokenAndBucket: Map<string, Map<string, number>>;
+  pricesByToken: Map<string, Array<{ pricedAt: Date; priceUsd: number }>>;
 };
 
 function resolveOverviewKnownTokenDecimals(input: {
@@ -228,20 +227,11 @@ function parseOverviewTokenAmount(rawAmount: string, decimals: number | null) {
 
 function resolveOverviewRewardTokenPrice(input: {
   tokenAddress: string;
-  bucketTimestamp: string;
+  occurredAt: Date;
   priceState: OverviewRewardPriceState;
 }) {
-  const bucketPrice = input.priceState.priceByTokenAndBucket.get(input.tokenAddress)?.get(input.bucketTimestamp);
-  if (typeof bucketPrice === "number") {
-    return bucketPrice;
-  }
-
-  const earliestBucketTimestamp = input.priceState.earliestBucketByToken.get(input.tokenAddress);
-  if (earliestBucketTimestamp && input.bucketTimestamp < earliestBucketTimestamp) {
-    return 0;
-  }
-
-  return input.priceState.latestPriceByToken.get(input.tokenAddress) ?? 0;
+  const rows = input.priceState.pricesByToken.get(input.tokenAddress) ?? [];
+  return closestToLatestEarlier(rows, input.occurredAt)?.priceUsd ?? 0;
 }
 
 function normalizeOverviewRewardPricingAddress(input: {
@@ -260,64 +250,32 @@ function normalizeOverviewRewardPricingAddress(input: {
 }
 
 export function buildOverviewRewardPriceState(input: {
-  granularity: "hour" | "day";
-  tokenAddresses: string[];
-  currentPriceLookup: Map<string, { priceUsd: number; pricedAt: string | null; confidence: "high" | "medium" }>;
   priceRows: Array<{
     tokenAddress: string;
     pricedAt: Date;
     priceUsd: string | number;
   }>;
 }) {
-  const latestPriceByToken = new Map<string, number>();
-  const earliestBucketByToken = new Map<string, string>();
-  const priceByTokenAndBucket = new Map<string, Map<string, number>>();
+  const pricesByToken: OverviewRewardPriceState["pricesByToken"] = new Map();
 
-  for (const tokenAddress of input.tokenAddresses) {
-    const normalizedAddress = tokenAddress.toLowerCase();
-    const currentPriceEntry = input.currentPriceLookup.get(normalizedAddress);
-    if (currentPriceEntry) {
-      latestPriceByToken.set(normalizedAddress, currentPriceEntry.priceUsd);
-    }
-  }
-
-  for (const row of input.priceRows) {
-    const tokenAddress = row.tokenAddress.toLowerCase();
+  for (const row of [...input.priceRows].sort((left, right) => left.pricedAt.getTime() - right.pricedAt.getTime())) {
     const priceUsd = asNumber(row.priceUsd);
     if (priceUsd === null || priceUsd <= 0) {
       continue;
     }
 
-    const bucketTimestamp = toBucketTimestamp(row.pricedAt.toISOString(), input.granularity);
-    const priceByBucket = priceByTokenAndBucket.get(tokenAddress) ?? new Map<string, number>();
-    if (!priceByTokenAndBucket.has(tokenAddress)) {
-      priceByTokenAndBucket.set(tokenAddress, priceByBucket);
-    }
-    if (!priceByBucket.has(bucketTimestamp)) {
-      priceByBucket.set(bucketTimestamp, priceUsd);
-    }
-
-    if (!latestPriceByToken.has(tokenAddress)) {
-      latestPriceByToken.set(tokenAddress, priceUsd);
-    }
-
-    const earliestBucketTimestamp = earliestBucketByToken.get(tokenAddress);
-    if (!earliestBucketTimestamp || bucketTimestamp < earliestBucketTimestamp) {
-      earliestBucketByToken.set(tokenAddress, bucketTimestamp);
-    }
+    const tokenAddress = row.tokenAddress.toLowerCase();
+    const rows = pricesByToken.get(tokenAddress) ?? [];
+    rows.push({ pricedAt: row.pricedAt, priceUsd });
+    pricesByToken.set(tokenAddress, rows);
   }
 
-  return {
-    latestPriceByToken,
-    earliestBucketByToken,
-    priceByTokenAndBucket,
-  } satisfies OverviewRewardPriceState;
+  return { pricesByToken } satisfies OverviewRewardPriceState;
 }
 
 export function resolveOverviewClaimRewardValueUsd(input: {
   chainId: number;
   occurredAt: Date;
-  granularity: "hour" | "day";
   movements: Array<{
     tokenAddress: string | null;
     amountRaw?: string | null;
@@ -327,8 +285,6 @@ export function resolveOverviewClaimRewardValueUsd(input: {
   }>;
   priceState: OverviewRewardPriceState;
 }) {
-  const bucketTimestamp = toBucketTimestamp(input.occurredAt.toISOString(), input.granularity);
-
   const rewardValueUsd = input.movements.reduce((sum, movement) => {
     if (!movement.directionIn) {
       return sum;
@@ -365,7 +321,7 @@ export function resolveOverviewClaimRewardValueUsd(input: {
 
     const priceUsd = resolveOverviewRewardTokenPrice({
       tokenAddress: pricingAddress,
-      bucketTimestamp,
+      occurredAt: input.occurredAt,
       priceState: input.priceState,
     });
 
@@ -1704,44 +1660,6 @@ function buildBucketTimestamps(range: OverviewRange, referenceDate: Date, startA
   });
 }
 
-function fillMissingBucketPrices(
-  bucketTimestamps: string[],
-  priceSeriesByBucket: Map<string, number>,
-  fallbackPriceUsd: number | null,
-) {
-  let lastSeenPriceUsd: number | null = null;
-
-  for (const bucketTimestamp of bucketTimestamps) {
-    const nextPriceUsd = priceSeriesByBucket.get(bucketTimestamp);
-    if (nextPriceUsd !== undefined) {
-      lastSeenPriceUsd = nextPriceUsd;
-      continue;
-    }
-
-    if (lastSeenPriceUsd !== null) {
-      priceSeriesByBucket.set(bucketTimestamp, lastSeenPriceUsd);
-    }
-  }
-
-  let nextSeenPriceUsd: number | null = null;
-  for (const bucketTimestamp of [...bucketTimestamps].reverse()) {
-    const previousPriceUsd = priceSeriesByBucket.get(bucketTimestamp);
-    if (previousPriceUsd !== undefined) {
-      nextSeenPriceUsd = previousPriceUsd;
-      continue;
-    }
-
-    if (nextSeenPriceUsd !== null) {
-      priceSeriesByBucket.set(bucketTimestamp, nextSeenPriceUsd);
-      continue;
-    }
-
-    if (fallbackPriceUsd !== null) {
-      priceSeriesByBucket.set(bucketTimestamp, fallbackPriceUsd);
-    }
-  }
-}
-
 async function hydrateCurrentPriceLookup(input: {
   walletAddress: string;
   chainId: number;
@@ -1882,19 +1800,19 @@ export function buildCachedBucketSeries(input: {
 }) {
   if (!input.rows.some((row) => row.resolution === input.cacheResolution)) return null;
 
-  const priceSeriesByBucket = new Map<string, number>();
-  let latest: { priceUsd: number; pricedAt: Date } | null = null;
-  // Newest first, so each bucket keeps its latest price.
-  for (const row of [...input.rows].sort((left, right) => right.pricedAt.getTime() - left.pricedAt.getTime())) {
-    const priceUsd = Number(row.priceUsd);
-    if (!Number.isFinite(priceUsd)) continue;
-    latest ??= { priceUsd, pricedAt: row.pricedAt };
-    const bucketTimestamp = toBucketTimestamp(row.pricedAt.toISOString(), input.granularity);
-    if (!priceSeriesByBucket.has(bucketTimestamp)) priceSeriesByBucket.set(bucketTimestamp, priceUsd);
-  }
+  const rows = input.rows
+    .map((row) => ({ pricedAt: row.pricedAt, priceUsd: Number(row.priceUsd) }))
+    .filter((row) => Number.isFinite(row.priceUsd))
+    .sort((left, right) => left.pricedAt.getTime() - right.pricedAt.getTime());
+  const latest = rows[rows.length - 1];
   if (!latest) return null;
 
-  fillMissingBucketPrices(input.bucketTimestamps, priceSeriesByBucket, latest.priceUsd);
+  const bucketMs = (input.granularity === "day" ? 24 : 1) * 60 * 60 * 1000;
+  // Before its first price an asset had no quote, so it is worth nothing.
+  const priceSeriesByBucket = new Map(input.bucketTimestamps.map((bucketTimestamp) => [
+    bucketTimestamp,
+    closestToLatestEarlier(rows, new Date(Date.parse(bucketTimestamp) + bucketMs))?.priceUsd ?? 0,
+  ]));
   return {
     priceSeriesByBucket,
     latestHistoricalPoint: { priceUsd: latest.priceUsd, pricedAt: latest.pricedAt.toISOString() },
@@ -1927,12 +1845,12 @@ export async function hydrateHistoricalPriceLookup(input: {
     return false;
   }
 
-  const startTime = input.bucketTimestamps[0] ?? new Date().toISOString();
   const endTime = input.bucketTimestamps[input.bucketTimestamps.length - 1] ?? new Date().toISOString();
   const cachedPriceRows = await readOverviewPricePointsInRange({
     chainId: input.chainId,
     tokenAddresses: normalizedAddresses,
-    startAt: new Date(startTime),
+    // Earlier prices value the first buckets of the range.
+    startAt: new Date(0),
     endAt: new Date(endTime),
   });
   const cachedRowsByAddress = new Map<string, typeof cachedPriceRows>();
@@ -3249,14 +3167,11 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     ? await readOverviewPricePointsInRange({
         chainId: input.chainId,
         tokenAddresses: claimRewardPricingAddresses,
-        startAt: rangeStartAt,
+        startAt: new Date(0),
         endAt: now,
       })
     : [];
   const rewardPriceState = buildOverviewRewardPriceState({
-    granularity: bucketConfig.granularity,
-    tokenAddresses: claimRewardPricingAddresses,
-    currentPriceLookup: priceLookup,
     priceRows: rewardPriceRows,
   });
 
