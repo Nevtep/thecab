@@ -636,3 +636,30 @@ test("accountRewards books the emissions a strategy exit pays, unless AERO may b
   assert.equal(rows[0]!.tokenAddress, aero);
   assert.equal(rows[0]!.affectsTotals, true);
 });
+
+test("a strategy claim without pool evidence counts in the pool of its strategy", () => {
+  const accounting = runChronologicalAccounting({
+    events: [
+      rewardEvent({
+        id: "strategy-in",
+        txHash: "0xin",
+        eventType: "strategy_deposit",
+        eventFamily: "strategy",
+        metadataJson: { strategyExposureId: "8453:0xwrapper", poolId: "pool-1", wrapperAddress: "0xwrapper" },
+      }),
+      rewardEvent({
+        id: "strategy-claim",
+        txHash: "0xclaim",
+        eventType: "strategy_reward_claim",
+        eventFamily: "strategy",
+        occurredAt: new Date("2026-01-02T00:00:00.000Z"),
+        metadataJson: { strategyExposureId: "8453:0xwrapper", amountUsd: "12" },
+      }),
+    ],
+  });
+
+  const reward = accounting.rewards.find((row) => row.txHash === "0xclaim")!;
+  assert.equal(reward.poolId, "pool-1");
+  assert.equal(reward.poolContribution, "contributes");
+  assert.equal(Number(accounting.pools.find((pool) => pool.poolId === "pool-1")!.rewardValueUsd), 12);
+});

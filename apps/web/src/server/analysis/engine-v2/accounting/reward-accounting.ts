@@ -1,6 +1,7 @@
 import { listProtocolContracts } from "@/server/protocols/registry";
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
 import type { EngineV2DepositProjection } from "./deposit-accounting";
+import type { EngineV2StrategyProjection } from "./strategy-accounting";
 import {
   AMBIGUOUS_TOKEN_ID_REASON,
   UNKNOWN_DEPOSIT_FOR_MANAGER_REASON,
@@ -339,6 +340,7 @@ export function accountRewards(input: {
   events: EngineV2DomainEventLike[];
   links?: EngineV2EntityLinkLike[];
   deposits?: EngineV2DepositProjection[];
+  strategies?: EngineV2StrategyProjection[];
   gaugePoolIdByGaugeAddress?: Map<string, string>;
 }) {
   const links = ownLinks(input.links ?? []);
@@ -350,6 +352,7 @@ export function accountRewards(input: {
     bucket.push(deposit);
     depositsByPoolId.set(deposit.poolId, bucket);
   }
+  const poolIdByStrategyId = new Map((input.strategies ?? []).map((strategy) => [strategy.strategyExposureId, strategy.poolId] as const));
   const stakedDeposits = stakedDepositsByGaugeToken(input.events);
   // The episode that deposit accounting booked each event into.
   const depositIdByEventId = new Map((input.deposits ?? []).flatMap((deposit) => deposit.lifecycle
@@ -430,9 +433,11 @@ export function accountRewards(input: {
     const owner = resolvedDepositId && !strategyLink && !metadataStrategyExposureId
       ? owningDeposit(depositsById, resolvedDepositId)
       : null;
+    // A strategy claim names its strategy, not its pool.
+    const strategyPoolId = poolIdByStrategyId.get(strategyLink?.entityId ?? metadataStrategyExposureId ?? "") ?? null;
     const resolvedPoolId = owner && owner.depositId !== resolvedDepositId
       ? owner.poolId
-      : explicitPoolId ?? resolvedDeposit?.poolId ?? null;
+      : explicitPoolId ?? resolvedDeposit?.poolId ?? strategyPoolId;
     const ownerStatus = isExcluded ? "excluded" :
       strategyLink ? "strategy" :
       metadataStrategyExposureId ? "strategy" :
