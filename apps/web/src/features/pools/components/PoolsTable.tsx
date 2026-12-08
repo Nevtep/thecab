@@ -137,6 +137,7 @@ type PoolsTableProps = {
     inRange: string;
     outOfRange: string;
     unknown: string;
+    estimatedMetrics: string;
     composition: {
       manualDeposits: string;
       automatedStrategies: string;
@@ -162,6 +163,7 @@ type PoolsTableProps = {
     };
   };
   getCoverageLabel: (coverageStatus: string) => string;
+  getStatusLabel: (pool: { status: string; isInRange: boolean | null }) => string;
   onSelect: (poolId: string) => void;
 };
 
@@ -367,13 +369,7 @@ export function PoolsTable(input: PoolsTableProps) {
         cell: ({ row }) => (
           <DataTableStatusCell
             tone={toneForStatus(row.original.status)}
-            label={
-              row.original.isInRange === true
-                ? input.labels.inRange
-                : row.original.isInRange === false
-                  ? input.labels.outOfRange
-                  : row.original.status
-            }
+            label={input.getStatusLabel(row.original)}
           />
         ),
       }),
@@ -401,7 +397,7 @@ export function PoolsTable(input: PoolsTableProps) {
         cell: ({ row }) => (
           <DataTableStackedCell
             title={row.original.formattedLatestActivityAt ?? input.labels.unknown}
-            subtitle={row.original.metricsEstimated ? input.labels.status : undefined}
+            subtitle={row.original.metricsEstimated ? input.labels.estimatedMetrics : undefined}
             align="left"
           />
         ),

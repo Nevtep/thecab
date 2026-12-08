@@ -15,7 +15,7 @@ import { PoolDetailComponent } from "@/features/pools/PoolDetail.component";
 import { PoolsFiltersBar } from "@/features/pools/components/PoolsFiltersBar";
 import { PoolsMetricRail } from "@/features/pools/components/PoolsMetricRail";
 import { PoolsTable } from "@/features/pools/components/PoolsTable";
-import { getPoolsCoverageLabelKey } from "@/features/pools/pools.mappers";
+import { getPoolStatusColumnKey, getPoolsCoverageLabelKey } from "@/features/pools/pools.mappers";
 import type { PoolDetailRange, PoolDetailViewModel, PoolsListFilters, PoolsListViewModel, PoolsScreenState } from "@/features/pools/pools.types";
 
 import styles from "@/features/pools/PoolsWorkspace.module.css";
@@ -165,6 +165,7 @@ export function PoolsComponent(input: PoolsComponentProps) {
               inRange: t("pools:table.inRange"),
               outOfRange: t("pools:table.outOfRange"),
               unknown: t("pools:values.unavailable"),
+              estimatedMetrics: t("pools:table.estimatedMetrics"),
               composition: {
                 manualDeposits: t("pools:composition.manualDeposits"),
                 automatedStrategies: t("pools:composition.automatedStrategies"),
@@ -190,6 +191,7 @@ export function PoolsComponent(input: PoolsComponentProps) {
               },
             }}
             getCoverageLabel={(coverageStatus) => t(getPoolsCoverageLabelKey(coverageStatus))}
+            getStatusLabel={(pool) => t(getPoolStatusColumnKey(pool))}
             onSelect={input.onSelectPool}
           />
           <DataTablePagination

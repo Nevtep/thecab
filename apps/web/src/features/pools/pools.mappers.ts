@@ -159,6 +159,15 @@ function formatCompactIdentifier(value: string) {
   return `${value.slice(0, 8)}...${value.slice(-4)}`;
 }
 
+export function getPoolStatusColumnKey(pool: { status: string; isInRange: boolean | null }) {
+  if (pool.isInRange === true) return "pools:table.inRange";
+  if (pool.isInRange === false) return "pools:table.outOfRange";
+  if (pool.status === "active") return "pools:values.statusActive";
+  if (pool.status === "inactive") return "pools:values.statusInactive";
+  if (pool.status === "closed") return "pools:values.statusClosed";
+  return "pools:values.statusUnknown";
+}
+
 function mapDepositStakingState(status: PoolDetailResponse["positions"]["manualDeposits"][number]["status"]) {
   switch (status) {
     case "staked":
