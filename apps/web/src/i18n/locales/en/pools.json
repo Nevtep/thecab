@@ -135,7 +135,8 @@
     "rewards": "Rewards",
     "capitalIn": "Capital in",
     "deposit": "Deposit",
-    "strategy": "Strategy"
+    "strategy": "Strategy",
+    "idleValueAmount": "Idle: {{value}}"
   },
   "valueAsOf": "As of {{value}}",
   "chart": {

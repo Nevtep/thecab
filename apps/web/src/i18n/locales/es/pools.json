@@ -135,7 +135,8 @@
     "rewards": "Recompensas",
     "capitalIn": "Capital entrante",
     "deposit": "Depósito",
-    "strategy": "Estrategia"
+    "strategy": "Estrategia",
+    "idleValueAmount": "Libre: {{value}}"
   },
   "valueAsOf": "Al {{value}}",
   "chart": {

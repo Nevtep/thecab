@@ -50,6 +50,8 @@ export type PoolsListItem = {
   status: "active" | "inactive" | "closed" | "unknown";
   exposureMix: "manual" | "automated" | "mixed" | "residual_only" | "unknown";
   currentAttributedValueUsd: number;
+  /** Idle balance of the pool; never part of the current value. */
+  currentResidualValueUsd?: number;
   capitalInvestedUsd: number;
   capitalEnteredUsd: number;
   capitalWithdrawnUsd: number;

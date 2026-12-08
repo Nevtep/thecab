@@ -459,6 +459,7 @@ Example:
 Rules:
 
 - Each pool keeps its own idle balance and value.
+- The current value of a pool is its open positions only (live where readable). Its idle balance is shown apart and is not added to it.
 - A swap from one pool token to the other keeps the proceeds attributed to that pool.
 - A swap from a pool token into a token outside the pool pair is a liquidation from the pool.
 - A redeposit of a pool's residual into the same pool is what records a rebalance.

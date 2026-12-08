@@ -15,7 +15,7 @@ Check each screen in English and Spanish. Attach a screenshot when something fai
 | Rewards | Selected panel does not overflow; shares show `%`; same-symbol tokens are distinct; pending amounts | [ ] |
 | Governance | Epoch cards do not overlap; large lock amount fits; no raw codes; age shown for a stale read; voted pools | [ ] |
 | Activity | Donut legend is not cut or overlapped; wallet operations are not "Unknown"; KPIs do not change with filters | [ ] |
-| Pool detail | Idle balances per token; value change and impermanent loss apart from rewards; capital chart keeps other positions after an exit | [ ] |
+| Pool detail | Current value is the open positions, with idle balances apart, per token; value change and impermanent loss apart from rewards; capital chart keeps other positions after an exit | [ ] |
 | Deposits and Strategies | Value change and reward return shown separately | [ ] |
 | Governance (lock) | Selecting a lock filters its rewards and shows its history; "Show all locks" restores them; estimated return | [ ] |
 | All | "Aerodrome (legacy)" or "Aero" next to shared names; token icons load; no huge unscaled amounts | [ ] |
@@ -33,4 +33,4 @@ Run from `apps/web` after the analysis. It reads the live positions once.
 pnpm accounting:reconcile <wallet>
 ```
 
-- [ ] All checks pass, or each failure is understood. Pools with an idle balance fail the live check while decision U4 is open.
+- [ ] All checks pass, or each failure is understood.

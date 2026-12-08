@@ -92,7 +92,7 @@ La fase queda **parcial**. El detalle por requisito está en `odd/tasks/aero-fas
 - F4-T3: componente compartido de cobertura.
 - GOV-1: registro de locks con columnas y filtros, encabezado del lock seleccionado y epochs filtrados por lock.
 - Comparación completa contra la línea base.
-- Consumo de residuales hasta el bloque del snapshot (decisión abierta U4).
+- El saldo libre de cada pool se muestra aparte del valor actual y es el del último análisis (decisión del usuario, U4).
 - Los totales que se calculan al leer (valores en vivo y resúmenes de lista) todavía suman con punto flotante.
 
 **Requiere un análisis nuevo**: los datos guardados son anteriores a estos cambios.

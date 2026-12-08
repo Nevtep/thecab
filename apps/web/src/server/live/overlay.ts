@@ -265,9 +265,8 @@ export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSn
     if (!hasManual && !hasStrategy) return row;
 
     const positionsKnown = hasManual && !positionsIncomplete && openDeposits.every((deposit) => live.has(liveDepositKey(deposit.depositId)));
-    const hasResidual = row.currentResidualValueUsd !== 0;
-    const manualLive = !hasResidual && positionsKnown && [...live.values()].every((position) => position.principalUsd !== null);
-    const strategyLive = !hasResidual && hasStrategy && !strategiesIncomplete
+    const manualLive = positionsKnown && [...live.values()].every((position) => position.principalUsd !== null);
+    const strategyLive = hasStrategy && !strategiesIncomplete
       && entries.every((entry) => matched.get(entry.exposureId)?.poolAddress?.toLowerCase() === pool)
       && liveStrategies.every((strategy) => strategy.valueUsd !== null);
 
@@ -275,7 +274,7 @@ export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSn
     const strategyUsd = strategyLive ? liveStrategies.reduce((sum, strategy) => sum + (strategy.valueUsd ?? 0), 0) : row.currentStrategyValueUsd;
     const ranges = positionsKnown ? [...live.values()].flatMap((position) => (position.inRange === null ? [] : [position.inRange])) : [];
     const isInRange = ranges.length > 0 ? ranges.every(Boolean) : row.isInRange;
-    const failed = hasResidual || (hasManual && !manualLive) || (hasStrategy && !strategyLive);
+    const failed = (hasManual && !manualLive) || (hasStrategy && !strategyLive);
     const reason = failed ? LIVE_VALUE_UNAVAILABLE_REASON : stale ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON;
 
     // Value change counts the open positions only: idle balance was already withdrawn capital.
@@ -295,7 +294,8 @@ export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSn
       impermanentLossUsd: !hasStrategy && manualReadable ? openImpermanentLossUsd(openDeposits, live, snapshot) : null,
       currentManualValueUsd: manualUsd,
       currentStrategyValueUsd: strategyUsd,
-      currentAttributedValueUsd: hasResidual ? row.currentAttributedValueUsd : Math.max(manualUsd + strategyUsd, 0),
+      // Positions only: the idle balance is its own figure and may already be redeposited.
+      currentAttributedValueUsd: Math.max(manualUsd + strategyUsd, 0),
       // Mixed segments are dated by the oldest one, the persisted value.
       currentValueAsOf: failed || !snapshot ? row.coveredEndDayUtc ?? null : snapshot.capturedAt,
       isInRange,
@@ -341,7 +341,7 @@ export function compareLivePositions<T extends PoolRow & { poolId: string }>(
     if (held.some((value) => value === null)) return [`${row.poolId}: a live position has no value`];
     const liveUsd = held.reduce<number>((sum, value) => sum + value!, 0);
     return Math.abs(row.currentAttributedValueUsd - liveUsd) > 0.01
-      ? [`${row.poolId}: pool shows ${row.currentAttributedValueUsd}, live positions are ${liveUsd}${row.currentResidualValueUsd ? " (idle balance keeps the dated value)" : ""}`]
+      ? [`${row.poolId}: pool shows ${row.currentAttributedValueUsd}, live positions are ${liveUsd}`]
       : [];
   });
   return [

@@ -1776,7 +1776,7 @@ export function materializePoolRows(
         const currentStrategyValueUsd = Number(sumDecimals(automatedStrategies.map((strategy) => strategy.valueUsd)));
         const currentResiduals = accounting.residualInventory.filter((residual) => residual.poolId === pool.poolId);
         const currentResidualValueUsd = Number(sumDecimals(currentResiduals.map((residual) => residual.valueUsdAtEvent)));
-        const currentAttributedValueUsd = addUsd(currentManualValueUsd, currentStrategyValueUsd, currentResidualValueUsd);
+        const currentAttributedValueUsd = addUsd(currentManualValueUsd, currentStrategyValueUsd);
         const capitalEnteredUsd = Number(sumDecimals([
           ...accounting.deposits.filter((deposit) => deposit.poolId === pool.poolId).map((deposit) => deposit.openedValueUsd),
           ...poolStrategies.map((strategy) => strategy.depositedValueUsd),

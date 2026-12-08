@@ -244,7 +244,7 @@ export function normalizeEngineV2PoolSummaryRow(row: EngineV2PoolReadModelRow) {
     : openManualPositions.length > 0
       ? openManualValueUsd
       : storedCurrentManualValueUsd;
-  const currentAttributedValueUsd = Math.max(currentManualValueUsd + currentStrategyValueUsd + currentResidualValueUsd, 0);
+  const currentAttributedValueUsd = Math.max(currentManualValueUsd + currentStrategyValueUsd, 0);
   const hasCurrentExposure = openManualPositions.length > 0
     || automatedPositions.length > 0
     || currentManualValueUsd > 0
@@ -296,7 +296,8 @@ function summarizeEngineV2PoolRows(rows: EngineV2PoolReadModelRow[]) {
         rewardValueUsd: 0,
       };
 
-      const totalValueUsd = asNumber(point.totalValueUsd) ?? 0;
+      // Same meaning as the current value it trends: positions, without idle balance.
+      const totalValueUsd = asNumber(point.deployedValueUsd) ?? asNumber(point.totalValueUsd) ?? 0;
       const cumulativeRewardsUsd = asNumber(point.cumulativeRewardsUsd) ?? 0;
       const rewardValueUsd = asNumber(point.rewardValueUsd) ?? 0;
 

@@ -77,14 +77,12 @@ test("an active strategy takes its live value by wrapper; ambiguous or closed on
   assert.deepEqual([stale.currentEstimatedValueUsd, stale.coverageStatus], [60, "partial"]);
 });
 
-// A residual may already be back inside a live position, so adding both would count it twice.
-test("a pool with residual inventory keeps its persisted, dated values", () => {
-  const withResidual = { ...pool(), currentResidualValueUsd: 100, currentAttributedValueUsd: 240 };
-  const [row] = applyLivePoolValues([withResidual], result({ positions: [position("1", 150, { inRange: false }), position("2", 100)], strategies: [strategy(60)] }), exposures);
-  assert.deepEqual([row.currentManualValueUsd, row.currentStrategyValueUsd, row.currentAttributedValueUsd], [100, 40, 240]);
-  assert.equal(row.isInRange, false);
-  assert.equal(row.currentValueAsOf, "2026-12-01");
-  assert.ok(row.coverageReasonCodes.includes("live_value_unavailable"));
+// Idle balance is not part of the current value, so a live value can never count it twice.
+test("a pool with idle balance shows its live positions, with the idle apart", () => {
+  const withResidual = { ...pool(), currentResidualValueUsd: 100 };
+  const [row] = applyLivePoolValues([withResidual], result({ positions: [position("1", 150)], strategies: [strategy(60)] }), exposures);
+  assert.deepEqual([row.currentManualValueUsd, row.currentStrategyValueUsd, row.currentResidualValueUsd, row.currentAttributedValueUsd], [150, 60, 100, 210]);
+  assert.deepEqual(row.coverageReasonCodes, ["live_current_value"]);
 });
 
 test("range and status are updated even when the position cannot be priced", () => {

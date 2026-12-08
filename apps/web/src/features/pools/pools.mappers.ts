@@ -202,6 +202,7 @@ export function mapPoolsListResponseToViewModel(response: PoolsListResponse, loc
           : formatPercent(0, locale),
         formattedCurrentAttributedValueUsd: formatUsd(item.currentAttributedValueUsd, locale),
         formattedValueAsOf: formatDatedValue(item, locale),
+        formattedIdleValueUsd: item.currentResidualValueUsd ? formatUsd(item.currentResidualValueUsd, locale) : null,
         formattedCapitalInvestedUsd: formatUsd(item.capitalInvestedUsd, locale),
         formattedCapitalEnteredUsd: formatUsd(item.capitalEnteredUsd, locale),
         formattedCapitalWithdrawnUsd: formatUsd(item.capitalWithdrawnUsd, locale),

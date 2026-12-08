@@ -4,7 +4,7 @@ import { eventEffect } from "./event-effects";
 const TOLERANCE_USD = 0.01;
 
 export type ReconcileInput = {
-  pools: Array<{ poolId: string; currentAttributedValueUsd: number; currentResidualValueUsd?: number; totalRewardsUsd: number }>;
+  pools: Array<{ poolId: string; currentAttributedValueUsd: number; totalRewardsUsd: number }>;
   deposits: Array<{
     depositId: string; poolId: string | null; status: string; coverageStatus: string; currentValueUsd: number;
     totalRewardsUsd: number; capitalEnteredUsd: number; capitalWithdrawnUsd: number; totalReturnUsd: number;
@@ -32,8 +32,7 @@ export function reconcileAccounting(input: ReconcileInput) {
 
   const poolValue = input.pools.flatMap((pool) => {
     const positions = byPool(input.deposits, pool.poolId, (row) => row.status === "closed" ? 0 : row.currentValueUsd)
-      + byPool(strategies, pool.poolId, (row) => row.status === "closed" ? 0 : row.currentEstimatedValueUsd ?? 0)
-      + (pool.currentResidualValueUsd ?? 0);
+      + byPool(strategies, pool.poolId, (row) => row.status === "closed" ? 0 : row.currentEstimatedValueUsd ?? 0);
     return differs(pool.currentAttributedValueUsd, positions)
       ? [`${pool.poolId}: pool ${pool.currentAttributedValueUsd} != positions ${positions}`]
       : [];

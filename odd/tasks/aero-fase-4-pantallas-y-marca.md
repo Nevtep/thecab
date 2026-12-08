@@ -73,7 +73,7 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 - [ ] T18 Money contract, coverage component, lock-centered governance — S1, S3, GOV-1 — inline
 
 ## Open user decisions
-- U4 Current value of a pool with idle balance: include the idle (dated value, not live) or show live positions only and the idle apart.
+None. U4 closed by L26.
 
 ## Log
 - L1 (2026-12-08, user, verbatim): "ya lo mergié, arrancá la fase 4 con el skill y metodologia y seguí hasta terminarla". PR #5 merged as e0149b8.
@@ -112,3 +112,4 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
   - Met in code, visual check pending: S7.1, S7.2, S7.3, S7.4, S8.19.
   - Partial: S1 (no single money contract or formatter); S3 (no shared component); S4 (GOV-1 partial; DEP-8 manual); S6 (not every bug ID has its own test; same value across screens not verified); S8.4 and S8.12 (veAERO and expiry need a screen check); S8.6 (no stored evidence that the two open deposits closed; residuals up to the snapshot block wait for U4); S8.7 (only the classification snapshot compared); S9 (same U4 half); S12 (read-model sums are exact; live overlays and list summaries still add floating point numbers).
   - Not run: independent verifier (not authorized), new analysis run, reconciliation on stored data, screen review. Copilot cycles: 5 of 5 used before these commits, so they are not reviewed.
+- L26 (2026-12-08) U4. The user accepted the proposal ("Sí, cambialo"): a pool's current value is its open positions only, live where readable, and its idle balance is shown apart (pool detail segment and list line). Applies to stored rows without a new analysis. S8.6 and S9: the snapshot-block half no longer applies to the current value, because the idle balance is not added to it; the idle figure itself is still as of the last analysis. Tests written first (2 failed), then 1211/1211. Product spec updated.

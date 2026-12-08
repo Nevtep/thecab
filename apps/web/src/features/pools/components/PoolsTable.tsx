@@ -125,6 +125,7 @@ type PoolsTableProps = {
     pool: string;
     value: string;
     valueAsOf: (value: string) => string;
+    idleValue: (value: string) => string;
     averageCapital: string;
     portfolioShare: string;
     rewards: string;
@@ -315,14 +316,18 @@ export function PoolsTable(input: PoolsTableProps) {
         cell: ({ row }) => row.original.status === "closed" ? (
           <DataTableValueCell
             primary={row.original.formattedAverageCapitalUsd ?? input.labels.unknown}
-            secondary={input.labels.averageCapital}
+            secondary={row.original.formattedIdleValueUsd
+              ? `${input.labels.averageCapital} · ${input.labels.idleValue(row.original.formattedIdleValueUsd)}`
+              : input.labels.averageCapital}
           />
         ) : (
           <DataTableValueCell
             primary={row.original.formattedCurrentAttributedValueUsd}
-            secondary={row.original.formattedValueAsOf
-              ? `${row.original.formattedCapitalInvestedUsd} · ${input.labels.valueAsOf(row.original.formattedValueAsOf)}`
-              : row.original.formattedCapitalInvestedUsd}
+            secondary={[
+              row.original.formattedCapitalInvestedUsd,
+              row.original.formattedValueAsOf ? input.labels.valueAsOf(row.original.formattedValueAsOf) : null,
+              row.original.formattedIdleValueUsd ? input.labels.idleValue(row.original.formattedIdleValueUsd) : null,
+            ].filter(Boolean).join(" · ")}
           />
         ),
       }),
