@@ -1,3 +1,4 @@
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { weightedPoolReturnPct } from "./poolReturn";
 import type { PoolsListResponse } from "./pools.types";
 
@@ -21,13 +22,13 @@ export function summarizePools(rows: SummaryRow[]): Omit<PoolsListResponse["summ
 
   return {
     impermanentLossUsd: impermanent.length > 0 && impermanent.every((value) => value !== null)
-      ? impermanent.reduce<number>((sum, value) => sum + value!, 0)
+      ? sumUsd(impermanent.map((value) => value!))
       : null,
     poolCount: rows.length,
     activePoolCount: open.length,
     activeInRangePoolCount: open.filter((row) => row.isInRange === true).length,
-    currentAttributedValueUsd: rows.reduce((sum, row) => sum + row.currentAttributedValueUsd, 0),
-    totalRewardsUsd: rows.reduce((sum, row) => sum + row.totalRewardsUsd, 0),
+    currentAttributedValueUsd: sumUsd(rows.map((row) => row.currentAttributedValueUsd)),
+    totalRewardsUsd: sumUsd(rows.map((row) => row.totalRewardsUsd)),
     weightedAnnualizedReturnPct: weightedPoolReturnPct(rows),
     coverageStatus: has("partial") ? "partial" : has("share_level") ? "share_level" : has("full") ? "full" : "unknown",
     coverageReasonCodes: [...new Set(rows.flatMap((row) => row.coverageReasonCodes))],

@@ -1,3 +1,4 @@
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import type { Address } from "viem";
 
 import { getCurrentTokenPricesByAddress } from "@/server/providers/alchemy";
@@ -51,7 +52,7 @@ function value(raw: string | null, token: Address, info: TokenInfo | undefined, 
 }
 
 const sum = (items: Array<ValuedAmount | null>) =>
-  items.some((item) => item === null || item.valueUsd === null) ? null : items.reduce((acc, item) => acc + (item?.valueUsd ?? 0), 0);
+  items.some((item) => item === null || item.valueUsd === null) ? null : sumUsd(items.map((item) => (item?.valueUsd ?? 0)));
 
 /**
  * USD = amount × Alchemy price **by token address**. A missing price or decimals leaves the value

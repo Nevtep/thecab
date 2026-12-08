@@ -1,3 +1,4 @@
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import { findActivity, readActivityAnalysisContext } from "@/server/activity/activity.repository";
@@ -38,18 +39,14 @@ export function buildActivitySummary(rows: ActivityEventRow[]): ActivitySummary 
   const unresolvedEvents = rows.filter((row) => row.coverage === "unresolved" || row.coverage === "unavailable").length;
   const fullEvents = rows.filter((row) => row.coverage === "full").length;
   const interpretedEvents = rows.length - excludedEvents - unresolvedEvents;
-  const totalValueUsd = rows
-    .filter((row) => row.coverage !== "excluded")
-    .reduce((sum, row) => sum + (asNumber(row.valueUsd) ?? 0), 0);
-  const walletCapitalInUsd = rows
-    .filter((row) => row.coverage !== "excluded" && row.action === "cash_in")
-    .reduce((sum, row) => sum + resolveDirectionalMovementValue(row, "in"), 0);
-  const walletCapitalOutUsd = rows
-    .filter((row) => row.coverage !== "excluded" && row.action === "cash_out")
-    .reduce((sum, row) => sum + resolveDirectionalMovementValue(row, "out"), 0);
-  const protocolVolumeUsd = rows
-    .filter((row) => row.coverage !== "excluded" && PROTOCOL_VOLUME_ACTIONS.has(row.action))
-    .reduce((sum, row) => sum + (asNumber(row.valueUsd) ?? 0), 0);
+  const totalValueUsd = sumUsd(rows
+    .filter((row) => row.coverage !== "excluded").map((row) => (asNumber(row.valueUsd) ?? 0)));
+  const walletCapitalInUsd = sumUsd(rows
+    .filter((row) => row.coverage !== "excluded" && row.action === "cash_in").map((row) => resolveDirectionalMovementValue(row, "in")));
+  const walletCapitalOutUsd = sumUsd(rows
+    .filter((row) => row.coverage !== "excluded" && row.action === "cash_out").map((row) => resolveDirectionalMovementValue(row, "out")));
+  const protocolVolumeUsd = sumUsd(rows
+    .filter((row) => row.coverage !== "excluded" && PROTOCOL_VOLUME_ACTIONS.has(row.action)).map((row) => (asNumber(row.valueUsd) ?? 0)));
 
   return {
     totalEvents: rows.length,
@@ -65,9 +62,8 @@ export function buildActivitySummary(rows: ActivityEventRow[]): ActivitySummary 
 }
 
 function resolveDirectionalMovementValue(row: ActivityEventRow, direction: "in" | "out") {
-  const movementValue = row.movements
-    .filter((movement) => movement.direction === direction)
-    .reduce((sum, movement) => sum + Math.abs(asNumber(movement.amountUsd) ?? 0), 0);
+  const movementValue = sumUsd(row.movements
+    .filter((movement) => movement.direction === direction).map((movement) => Math.abs(asNumber(movement.amountUsd) ?? 0)));
   return movementValue > 0 ? movementValue : asNumber(row.valueUsd) ?? 0;
 }
 

@@ -1,3 +1,4 @@
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
@@ -117,9 +118,8 @@ export function buildStrategiesListResponse(input: {
   const currentStrategyValueUsd = openRows.length === 0
     ? kpiRows.length > 0 ? 0 : null
     : openRows.some((row) => row.currentEstimatedValueUsd !== null)
-      ? openRows
-        .filter((row) => row.status === "active")
-        .reduce((total, row) => total + (row.currentEstimatedValueUsd ?? 0), 0)
+      ? sumUsd(openRows
+        .filter((row) => row.status === "active").map((row) => (row.currentEstimatedValueUsd ?? 0)))
       : null;
   const selected: StrategyDetailView | null =
     input.selectedStrategy ??
@@ -140,9 +140,9 @@ export function buildStrategiesListResponse(input: {
     kpis: {
       currentStrategyValueUsd,
       activeStrategyCount: kpiRows.filter((row) => row.status === "active").length,
-      totalClaimedRewardsUsd: kpiRows.reduce((total, row) => total + row.totalRewardsUsd, 0),
+      totalClaimedRewardsUsd: sumUsd(kpiRows.map((row) => row.totalRewardsUsd)),
       totalReturnUsd: totalReturnValues.length > 0
-        ? totalReturnValues.reduce((total, value) => total + value, 0)
+        ? sumUsd(totalReturnValues.map((value) => value))
         : null,
       protocolCoveragePct: null,
       coverageStatus: coverage.coverageStatus,

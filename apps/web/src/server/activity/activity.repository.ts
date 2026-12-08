@@ -1,3 +1,4 @@
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { and, eq, ilike, inArray, or, sql } from "drizzle-orm";
 
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
@@ -278,7 +279,7 @@ export function mapActivityLedgerRow(row: LedgerDbRow, movements: ActivityMoveme
   const coverage = normalizeCoverage(row);
   const confidence = coverage === "excluded" ? "none" : normalizeConfidence(row.confidence);
   const primaryMovement = resolveActivityPrimaryMovement(movements);
-  const valueUsd = movements.reduce((sum, movement) => sum + Math.abs(asNumber(movement.amountUsd) ?? 0), 0);
+  const valueUsd = sumUsd(movements.map((movement) => Math.abs(asNumber(movement.amountUsd) ?? 0)));
 
   return {
     activityId: row.activityId,

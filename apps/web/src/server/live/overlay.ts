@@ -1,3 +1,4 @@
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { CURRENT_VALUE_UNKNOWN_REASON } from "@/server/analysis/engine-v2/accounting/deposit-accounting";
 import { depositDecomposition, hasWithdrawal, holdValueUsd, type DepositReturnLifecycle } from "@/server/deposits/depositReturn";
 import type { DepositDetailView, DepositSummaryView } from "@/server/deposits/deposits.types";
@@ -231,7 +232,7 @@ function openImpermanentLossUsd(deposits: PoolDepositEntry[], live: Map<string, 
       ? holdValueUsd(deposit.holdLifecycle, (token) => snapshot?.tokenInfo?.[token]?.price?.usd ?? null)
       : null;
     if (principalUsd === null || holdUsd === null) return null;
-    total += principalUsd - holdUsd;
+    total = sumUsd([total, principalUsd, -holdUsd]);
   }
   return total;
 }
@@ -270,8 +271,8 @@ export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSn
       && entries.every((entry) => matched.get(entry.exposureId)?.poolAddress?.toLowerCase() === pool)
       && liveStrategies.every((strategy) => strategy.valueUsd !== null);
 
-    const manualUsd = manualLive ? [...live.values()].reduce((sum, position) => sum + (position.principalUsd ?? 0), 0) : row.currentManualValueUsd;
-    const strategyUsd = strategyLive ? liveStrategies.reduce((sum, strategy) => sum + (strategy.valueUsd ?? 0), 0) : row.currentStrategyValueUsd;
+    const manualUsd = manualLive ? sumUsd([...live.values()].map((position) => (position.principalUsd ?? 0))) : row.currentManualValueUsd;
+    const strategyUsd = strategyLive ? sumUsd(liveStrategies.map((strategy) => (strategy.valueUsd ?? 0))) : row.currentStrategyValueUsd;
     const ranges = positionsKnown ? [...live.values()].flatMap((position) => (position.inRange === null ? [] : [position.inRange])) : [];
     const isInRange = ranges.length > 0 ? ranges.every(Boolean) : row.isInRange;
     const failed = (hasManual && !manualLive) || (hasStrategy && !strategyLive);
@@ -282,8 +283,10 @@ export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSn
       && entries.every((entry) => matched.get(entry.exposureId)?.poolAddress?.toLowerCase() === pool)
       && liveStrategies.every((strategy) => strategy.valueUsd !== null));
     const manualReadable = !hasManual || (positionsKnown && [...live.values()].every((position) => position.principalUsd !== null));
-    const openValueUsd = [...live.values()].reduce((sum, position) => sum + (position.principalUsd ?? 0), 0)
-      + liveStrategies.reduce((sum, strategy) => sum + (strategy.valueUsd ?? 0), 0);
+    const openValueUsd = sumUsd([
+      ...[...live.values()].map((position) => position.principalUsd ?? 0),
+      ...liveStrategies.map((strategy) => strategy.valueUsd ?? 0),
+    ]);
     const valueChangeUsd = row.valueChangeBasisKnown && manualReadable && strategiesReadable
       ? openValueUsd + (row.capitalWithdrawnUsd ?? 0) - (row.capitalEnteredUsd ?? 0)
       : null;
@@ -339,7 +342,7 @@ export function compareLivePositions<T extends PoolRow & { poolId: string }>(
       ...(result.snapshot.strategies ?? []).filter((strategy) => strategy.poolAddress?.toLowerCase() === pool).map((strategy) => strategy.valueUsd),
     ];
     if (held.some((value) => value === null)) return [`${row.poolId}: a live position has no value`];
-    const liveUsd = held.reduce<number>((sum, value) => sum + value!, 0);
+    const liveUsd = sumUsd(held.map((value) => value!));
     return Math.abs(row.currentAttributedValueUsd - liveUsd) > 0.01
       ? [`${row.poolId}: pool shows ${row.currentAttributedValueUsd}, live positions are ${liveUsd}`]
       : [];

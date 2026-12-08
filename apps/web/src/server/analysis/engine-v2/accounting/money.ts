@@ -39,3 +39,6 @@ export const sumDecimals = (values: Iterable<string | number | null | undefined>
   }
   return total;
 };
+
+/** Total of USD numbers without accumulated binary drift. */
+export const sumUsd = (values: number[]) => Number(sumDecimals(values));

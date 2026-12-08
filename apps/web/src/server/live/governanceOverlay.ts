@@ -1,3 +1,4 @@
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { formatUnits } from "viem";
 
 import type { GovernanceLockPanel, GovernanceResponse, GovernanceValueState } from "@/server/governance/governance.types";
@@ -56,7 +57,7 @@ export function applyLiveGovernance(response: GovernanceResponse, result: LiveSn
     return price === null ? null : Number(amountOf(lock)) * price;
   };
   const values = locks.map(usdOf);
-  const valueUsd = values.some((value) => value === null) ? null : String(values.reduce<number>((sum, value) => sum + value!, 0));
+  const valueUsd = values.some((value) => value === null) ? null : String(sumUsd(values.map((value) => value!)));
   const power = total(locks.map((lock) => lock.votingPowerRaw === null ? null : BigInt(lock.votingPowerRaw)));
   const expiresAt = locks.map(expiryOf).filter((value): value is string => value !== null).sort()[0] ?? null;
 

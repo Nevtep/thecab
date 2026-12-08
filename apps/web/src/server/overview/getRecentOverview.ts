@@ -1,3 +1,4 @@
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { addLockValuesToPoints, lockQuantityHistory } from "@/server/overview/lockSeries";
 import { SUPPORTED_CHAIN_ID } from "@/chains/chains";
 import { assertSupportedChain } from "@/server/chains";
@@ -2263,11 +2264,11 @@ function sumNullableUsd(values: Array<number | null>) {
     return null;
   }
 
-  return pricedValues.reduce((sum, value) => sum + value, 0);
+  return sumUsd(pricedValues.map((value) => value));
 }
 
 function sumRewardEventValueUsd(values: Array<{ amountUsd: string | number | null }>) {
-  return values.reduce((sum, row) => sum + (asNumber(row.amountUsd) ?? 0), 0);
+  return sumUsd(values.map((row) => (asNumber(row.amountUsd) ?? 0)));
 }
 
 type OverviewAnalyzedRewardTotalRow = {
@@ -2306,9 +2307,8 @@ export function sumAnalyzedOverviewRewardTotals(rows: OverviewAnalyzedRewardTota
     return null;
   }
 
-  return normalizedRows
-    .filter(isOverviewRealizedReward)
-    .reduce((sum, row) => sum + (asNumber(row.usdValueAtClaim) ?? 0), 0);
+  return sumUsd(normalizedRows
+    .filter(isOverviewRealizedReward).map((row) => (asNumber(row.usdValueAtClaim) ?? 0)));
 }
 
 // Same rewards as the lifetime total, limited to the selected range. Null when none were analyzed.
@@ -2332,7 +2332,7 @@ export function buildOverviewRangeRewards(input: {
 
   return {
     rewardRows,
-    totalUsd: rewardRows.reduce((sum, row) => sum + (asNumber(row.amountUsd) ?? 0), 0),
+    totalUsd: sumUsd(rewardRows.map((row) => (asNumber(row.amountUsd) ?? 0))),
   };
 }
 
@@ -3254,8 +3254,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     points: chartSeries.points,
     bucketMs: (bucketConfig.granularity === "day" ? 24 : 1) * 60 * 60 * 1000,
     series: lockTokenAddresses.map((address) => ({
-      lockedNow: lockRows.filter((row) => row.primaryTokenAddress?.toLowerCase() === address)
-        .reduce((sum, row) => sum + (row.primaryTokenAmount ?? 0), 0),
+      lockedNow: sumUsd(lockRows.filter((row) => row.primaryTokenAddress?.toLowerCase() === address).map((row) => (row.primaryTokenAmount ?? 0))),
       changes: lockChanges.filter((change) => change.tokenAddress === address),
       priceByBucket: historicalPriceLookup.get(address) ?? new Map(),
       heldFrom: lockHeldFrom.get(address),

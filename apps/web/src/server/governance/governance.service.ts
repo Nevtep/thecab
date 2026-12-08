@@ -1,3 +1,4 @@
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { governanceReturn } from "@/server/governance/governanceReturn";
 import { lockQuantityHistory, lockTokenAddress } from "@/server/overview/lockSeries";
 import { buildDailyPriceSeriesByToken } from "@/server/overview/overview.repository";
@@ -155,9 +156,8 @@ function buildSummary(repository: GovernanceRepositoryResult): GovernanceSummary
     rows: repository.lockPanels,
     primaryLockId: repository.primaryLockId,
   });
-  const rewardsUsd = repository.allRewardRows
-    .filter((row) => row.affectsTotals)
-    .reduce((sum, row) => sum + (asNumber(row.valueUsdAtClaim) ?? 0), 0);
+  const rewardsUsd = sumUsd(repository.allRewardRows
+    .filter((row) => row.affectsTotals).map((row) => (asNumber(row.valueUsdAtClaim) ?? 0)));
   const summary = repository.metricSnapshot?.summary ?? {};
   const explicitReturn = asString(summary.estimatedGovernanceReturn);
   const coverageStates = [
@@ -233,7 +233,7 @@ function buildRewardBreakdown(rows: GovernanceRewardRow[]): GovernanceResponse["
       coverageState: worstCoverage([existing.coverageState, row.coverageState]),
     });
   }
-  const totalValue = [...totals.values()].reduce((sum, entry) => sum + entry.value, 0);
+  const totalValue = sumUsd([...totals.values()].map((entry) => entry.value));
   return {
     totalValueUsd: totalValue > 0 ? fixed(totalValue) : null,
     coverageState: worstCoverage([...totals.values()].map((entry) => entry.coverageState)),
@@ -495,7 +495,7 @@ function selectedDetailFromEpoch(row: GovernanceEpochSummary, chainId: number): 
   const rewardValues = [row.feesUsd, row.bribesUsd, row.rebasesUsd]
     .map(asNumber)
     .filter((value): value is number => value !== null);
-  const valueUsd = rewardValues.length > 0 ? fixed(rewardValues.reduce((sum, value) => sum + value, 0)) : null;
+  const valueUsd = rewardValues.length > 0 ? fixed(sumUsd(rewardValues.map((value) => value))) : null;
   const linkedContexts = row.votedPools.map((pool) => ({
     kind: "pool" as const,
     entityId: pool.poolId,
@@ -762,7 +762,7 @@ async function withGovernanceReturn(
     tokens: addresses.map((address) => {
       const rows = held.filter((row) => row.address === address);
       return {
-        lockedNow: rows.some((row) => row.amount === null) ? null : rows.reduce((sum, row) => sum + row.amount!, 0),
+        lockedNow: rows.some((row) => row.amount === null) ? null : sumUsd(rows.map((row) => row.amount!)),
         changes: history.changes.filter((change) => change.tokenAddress === address),
         heldFrom: history.heldFrom.get(address),
         priceByDay: priceSeriesByToken.get(address) ?? new Map(),

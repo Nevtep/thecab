@@ -1,3 +1,4 @@
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { knownValueChangeUsd } from "@/server/deposits/depositReturn";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { getLiveSnapshot } from "@/server/live/snapshot";
@@ -142,8 +143,8 @@ function aggregateSummary(items: DepositSummaryView[]): DepositsListSummary {
   let coverageStatus: DepositsListSummary["coverageStatus"] = "full";
 
   for (const item of items) {
-    totalRewardsUsd += item.totalRewardsUsd;
-    capitalEnteredTotal += item.capitalEnteredUsd;
+    totalRewardsUsd = sumUsd([totalRewardsUsd, item.totalRewardsUsd]);
+    capitalEnteredTotal = sumUsd([capitalEnteredTotal, item.capitalEnteredUsd]);
     if (item.status === "closed") closedCount += 1;
     else if (item.status === "open_out_of_range") openOutOfRangeCount += 1;
     else openActiveCount += 1;
@@ -153,13 +154,13 @@ function aggregateSummary(items: DepositSummaryView[]): DepositsListSummary {
     // carry their close-tx exit value in `currentValueUsd`, which would inflate
     // this aggregate if included.
     if (item.status !== "closed") {
-      currentValueUsd += item.currentValueUsd;
-      currentDeployed += item.currentValueUsd;
+      currentValueUsd = sumUsd([currentValueUsd, item.currentValueUsd]);
+      currentDeployed = sumUsd([currentDeployed, item.currentValueUsd]);
     }
 
     const valueChange = knownValueChangeUsd(item);
     if (valueChange !== null) {
-      evidencedReturnUsd += valueChange;
+      evidencedReturnUsd = sumUsd([evidencedReturnUsd, valueChange]);
       evidencedReturnCount += 1;
     }
 
@@ -329,7 +330,7 @@ function deriveValueChartGaps(lifecycle: DepositLifecycleEventView[]) {
 }
 
 function assertDepositReconciliation(input: { totalReturnUsd: number; components: number[] }) {
-  const reconstructed = input.components.reduce((sum, value) => sum + value, 0);
+  const reconstructed = sumUsd(input.components);
   if (Math.abs(input.totalReturnUsd - reconstructed) > 1e-9) {
     throw new Error("DEPOSITS_REQUEST_FAILED:RECONCILIATION_DRIFT");
   }

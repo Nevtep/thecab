@@ -1,3 +1,4 @@
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { engineV2ReadModelsEnabled, readEngineV2SurfaceRows } from "@/server/analysis/engine-v2/materializers";
 import { densifyPoolHistoryPoints } from "@/server/pools/poolHistorySeries";
 import type { PoolDetailRange, PoolHistoryPoint, PoolPositions, PoolPositionToken, PoolResidualToken, PoolsListItem } from "@/server/pools/pools.types";
@@ -234,7 +235,7 @@ export function normalizeEngineV2PoolSummaryRow(row: EngineV2PoolReadModelRow) {
   const manualPositions = Array.isArray(row.positions?.manualDeposits) ? row.positions.manualDeposits : [];
   const automatedPositions = Array.isArray(row.positions?.automatedStrategies) ? row.positions.automatedStrategies : [];
   const openManualPositions = manualPositions.filter((position) => !isClosedManualPosition(position));
-  const openManualValueUsd = openManualPositions.reduce<number>((sum, position) => sum + positionValueUsd(position), 0);
+  const openManualValueUsd = sumUsd(openManualPositions.map((position) => positionValueUsd(position)));
   const hasClosedOnlyManualPositions = manualPositions.length > 0 && openManualPositions.length === 0 && automatedPositions.length === 0;
   const storedCurrentManualValueUsd = asNumber(row.currentManualValueUsd) ?? 0;
   const currentStrategyValueUsd = asNumber(row.currentStrategyValueUsd) ?? 0;
@@ -301,9 +302,9 @@ function summarizeEngineV2PoolRows(rows: EngineV2PoolReadModelRow[]) {
       const cumulativeRewardsUsd = asNumber(point.cumulativeRewardsUsd) ?? 0;
       const rewardValueUsd = asNumber(point.rewardValueUsd) ?? 0;
 
-      bucket.currentAttributedValueUsd += totalValueUsd;
-      bucket.totalRewardsUsd += cumulativeRewardsUsd;
-      bucket.rewardValueUsd += rewardValueUsd;
+      bucket.currentAttributedValueUsd = sumUsd([bucket.currentAttributedValueUsd, totalValueUsd]);
+      bucket.totalRewardsUsd = sumUsd([bucket.totalRewardsUsd, cumulativeRewardsUsd]);
+      bucket.rewardValueUsd = sumUsd([bucket.rewardValueUsd, rewardValueUsd]);
       if (totalValueUsd > 0) {
         bucket.activePoolCount += 1;
       }
