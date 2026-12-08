@@ -113,8 +113,8 @@ El historial se arma desde las transacciones del lock, no con fotos diarias: cre
 - [ ] Shares de estrategia transferidos entre wallets: la wallet de origen sigue con la exposición "activa" y la de destino queda con shares **negativos** y también "activa" (evidencia 2026-12-07: `0x0eCD…0954` y `0xB4cD…7a10`, 4 wrappers Mellow con montos idénticos de signo opuesto y saldo on-chain 0 en ambas; suman ~USD 94k que no existen en esas wallets).
 - [ ] Revisar depósitos manuales que figuran abiertos y la wallet ya no posee (pool `0x70acdf…` en `0x0eCD…0954`).
 - [ ] Conciliar el consumo del inventario residual hasta el bloque del snapshot; mientras tanto, un pool con residual no muestra valor actual en vivo (Fase 1 lo deja persistido y fechado).
-- [ ] El retorno de una estrategia se infla cuando los shares llegaron por transferencia: no tienen costo y todo el retiro figura como retorno.
-- [ ] "Valor neto de la cartera" significa dos cosas en Overview: la tarjeta incluye los bloqueos de gobernanza (172.672,98 US$) y el gráfico no (168.685,76 US$ de valor final). Visto el 2026-12-07.
+- [x] El retorno de una estrategia se infla cuando los shares llegaron por transferencia: no tienen costo y todo el retiro figura como retorno.
+- [x] "Valor neto de la cartera" significa dos cosas en Overview: la tarjeta incluye los bloqueos de gobernanza (172.672,98 US$) y el gráfico no (168.685,76 US$ de valor final). Visto el 2026-12-07.
 
 ## Estado al 2026-12-08
 - **Hecho**: tabla única de precios (T0); tabla cerrada de efectos y unstake como custodia (T3, B-4 confirmado); B-9 resuelto desde la Fase 1; retorno de depósitos con variación de valor; retorno por recompensas de pools ponderado por capital y solo con cobertura completa; valor en vivo de pools básicos y de locks, también en la serie de Overview; sumas exactas en `accounting/`; comando `npm run accounting:reconcile -- <wallet>`.
@@ -138,7 +138,7 @@ Las shares de una estrategia que llegaron por transferencia toman como costo lo 
 
 ## Revisión en pantalla del 2026-12-08
 
-Corregido en código, con tests. Falta volver a correr el análisis y revisar las pantallas.
+Corregido en código, con tests. Revisado en pantalla por el usuario el 2026-12-08: Estrategias, Depósitos y Governance.
 
 - [x] El AERO que paga un retiro de estrategia Mellow no se registra como recompensa: 5 retiros, 8.894,79 AERO (unos USD 8.018).
 - [x] El retorno estimado de Rewards sale "No disponible": toma el rango de fechas de filas sin ordenar.

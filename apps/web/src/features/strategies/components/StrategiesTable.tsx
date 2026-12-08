@@ -105,7 +105,7 @@ export function StrategiesTable({ items, loading = false, labels, getCoverageLab
         cell: ({ row }) => (
           <DataTablePercentCell
             value={row.original.formattedApr}
-            tone={returnTone(row.original.totalReturnSign)}
+            tone={returnTone(row.original.aprSign)}
           />
         ),
       }),

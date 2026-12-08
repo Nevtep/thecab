@@ -17,6 +17,7 @@ export type StrategyRowViewModel = StrategySummaryView & {
   formattedTotalReturn: string;
   formattedApr: string;
   totalReturnSign: "positive" | "negative" | "neutral" | "unavailable";
+  aprSign: "positive" | "negative" | "neutral" | "unavailable";
   isSelected: boolean;
 };
 
@@ -155,6 +156,7 @@ export function mapStrategiesListResponseToViewModel(
       formattedTotalReturn: markEstimated(formatNullableUsd(item.totalReturnUsd, locale), item),
       formattedApr: markEstimated(formatNullablePercent(item.estimatedAnnualizedReturnPct, locale), item),
       totalReturnSign: totalReturnSign(item.totalReturnUsd),
+      aprSign: totalReturnSign(item.estimatedAnnualizedReturnPct),
       isSelected: item.strategyExposureId === selectedExposureId,
     })),
   };
