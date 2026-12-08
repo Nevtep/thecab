@@ -35,6 +35,7 @@ test("a basic position is a manual deposit row with its live amounts, value and 
   assert.equal(row?.status, "staked");
   assert.equal(row?.valueUsd, 250);
   assert.deepEqual([row?.primaryTokenAmount, row?.secondaryTokenAmount], [100, 5]);
+  assert.equal((row?.primaryTokenValueUsd ?? 0) + (row?.secondaryTokenValueUsd ?? 0), row?.valueUsd);
   assert.equal(row?.metadata.isFullRange, true);
   assert.equal(row?.tokenId, null);
   assert.equal(row?.coverageStatus, "full");

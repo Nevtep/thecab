@@ -85,6 +85,7 @@ export type OverviewDistributionCompositionToken = {
   symbol: string;
   tokenAddress: string | null;
   amount: number | null;
+  valueUsd?: number | null;
 };
 
 export type OverviewDistributionCompositionEntry = {
@@ -218,6 +219,9 @@ export type OverviewViewModel = {
       secondaryTokenAddress: string | null;
       primaryTokenAmount: number | null;
       secondaryTokenAmount: number | null;
+      /** USD of each asset at the price the position was valued with. */
+      primaryTokenValueUsd?: number | null;
+      secondaryTokenValueUsd?: number | null;
       poolLabel: string | null;
       strategyLabel: string | null;
       governanceLabel: string | null;

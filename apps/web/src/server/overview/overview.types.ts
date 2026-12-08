@@ -116,6 +116,7 @@ export type OverviewDistributionCompositionToken = {
   symbol: string;
   tokenAddress: string | null;
   amount: number | null;
+  valueUsd?: number | null;
 };
 
 export type OverviewDistributionCompositionEntry = {

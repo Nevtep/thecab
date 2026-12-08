@@ -1054,7 +1054,7 @@ function buildDistributionCompositionLabel(
   return row.strategyLabel ?? row.poolLabel ?? row.governanceLabel ?? row.label;
 }
 
-function buildDistributionSliceComposition(
+export function buildDistributionSliceComposition(
   rows: OverviewResponse["protocolPositions"]["rows"],
   family: OverviewResponse["protocolPositions"]["rows"][number]["family"],
 ): NonNullable<OverviewResponse["distribution"]["slices"][number]["composition"]> | null {
@@ -1070,6 +1070,7 @@ function buildDistributionSliceComposition(
               symbol: row.primaryTokenSymbol,
               tokenAddress: row.primaryTokenAddress,
               amount: row.primaryTokenAmount,
+              valueUsd: row.primaryTokenValueUsd ?? null,
             }
           : null,
         row.secondaryTokenSymbol
@@ -1077,9 +1078,10 @@ function buildDistributionSliceComposition(
               symbol: row.secondaryTokenSymbol,
               tokenAddress: row.secondaryTokenAddress,
               amount: row.secondaryTokenAmount,
+              valueUsd: row.secondaryTokenValueUsd ?? null,
             }
           : null,
-      ].filter((token): token is { symbol: string; tokenAddress: string | null; amount: number | null } => token !== null),
+      ].filter((token) => token !== null),
     }))
     .filter((entry) => entry.label.length > 0 || entry.tokens.length > 0 || entry.valueUsd !== null)
     .sort((left, right) => {
