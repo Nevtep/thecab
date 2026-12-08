@@ -55,6 +55,10 @@ export type PoolsListItem = {
   capitalWithdrawnUsd: number;
   realizedPnlUsd: number | null;
   unrealizedPnlUsd: number | null;
+  /** Value of the open positions plus what was withdrawn, minus what entered. Rewards are not in it. */
+  valueChangeUsd?: number | null;
+  /** Open positions against holding what was put in; null when it cannot be priced. */
+  impermanentLossUsd?: number | null;
   totalRewardsUsd: number;
   investedDays: number | null;
   totalReturnPct: number | null;
@@ -88,6 +92,7 @@ export type PoolsListResponse = {
     currentAttributedValueUsd: number;
     totalRewardsUsd: number;
     weightedAnnualizedReturnPct: number | null;
+    impermanentLossUsd?: number | null;
     series: {
       activePoolCount: number[];
       currentAttributedValueUsd: number[];
@@ -193,6 +198,8 @@ export type PoolDetailResponse = {
     capitalEnteredUsd: number;
     capitalWithdrawnUsd: number;
     totalRewardsUsd: number;
+    valueChangeUsd?: number | null;
+    impermanentLossUsd?: number | null;
     investedDays: number | null;
     totalReturnPct: number | null;
     realizedPnlUsd: number | null;

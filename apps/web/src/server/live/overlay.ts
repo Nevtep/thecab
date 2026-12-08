@@ -201,11 +201,40 @@ type PoolRow = Reasoned & {
   currentAttributedValueUsd: number;
   coveredEndDayUtc?: string | null;
   currentValueAsOf?: string | null;
+  valueChangeUsd?: number | null;
+  valueChangeBasisKnown?: boolean;
+  impermanentLossUsd?: number | null;
+  capitalEnteredUsd?: number;
+  capitalWithdrawnUsd?: number;
   positions?: { manualDeposits?: unknown[]; automatedStrategies?: unknown[] };
 };
 
-type PoolDepositEntry = { depositId: string; status: string; valueUsd: number | null; isInRange: boolean | null };
+type PoolDepositEntry = {
+  depositId: string;
+  status: string;
+  valueUsd: number | null;
+  isInRange: boolean | null;
+  holdLifecycle?: DepositReturnLifecycle | null;
+};
 type PoolStrategyEntry = { exposureId: string; valueUsd: number | null };
+
+/**
+ * Open positions against holding what was put in, both at the live prices. Null
+ * unless every open deposit of the pool has its entry quantities and a live value.
+ */
+function openImpermanentLossUsd(deposits: PoolDepositEntry[], live: Map<string, LiveDeposit>, snapshot: LiveSnapshot | null) {
+  if (deposits.length === 0 || deposits.length !== live.size) return null;
+  let total = 0;
+  for (const deposit of deposits) {
+    const principalUsd = live.get(liveDepositKey(deposit.depositId))?.principalUsd ?? null;
+    const holdUsd = deposit.holdLifecycle
+      ? holdValueUsd(deposit.holdLifecycle, (token) => snapshot?.tokenInfo?.[token]?.price?.usd ?? null)
+      : null;
+    if (principalUsd === null || holdUsd === null) return null;
+    total += principalUsd - holdUsd;
+  }
+  return total;
+}
 
 /**
  * Pool current value = open deposits and strategies read live. Positions join a pool by its address.
@@ -249,8 +278,21 @@ export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSn
     const failed = hasResidual || (hasManual && !manualLive) || (hasStrategy && !strategyLive);
     const reason = failed ? LIVE_VALUE_UNAVAILABLE_REASON : stale ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON;
 
+    // Value change counts the open positions only: idle balance was already withdrawn capital.
+    const strategiesReadable = !hasStrategy || (!strategiesIncomplete
+      && entries.every((entry) => matched.get(entry.exposureId)?.poolAddress?.toLowerCase() === pool)
+      && liveStrategies.every((strategy) => strategy.valueUsd !== null));
+    const manualReadable = !hasManual || (positionsKnown && [...live.values()].every((position) => position.principalUsd !== null));
+    const openValueUsd = [...live.values()].reduce((sum, position) => sum + (position.principalUsd ?? 0), 0)
+      + liveStrategies.reduce((sum, strategy) => sum + (strategy.valueUsd ?? 0), 0);
+    const valueChangeUsd = row.valueChangeBasisKnown && manualReadable && strategiesReadable
+      ? openValueUsd + (row.capitalWithdrawnUsd ?? 0) - (row.capitalEnteredUsd ?? 0)
+      : null;
+
     return {
       ...flag(row, reason, failed || stale),
+      valueChangeUsd,
+      impermanentLossUsd: !hasStrategy && manualReadable ? openImpermanentLossUsd(openDeposits, live, snapshot) : null,
       currentManualValueUsd: manualUsd,
       currentStrategyValueUsd: strategyUsd,
       currentAttributedValueUsd: hasResidual ? row.currentAttributedValueUsd : Math.max(manualUsd + strategyUsd, 0),

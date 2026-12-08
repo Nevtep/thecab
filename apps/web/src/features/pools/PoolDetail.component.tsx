@@ -195,6 +195,20 @@ export function PoolDetailComponent(input: PoolDetailComponentProps) {
           size="compact"
         />
         <CabImpactMetricCard
+          label={t("pools:metrics.valueChange")}
+          value={header.formattedValueChangeUsd ?? t("pools:values.unavailable")}
+          iconName="dashboard"
+          accentColor={cabColors.brand.electricBlue}
+          size="compact"
+        />
+        <CabImpactMetricCard
+          label={t("pools:metrics.impermanentLoss")}
+          value={header.formattedImpermanentLossUsd ?? t("pools:values.unavailable")}
+          iconName="warning"
+          accentColor={cabColors.semantic.warning}
+          size="compact"
+        />
+        <CabImpactMetricCard
           label={t("pools:metrics.apr")}
           value={header.formattedAnnualizedReturnPct ?? t("pools:values.unavailable")}
           iconName="activity"

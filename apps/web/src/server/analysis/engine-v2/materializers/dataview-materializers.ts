@@ -2,7 +2,7 @@ import { poolProtocolFamily } from "@/server/protocols/aero/poolProtocol";
 import { CURRENT_VALUE_UNKNOWN_REASON } from "../accounting/deposit-accounting";
 import { formatUnits } from "viem";
 import { eventEffect } from "@/server/analysis/engine-v2/accounting/event-effects";
-import { depositDecomposition, exitPrices, holdValueUsd } from "@/server/deposits/depositReturn";
+import { depositDecomposition, exitPrices, hasWithdrawal, holdValueUsd, type DepositReturnLifecycle } from "@/server/deposits/depositReturn";
 import type { EngineV2AccountingOutput } from "@/server/analysis/engine-v2/accounting";
 import { poolShareTransfers, shareContentsKey } from "@/server/analysis/resolve-transferred-share-contents";
 import { matchLockByEscrow, votingEscrowFromLockKey } from "@/server/analysis/engine-v2/accounting/governance-lock-identity";
@@ -895,6 +895,19 @@ function classifyStrategyCapitalFlow(eventType: string) {
   return null;
 }
 
+function openHoldLifecycle(
+  deposit: EngineV2AccountingOutput["deposits"][number],
+  sourceEventsById: Parameters<typeof buildDepositLifecycleTokenDeltas>[0]["sourceEventsById"],
+  context: EngineV2MaterializationContext,
+): DepositReturnLifecycle | null {
+  if (deposit.status === "closed") return null;
+  const lifecycle = deposit.lifecycle.map((event) => ({
+    eventType: normalizeDepositLifecycleEventType(event.eventType, event.migrationSide),
+    signedTokenDeltas: buildDepositLifecycleTokenDeltas({ eventId: event.eventId, sourceEventsById, context }),
+  }));
+  return hasWithdrawal(lifecycle) ? null : lifecycle;
+}
+
 /** Open idle balances of a pool, one row per token. A token with an unpriced part has no value. */
 function poolResidualTokens(
   residuals: EngineV2AccountingOutput["residualInventory"],
@@ -1731,6 +1744,8 @@ export function materializePoolRows(
               rangeDisplayFractionDigits: rangeMetadata.rangeDisplayFractionDigits,
               isInRange: rangeMetadata.isInRange,
               valueUsd: toNullableNumber(persistedDepositValueUsd(deposit)),
+              // What was put in, to price "had it been held" at the live read (IL).
+              holdLifecycle: openHoldLifecycle(deposit, sourceEventsById, context),
               tokens: tokenSymbols.map((symbol) => ({ symbol, amount: null })),
               annualizedReturnPct: null,
             };
@@ -1840,6 +1855,9 @@ export function materializePoolRows(
       capitalWithdrawnUsd,
       realizedPnlUsd: null,
       unrealizedPnlUsd: null,
+      // A closed pool's value change is evidenced here; an open one needs the live read.
+      valueChangeUsd: hasCapitalBasis && !hasCurrentExposure ? capitalWithdrawnUsd - capitalEnteredUsd : null,
+      valueChangeBasisKnown: hasCapitalBasis,
       totalRewardsUsd,
       investedDays,
       totalReturnPct,

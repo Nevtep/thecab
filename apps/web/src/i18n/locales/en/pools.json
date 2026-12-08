@@ -14,6 +14,7 @@
     "timeline": "Timeline"
   },
   "metrics": {
+    "valueChange": "Value change",
     "poolsWithPosition": "Pools with position",
     "currentValue": "Current value",
     "impermanentLoss": "Impermanent loss",

@@ -8,6 +8,7 @@ type SummaryRow = Parameters<typeof weightedPoolReturnPct>[0][number] & {
   totalRewardsUsd: number;
   coverageStatus: PoolsListResponse["summary"]["coverageStatus"];
   coverageReasonCodes: string[];
+  impermanentLossUsd?: number | null;
 };
 
 /** Screen KPIs. A pool has a position while it is open, whether or not it is in range. */
@@ -15,7 +16,13 @@ export function summarizePools(rows: SummaryRow[]): Omit<PoolsListResponse["summ
   const open = rows.filter((row) => row.status === "active" || row.status === "inactive");
   const has = (status: SummaryRow["coverageStatus"]) => rows.some((row) => row.coverageStatus === status);
 
+  // A total over only some of the open pools would read as the whole portfolio's.
+  const impermanent = open.map((row) => row.impermanentLossUsd ?? null);
+
   return {
+    impermanentLossUsd: impermanent.length > 0 && impermanent.every((value) => value !== null)
+      ? impermanent.reduce<number>((sum, value) => sum + value!, 0)
+      : null,
     poolCount: rows.length,
     activePoolCount: open.length,
     activeInRangePoolCount: open.filter((row) => row.isInRange === true).length,

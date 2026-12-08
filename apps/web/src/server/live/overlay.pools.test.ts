@@ -124,3 +124,24 @@ test("a basic pool takes the live value of the wallet's pool shares", () => {
   assert.equal(row.isInRange, true);
   assert.deepEqual(row.coverageReasonCodes, ["live_current_value"]);
 });
+
+test("an open pool reports its value change and its IL apart from rewards", () => {
+  const token = "0x00000000000000000000000000000000000000e1";
+  const held = {
+    ...pool(),
+    valueChangeBasisKnown: true, capitalEnteredUsd: 100, capitalWithdrawnUsd: 0,
+    valueChangeUsd: null as number | null, impermanentLossUsd: null as number | null,
+    positions: {
+      manualDeposits: [{
+        depositId: `8453:${NPM}:1`, status: "open_active", valueUsd: 100, isInRange: true,
+        holdLifecycle: [{ eventType: "mint_position", signedTokenDeltas: [{ tokenAddress: token, direction: "out", amountFormatted: "10" }] }],
+      }],
+      automatedStrategies: [],
+    },
+  };
+  const [row] = applyLivePoolValues([held], result({ positions: [position("1", 80)], tokenInfo: { [token]: { price: { usd: 9 } } } }), []);
+
+  assert.equal(row.valueChangeUsd, -20);
+  assert.equal(row.impermanentLossUsd, -10);
+  assert.equal(row.totalRewardsUsd, 9);
+});

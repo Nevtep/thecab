@@ -185,7 +185,9 @@ export function mapPoolsListResponseToViewModel(response: PoolsListResponse, loc
         response.summary.weightedAnnualizedReturnPct === null
           ? null
           : formatPercent(response.summary.weightedAnnualizedReturnPct / 100, locale),
-      estimatedImpermanentLossUsd: null,
+      estimatedImpermanentLossUsd: response.summary.impermanentLossUsd == null
+        ? null
+        : formatUsd(response.summary.impermanentLossUsd, locale),
     },
     summarySeries: response.summary.series,
     formattedCoveredRange: formatDayRange(response.coveredRange.startDayUtc, response.coveredRange.endDayUtc, locale),
@@ -258,6 +260,10 @@ export function mapPoolDetailResponseToViewModel(response: PoolDetailResponse, l
       formattedCapitalEnteredUsd: formatUsd(response.header.capitalEnteredUsd, locale),
       formattedCapitalWithdrawnUsd: formatUsd(response.header.capitalWithdrawnUsd, locale),
       formattedTotalRewardsUsd: formatUsd(response.header.totalRewardsUsd, locale),
+      formattedValueChangeUsd: response.header.valueChangeUsd == null ? null : formatUsd(response.header.valueChangeUsd, locale),
+      formattedImpermanentLossUsd: response.header.impermanentLossUsd == null
+        ? null
+        : formatUsd(response.header.impermanentLossUsd, locale),
       formattedInvestedDays: formatInvestedDays(response.header.investedDays, locale),
       formattedTotalReturnPct:
         response.header.totalReturnPct === null

@@ -66,7 +66,7 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 - [ ] T11 Audit, PR, review cycles — S6 — inline
 - [x] T12 Token icons — S15, REW-2 — inline (8bbaa98)
 - [x] T13 Idle balances — S9, S10, S8.1, OVR-2, POOL-10, residuals up to the snapshot block — inline (L19; the snapshot-block half waits for U4)
-- [ ] T14 Separate returns and pool IL — S11, S8.3 — inline
+- [x] T14 Separate returns and pool IL — S11, S8.3 — inline (d4f5bef; L20)
 - [ ] T15 Governance return and platform labels — S14, S13, S5, GOV-7 — inline
 - [ ] T16 Exact sums and reconciliation — S12, S8.5, S8.10 — inline
 - [ ] T17 Pool strategy series, rebalance values, deposits no longer owned — S8.15, S8.6 — inline
@@ -103,3 +103,4 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 - L17 (2026-12-08) Copilot cycle 4: no open issues; its summary named same-symbol rewards and Pools losing totals and filters when nothing matches. Both confirmed: the Pools empty state (older than this phase) now depends on the wallet's pool count, and the pending panel tells same-symbol tokens apart. Reward event rows still show the symbol only. Checks: tsc, 1196/1196 unit, i18n, lint at base.
 - L18 (2026-12-08, user, verbatim): "si, metelo en la pr 6 todo lo que hablamos para cerrar fase 4". U1 is stale (the lock series already uses lock events); U2 closed by S15; U3 closed by S14.
 - L19 (2026-12-08) T13. Balances are spent first in, first out across free funds and pool residuals; a swap keeps the pool only for tokens of its pair; a deposit spends its own pool first; pool pairs reach accounting from stored pool state. Pool history adds the idle value per day, pool detail lists idle balances per token, product spec 2.7/2.8 rewritten. OVR-2: no change needed in Overview, its daily idle value is rebuilt from wallet movements, so withdrawn tokens stay counted (existing `buildIdleBalancesByDay` test). Tests in `accounting-lots.test.ts`: three of the four new ones fail on the previous code. Not attributed: native ETH movements. Open (U4): the live overlay still keeps the persisted values of a pool with idle balance, and more pools now have one.
+- L20 (2026-12-08) T14. Deposits and strategies report value change and reward return separately; annualized figures are reward-only. Pool detail adds value change (open positions plus withdrawn minus entered, from the live read) and impermanent loss (open positions against holding the entry quantities, both at live prices). Both stay unavailable when evidence is missing: IL needs every open deposit to have its entry quantities, no withdrawal and no strategy; the list total needs it for every open pool. Closed pools have no IL. Values stored before this change need a new analysis run.

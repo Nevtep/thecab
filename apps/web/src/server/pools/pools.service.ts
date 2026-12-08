@@ -235,6 +235,8 @@ export async function getPoolDetail(input: PoolDetailRequest): Promise<PoolDetai
       capitalEnteredUsd: summary.capitalEnteredUsd,
       capitalWithdrawnUsd: summary.capitalWithdrawnUsd,
       totalRewardsUsd: summary.totalRewardsUsd,
+      valueChangeUsd: summary.valueChangeUsd ?? null,
+      impermanentLossUsd: summary.impermanentLossUsd ?? null,
       investedDays: summary.investedDays,
       totalReturnPct: summary.totalReturnPct,
       realizedPnlUsd: summary.realizedPnlUsd,
