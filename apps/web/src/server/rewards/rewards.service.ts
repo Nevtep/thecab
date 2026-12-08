@@ -125,11 +125,12 @@ export function buildRewardsSummary(rows: RewardEventRow[], historicalCapital: H
   const hasMissingValuation = rows.some((row) => row.usdValueAtClaim === null);
   const hasUnresolved = rows.some((row) => row.owner.status === "unresolved" || row.owner.status === "unavailable");
   const hasExcluded = rows.some((row) => row.owner.status === "excluded");
+  const claimTimes = rows.map((row) => row.occurredAt).sort();
   const returnMetric = calculateEstimatedRewardReturn({
     rows,
     historicalCapital,
-    bucketStart: rows[rows.length - 1]?.occurredAt ?? null,
-    bucketEnd: rows[0]?.occurredAt ?? null,
+    bucketStart: claimTimes[0] ?? null,
+    bucketEnd: claimTimes.at(-1) ?? null,
   });
   return {
     totalClaimedRewardsUsd: toFixedString(total),

@@ -208,3 +208,15 @@ test("buildReadyResponse preserves Governance reward ownership links and explici
   assert.equal(response.selectedReward?.poolContribution.countingRuleKey, "rewards:countingRules.governance_explicit_pool");
   assert.equal(response.distributions.source.items[0]?.id, "governance");
 });
+
+test("buildRewardsSummary spans first to last claim whatever the row order", () => {
+  const claim = (rewardEventId: string, occurredAt: string) => reward({ rewardEventId, occurredAt, usdValueAtClaim: "10.00" });
+  const rows = [
+    claim("middle", "2026-05-10T00:00:00.000Z"),
+    claim("last", "2026-05-20T00:00:00.000Z"),
+    claim("first", "2026-05-01T00:00:00.000Z"),
+  ];
+  const capital = [{ dayUtc: "2026-05-02", valueUsd: "1000.00", coverageStatus: "daily_snapshot" }];
+
+  assert.equal(buildRewardsSummary(rows, capital).estimatedRewardReturnPct, "54.75");
+});
