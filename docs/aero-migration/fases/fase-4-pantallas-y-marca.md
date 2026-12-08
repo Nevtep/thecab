@@ -87,13 +87,20 @@ La fase queda **parcial**. El detalle por requisito está en `odd/tasks/aero-fas
 
 **Hecho**: arreglos por pantalla; saldos libres de cada pool repartidos por orden de llegada; recompensas y variación de valor por separado; variación de valor e impermanent loss por pool; retorno estimado de gobernanza; rótulo de plataforma; sumas exactas en los modelos de lectura; montos sin decimales conocidos como no disponibles; conciliación contra posiciones en vivo y eventos de caja, swaps y gobernanza; correcciones de la serie de capital y de los rebalanceos; rewards e historial según el lock seleccionado; íconos de token.
 
-**Falta**:
-- F4-T1: contrato único de dinero y un solo formateador.
-- F4-T3: componente compartido de cobertura.
-- GOV-1: registro de locks con columnas y filtros, encabezado del lock seleccionado y epochs filtrados por lock.
-- Comparación completa contra la línea base.
+**Agregado después** (2026-12-08):
+- Los valores en vivo y los totales de las listas suman con aritmética decimal.
+- Un solo formateador de dinero (`formatUsdValue`) en Overview, posiciones, Rewards y Governance.
+- Un enunciado único de cobertura ("Parcial: motivo") en los paneles de Governance, Rewards, Activity y Strategies, en el detalle de pool y en Overview.
+- Governance: registro de locks con columnas y filtros, encabezado del lock seleccionado y epochs del lock elegido.
+- Comparación contra la línea base: con los mismos datos, la fase solo cambia saldos libres y filas de rebalanceo (ver el README de `regression/fixtures/baseline-2026-12/`).
 - El saldo libre de cada pool se muestra aparte del valor actual y es el del último análisis (decisión del usuario, U4).
-- Los totales que se calculan al leer (valores en vivo y resúmenes de lista) todavía suman con punto flotante.
+
+**Falta**:
+- F4-T1: el contrato único de respuesta para dinero (`amountRaw`, `decimals`, `usd`, `usdStatus`, `coverage`, `reasonCodes`). Cambia las respuestas de todas las pantallas.
+- GOV-1: los nodos del ciclo de vida no muestran cambio de monto o plazo ni transacción; el desglose de recompensas y la franja de indicadores siguen siendo de toda la wallet.
+- F4-T3: las etiquetas de las tablas y los paneles de depósitos no usan todavía el enunciado compartido.
+
+**Historial incompleto**: la base local de `0x0ecd…0954` termina el 2026-06-02; por eso dos depósitos siguen figurando abiertos.
 
 **Requiere un análisis nuevo**: los datos guardados son anteriores a estos cambios.
 

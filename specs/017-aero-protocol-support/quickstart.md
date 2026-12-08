@@ -18,6 +18,8 @@ Check each screen in English and Spanish. Attach a screenshot when something fai
 | Pool detail | Current value is the open positions, with idle balances apart, per token; value change and impermanent loss apart from rewards; capital chart keeps other positions after an exit | [ ] |
 | Deposits and Strategies | Value change and reward return shown separately | [ ] |
 | Governance (lock) | Selecting a lock filters its rewards and shows its history; "Show all locks" restores them; estimated return | [ ] |
+| Governance (register) | Lock table with filters; selected lock header; epochs follow the selected lock after a new analysis | [ ] |
+| Coverage text | Limited figures read "Partial: reason" in selected panels, pool detail and Overview | [ ] |
 | All | "Aerodrome (legacy)" or "Aero" next to shared names; token icons load; no huge unscaled amounts | [ ] |
 | Settings / Landing | Protocol copy says Aero | [ ] |
 
