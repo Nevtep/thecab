@@ -60,7 +60,15 @@
     "mellow_reward": "Strategy Reward",
     "governance_reward": "Governance",
     "unknown_reward": "Unknown",
-    "reward_accrual_snapshot": "Accrual Snapshot"
+    "reward_accrual_snapshot": "Accrual Snapshot",
+    "relay_reward": "Relay reward",
+    "rebase": "Rebase",
+    "bribe": "Bribe",
+    "strategy_reward": "Strategy reward",
+    "manual_reward": "Manual reward",
+    "governance_bribe": "Governance bribe",
+    "governance_fee": "Governance fee",
+    "unknown": "Unknown"
   },
   "confidence": {
     "high": "High",

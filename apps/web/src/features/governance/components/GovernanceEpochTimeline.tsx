@@ -9,6 +9,7 @@ type Props = {
   epochs: GovernanceViewModel["epochTimeline"]["epochs"];
   selectedEpochId: string | null;
   labels: {
+    getEpochLabel: (value: string) => string;
     title: string;
     empty: string;
     votedPools: string;
@@ -59,7 +60,7 @@ export function GovernanceEpochTimeline({ epochs, selectedEpochId, labels, onSel
               <CabCard density="compact" className={styles.epochCard}>
                 <CabStack gap="$2">
                   <CabStack row justifyContent="space-between" alignItems="center" gap="$2">
-                    <CabText variant="label">{epoch.epochLabel}</CabText>
+                    <CabText variant="label">{labels.getEpochLabel(epoch.epochLabel)}</CabText>
                     <CabBadge tone={toneForCoverage(epoch.coverageState)} size="sm">
                       {labels.getCoverage(epoch.coverageState)}
                     </CabBadge>

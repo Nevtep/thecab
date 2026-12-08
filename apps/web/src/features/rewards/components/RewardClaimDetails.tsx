@@ -38,7 +38,7 @@ export function RewardClaimDetails({ selectedReward, labels }: Props) {
             value: formatDateTime(selectedReward.claimDetails.claimTime),
             valueVariant: "mono",
           },
-          { key: "rewardType", label: labels.rewardType as string, value: selectedReward.claimDetails.rewardType },
+          { key: "rewardType", label: labels.rewardType as string, value: (labels.getText as (key: string) => string)(`rewards:rewardTypes.${selectedReward.claimDetails.rewardType}`) },
         ]}
       />
     </CabDataPanel>

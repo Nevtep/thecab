@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { CabBox, CabButton, CabErrorPanel, CabIcon, CabLoadingPanel, CabSectionHeader, CabStack, CabText } from "@/design-system";
 import { GovernanceEmptyState } from "@/features/governance/components/GovernanceEmptyState";
+import { observedWeekDate } from "@/features/governance/governance.labels";
 import { GovernanceEpochTimeline } from "@/features/governance/components/GovernanceEpochTimeline";
 import { GovernanceFiltersBar } from "@/features/governance/components/GovernanceFiltersBar";
 import { GovernanceKpiStrip } from "@/features/governance/components/GovernanceKpiStrip";
@@ -36,6 +37,10 @@ function formatDate(value: string | null | undefined, locale: string, unavailabl
 }
 
 export function GovernanceComponent(input: Props) {
+  const epochText = (value: string) => {
+    const date = observedWeekDate(value);
+    return date ? t("governance:timeline.observedWeek", { date }) : value;
+  };
   const { i18n, t } = useTranslation(["governance", "coverage", "common", "errors"]);
   const unavailable = t("common:unavailable");
 
@@ -75,6 +80,7 @@ export function GovernanceComponent(input: Props) {
           state={input.urlState}
           viewModel={input.viewModel}
           labels={{
+            getEpochLabel: epochText,
             searchPlaceholder: t("governance:filters.searchPlaceholder"),
             datePreset: t("governance:filters.datePreset"),
             eventType: t("governance:filters.eventType"),
@@ -109,12 +115,12 @@ export function GovernanceComponent(input: Props) {
   const lockLabels = {
       title: t("governance:panels.lock"),
       empty: t("governance:lock.empty"),
-      primary: t("governance:lock.primary", { defaultValue: "Primary" }),
-      kind: t("governance:lock.kind", { defaultValue: "Type" }),
+      primary: t("governance:lock.primary"),
+      kind: t("governance:lock.kind"),
       status: t("governance:lock.status"),
       lockId: t("governance:lock.lockId"),
       platform: t("governance:lock.platform"),
-      managedTokenId: t("governance:lock.managedTokenId", { defaultValue: "Managed token" }),
+      managedTokenId: t("governance:lock.managedTokenId"),
       createdAt: t("governance:lock.createdAt"),
       expiresAt: t("governance:lock.expiresAt"),
       lockedAero: t("governance:lock.lockedAero"),
@@ -123,18 +129,7 @@ export function GovernanceComponent(input: Props) {
       confidence: t("governance:lock.confidence"),
       lifecycle: t("governance:lock.lifecycle"),
       noLifecycle: t("governance:lock.noLifecycle"),
-      getKind: (value: string) => t(`governance:lock.kinds.${value}`, {
-        defaultValue:
-          value === "direct"
-            ? "Direct wallet lock"
-            : value === "deposited_managed"
-              ? "Deposited-managed lock"
-              : value === "managed_or_relay"
-                ? "Managed or relay lock"
-                : value === "protocol_grant"
-                  ? "Protocol-grant lock"
-                  : "Unknown lock",
-      }),
+      getKind: (value: string) => t(`governance:lock.kinds.${value}`, { defaultValue: value }),
       getStatus: (value: string) => t(`governance:lock.statuses.${value}`, { defaultValue: value }),
       getCoverage: (value: string) => t(`coverage:level.${value}`, { defaultValue: value }),
       getConfidence: (value: string) => t(`governance:confidence.${value}`, { defaultValue: value }),
@@ -187,6 +182,7 @@ export function GovernanceComponent(input: Props) {
         state={input.urlState}
         viewModel={input.viewModel}
         labels={{
+            getEpochLabel: epochText,
           searchPlaceholder: t("governance:filters.searchPlaceholder"),
           datePreset: t("governance:filters.datePreset"),
           eventType: t("governance:filters.eventType"),
@@ -248,6 +244,7 @@ export function GovernanceComponent(input: Props) {
               epochs={input.viewModel.epochTimeline.epochs}
               selectedEpochId={input.urlState.selectedKind === "epoch" ? input.urlState.selectedGovernanceId : null}
               labels={{
+            getEpochLabel: epochText,
                 title: t("governance:panels.timeline"),
                 empty: t("governance:timeline.empty"),
                 votedPools: t("governance:timeline.votedPools"),
@@ -287,6 +284,7 @@ export function GovernanceComponent(input: Props) {
             state={input.urlState}
             loading={input.isRefreshing}
             labels={{
+            getEpochLabel: epochText,
               title: t("governance:panels.rewards"),
               date: t("governance:table.date"),
               rewardType: t("governance:table.rewardType"),
@@ -367,7 +365,7 @@ export function GovernanceComponent(input: Props) {
             getSurface: (value) => t(`governance:surfaces.${value}`, { defaultValue: value }),
             getCoverage: (value) => t(`coverage:level.${value}`, { defaultValue: value }),
             getConfidence: (value) => t(`governance:confidence.${value}`, { defaultValue: value }),
-            getReason: (value) => t(value, { defaultValue: t(`coverage:reasons.${value}`, { defaultValue: value }) }),
+            getReason: (value) => t(value, { defaultValue: t(`governance:evidence.${value}`, { defaultValue: t(`coverage:reasons.${value}`, { defaultValue: value }) }) }),
             formatDateTime: (value) => formatDate(value, i18n.language, unavailable),
             formatUsd: (value) => formatUsdValue(value, i18n.language, unavailable),
           }}

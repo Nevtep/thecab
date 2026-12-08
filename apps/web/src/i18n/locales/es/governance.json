@@ -66,7 +66,17 @@
     "showAllRewards": "Ver todos los locks",
     "amountDelta": "AERO {{value}}",
     "durationDelta_one": "{{count}} día agregado",
-    "durationDelta_other": "{{count}} días agregados"
+    "durationDelta_other": "{{count}} días agregados",
+    "primary": "Principal",
+    "kind": "Tipo",
+    "managedTokenId": "Token gestionado",
+    "kinds": {
+      "direct": "Lock directo de la wallet",
+      "deposited_managed": "Lock depositado en gestionado",
+      "managed_or_relay": "Lock gestionado o en relay",
+      "protocol_grant": "Lock otorgado por el protocolo",
+      "unknown": "Lock desconocido"
+    }
   },
   "register": {
     "relay": "Gestionado / Relay",
@@ -113,7 +123,8 @@
       "not_reset": "Sin reset",
       "reset": "Reset",
       "unknown": "Desconocido"
-    }
+    },
+    "observedWeek": "Semana observada {{date}}"
   },
   "surfaces": {
     "voting_escrow": "Voting escrow",
@@ -226,5 +237,15 @@
   "notes": {
     "explicitPoolContributionNoDoubleCount": "La misma identidad de reward se cuenta una vez y se vincula a este pool con evidencia explícita.",
     "unassociatedRewardNoPoolContribution": "El reward queda visible en Gobernanza, pero no se asigna a un pool sin evidencia explícita."
+  },
+  "evidence": {
+    "persistedGovernanceLockRow": "Registro guardado del lock",
+    "explicitLockTokenId": "ID del lock indicado on-chain",
+    "persistedGovernanceRewardRow": "Registro guardado de la recompensa",
+    "rewardEventIdentity": "Evento de recompensa identificado",
+    "persistedGovernanceEvent": "Evento de gobernanza guardado",
+    "persistedGovernanceEpochSummary": "Resumen guardado del epoch",
+    "persisted_explicit_pool_association": "La evidencia indica la pool",
+    "explicit_pool_evidence_required": "Ninguna evidencia indica una pool"
   }
 }
