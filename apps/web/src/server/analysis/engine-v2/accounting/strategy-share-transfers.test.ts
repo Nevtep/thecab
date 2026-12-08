@@ -24,3 +24,16 @@ test("repeated transfers of one wrapper in an event make one lifecycle entry per
     ["strategy_share_transfer_in", "strategy_share_redeem_transfer"],
   );
 });
+
+test("shares sent to another wallet leave no balance in the source exposure", () => {
+  const wrapper = "0x00000000000000000000000000000000000000ee";
+  const base = { chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", coverageStatus: "full", confidence: "high", reasonCodes: [], sequenceIndex: 0 };
+  const [strategy] = accountStrategies({
+    events: [
+      { ...base, id: "d", eventFamily: "strategy", eventType: "strategy_deposit", txHash: "0xd", occurredAt: new Date("2026-01-01T00:00:00.000Z"), metadataJson: { strategyExposureId: "s", wrapperAddress: wrapper, sharesRaw: "1000", valueUsd: "100" } },
+      { ...base, id: "t", eventFamily: "cash", eventType: "cash_out_transfer", txHash: "0xt", occurredAt: new Date("2026-01-02T00:00:00.000Z"), metadataJson: {}, evidenceJson: { movements: [{ direction: "out", tokenAddress: wrapper, amountRaw: "1000" }] } },
+    ],
+  });
+
+  assert.equal(strategy?.currentSharesRaw, "0");
+});
