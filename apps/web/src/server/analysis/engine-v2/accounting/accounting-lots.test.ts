@@ -341,3 +341,30 @@ test("a swap that returns two pool tokens never gives each the whole withdrawal 
 
   assert.deepEqual(result.rebalances.map((item) => [item.withdrawnCapitalUsd, item.capitalDeltaUsd]), [[null, null]]);
 });
+
+test("one token spent across several transfers is still a single-token swap", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("cashin", 0, "cash_in", [move("in", PAIR_A, "30")]),
+      step("withdraw", 1, "manual_position_withdraw", [move("in", PAIR_A, "100")], POOL),
+      step("swap", 2, "swap", [move("out", PAIR_A, "30"), move("out", PAIR_A, "50"), move("in", PAIR_B, "80")]),
+    ],
+  });
+
+  assert.deepEqual(openByPool(result), [[POOL, PAIR_A, "50", "50"], [POOL, PAIR_B, "50", "50"]]);
+});
+
+test("an unattributed spend still leaves the queue", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("cashin", 0, "cash_in", [move("in", PAIR_A, "100")]),
+      step("withdraw", 1, "manual_position_withdraw", [move("in", PAIR_A, "100")], POOL),
+      step("unknown", 2, "third_party_transaction_unattributed", [move("out", PAIR_A, "100")]),
+      step("cashout", 3, "cash_out", [move("out", PAIR_A, "100")]),
+    ],
+  });
+
+  assert.deepEqual(openByPool(result), []);
+});

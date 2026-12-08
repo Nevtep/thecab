@@ -784,13 +784,19 @@ function historyExplains(lock: GovernanceLockPanel, chainId: number, address: st
  * the start of another lock of the same token cannot stand in for it. Nor has one whose
  * live balance changed since the analysis.
  */
-export function heldLockAmounts(rows: GovernanceLockPanel[], chainId: number) {
-  return rows.filter((row) => row.status !== "withdrawn").map((row) => {
+export function heldLockAmounts(rows: GovernanceLockPanel[], chainId: number, accounted: GovernanceLockPanel[] = []) {
+  // An open lock of the analysis that no current row carries (by id, or by its whole
+  // history inside a Relay stake) left since then: its token has no capital basis.
+  const missing = accounted.filter((lock) => lock.status !== "withdrawn" && !rows.some((row) =>
+    row.lockExposureId === lock.lockExposureId
+    || ((lock.lifecycle?.length ?? 0) > 0 && lock.lifecycle.every((item) => row.lifecycle?.some((other) => other.eventId === item.eventId)))));
+  const unknown = missing.map((lock) => ({ address: lockTokenAddress(chainId, lock.lockExposureId), amount: null as number | null }));
+  return unknown.concat(rows.filter((row) => row.status !== "withdrawn").map((row) => {
     const address = lockTokenAddress(chainId, row.lockExposureId);
     const started = address ? lockQuantityHistory([{ kind: "lock", lockPanel: row }], chainId).heldFrom.has(address) : false;
     const amount = asNumber(row.lockedAeroAmount);
     return { address, amount: started && amount !== null && historyExplains(row, chainId, address!, amount) ? amount : null };
-  });
+  }));
 }
 
 /** Return of the locks from stored reward values and price history; no provider is called. */
@@ -804,7 +810,7 @@ async function withGovernanceReturn(
     repository.lockPanels.map((lockPanel) => ({ kind: "lock", lockPanel })),
     input.chainId,
   );
-  const held = heldLockAmounts(response.locks.rows, input.chainId);
+  const held = heldLockAmounts(response.locks.rows, input.chainId, repository.lockPanels);
   const addresses = [...new Set([
     ...history.changes.map((change) => change.tokenAddress),
     ...held.flatMap((row) => row.address ?? []),

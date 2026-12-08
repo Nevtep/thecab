@@ -391,9 +391,10 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     }
 
     // Different spent tokens have no common unit to split by: only a swap fed
-    // entirely by one pool keeps that pool.
-    let total = spent.length === 1 ? parseAmount(spent[0]!.movement.amountRaw) : 0n;
-    if (spent.length > 1) {
+    // entirely by one pool keeps that pool. Several transfers of one token are one spend.
+    const spentTokens = new Set(spent.map(({ movement }) => movement.tokenAddress?.toLowerCase()));
+    let total = spentTokens.size === 1 ? spent.reduce((sum, { movement }) => sum + parseAmount(movement.amountRaw), 0n) : 0n;
+    if (spentTokens.size > 1) {
       const pools = new Set([...sources.values()].map((source) => source.lot.poolId));
       const wholly = pools.size === 1 && spent.every(({ movement, consumed }) =>
         consumed.every((entry) => entry.lot?.poolId && pools.has(entry.lot.poolId) && entry.lot.sourceWithdrawalId)
@@ -415,18 +416,31 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       }
     }
 
-    const proceeds = movements.filter((item) => item.direction === "in" && parseAmount(item.amountRaw) > 0n
-      && item.tokenAddress && !item.positionOrLockNft);
+    // One entry per received token, however many transfers delivered it.
+    const received = new Map<string, (typeof movements)[number]>();
+    for (const item of movements) {
+      if (item.direction !== "in" || parseAmount(item.amountRaw) <= 0n || !item.tokenAddress || item.positionOrLockNft) continue;
+      const key = item.tokenAddress.toLowerCase();
+      const current = received.get(key);
+      received.set(key, !current ? item : {
+        ...current,
+        amountRaw: (parseAmount(current.amountRaw) + parseAmount(item.amountRaw)).toString(),
+        valueUsdAtEvent: current.valueUsdAtEvent === null || item.valueUsdAtEvent === null
+          ? null
+          : addDecimal(current.valueUsdAtEvent, item.valueUsdAtEvent),
+      });
+    }
+    const proceeds = [...received.values()];
     for (const movement of proceeds) {
-      const received = parseAmount(movement.amountRaw);
+      const amountIn = parseAmount(movement.amountRaw);
       let kept = 0n;
       for (const source of total > 0n ? sources.values() : []) {
         const poolId = source.lot.poolId!;
         if (!tokensByPoolId.get(poolId)?.has(movement.tokenAddress!.toLowerCase())) continue;
-        const amount = (received * source.amount) / total;
+        const amount = (amountIn * source.amount) / total;
         const lot = addResidualLot({
           event,
-          movement: { ...movement, amountRaw: amount.toString(), valueUsdAtEvent: shareOfUsd(movement.valueUsdAtEvent, amount, received) },
+          movement: { ...movement, amountRaw: amount.toString(), valueUsdAtEvent: shareOfUsd(movement.valueUsdAtEvent, amount, amountIn) },
           poolId,
           sourceWithdrawalId: source.lot.sourceWithdrawalId,
           inheritedConsumedByEventIds: source.lot.consumedByEventIds,
@@ -440,7 +454,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
         balanceBackedLots.add(lot);
         kept += amount;
       }
-      addFreeFunds(movement.tokenAddress!, received - kept);
+      addFreeFunds(movement.tokenAddress!, amountIn - kept);
     }
   };
 
@@ -680,6 +694,11 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
         consumeResidualLots({ event, movement, markSwap: false, debitsBalance: false });
       }
       continue;
+    }
+
+    // Whatever left the wallet in any other way is spent too, in the same order.
+    for (const movement of movements.filter((item) => item.direction === "out" && !item.positionOrLockNft)) {
+      consumeResidualLots({ event, movement, markSwap: false, debitsBalance: false });
     }
 
     // Income and every other arrival belong to no pool.

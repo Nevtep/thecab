@@ -612,3 +612,14 @@ test("a live lock balance its history does not explain gives the return no basis
 
   assert.deepEqual(heldLockAmounts([lock], 8453).map((row) => row.amount), [null]);
 });
+
+test("an accounted open lock the live read no longer holds leaves the return without a basis", () => {
+  const escrow = "0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4";
+  const created = { eventId: "gone", eventType: "lock_created" as const, occurredAt: "2026-01-01T00:00:00.000Z", amountDelta: "5", durationDeltaDays: null, coverageState: "full" as const, confidence: "high" as const };
+  const gone = { ...lockPanel, lockExposureId: `8453:${escrow}:2`, lockId: "2", status: "active" as const, lifecycle: [created] };
+  const absorbing = { ...gone, lockExposureId: `8453:${escrow}:9`, lockId: "9", lockedAeroAmount: "5" };
+
+  assert.deepEqual(heldLockAmounts([], 8453, [gone]).map((row) => row.amount), [null]);
+  assert.deepEqual(heldLockAmounts([], 8453, [{ ...gone, status: "withdrawn" }]), []);
+  assert.deepEqual(heldLockAmounts([absorbing], 8453, [gone]).map((row) => row.amount), [5]);
+});
