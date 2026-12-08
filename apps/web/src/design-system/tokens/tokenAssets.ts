@@ -1,3 +1,5 @@
+import { getAddress } from "viem";
+
 import { SUPPORTED_CHAIN_ID } from "@/chains/chains";
 
 const BASE_WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
@@ -117,7 +119,8 @@ function buildExternalLibraryLookup(chainId: number | null | undefined, tokenAdd
     return null;
   }
 
-  return `https://assets-cdn.trustwallet.com/blockchains/${chainSlug}/assets/${tokenAddress}/logo.png`;
+  // Trust Wallet paths are case sensitive: they use the EIP-55 checksum address.
+  return `https://assets-cdn.trustwallet.com/blockchains/${chainSlug}/assets/${getAddress(tokenAddress)}/logo.png`;
 }
 
 function dedupeSources(sources: CabTokenIconSource[]) {
