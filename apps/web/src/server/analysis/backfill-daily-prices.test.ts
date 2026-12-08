@@ -121,3 +121,31 @@ test("tokensToBackfill asks the history of every held token until the provider a
 
   assert.deepEqual(result, ["0xaaa", "0xbbb"]);
 });
+
+test("a second backfill over the same days asks the provider nothing", async () => {
+  const settled = new Map<string, Set<string>>();
+  let requestCount = 0;
+  const settle = async (row: { tokenAddress: string; pricedAt: Date }) => {
+    const days = settled.get(row.tokenAddress) ?? new Set<string>();
+    settled.set(row.tokenAddress, days.add(row.pricedAt.toISOString().slice(0, 10)));
+  };
+  const run = () =>
+    backfillDailyPrices({
+      tokenAddresses: ["0xaaa"],
+      startDayUtc: "2026-07-01",
+      endDayUtc: "2026-07-03",
+      readPricedDays: async () => settled,
+      fetchDailyPrices: async () => {
+        requestCount += 1;
+        // The provider has no price for the first and last day.
+        return [{ timestamp: "2026-07-02T00:00:00Z", value: "10" }];
+      },
+      storePrice: settle,
+      storeMiss: settle,
+    });
+
+  await run();
+  await run();
+
+  assert.equal(requestCount, 1);
+});
