@@ -60,3 +60,18 @@ test("figures from the last good read are not shown as fully covered", () => {
   assert.equal(out.summary.lockedAero.coverageState, "partial");
   assert.equal(out.locks.primaryLock?.coverageState, "partial");
 });
+
+test("a Relay stake carries the history of the lock that joined that Relay, listed once", () => {
+  const input = response() as unknown as { locks: { rows: object[] } };
+  input.locks.rows = [{
+    lockId: "10137", managedTokenId: null, lockExposureId: "lock:8453:0xve:10137", status: "partial", createdAt: "2026-01-01T00:00:00.000Z",
+    relayAddresses: ["0xrelay"],
+    lifecycle: [{ eventId: "join", eventType: "relay_joined", occurredAt: "2026-02-01T00:00:00.000Z" }],
+  }];
+  const out = applyLiveGovernance(input as never, result([lock()]));
+
+  assert.deepEqual(out.locks.rows.map((row) => row.lockId), ["20366"]);
+  assert.equal(out.locks.primaryLock?.lockExposureId, "lock:8453:0xve:10137");
+  assert.equal(out.locks.primaryLock?.createdAt, "2026-01-01T00:00:00.000Z");
+  assert.equal(out.locks.primaryLock?.lifecycle.length, 1);
+});

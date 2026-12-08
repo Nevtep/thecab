@@ -1855,10 +1855,17 @@ export function materializeGovernanceRows(
           ...(lockedAeroValueUsd === null && veAeroExposure === null && status !== "withdrawn" ? ["missingGovernanceCurrentState"] : []),
         ]));
 
+        const successor = accounting.governance.locks.find((item) => item.migratedFromLockKey === lock.lockKey);
+        const relayAddresses = Array.from(new Set(lifecycleSources
+          .filter((item) => normalizeGovernanceEventType(item.event.eventType) === "relay_joined")
+          .flatMap((item) => asString(item.sourceMetadata.relayAddress)?.toLowerCase() ?? [])));
+
         return {
       kind: "lock",
       lockPanel: {
         lockExposureId: persistedLock?.lockKey ?? lock.lockKey,
+        supersededByLockExposureId: successor?.lockKey ?? null,
+        relayAddresses,
         lockId: lock.tokenId,
         lockKind,
         status,

@@ -42,7 +42,7 @@ test("accountRewards counts each reward once and preserves unresolved/excluded c
 
   assert.equal(rows.length, 3);
   assert.equal(rows.find((row) => row.rewardId === "reward-1")?.poolContribution, "contributes");
-  assert.equal(rows.find((row) => row.rewardId === "rebase-1")?.affectsTotals, false);
+  assert.equal(rows.find((row) => row.rewardId === "rebase-1")?.affectsTotals, true);
   assert.equal(rows.find((row) => row.rewardId === "excluded-1")?.poolContribution, "excluded");
 });
 

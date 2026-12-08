@@ -453,7 +453,7 @@ export function accountRewards(input: {
       ownerStatus === "manual_deposit" ? "reward_claim" :
       "unknown"
     );
-    const affectsTotals = asBoolean(metadata.affectsTotals) ?? (!isExcluded && rewardType !== "rebase" && ownerStatus !== "unresolved");
+    const affectsTotals = asBoolean(metadata.affectsTotals) ?? (!isExcluded && ownerStatus !== "unresolved");
     const poolContribution = isExcluded ? "excluded" :
       resolvedPoolId ? "contributes" :
       rewardType === "rebase" ? "none" :

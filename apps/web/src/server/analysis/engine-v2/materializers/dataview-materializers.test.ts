@@ -1596,3 +1596,35 @@ test("an unpriced capital movement leaves no deposit return and no pool return",
   assert.equal((deposit as { coverageStatus?: string }).coverageStatus, "partial");
   assert.equal(pool.annualizedReturnPct, null);
 });
+
+test("a migrated lock is marked superseded and a Relay join names its Relay", () => {
+  const escrow = "0x00000000000000000000000000000000000000aa";
+  const successorEscrow = "0x00000000000000000000000000000000000000ab";
+  const event = (id: string, eventType: string, day: string, metadataJson: Record<string, unknown>) => ({
+    id, chainId: 8453, walletAddress, eventType, eventFamily: "governance", occurredAt: new Date(`${day}T00:00:00.000Z`),
+    txHash: `0x${id}`, sequenceIndex: 0, coverageStatus: "full" as const, confidence: "high" as const, reasonCodes: [], metadataJson,
+  });
+  const accounting = runChronologicalAccounting({
+    events: [
+      event("create", "governance_create_lock", "2026-01-01", { votingEscrowAddress: escrow, lockTokenId: "1", amountRaw: "1000000000000000000" }),
+      event("successor", "governance_create_lock", "2026-01-02", { votingEscrowAddress: successorEscrow, lockTokenId: "2", amountRaw: "1000000000000000000" }),
+      event("join", "governance_relay_join", "2026-01-03", { votingEscrowAddress: successorEscrow, lockTokenId: "2", relayAddress: "0xRELAY" }),
+    ],
+    links: [
+      { domainEventId: "create", entityType: "governance_lock", entityId: `8453:${escrow}:1` },
+      { domainEventId: "successor", entityType: "governance_lock", entityId: `8453:${successorEscrow}:2` },
+      { domainEventId: "join", entityType: "governance_lock", entityId: `8453:${successorEscrow}:2` },
+    ],
+  });
+  const [source, successor] = ["1", "2"].map((id) => accounting.governance.locks.find((lock) => lock.tokenId === id)!);
+  successor!.migratedFromLockKey = source!.lockKey;
+
+  const panels = materializeAllDataViewRows(accounting)
+    .map((row) => (row.rowJson as { lockPanel?: Record<string, unknown> }).lockPanel)
+    .filter((panel): panel is Record<string, unknown> => Boolean(panel));
+  const panelOf = (id: string) => panels.find((panel) => panel.lockId === id)!;
+
+  assert.equal(panelOf("1").supersededByLockExposureId, successor!.lockKey);
+  assert.equal(panelOf("2").supersededByLockExposureId, null);
+  assert.deepEqual(panelOf("2").relayAddresses, ["0xrelay"]);
+});

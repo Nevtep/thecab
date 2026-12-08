@@ -114,7 +114,7 @@ export function GovernanceLockPanel({ locks, selectedLockId, labels, onSelectLoc
                       <CabText variant="caption" color={cabColors.text.muted}>{labels.noLifecycle}</CabText>
                     ) : (
                       <CabStack className={styles.lockLifecycle}>
-                        {lockPanel.lifecycle.slice(0, 4).map((item) => (
+                        {lockPanel.lifecycle.map((item) => (
                           <CabStack key={item.eventId} row alignItems="center" justifyContent="space-between" gap="$3">
                             <CabStack gap="$1" minWidth={0}>
                               <CabText variant="label" fontSize={12}>{labels.getEvent(item.eventType)}</CabText>

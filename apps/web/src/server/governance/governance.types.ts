@@ -66,6 +66,8 @@ export type GovernanceLockPanel = {
   confidence: GovernanceConfidence;
   reasonCodes: string[];
   lifecycle: GovernanceLockLifecycleItem[];
+  /** Relays this lock was deposited into: its history continues in that Relay stake. */
+  relayAddresses?: string[];
 };
 
 export type GovernanceLockLifecycleItem = {

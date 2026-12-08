@@ -60,18 +60,33 @@ export function applyLiveGovernance(response: GovernanceResponse, result: LiveSn
   const power = total(locks.map((lock) => lock.votingPowerRaw === null ? null : BigInt(lock.votingPowerRaw)));
   const expiresAt = locks.map(expiryOf).filter((value): value is string => value !== null).sort()[0] ?? null;
 
+  // Token ids repeat across escrows, so the escrow is part of the identity.
+  const sameEscrow = (row: GovernanceLockPanel, lock: LiveLock) => `:${(row.lockExposureId ?? "").toLowerCase()}`
+    .includes(`:${lock.chainId}:${lock.votingEscrow.toLowerCase()}:`);
+  const ownRow = (lock: LiveLock) => response.locks.rows
+    .find((row) => (row.lockId === lock.tokenId || row.managedTokenId === lock.tokenId) && sameEscrow(row, lock));
+  const owned = new Set(locks.map(ownRow));
+  // A Relay stake has the Relay's id: its history is that of the locks deposited into the Relay.
+  const joinedRows = (lock: LiveLock) => !lock.relay ? [] : response.locks.rows.filter((row) => !owned.has(row)
+    && sameEscrow(row, lock) && row.relayAddresses?.includes(lock.relay!.address.toLowerCase()));
+  const absorbed = new Set<GovernanceLockPanel>();
+
   const panels: GovernanceLockPanel[] = locks.map((lock) => {
-    // Token ids repeat across escrows, so the escrow is part of the identity.
-    const escrow = `:${lock.chainId}:${lock.votingEscrow.toLowerCase()}:`;
-    const persisted = response.locks.rows.find((row) => (row.lockId === lock.tokenId || row.managedTokenId === lock.tokenId)
-      && `:${(row.lockExposureId ?? "").toLowerCase()}`.includes(escrow));
+    const own = ownRow(lock);
+    const joined = joinedRows(lock);
+    joined.forEach((row) => absorbed.add(row));
+    const histories = [...(own ? [own] : []), ...joined];
+    const persisted = histories[0];
+    const lifecycle = [...new Map(histories.flatMap((row) => row.lifecycle ?? []).map((item) => [item.eventId, item])).values()]
+      .sort((left, right) => left.occurredAt.localeCompare(right.occurredAt));
+    const createdAt = histories.map((row) => row.createdAt).filter((value): value is string => Boolean(value)).sort()[0] ?? null;
     const usd = usdOf(lock);
     return {
       lockExposureId: persisted?.lockExposureId ?? `${lock.chainId}:${lock.votingEscrow.toLowerCase()}:${lock.tokenId}`,
       lockId: lock.tokenId,
       lockKind: lock.relay ? "managed_or_relay" : "direct",
       status: lock.expired ? "expired" : "active",
-      createdAt: persisted?.createdAt ?? null,
+      createdAt,
       expiresAt: expiryOf(lock),
       managedTokenId: persisted?.managedTokenId ?? null,
       lockedAeroAmount: amountOf(lock),
@@ -80,7 +95,7 @@ export function applyLiveGovernance(response: GovernanceResponse, result: LiveSn
       coverageState: stale || usd === null || lock.votingPowerRaw === null ? "partial" : "full",
       confidence: "high",
       reasonCodes: [...new Set([reason, ...lock.reasonCodes])],
-      lifecycle: persisted?.lifecycle ?? [],
+      lifecycle,
     };
   });
 
@@ -97,7 +112,7 @@ export function applyLiveGovernance(response: GovernanceResponse, result: LiveSn
       // The current locks are the ones read live. Past locks, and histories the chain
       // names under another id (a stake inside a Relay), stay listed without current figures.
       rows: [...panels, ...response.locks.rows.flatMap((row) => {
-        if (panels.some((panel) => panel.lockExposureId === row.lockExposureId)) return [];
+        if (absorbed.has(row) || panels.some((panel) => panel.lockExposureId === row.lockExposureId)) return [];
         if (row.status === "withdrawn") return [row];
         return row.lifecycle?.some((item) => item.eventType === "relay_joined")
           ? [{ ...row, lockedAeroAmount: null, lockedAeroValueUsd: null, veAeroExposure: null }]

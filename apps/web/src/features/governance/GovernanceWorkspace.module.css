@@ -29,6 +29,11 @@
   min-width: 0;
 }
 
+.lockLifecycle {
+  max-height: 260px;
+  overflow: auto;
+}
+
 .rail {
   position: sticky;
   top: 12px;
