@@ -1493,3 +1493,22 @@ test("materializeStrategyRows exposes what transferred shares held when they arr
     ],
   );
 });
+
+test("a strategy whose shares arrived by transfer shows no return: their cost is unknown", () => {
+  const event = (eventType: string, day: number, valueUsd: string | null) => ({ eventId: eventType, eventType, txHash: eventType, occurredAt: new Date(Date.UTC(2026, 0, day)), valueUsd });
+  const [row] = materializeStrategyRows({
+    events: [{ chainId: 8453, walletAddress }],
+    strategies: [{
+      strategyExposureId: "s", strategyId: "s", wrapperAddress: null, poolId: null,
+      currentSharesRaw: "0", sharesReceivedRaw: "5", sharesRedeemedRaw: "5",
+      depositedValueUsd: "0", withdrawnValueUsd: "14464", rewardsUsd: "0",
+      lifecycle: [event("strategy_share_transfer_in", 1, null), event("strategy_withdraw", 2, "14464")],
+      coverageStatus: "partial", confidence: "high", reasonCodes: [],
+    }],
+    rewards: [], deposits: [], pools: [], residualInventory: [],
+  } as unknown as Parameters<typeof materializeStrategyRows>[0]);
+  const json = row.rowJson as Record<string, unknown>;
+  assert.equal(json.totalReturnUsd, null);
+  assert.equal(json.totalReturnPct, null);
+  assert.deepEqual(json.coverageReasonCodes, ["strategy_share_cost_unknown"]);
+});

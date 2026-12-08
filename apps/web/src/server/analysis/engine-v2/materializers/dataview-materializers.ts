@@ -512,10 +512,8 @@ function strategyCurrentEstimatedValueUsd(
     return persistedStrategyState.currentEstimatedValueUsd;
   }
 
-  const latestNonRewardValue = [...strategy.lifecycle]
-    .reverse()
-    .find((event) => !event.eventType.includes("reward") && !event.eventType.includes("claim") && event.valueUsd)?.valueUsd;
-  return toNullableNumber(latestNonRewardValue ?? strategy.depositedValueUsd);
+  // What was paid or last moved is not what the shares are worth now.
+  return null;
 }
 
 function hasPositiveRawAmount(value: string | null | undefined) {
@@ -581,6 +579,9 @@ function investedDaysBetween(start: Date | null, end: Date | null) {
   return Math.max(Math.ceil((end.getTime() - start.getTime()) / MILLISECONDS_PER_DAY), 1);
 }
 
+export const SHARE_COST_UNKNOWN_REASON = "strategy_share_cost_unknown";
+const SHARE_TRANSFERS = new Set(["strategy_share_transfer_in", "strategy_share_redeem_transfer"]);
+
 type CapitalPosition = {
   lifecycle: Array<{ eventType: string; occurredAt: Date; valueUsd: string | null; basisDeltaUsd?: string }>;
 };
@@ -597,6 +598,8 @@ function positionCapitalDays(position: CapitalPosition, end: Date) {
     if (since) days += capital * (Math.max(to.getTime() - since.getTime(), 0) / MILLISECONDS_PER_DAY);
     since = to;
   };
+  // Shares that arrived or left by plain transfer carried capital of unknown value.
+  if (position.lifecycle.some((event) => SHARE_TRANSFERS.has(event.eventType))) return null;
   for (const event of [...position.lifecycle].sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime())) {
     const effect = eventEffect(event.eventType);
     const moved = event.basisDeltaUsd ?? (effect === "capital_in" || effect === "capital_out" ? event.valueUsd : undefined);
@@ -1286,12 +1289,17 @@ export function materializeStrategyRows(
         const totalRewardsUsd = toNumber(strategy.rewardsUsd);
         const strategyIsActive = isActiveStrategyExposure(strategy);
         const closeValueUsd = strategyIsActive ? null : withdrawnValueUsd;
+        // A closed exposure's value already is what was withdrawn.
+        const withdrawnWhileActiveUsd = strategyIsActive ? withdrawnValueUsd : 0;
         const currentEstimatedValueUsd = strategyIsActive
           ? strategyCurrentEstimatedValueUsd(strategy, context)
           : closeValueUsd;
         const displayValueUsd = strategyIsActive ? currentEstimatedValueUsd : closeValueUsd;
-        const totalReturnUsd = displayValueUsd !== null
-          ? displayValueUsd + totalRewardsUsd - depositedValueUsd
+        const shareCostUnknown = strategy.lifecycle.some((event) => SHARE_TRANSFERS.has(event.eventType));
+        const reasonCodes = shareCostUnknown ? [...new Set([...strategy.reasonCodes, SHARE_COST_UNKNOWN_REASON])] : strategy.reasonCodes;
+        // Without the cost of every share, what came out cannot be told apart from profit.
+        const totalReturnUsd = !shareCostUnknown && displayValueUsd !== null
+          ? displayValueUsd + withdrawnWhileActiveUsd + totalRewardsUsd - depositedValueUsd
           : null;
         const totalReturnPct = totalReturnUsd !== null && depositedValueUsd > 0
           ? totalReturnUsd / depositedValueUsd
@@ -1305,7 +1313,7 @@ export function materializeStrategyRows(
           .filter((value): value is Date => value instanceof Date && Number.isFinite(value.getTime()))
           .sort((left, right) => right.getTime() - left.getTime())[0] ?? null;
         const investedDays = investedDaysBetween(firstStrategyActivityAt, strategyIsActive ? new Date() : lastStrategyActivityAt);
-        const estimatedAnnualizedReturnPct = depositedValueUsd > 0 && investedDays
+        const estimatedAnnualizedReturnPct = !shareCostUnknown && depositedValueUsd > 0 && investedDays
           ? (totalRewardsUsd / depositedValueUsd) * (365 / investedDays)
           : null;
         const rewards = strategyRewards.map((reward) => {
@@ -1363,7 +1371,7 @@ export function materializeStrategyRows(
       investedDays,
       coverageStatus: coverageStatus(strategy.coverageStatus),
       confidence: confidence(strategy.confidence),
-      coverageReasonCodes: strategy.reasonCodes,
+      coverageReasonCodes: reasonCodes,
       wrapperAddress: strategy.wrapperAddress,
       stakingRewardsAddress: null,
       externalStrategyPositionReference: null,
@@ -1402,7 +1410,7 @@ export function materializeStrategyRows(
         priceSource: event.valueUsd ? "alchemyHistorical" : "unavailable",
         confidence: confidence(strategy.confidence),
         coverageStatus: coverageStatus(strategy.coverageStatus),
-        coverageReasonCodes: strategy.reasonCodes,
+        coverageReasonCodes: reasonCodes,
         metadata: {
           sourceEventType: event.eventType,
           wrapperAddress: strategy.wrapperAddress,
@@ -1413,7 +1421,7 @@ export function materializeStrategyRows(
         status: coverageStatus(strategy.coverageStatus),
         titleKey: `strategies:coverageNote.${coverageStatus(strategy.coverageStatus)}.title`,
         bodyKey: `strategies:coverageNote.${coverageStatus(strategy.coverageStatus)}.body`,
-        reasonCodes: strategy.reasonCodes,
+        reasonCodes,
       },
         };
       })(),
