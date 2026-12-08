@@ -9,7 +9,7 @@ export type ReconcileInput = {
     depositId: string; poolId: string | null; status: string; coverageStatus: string; currentValueUsd: number;
     totalRewardsUsd: number; capitalEnteredUsd: number; capitalWithdrawnUsd: number; totalReturnUsd: number;
   }>;
-  strategies: Array<{ strategyExposureId: string; poolId: string | null; status: string; currentEstimatedValueUsd: number | null; totalRewardsUsd: number }>;
+  strategies: Array<{ strategyExposureId: string; primaryPoolId: string | null; status: string; currentEstimatedValueUsd: number | null; totalRewardsUsd: number }>;
   events: Array<{ id?: string | null; eventType: string }>;
   /** Event ids of each position's lifecycle, one list per position. */
   positionEventIds: string[][];
@@ -19,12 +19,14 @@ export type ReconcileInput = {
 const differs = (left: number, right: number) => Math.abs(left - right) > TOLERANCE_USD;
 
 export function reconcileAccounting(input: ReconcileInput) {
+  // Persisted strategy rows name their pool `primaryPoolId`.
+  const strategies = input.strategies.map((row) => ({ ...row, poolId: row.primaryPoolId }));
   const byPool = <T extends { poolId: string | null }>(rows: T[], poolId: string, value: (row: T) => number) =>
     rows.filter((row) => row.poolId === poolId).reduce((sum, row) => sum + value(row), 0);
 
   const poolValue = input.pools.flatMap((pool) => {
     const positions = byPool(input.deposits, pool.poolId, (row) => row.status === "closed" ? 0 : row.currentValueUsd)
-      + byPool(input.strategies, pool.poolId, (row) => row.status === "closed" ? 0 : row.currentEstimatedValueUsd ?? 0)
+      + byPool(strategies, pool.poolId, (row) => row.status === "closed" ? 0 : row.currentEstimatedValueUsd ?? 0)
       + (pool.currentResidualValueUsd ?? 0);
     return differs(pool.currentAttributedValueUsd, positions)
       ? [`${pool.poolId}: pool ${pool.currentAttributedValueUsd} != positions ${positions}`]
@@ -32,7 +34,7 @@ export function reconcileAccounting(input: ReconcileInput) {
   });
   const poolRewards = input.pools.flatMap((pool) => {
     const owned = byPool(input.deposits, pool.poolId, (row) => row.totalRewardsUsd)
-      + byPool(input.strategies, pool.poolId, (row) => row.totalRewardsUsd);
+      + byPool(strategies, pool.poolId, (row) => row.totalRewardsUsd);
     return differs(pool.totalRewardsUsd, owned)
       ? [`${pool.poolId}: pool rewards ${pool.totalRewardsUsd} != deposits + strategies ${owned}`]
       : [];
