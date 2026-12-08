@@ -439,6 +439,25 @@ export function scopeEpochsToLock(epochs: GovernanceEpochSummary[], lock: string
   };
 }
 
+/** A migrated lock is listed only as its successor, so its claims are grouped there too. */
+export function rewardsUnderCurrentLock(rewards: GovernanceRewardRow[], rows: Array<{ lockPanel?: unknown }>) {
+  const successors = new Map(rows.flatMap((row) => {
+    const panel = asRecord(row.lockPanel);
+    const from = asString(panel.lockExposureId);
+    const to = asString(panel.supersededByLockExposureId);
+    return from && to ? [[from, to] as const] : [];
+  }));
+  return rewards.map((reward) => {
+    let lock = reward.lockExposureId;
+    const seen = new Set<string>();
+    while (lock && successors.has(lock) && !seen.has(lock)) {
+      seen.add(lock);
+      lock = successors.get(lock)!;
+    }
+    return lock === reward.lockExposureId ? reward : { ...reward, lockExposureId: lock };
+  });
+}
+
 export function filterGovernanceRewards(rows: GovernanceRewardRow[], input: GovernanceRequest) {
   return rows.filter((row) => {
     if (!isInsideDatePreset(row.claimedAt, input)) return false;
@@ -584,7 +603,10 @@ export async function findGovernanceDataView(input: GovernanceRequest): Promise<
     surface: "governance",
   });
   if (engineV2Rows) {
-    const rewardRows = engineV2Rows.map((row) => row.reward).filter((row): row is GovernanceRewardRow => Boolean(row));
+    const rewardRows = rewardsUnderCurrentLock(
+      engineV2Rows.map((row) => row.reward).filter((row): row is GovernanceRewardRow => Boolean(row)),
+      engineV2Rows,
+    );
     const eventRows = engineV2Rows
       .map((row) => normalizeEngineV2GovernanceEvent(row as Record<string, unknown>))
       .filter((row): row is GovernanceRepositoryEventRow => Boolean(row));

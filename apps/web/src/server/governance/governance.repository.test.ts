@@ -7,6 +7,7 @@ import {
   filterGovernanceEvents,
   filterGovernanceRewards,
   normalizeEngineV2LockPanel,
+  rewardsUnderCurrentLock,
 } from "@/server/governance/governance.repository";
 import type {
   GovernanceRepositoryEventRow,
@@ -143,4 +144,18 @@ test("a superseded lock is not listed: its successor carries the history", () =>
 
   assert.equal(normalizeEngineV2LockPanel(row("1", "lock-2")), null);
   assert.deepEqual(normalizeEngineV2LockPanel(row("2", null))?.relayAddresses, ["0xrelay"]);
+});
+
+test("claims of a migrated lock count for the lock that continues it", () => {
+  const rows = [
+    { lockPanel: { lockExposureId: "old", supersededByLockExposureId: "mid" } },
+    { lockPanel: { lockExposureId: "mid", supersededByLockExposureId: "new" } },
+    { lockPanel: { lockExposureId: "new", supersededByLockExposureId: null } },
+  ];
+  const rewards = [{ lockExposureId: "old" }, { lockExposureId: "mid" }, { lockExposureId: "other" }, { lockExposureId: null }];
+
+  assert.deepEqual(
+    rewardsUnderCurrentLock(rewards as never, rows).map((reward) => reward.lockExposureId),
+    ["new", "new", "other", null],
+  );
 });
