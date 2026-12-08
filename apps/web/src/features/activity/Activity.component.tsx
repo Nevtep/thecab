@@ -184,11 +184,12 @@ export function ActivityComponent(input: Props) {
                 const parsed = value === null ? null : Number(value);
                 return parsed !== null && Number.isFinite(parsed) ? formatUsd(parsed, i18n.language) : "";
               },
+              getSummary: (summary) => t(`activity:events.${summary}`, { defaultValue: summary }),
               getAction: (value) => t(`activity:actions.${value}`, { defaultValue: value }),
               getSurface: (value) => t(`activity:surfaces.${value}`, { defaultValue: value }),
               getCoverage: (value) => t(`coverage:level.${value}`, { defaultValue: value }),
               getConfidence: (value) => t(`activity:confidence.${value}`, { defaultValue: value }),
-              getReason: (value) => t(`activity:reasons.${value}`, { defaultValue: value }),
+              getReason: (value) => t(`activity:reasons.${value}`, { defaultValue: t(`coverage:reasons.${value}`, { defaultValue: value }) }),
             }}
             loading={input.isRefreshing}
             onStateChange={input.onStateChange}
@@ -225,7 +226,7 @@ export function ActivityComponent(input: Props) {
             getSurface: (value) => t(`activity:surfaces.${value}`, { defaultValue: value }),
             getCoverage: (value) => t(`coverage:level.${value}`, { defaultValue: value }),
             getConfidence: (value) => t(`activity:confidence.${value}`, { defaultValue: value }),
-            getReason: (value) => t(`activity:reasons.${value}`, { defaultValue: value }),
+            getReason: (value) => t(`activity:reasons.${value}`, { defaultValue: t(`coverage:reasons.${value}`, { defaultValue: value }) }),
             getEntityKind: (value) => t(`activity:entityKinds.${value}`, { defaultValue: value }),
             formatDateTime: (value) => formatDateTime(value, i18n.language),
             // Without known decimals there is no quantity to show: raw units are not one.

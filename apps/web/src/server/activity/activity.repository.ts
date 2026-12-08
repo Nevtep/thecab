@@ -134,6 +134,8 @@ function normalizeSurface(row: LedgerDbRow): Exclude<ActivitySurfaceFilter, "all
   if (source.includes("deposit")) return "deposits";
   if (source.includes("pool") || source.includes("aerodrome") || source.includes("mellow")) return "pools";
   if (source.includes("wallet") || source.includes("transfer")) return "wallet";
+  // Swaps, approvals, cash flows and failed or empty calls happen at wallet level.
+  if (/swap|approval|cashflow|cash_in|cash_out|failed_transaction|noop/.test(source)) return "wallet";
   return "unknown";
 }
 

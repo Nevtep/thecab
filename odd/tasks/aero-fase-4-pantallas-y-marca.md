@@ -51,7 +51,7 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 - [x] T4 Strategies — S4.STRAT — inline (L6)
 - [x] T5 Rewards — S4.REW, S7.3, S8 (raw keys, overlap, duplicate AERO rows, pending) — inline (L7; REW-2 waits for U2)
 - [x] T6 Governance — S4.GOV, S7.1, S7.2, S8 (epochs, votes, raw keys, data age) — inline (L8; GOV-1 partial, GOV-7 waits for U3)
-- [ ] T7 Activity — S4.ACT, S7.4, S8 (legend, unknown events, raw codes) — inline
+- [x] T7 Activity — S4.ACT, S7.4, S8 (legend, unknown events, raw codes) — inline (L9)
 - [ ] T8 Shared format, KPIs, coverage states — S1, S2, S3, S7.5 — inline
 - [ ] T9 Aero copy — S5 — inline
 - [ ] T10 Inherited accounting and classification — S8 (F3-T6, F3-T5, F3-T8, F3-T9, stale deposits, CL gauge withdraw, transaction, baseline) — inline
@@ -71,3 +71,4 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 - U2 (open) REW-2 asks for an AERO icon override in `apps/web/src/design-system/tokens/tokenAssets.ts`, but S0 requires an empty diff in `design-system/` (the only such tracked folder). Left unchanged until the user decides.
 - L8 (2026-12-08) T6. Fixed: invented KPI sparklines removed; raw `partial`, `high` and `explicitReturnUnavailable` translated; large lock amounts fit the card; epoch cards wrap instead of overlapping; voted pools recorded from the voter `Voted` logs (needs a new analysis run); age of a last-good read shown; `missingGovernanceCurrentState` no longer appears on a lock read live. No change needed: GOV-2 (live overlay and materialized state), GOV-3 (epochs materialized), GOV-4 (lock selection in URL), GOV-5 (formatted amounts), GOV-6 (same links as REW-4). Partial: GOV-1 (the lock-centered redesign is not built: lock filter for rewards and lifecycle rail as separate surfaces). Open: GOV-7 needs a return basis from the user (U3).
 - U3 (open) GOV-7: basis of the estimated governance return.
+- L9 (2026-12-08) T7. Fixed: wallet-level rows (swaps, approvals, cash flows, failed) were shown as "Unknown" surface; unmapped calls stay unknown. Event names translated instead of internal keys; ACT-5 per the user decision (label `Retiro de liquidez`, neutral tone); reason codes fall back to the shared texts; donut given more height (needs a visual check). The example transaction of ACT-5 is stored as unstake, withdraw and gauge claim, with no cash-out event (read-only DB query). No change needed: ACT-1 to ACT-4 (action taxonomy), ACT-6 (sorting), ACT-7 (formatted amounts), ACT-8 and ACT-9 (activity charts and flow KPIs), ACT-10 (selection cleared).

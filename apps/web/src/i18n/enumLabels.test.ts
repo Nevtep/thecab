@@ -21,6 +21,11 @@ const DOMAINS: Array<[string, string, readonly string[]]> = [
     "deposit", "strategy", "governance", "wallet", "pools", "governance_reward", "engine_v2_reward",
     "manual_deposit", "unresolved", "excluded", "unavailable",
   ]],
+  ["activity", "events", [
+    "approval_router", "approval_position_manager", "approval_strategy_wrapper", "excluded_unrecognized_asset_transfer",
+    "failed_transaction", "rebalance_same_pool", "swap", "manual_gauge_reward_claim", "manual_position_created",
+    "cash_in_token_transfer", "cash_out_native", "governance_vote", "unclassified_transaction",
+  ]],
   ["strategies", "filterValues", ["active", "closed", "unknown"]],
 ];
 

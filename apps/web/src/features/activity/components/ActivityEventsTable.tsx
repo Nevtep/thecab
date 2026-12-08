@@ -45,6 +45,7 @@ type Props = {
     emptyDescription: string;
     formatDateTime: (value: string) => string;
     formatUsd: (value: string | null) => string;
+    getSummary: (summary: string) => string;
     getAction: (value: string) => string;
     getSurface: (value: string) => string;
     getCoverage: (value: string) => string;
@@ -71,9 +72,10 @@ function confidenceTone(confidence: string): "neutral" | "success" | "warning" |
 
 function actionTone(action: string): "neutral" | "success" | "warning" | "danger" | "info" {
   if (action === "deposit" || action === "position_created" || action === "claim" || action === "strategy" || action === "cash_in") return "success";
+  if (action === "withdraw") return "neutral";
   if (action === "swap" || action === "governance" || action === "approval" || action === "stake" || action === "unstake" || action === "noop") return "info";
   if (action === "airdrop" || action === "unsupported" || action === "ambiguous") return "warning";
-  if (action === "withdraw" || action === "failed" || action === "cash_out") return "danger";
+  if (action === "failed" || action === "cash_out") return "danger";
   return "neutral";
 }
 
@@ -152,7 +154,7 @@ export function ActivityEventsTable({ viewModel, state, labels, loading = false,
               />
               <CabStack gap="$1" minWidth={0}>
                 <CabText variant="data" fontSize={12} className={styles.mono}>
-                  {row.original.summary}
+                  {labels.getSummary(row.original.summary)}
                 </CabText>
                 {primaryLink ? (
                   <CabText variant="caption" fontSize={11}>

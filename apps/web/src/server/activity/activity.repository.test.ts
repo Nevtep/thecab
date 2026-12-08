@@ -195,3 +195,16 @@ test("normalizeEngineV2ActivityRow keeps deterministic Engine V2 taxonomy out of
   assert.equal(mint.action, "position_created");
   assert.doesNotMatch(mint.summary, /^ambiguous:/);
 });
+
+test("wallet-level operations are on the wallet surface, unmapped calls stay unknown", () => {
+  const surface = (action: string, family: string) =>
+    normalizeEngineV2ActivityRow({ action, surface: family, chainId: 8453, txHash: "0x1", activityId: `${family}:${action}` }).surface;
+
+  assert.equal(surface("swap", "swap"), "wallet");
+  assert.equal(surface("approval_router", "approval"), "wallet");
+  assert.equal(surface("cash_in_native", "cashflow"), "wallet");
+  assert.equal(surface("failed_transaction", "activity"), "wallet");
+  assert.equal(surface("approval_strategy_wrapper", "approval"), "strategies");
+  assert.equal(surface("protocol_contract_call_unmapped", "activity"), "unknown");
+  assert.equal(surface("manual_position_withdraw", "deposit"), "deposits");
+});
