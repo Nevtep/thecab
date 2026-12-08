@@ -1,7 +1,7 @@
 "use client";
 
 import { CabDataPanel, CabText } from "@/design-system";
-import { CoverageStatement } from "@/features/coverage/CoverageStatement.component";
+import { CoverageStatement } from "@/features/data-coverage/CoverageStatement.component";
 import type { SelectedReward } from "@/features/rewards/rewards.types";
 
 type Props = { selectedReward: SelectedReward; labels: Record<string, string | ((value: string) => string)> };

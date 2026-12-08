@@ -1,7 +1,7 @@
 "use client";
 
 import { CabCard, CabStack, CabText } from "@/design-system";
-import { CoverageStatement } from "@/features/coverage/CoverageStatement.component";
+import { CoverageStatement } from "@/features/data-coverage/CoverageStatement.component";
 import type { StrategyDetailView } from "@/features/strategies/strategies.types";
 
 import styles from "@/features/strategies/StrategiesWorkspace.module.css";

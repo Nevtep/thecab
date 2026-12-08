@@ -16,7 +16,7 @@ import {
   CabText,
 } from "@/design-system";
 import { cabColors } from "@/design-system/tokens";
-import { coverageStatement } from "@/features/coverage/coverageStatement";
+import { coverageStatement } from "@/features/data-coverage/coverageStatement";
 import { PoolExposureBar } from "@/features/pools/components/PoolExposureBar";
 import { PoolHistoryChart } from "@/features/pools/components/PoolHistoryChart";
 import { PoolIdleBalances } from "@/features/pools/components/PoolIdleBalances";

@@ -31,7 +31,7 @@ import {
 import { formatDateTime, formatDecimalAmount, formatPercent, formatRelativeTime, formatUsd, formatUsdValue } from "@/i18n/formatters";
 import { getExplorerBaseUrl } from "@/chains/chains";
 
-import { coverageStatement } from "@/features/coverage/coverageStatement";
+import { coverageStatement } from "@/features/data-coverage/coverageStatement";
 import {
   formatWalletAddressLabel,
   getOverviewAnalysisAction,

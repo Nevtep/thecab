@@ -1,7 +1,7 @@
 "use client";
 
 import { CabKeyValueList, CabStack } from "@/design-system";
-import { CoverageStatement } from "@/features/coverage/CoverageStatement.component";
+import { CoverageStatement } from "@/features/data-coverage/CoverageStatement.component";
 import type { ActivityViewModel } from "@/features/activity/activity.types";
 
 type Props = {
