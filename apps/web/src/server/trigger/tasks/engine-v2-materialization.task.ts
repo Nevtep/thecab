@@ -35,7 +35,7 @@ import {
   engineV2TokenMetadata,
   protocolContracts,
 } from "@/server/db/schema";
-import { closestPrice } from "@/server/prices/closest-price";
+import { closestPrice, closestToLatestEarlier } from "@/server/prices/closest-price";
 import { readPrices } from "@/server/prices/price-store";
 import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
 import { taskInfo, taskWarn } from "@/server/trigger/tasks/task-logging";
@@ -70,6 +70,8 @@ type EngineV2PersistedPricePoint = {
 const HISTORICAL_PRICE_MATCH_WINDOW_MS = 60 * 60 * 1000;
 const LEGACY_AERO_ADDRESS = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
 const NEW_AERO_ADDRESS = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
+// Native ETH movements are valued with the WETH price.
+const BASE_WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
 /** Deposit and strategy events that move principal; custody moves (stake, approval) do not. */
 const CAPITAL_EVENT_PATTERN = /deposit|withdraw|increase|decrease|created/;
 const CUSTODY_EVENT_PATTERN = /stake|gauge|approval/;
@@ -550,11 +552,12 @@ function priceAtEvent(input: {
   migratedAt: Date | null;
   pricePointsByToken: Map<string, Array<{ pricedAt: Date; priceUsd: number }>>;
 }) {
-  const priceOf = (tokenAddress: string) => closestPrice(
-    input.pricePointsByToken.get(tokenAddress) ?? [],
-    input.occurredAt,
-    HISTORICAL_PRICE_MATCH_WINDOW_MS,
-  );
+  // The price at the time of the transaction; without one, the rule of every price reader.
+  const priceOf = (tokenAddress: string) => {
+    const rows = input.pricePointsByToken.get(tokenAddress) ?? [];
+    return closestPrice(rows, input.occurredAt, HISTORICAL_PRICE_MATCH_WINDOW_MS)
+      ?? closestToLatestEarlier(rows, input.occurredAt);
+  };
   const own = priceOf(input.tokenAddress);
   if (own || input.tokenAddress !== NEW_AERO_ADDRESS) return own;
   return input.migratedAt && input.occurredAt >= input.migratedAt ? priceOf(LEGACY_AERO_ADDRESS) : null;
@@ -569,10 +572,11 @@ function movementUsdValue(input: {
 }) {
   const direction = asString(input.movement.direction);
   const assetType = asString(input.movement.assetType);
-  if ((direction !== "in" && direction !== "out") || assetType !== "erc20") return null;
-  const tokenAddress = normalizeAddress(input.movement.tokenAddress);
+  const native = assetType === "native";
+  if ((direction !== "in" && direction !== "out") || (assetType !== "erc20" && !native)) return null;
+  const tokenAddress = native ? BASE_WETH_ADDRESS : normalizeAddress(input.movement.tokenAddress);
   const amountRaw = asString(input.movement.amountRaw);
-  const decimals = tokenAddress ? input.tokenDecimalsByAddress.get(tokenAddress) ?? null : null;
+  const decimals = native ? 18 : tokenAddress ? input.tokenDecimalsByAddress.get(tokenAddress) ?? null : null;
   const pricePoint = tokenAddress ? priceAtEvent({ ...input, tokenAddress }) : null;
   if (!tokenAddress || !amountRaw || decimals === null || decimals < 0 || !pricePoint) return null;
   const tokenAmount = dividePow10(amountRaw, decimals);
@@ -826,7 +830,9 @@ async function loadAccountingInputFromDb(input: { chainId: number; walletAddress
       const evidence = asRecord(event.evidenceJson);
       return [
         normalizeAddress(metadata.tokenAddress),
-        ...movementRecords(evidence.movements).map((movement) => normalizeAddress(movement.tokenAddress)),
+        ...movementRecords(evidence.movements).map((movement) => (
+          movement.assetType === "native" ? BASE_WETH_ADDRESS : normalizeAddress(movement.tokenAddress)
+        )),
         ...movementRecords(metadata.rewardItems).map((item) => normalizeAddress(item.tokenAddress)),
       ].filter((value): value is string => Boolean(value));
     }),

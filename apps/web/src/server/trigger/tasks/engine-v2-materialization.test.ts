@@ -451,3 +451,32 @@ test("without a migration the unpriced leg stays unpriced and the value is flagg
   assert.equal(add?.coverageStatus, "partial");
   assert.deepEqual(add?.reasonCodes, ["capital_value_incomplete"]);
 });
+
+test("event movements are valued with the WETH price for native ETH and with the previous price when none is near", async () => {
+  const { hydrateAccountingInputWithPersistedPrices } = await import("./engine-v2-materialization.task");
+  const token = "0x00000000000000000000000000000000000000aa";
+  const weth = "0x4200000000000000000000000000000000000006";
+  const hydrated = hydrateAccountingInputWithPersistedPrices({
+    accountingInput: {
+      events: [{
+        eventType: "cash_in_native",
+        occurredAt: new Date("2026-09-09T12:00:00Z"),
+        metadataJson: {},
+        evidenceJson: {
+          movements: [
+            { direction: "in", assetType: "native", tokenAddress: null, amountRaw: "2000000000000000000" },
+            { direction: "in", assetType: "erc20", tokenAddress: token, amountRaw: "1000000" },
+          ],
+        },
+      }],
+    } as never,
+    tokenMetadataRows: [{ tokenAddress: token, decimals: 6 }],
+    pricePointRows: [
+      { tokenAddress: weth, pricedAt: new Date("2026-09-09T12:00:00Z"), priceUsd: "100" },
+      { tokenAddress: token, pricedAt: new Date("2026-09-07T00:00:00Z"), priceUsd: "3" },
+    ],
+  });
+
+  const movements = (hydrated.events[0]!.evidenceJson as { movements: Array<{ valueUsdAtEvent?: string }> }).movements;
+  assert.deepEqual(movements.map((movement) => Number(movement.valueUsdAtEvent)), [200, 3]);
+});

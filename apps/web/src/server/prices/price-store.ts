@@ -164,5 +164,7 @@ export async function findStoredPriceNear(input: { chainId: number; tokenAddress
     ));
   const timed = rows.flatMap((row) => (row.pricedAt ? [{ ...row, pricedAt: row.pricedAt }] : []));
   const resolved = timed.filter((row) => row.status === "resolved" && row.priceUsd !== null);
-  return closestPrice(resolved.length > 0 ? resolved : timed, input.at, input.maxDistanceMs);
+  // Only a miss recorded for an exact time stands for it; daily gaps do not.
+  const misses = timed.filter((row) => row.resolution === "historical");
+  return closestPrice(resolved.length > 0 ? resolved : misses, input.at, input.maxDistanceMs);
 }

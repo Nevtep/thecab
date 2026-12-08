@@ -41,8 +41,8 @@ test("a missing price never overwrites a stored one", async () => {
 
 test("a resolved price wins over a nearer recorded miss", async () => {
   const { findStoredPriceNear } = await import("./price-store");
-  const row = (minutes: number, status: string, priceUsd: string | null) =>
-    ({ id: `${minutes}`, pricedAt: new Date(at.getTime() + minutes * 60_000), status, priceUsd });
+  const row = (minutes: number, status: string, priceUsd: string | null, resolution = "historical") =>
+    ({ resolution, id: `${minutes}`, pricedAt: new Date(at.getTime() + minutes * 60_000), status, priceUsd });
   const input = { chainId: 8453, tokenAddress: "0xaa", at, maxDistanceMs: 3_600_000 };
 
   nearby = [row(1, "unavailable", null), row(30, "resolved", "2")];
@@ -50,6 +50,10 @@ test("a resolved price wins over a nearer recorded miss", async () => {
 
   nearby = [row(1, "unavailable", null)];
   assert.equal((await findStoredPriceNear(input))?.id, "1");
+
+  // A day without a daily price says nothing about the price at an hour.
+  nearby = [row(1, "unavailable", null, "daily")];
+  assert.equal(await findStoredPriceNear(input), null);
 });
 
 test("the new AERO takes the legacy AERO price until it has one of its own", async () => {

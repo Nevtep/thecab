@@ -42,6 +42,7 @@ export type EngineV2EnrichmentDeps = {
   trigger?: (taskId: string, payload: Record<string, unknown>, options: { idempotencyKey: string }) => Promise<unknown>;
 };
 
+const BASE_WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
 const AERODROME_POOL_ABI = parseAbi([
   "function token0() view returns (address)",
   "function token1() view returns (address)",
@@ -205,6 +206,19 @@ export function planNeedsFromDomainEventRows(rows: Array<typeof engineV2DomainEv
     const metadata = asRecord(event.metadataJson);
     const evidence = asRecord(event.evidenceJson);
     const movements = movementRecords(evidence.movements);
+    if (movements.some((movement) => movement.assetType === "native")) {
+      // Native ETH is priced as WETH.
+      appendNeed(needs, {
+        chainId: event.chainId,
+        walletAddress: event.walletAddress,
+        sourceDomainEventId: event.id,
+        needType: "historical_price",
+        targetType: "token",
+        targetId: `${BASE_WETH_ADDRESS}:${event.txHash}`,
+        reasonCodes: ["missing_historical_price"],
+        requestJson: { tokenAddress: BASE_WETH_ADDRESS, txHash: event.txHash, occurredAt: event.occurredAt.toISOString() },
+      });
+    }
     for (const tokenAddress of new Set([
       asString(metadata.tokenAddress),
       ...movements.map((movement) => asString(movement.tokenAddress)),

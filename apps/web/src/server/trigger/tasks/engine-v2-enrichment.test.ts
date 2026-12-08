@@ -292,3 +292,26 @@ test("legacy AERO and new AERO are priced and described by their own token", () 
     assert.deepEqual(targets, [LEGACY_AERO, NEW_AERO]);
   }
 });
+
+test("planNeedsFromDomainEventRows asks the WETH price for a native ETH movement", () => {
+  const needs = planNeedsFromDomainEventRows([{
+    id: "native",
+    chainId: 8453,
+    walletAddress,
+    txHash: "0xnative",
+    sequenceIndex: 0,
+    occurredAt: new Date("2026-01-01T00:00:00.000Z"),
+    eventType: "cash_in_native",
+    eventFamily: "cashflow",
+    coverageStatus: "full",
+    confidence: "high",
+    reasonCodes: [],
+    metadataJson: {},
+    evidenceJson: { movements: [{ direction: "in", assetType: "native", tokenAddress: null, amountRaw: "1" }] },
+  } as never]);
+
+  assert.deepEqual(
+    needs.filter((need) => need.needType === "historical_price").map((need) => need.targetId),
+    ["0x4200000000000000000000000000000000000006:0xnative"],
+  );
+});
