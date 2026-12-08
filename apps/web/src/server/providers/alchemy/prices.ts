@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { getAlchemyNetwork } from "@/server/chains";
 import { getRedisClient } from "@/server/cache/redis";
 import { getEnv } from "@/server/env";
+import { readPreviouslyPricedTokens } from "@/server/providers/priced-tokens.repository";
 import {
   insertProviderCachedResponse,
   readProviderCachedResponse,
@@ -179,9 +180,16 @@ async function readCurrentPriceTokenNotFoundFlags(chainId: number, addresses: st
     }),
   );
 
+  // A token that had a price before is not "not found": that answer was a provider hiccup.
+  const priced = await readPreviouslyPricedTokens(
+    chainId,
+    results.filter(([, isNotFound]) => isNotFound).map(([address]) => address),
+  );
+  const isFlagged = ([address, isNotFound]: readonly [string, boolean]) => isNotFound && !priced.has(address);
+
   return {
-    flaggedAddresses: results.filter(([, isNotFound]) => isNotFound).map(([address]) => address),
-    candidateAddresses: results.filter(([, isNotFound]) => !isNotFound).map(([address]) => address),
+    flaggedAddresses: results.filter(isFlagged).map(([address]) => address),
+    candidateAddresses: results.filter((result) => !isFlagged(result)).map(([address]) => address),
   };
 }
 
@@ -385,10 +393,15 @@ export async function getCurrentTokenPricesByAddress(
     });
     const parsedItems = parsed.data ?? [];
 
+    const unpriced = parsedItems
+      .filter((item) => !hasCurrentPrices(item))
+      .map((item) => item.address.toLowerCase());
+    const pricedBefore = await readPreviouslyPricedTokens(chainId, unpriced);
+
     await Promise.all(
-      parsedItems
-        .filter((item) => !hasCurrentPrices(item))
-        .map((item) => cacheCurrentPriceTokenNotFound(chainId, item.address)),
+      unpriced
+        .filter((address) => !pricedBefore.has(address))
+        .map((address) => cacheCurrentPriceTokenNotFound(chainId, address)),
     );
 
     const combinedResponse = {
