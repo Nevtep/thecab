@@ -268,7 +268,7 @@ function buildOverTime(rows: RewardEventRow[], historicalCapital: HistoricalCapi
     const resolvedValue = sumUsd(bucketRows
       .filter((row) => row.owner.status !== "unresolved" && row.owner.status !== "excluded" && row.owner.status !== "unavailable").map((row) => (asNumber(row.usdValueAtClaim) ?? 0)));
     const unresolvedExcludedValue = Math.max(0, totalValue - resolvedValue);
-    cumulativeClaimedValueUsd += totalValue;
+    cumulativeClaimedValueUsd = sumUsd([cumulativeClaimedValueUsd, totalValue]);
 
     return {
       bucketStart: day,

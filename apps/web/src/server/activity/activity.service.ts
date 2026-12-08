@@ -152,13 +152,13 @@ export function buildActivityCharts(rows: ActivityEventRow[]): ActivityResponse[
     if (row.movements.length === 0) {
       const existing = movementMap.get("none") ?? { count: 0, valueUsd: 0 };
       existing.count += 1;
-      existing.valueUsd += asNumber(row.valueUsd) ?? 0;
+      existing.valueUsd = sumUsd([existing.valueUsd, asNumber(row.valueUsd) ?? 0]);
       movementMap.set("none", existing);
     } else {
       for (const movement of row.movements) {
         const existing = movementMap.get(movement.direction) ?? { count: 0, valueUsd: 0 };
         existing.count += 1;
-        existing.valueUsd += Math.abs(asNumber(movement.amountUsd) ?? 0);
+        existing.valueUsd = sumUsd([existing.valueUsd, Math.abs(asNumber(movement.amountUsd) ?? 0)]);
         movementMap.set(movement.direction, existing);
       }
     }
