@@ -26,3 +26,14 @@ export function formatPendingAmount(amount: number | null, locale: string, unava
     ? `<${formatTokenAmount(SMALLEST_SHOWN, locale)}`
     : formatTokenAmount(amount, locale);
 }
+
+/** Two tokens can share a symbol; their options carry the short address to stay apart. */
+export function tokenOptionLabel(
+  token: { tokenAddress: string; symbol: string | null },
+  tokens: Array<{ symbol: string | null }>,
+) {
+  if (!token.symbol) return token.tokenAddress;
+  return tokens.filter((other) => other.symbol === token.symbol).length > 1
+    ? `${token.symbol} (${token.tokenAddress.slice(0, 6)}…${token.tokenAddress.slice(-4)})`
+    : token.symbol;
+}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildKpiSeries, formatPendingAmount, formatKpiContextValue } from "@/features/rewards/rewardsKpi";
+import { buildKpiSeries, formatPendingAmount, tokenOptionLabel, formatKpiContextValue } from "@/features/rewards/rewardsKpi";
 import type { RewardsKpi, RewardsOverTimeBucket } from "@/features/rewards/rewards.types";
 
 const bucket = {
@@ -23,4 +23,14 @@ test("a pending amount below the display precision reads as a lower bound", () =
   assert.equal(formatPendingAmount(1e-9, "en", "—"), "<0.000001");
   assert.equal(formatPendingAmount(1.5, "en", "—"), "1.5");
   assert.equal(formatPendingAmount(null, "en", "—"), "—");
+});
+
+test("two tokens with one symbol stay apart in the token filter", () => {
+  const tokens = [
+    { tokenAddress: "0x1111111111111111111111111111111111111111", symbol: "AERO" },
+    { tokenAddress: "0x2222222222222222222222222222222222222222", symbol: "AERO" },
+    { tokenAddress: "0x3333333333333333333333333333333333333333", symbol: "USDC" },
+  ];
+
+  assert.deepEqual(tokens.map((token) => tokenOptionLabel(token, tokens)), ["AERO (0x1111…1111)", "AERO (0x2222…2222)", "USDC"]);
 });
