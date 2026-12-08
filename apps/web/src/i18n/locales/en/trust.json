@@ -16,7 +16,7 @@
     "suspiciousSymbol": "The symbol or name looks suspicious or impersonates another asset.",
     "zeroOrDustValue": "The priced value is dust-sized or effectively zero.",
     "unrecognizedContract": "This contract is not recognized by the known protocol sources for this stage.",
-    "knownAerodromeToken": "This asset matches Aerodrome token metadata for Base.",
+    "knownAerodromeToken": "This asset matches Aero token metadata for Base.",
     "knownProtocolContract": "This asset matches known protocol metadata for this wallet view.",
     "hasReliablePrice": "A reliable address-based price was resolved for this asset.",
     "userHidden": "Reserved for a future user-hidden override.",

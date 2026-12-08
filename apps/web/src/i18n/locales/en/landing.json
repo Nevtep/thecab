@@ -1,12 +1,12 @@
 {
   "meta": {
     "title": "The Cab | Control tower for on-chain capital",
-    "description": "The Cab gives Aerodrome users a precise cockpit for monitoring wallet exposure, pool participation, strategies, rewards, governance activity, and historical capital flow."
+    "description": "The Cab gives Aero users a precise cockpit for monitoring wallet exposure, pool participation, strategies, rewards, governance activity, and historical capital flow."
   },
   "hero": {
-    "eyebrow": "Aerodrome portfolio command cabin",
+    "eyebrow": "Aero portfolio command cabin",
     "title": "A control tower for your on-chain capital.",
-    "body": "The Cab gives Aerodrome users a precise cockpit for monitoring wallet exposure, pool participation, manual deposits, Mellow strategies, rewards, governance activity, and historical capital flow.",
+    "body": "The Cab gives Aero users a precise cockpit for monitoring wallet exposure, pool participation, manual deposits, Mellow strategies, rewards, governance activity, and historical capital flow.",
     "support": "Connect your wallet for a fast overview, then run historical analysis to unlock deeper pool, deposit, strategy, rewards, governance, and activity views.",
     "primaryCta": {
       "disconnected": "Connect wallet",
@@ -16,7 +16,7 @@
     "secondaryCta": "How analysis works",
     "badges": {
       "base": "Base mainnet",
-      "aerodrome": "Aerodrome analytics",
+      "aerodrome": "Aero analytics",
       "mellow": "Mellow strategies",
       "wallet": "Wallet-based analysis"
     },
@@ -34,7 +34,7 @@
   "value": {
     "eyebrow": "DeFi data is visible. Meaning is harder.",
     "heading": "Wallet history was not designed to explain portfolio performance.",
-    "body": "Aerodrome activity can span pools, gauges, manual deposits, Mellow strategies, claims, votes, swaps, withdrawals, and residual balances. Standard wallet history shows transactions. The Cab reconstructs the operational picture behind them.",
+    "body": "Aero activity can span pools, gauges, manual deposits, Mellow strategies, claims, votes, swaps, withdrawals, and residual balances. Standard wallet history shows transactions. The Cab reconstructs the operational picture behind them.",
     "cards": {
       "poolExposure": {
         "title": "Pool exposure gets fragmented",
@@ -42,7 +42,7 @@
       },
       "strategies": {
         "title": "Strategies are not manual deposits",
-        "body": "Mellow strategies use wrappers, shares, rewards contracts, and their own coverage model. The Cab separates automated strategy exposure from manual Aerodrome deposits."
+        "body": "Mellow strategies use wrappers, shares, rewards contracts, and their own coverage model. The Cab separates automated strategy exposure from manual Aero deposits."
       },
       "rewards": {
         "title": "Rewards need attribution",
@@ -57,7 +57,7 @@
   "productPromise": {
     "eyebrow": "The cockpit view",
     "heading": "From wallet activity to operational portfolio intelligence.",
-    "body": "The Cab turns raw wallet activity into a structured model of your Aerodrome portfolio: pools, deposits, strategies, rewards, governance, activity, and coverage.",
+    "body": "The Cab turns raw wallet activity into a structured model of your Aero portfolio: pools, deposits, strategies, rewards, governance, activity, and coverage.",
     "cards": {
       "overview": {
         "title": "Fast wallet overview",
@@ -65,11 +65,11 @@
       },
       "pools": {
         "title": "Pool-level exposure",
-        "body": "See each Aerodrome pool as a market-level cockpit: manual deposits, automated strategies, rewards, residual balances, and activity grouped by pool."
+        "body": "See each Aero pool as a market-level cockpit: manual deposits, automated strategies, rewards, residual balances, and activity grouped by pool."
       },
       "deposits": {
         "title": "Manual deposit lifecycle",
-        "body": "Track direct Aerodrome deposits from mint and liquidity changes through staking, claims, withdrawals, and closure."
+        "body": "Track direct Aero deposits from mint and liquidity changes through staking, claims, withdrawals, and closure."
       },
       "strategies": {
         "title": "Automated strategy accounting",
@@ -103,7 +103,7 @@
       "historicalAnalysis": {
         "label": "03",
         "title": "Run historical analysis",
-        "body": "Trigger a background analysis that reconstructs Aerodrome and Mellow activity across pools, deposits, strategies, rewards, governance, and wallet movements."
+        "body": "Trigger a background analysis that reconstructs Aero and Mellow activity across pools, deposits, strategies, rewards, governance, and wallet movements."
       },
       "unlockSections": {
         "label": "04",
@@ -120,7 +120,7 @@
   "modelClarity": {
     "eyebrow": "Model clarity",
     "heading": "Pools, deposits, and strategies are connected, not collapsed.",
-    "body": "The Cab separates market exposure from manual position lifecycle and automated strategy accounting. This keeps analytics clear when capital flows through Aerodrome pools, direct deposits, Mellow wrappers, rewards, and residual balances.",
+    "body": "The Cab separates market exposure from manual position lifecycle and automated strategy accounting. This keeps analytics clear when capital flows through Aero pools, direct deposits, Mellow wrappers, rewards, and residual balances.",
     "blocks": {
       "pool": {
         "title": "Pool",
@@ -128,7 +128,7 @@
       },
       "deposit": {
         "title": "Deposit",
-        "body": "A deposit is direct user-owned exposure inside an Aerodrome pool. The Cab tracks its lifecycle through liquidity changes, staking, claims, withdrawals, and closure."
+        "body": "A deposit is direct user-owned exposure inside an Aero pool. The Cab tracks its lifecycle through liquidity changes, staking, claims, withdrawals, and closure."
       },
       "strategy": {
         "title": "Strategy",
@@ -204,7 +204,7 @@
   },
   "cta": {
     "eyebrow": "Ready for clearance",
-    "heading": "Bring your Aerodrome portfolio into the cockpit.",
+    "heading": "Bring your Aero portfolio into the cockpit.",
     "body": "Connect your wallet, inspect the current state, and run historical analysis when you need the full operational picture.",
     "secondary": "Review analysis flow",
     "supportText": "Wallet connection remains read-only in product v1 and keeps Base mainnet as the supported analysis scope."

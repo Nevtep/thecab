@@ -29,6 +29,7 @@ function formatAddressLabel(value: string) {
 }
 
 function formatProtocolFamily(value: string) {
+  if (value === "aerodrome") return "Aerodrome (legacy)";
   return value
     .split(/[_\s-]+/)
     .filter(Boolean)

@@ -53,7 +53,7 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 - [x] T6 Governance — S4.GOV, S7.1, S7.2, S8 (epochs, votes, raw keys, data age) — inline (L8; GOV-1 partial, GOV-7 waits for U3)
 - [x] T7 Activity — S4.ACT, S7.4, S8 (legend, unknown events, raw codes) — inline (L9)
 - [ ] T8 Shared format, KPIs, coverage states — S1, S2, S3, S7.5 — inline
-- [ ] T9 Aero copy — S5 — inline
+- [x] T9 Aero copy — S5 — inline (L10, partial)
 - [ ] T10 Inherited accounting and classification — S8 (F3-T6, F3-T5, F3-T8, F3-T9, stale deposits, CL gauge withdraw, transaction, baseline) — inline
 - [ ] T11 Audit, PR, review cycles — S6 — inline
 
@@ -72,3 +72,4 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 - L8 (2026-12-08) T6. Fixed: invented KPI sparklines removed; raw `partial`, `high` and `explicitReturnUnavailable` translated; large lock amounts fit the card; epoch cards wrap instead of overlapping; voted pools recorded from the voter `Voted` logs (needs a new analysis run); age of a last-good read shown; `missingGovernanceCurrentState` no longer appears on a lock read live. No change needed: GOV-2 (live overlay and materialized state), GOV-3 (epochs materialized), GOV-4 (lock selection in URL), GOV-5 (formatted amounts), GOV-6 (same links as REW-4). Partial: GOV-1 (the lock-centered redesign is not built: lock filter for rewards and lifecycle rail as separate surfaces). Open: GOV-7 needs a return basis from the user (U3).
 - U3 (open) GOV-7: basis of the estimated governance return.
 - L9 (2026-12-08) T7. Fixed: wallet-level rows (swaps, approvals, cash flows, failed) were shown as "Unknown" surface; unmapped calls stay unknown. Event names translated instead of internal keys; ACT-5 per the user decision (label `Retiro de liquidez`, neutral tone); reason codes fall back to the shared texts; donut given more height (needs a visual check). The example transaction of ACT-5 is stored as unstake, withdraw and gauge claim, with no cash-out event (read-only DB query). No change needed: ACT-1 to ACT-4 (action taxonomy), ACT-6 (sorting), ACT-7 (formatted amounts), ACT-8 and ACT-9 (activity charts and flow KPIs), ACT-10 (selection cleared).
+- L10 (2026-12-08) T9. Interface texts and page metadata say Aero (guard `i18n/brand.test.ts`); pools of the previous protocol read "Aerodrome (legacy)". No external Aerodrome links exist in the interface, so none changed. Partial: activity and deposit events do not carry `protocolVersion` in their read models, so they are not labelled legacy.

@@ -246,7 +246,7 @@ test("mapPoolsListResponseToViewModel handles zero-value summary safely", () => 
 test("mapPoolDetailResponseToViewModel formats header, segments, chart, and timeline", () => {
   const vm = mapPoolDetailResponseToViewModel(createDetailResponse(), "en-US");
   assert.match(vm.header.formattedCurrentAttributedValueUsd, /\$5,000/);
-  assert.equal(vm.header.formattedProtocolFamily, "Aerodrome");
+  assert.equal(vm.header.formattedProtocolFamily, "Aerodrome (legacy)");
   assert.equal(vm.header.formattedPoolType, "CL");
   assert.equal(vm.header.formattedTokenPair, "WETH / cbBTC");
   assert.match(vm.segments.manual.formattedCurrentValueUsd, /\$3,000/);
