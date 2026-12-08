@@ -100,6 +100,8 @@ export type DepositsListSummary = {
   currentValueUsd: number;
   totalRewardsUsd: number;
   totalReturnUsd: number | null;
+  /** Deposits without an evidenced result, left out of the total above. */
+  returnExcludedCount?: number;
   capitalDeployedPctOfManual: number | null;
   hasAutomatedExposure: boolean;
   coverageStatus: DepositCoverageStatus;

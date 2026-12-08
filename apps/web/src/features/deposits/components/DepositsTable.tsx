@@ -211,15 +211,17 @@ export function DepositsTable({
           />
         ),
       }),
-      columnHelper.accessor((row) => row.totalReturnUsd, {
+      columnHelper.accessor((row) => row.knownTotalReturnUsd, {
         id: "totalReturn",
         header: () => labels.columns.totalReturn,
-        cell: (info) => (
-          <DataTablePercentCell
-            value={formatUsd(info.getValue(), locale)}
-            tone={toneForReturn(info.getValue())}
-          />
-        ),
+        cell: (info) => {
+          const value = info.getValue();
+          return value === null ? (
+            <span>—</span>
+          ) : (
+            <DataTablePercentCell value={formatUsd(value, locale)} tone={toneForReturn(value)} />
+          );
+        },
       }),
       columnHelper.accessor((row) => row.totalReturnPct, {
         id: "returnPct",

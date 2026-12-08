@@ -25,7 +25,9 @@
       "totalRewards": "Recompensas totales",
       "totalReturn": "Resultado total",
       "openPositions": "Posiciones abiertas",
-      "capitalDeployedHint": "Porcentaje del capital manual que sigue desplegado."
+      "capitalDeployedHint": "Porcentaje del capital manual que sigue desplegado.",
+      "returnExcluded_one": "Queda fuera {{count}} depósito sin resultado",
+      "returnExcluded_other": "Quedan fuera {{count}} depósitos sin resultado"
     },
     "filters": {
       "status": {

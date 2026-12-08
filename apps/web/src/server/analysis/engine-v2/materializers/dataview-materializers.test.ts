@@ -1842,3 +1842,21 @@ test("the pool history counts the capital of transferred strategy shares at thei
 
   assert.deepEqual(points.map((point) => point.deployedValueUsd), [1000, 0]);
 });
+
+test("a pool's tick spacing is not shown as its fee", () => {
+  const accounting = runChronologicalAccounting({
+    events: [{
+      chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "deposit", coverageStatus: "full", confidence: "high", reasonCodes: [],
+      id: "a", eventType: "manual_position_created", occurredAt: new Date("2026-01-01T00:00:00.000Z"), txHash: "0xa", sequenceIndex: 0,
+      metadataJson: { depositId: "1", tokenId: "1", poolId: "8453:0xpool", valueUsd: "1000" },
+    }],
+  });
+  const context = buildContext();
+  context.poolStateByPoolId.set("8453:0xpool", {
+    poolId: "8453:0xpool", poolAddress: "0xpool", token0Address: null, token1Address: null, tickSpacing: 50, feeTierBps: null,
+  });
+
+  const [row] = materializeDepositRows(accounting, context);
+
+  assert.equal((row!.rowJson as { feeTierBps: number | null }).feeTierBps, null);
+});

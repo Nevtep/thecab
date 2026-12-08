@@ -114,6 +114,14 @@ test("mapDepositsListResponseToViewModel derives total-return sign", () => {
 
   assert.equal(viewModel.items[0]?.totalReturnSign, "positive");
   assert.equal(viewModel.items[1]?.totalReturnSign, "negative");
+  assert.equal(viewModel.items[0]?.knownTotalReturnUsd, 300);
+
+  // Without a live value an open deposit has no result, only its rewards.
+  const unpriced = mapDepositsListResponseToViewModel({
+    ...response,
+    items: [{ ...response.items[0]!, status: "open_active", coverageReasonCodes: ["live_value_unavailable"] }],
+  });
+  assert.equal(unpriced.items[0]?.knownTotalReturnUsd, null);
 });
 
 test("coverage and confidence helpers resolve the expected i18n keys", () => {

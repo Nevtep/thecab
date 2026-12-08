@@ -184,6 +184,7 @@ function aggregateSummary(items: DepositSummaryView[]): DepositsListSummary {
     currentValueUsd,
     totalRewardsUsd,
     totalReturnUsd,
+    returnExcludedCount: items.length - evidencedReturnCount,
     capitalDeployedPctOfManual,
     hasAutomatedExposure: false,
     coverageStatus,

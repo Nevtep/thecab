@@ -1341,7 +1341,7 @@ export function materializeDepositRows(
         poolKind,
       }),
       poolKind,
-      feeTierBps: poolState?.feeTierBps ?? poolState?.tickSpacing ?? null,
+      feeTierBps: poolState?.feeTierBps ?? null,
       tokenId: deposit.tokenId,
       token0Symbol: token0Metadata?.symbol ?? null,
       token1Symbol: token1Metadata?.symbol ?? null,

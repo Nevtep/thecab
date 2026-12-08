@@ -34,6 +34,7 @@ export function formatDatedValue(
 }
 
 export type DepositSummaryRowViewModel = DepositSummaryView & {
+  knownTotalReturnUsd: number | null;
   totalReturnSign: "positive" | "negative" | "neutral";
 };
 
@@ -609,7 +610,7 @@ export function mapDepositDetailResponseToViewModel(input: {
       currentValueValue: formatUsd(deposit.currentValueUsd, input.locale),
       currentValueMeta: datedValue ? input.translate("deposits:list.valueAsOf", { value: datedValue }) : null,
       totalReturnLabel: input.translate("deposits:detail.totalReturn", { defaultValue: "Total return" }),
-      totalReturnValue: formatSignedUsd(deposit.totalReturnUsd, input.locale),
+      totalReturnValue: knownTotalReturnUsd(deposit) === null ? "—" : formatSignedUsd(deposit.totalReturnUsd, input.locale),
       totalReturnMeta: deposit.totalReturnPct === null ? null : formatSignedPercent(deposit.totalReturnPct, input.locale),
     },
     secondaryStatsTitle: input.translate("deposits:detail.secondary.title", { defaultValue: "Secondary stats" }),
@@ -676,6 +677,13 @@ export function mapDepositDetailResponseToViewModel(input: {
   };
 }
 
+/** An open deposit without a live value has rewards but no result yet. */
+function knownTotalReturnUsd(deposit: { status: string; totalReturnUsd: number; coverageReasonCodes: string[] }) {
+  return deposit.status !== "closed" && deposit.coverageReasonCodes.includes("live_value_unavailable")
+    ? null
+    : deposit.totalReturnUsd;
+}
+
 export function mapDepositsListResponseToViewModel(
   response: DepositsListResponse,
 ): DepositsListViewModel {
@@ -687,6 +695,7 @@ export function mapDepositsListResponseToViewModel(
     items: response.items.map((item) => ({
       ...item,
       totalReturnSign: resolveSign(item.totalReturnUsd),
+      knownTotalReturnUsd: knownTotalReturnUsd(item),
     })),
   };
 }

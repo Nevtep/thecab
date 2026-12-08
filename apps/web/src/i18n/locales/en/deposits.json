@@ -25,7 +25,9 @@
       "totalRewards": "Total rewards",
       "totalReturn": "Total result",
       "openPositions": "Open positions",
-      "capitalDeployedHint": "Share of manual capital still deployed."
+      "capitalDeployedHint": "Share of manual capital still deployed.",
+      "returnExcluded_one": "{{count}} deposit without a result is left out",
+      "returnExcluded_other": "{{count}} deposits without a result are left out"
     },
     "filters": {
       "status": {
