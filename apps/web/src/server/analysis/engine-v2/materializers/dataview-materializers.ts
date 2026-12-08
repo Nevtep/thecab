@@ -1039,7 +1039,10 @@ function worstGovernanceConfidence(values: string[]) {
 }
 
 function normalizeGovernanceEventType(value: string) {
-  if (value === "lock_migrated") return "lock_created";
+  if (value === "lock_migrated") return "lock_migrated";
+  if (value === "nft_received_by_transfer") return "lock_received";
+  if (value === "governance_lock_merge") return "lock_merged";
+  if (value === "governance_relay_reward_claim") return "governance_reward";
   if (value.includes("reset")) return "vote_reset";
   if (value.includes("vote") || value.includes("poke")) return "vote_cast";
   if (value.includes("deposit_managed") || value.includes("relay_join")) return "relay_joined";
@@ -1810,7 +1813,10 @@ export function materializeGovernanceRows(
             && !event.eventType.includes("bribe")
             && !event.eventType.includes("rebase")
             && !event.eventType.includes("vote")
-            && !event.eventType.includes("poke"))
+            && !event.eventType.includes("poke")
+            // An increase or a merge carries what was added, not what the lock holds.
+            && !event.eventType.includes("increase")
+            && !event.eventType.includes("merge"))
           ?.amountRaw ?? null;
         const lockedAeroValueUsd = governanceExplicitValue(
           [
@@ -1866,9 +1872,8 @@ export function materializeGovernanceRows(
           eventId: event.eventId ?? `${lock.lockKey}:${event.txHash}`,
           eventType: normalizeGovernanceEventType(event.eventType),
           occurredAt: event.occurredAt.toISOString(),
-          // A migration carries the same amount over; it is not a change.
           // Claims are paid in other tokens: only amounts of AERO are a change of the lock.
-          amountDelta: event.eventType === "lock_migrated" || /claim|bribe|fee/.test(event.eventType) && !event.eventType.includes("rebase")
+          amountDelta: /claim|bribe|fee/.test(event.eventType) && !event.eventType.includes("rebase")
             ? null
             : aeroUnits(event.amountRaw),
           durationDeltaDays: governanceDurationDeltaDays({

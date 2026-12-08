@@ -75,7 +75,7 @@ function abiEvent(address: string, abiAddress: string, eventName: string, args: 
 }
 
 export const relayEvent = (
-  eventName: "DepositRequested" | "DepositProcessed" | "WithdrawRegistered" | "WithdrawProcessed",
+  eventName: "DepositRequested" | "DepositProcessed" | "WithdrawRegistered" | "WithdrawProcessed" | "RewardClaimed",
   args: Record<string, unknown>,
 ) => abiEvent(RELAY, RELAY_IMPLEMENTATION, eventName, args);
 

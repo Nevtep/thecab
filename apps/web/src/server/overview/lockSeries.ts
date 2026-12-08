@@ -11,28 +11,65 @@ type GovernanceRow = {
 };
 
 const ADDS = new Set(["lock_created", "lock_increased", "rebase_claim"]);
+/** Events from which a lock history can say the wallet holds it. */
+const STARTS = ["lock_migrated", "lock_created", "lock_received"];
 
-/** Quantity changes from the accounted lock histories; merged histories repeat an event. */
-export function lockQuantityChanges(rows: GovernanceRow[], chainId: number): LockQuantityChange[] {
+function aeroToken(chainId: number, version: string) {
+  return listProtocolContracts({ chainId, role: "aero_token" })
+    .find((entry) => entry.protocolVersion === version)?.address.toLowerCase();
+}
+
+/**
+ * Quantity changes from the accounted lock histories (merged histories repeat an
+ * event), and since when each token was locked. A token has a start only when every
+ * history of its locks says when it began.
+ */
+export function lockQuantityHistory(rows: GovernanceRow[], chainId: number) {
   const changes = new Map<string, LockQuantityChange>();
+  const starts = new Map<string, Array<Date | null>>();
   for (const row of rows) {
     if (row.kind !== "lock") continue;
     // Each escrow locks the AERO of its own protocol version, priced on its own.
     const parts = row.lockPanel?.lockExposureId?.toLowerCase().split(":") ?? [];
     const version = lookupProtocolContract(chainId, parts.find((part) => part.startsWith("0x")) ?? null)?.protocolVersion;
-    const tokenAddress = listProtocolContracts({ chainId, role: "aero_token" })
-      .find((entry) => entry.protocolVersion === version)?.address.toLowerCase();
+    const tokenAddress = version ? aeroToken(chainId, version) : undefined;
     if (!tokenAddress) continue;
-    for (const item of row.lockPanel?.lifecycle ?? []) {
-      const sign = ADDS.has(item.eventType) ? 1 : item.eventType === "lock_withdrawn" ? -1 : 0;
+    const lifecycle = row.lockPanel?.lifecycle ?? [];
+    const migrated = lifecycle.find((item) => item.eventType === "lock_migrated");
+    // A successor repeats its predecessor's events; its own history starts at the migration.
+    const isSuccessor = Boolean(migrated) && version === "aero";
+    const start = isSuccessor ? migrated : STARTS.slice(1).map((type) => lifecycle.find((item) => item.eventType === type)).find(Boolean);
+    starts.set(tokenAddress, [...starts.get(tokenAddress) ?? [], start ? new Date(start.occurredAt) : null]);
+
+    for (const item of lifecycle) {
       const amount = Number(item.amountDelta);
-      if (!sign || !item.amountDelta || !Number.isFinite(amount)) continue;
+      if (!item.amountDelta || !Number.isFinite(amount)) continue;
+      const occurredAt = new Date(item.occurredAt);
+      if (item.eventType === "lock_migrated") {
+        // The quantity leaves the legacy token and arrives in the new one.
+        for (const [side, sign] of [["aerodrome", -1], ["aero", 1]] as const) {
+          const address = aeroToken(chainId, side);
+          if (address) changes.set(`${item.eventId}:${side}`, { eventId: item.eventId, occurredAt, amount: sign * amount, tokenAddress: address });
+        }
+        continue;
+      }
+      const sign = ADDS.has(item.eventType) ? 1 : item.eventType === "lock_withdrawn" ? -1 : 0;
+      if (!sign) continue;
       // A successor repeats its predecessor's events: they happened with the legacy token.
       if (changes.has(item.eventId) && version !== "aerodrome") continue;
-      changes.set(item.eventId, { eventId: item.eventId, occurredAt: new Date(item.occurredAt), amount: sign * amount, tokenAddress });
+      changes.set(item.eventId, { eventId: item.eventId, occurredAt, amount: sign * amount, tokenAddress });
     }
   }
-  return [...changes.values()];
+  const heldFrom = new Map([...starts].flatMap(([address, dates]) => (
+    dates.every((date) => date !== null)
+      ? [[address, new Date(Math.min(...dates.map((date) => date!.getTime())))] as const]
+      : []
+  )));
+  return { changes: [...changes.values()], heldFrom };
+}
+
+export function lockQuantityChanges(rows: GovernanceRow[], chainId: number): LockQuantityChange[] {
+  return lockQuantityHistory(rows, chainId).changes;
 }
 
 /** The AERO of one protocol version: what is locked now, what changed it, and its prices. */
@@ -40,6 +77,8 @@ export type LockTokenSeries = {
   lockedNow: number;
   changes: LockQuantityChange[];
   priceByBucket: Map<string, number>;
+  /** Nothing of this token was locked before this. */
+  heldFrom?: Date | null;
 };
 
 /**
@@ -61,6 +100,7 @@ export function addLockValuesToPoints(input: {
     const isCurrent = point.capturedAt === input.current.bucketTimestamp && input.current.valueUsd !== null;
     let lockValueUsd: number | null = isCurrent ? input.current.valueUsd : 0;
     for (const series of isCurrent ? [] : input.series) {
+      if (series.heldFrom && series.heldFrom.getTime() >= end) continue;
       const quantity = Math.max(series.changes
         .filter((change) => change.occurredAt.getTime() >= end)
         .reduce((sum, change) => sum - change.amount, series.lockedNow), 0);

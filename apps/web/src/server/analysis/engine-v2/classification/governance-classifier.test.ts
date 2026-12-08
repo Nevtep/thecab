@@ -241,3 +241,60 @@ test("classifyGovernanceTransaction does not override failed RewardsDistributor 
   assert.equal(result, null);
 });
 
+
+const escrow = "0x0000000000000000000000000000000000000007";
+const lockAbi = [
+  { type: "function", name: "createLock", stateMutability: "nonpayable", inputs: [{ name: "_value", type: "uint256" }, { name: "_lockDuration", type: "uint256" }], outputs: [] },
+  { type: "function", name: "increaseAmount", stateMutability: "nonpayable", inputs: [{ name: "_tokenId", type: "uint256" }, { name: "_value", type: "uint256" }], outputs: [] },
+  { type: "function", name: "merge", stateMutability: "nonpayable", inputs: [{ name: "_from", type: "uint256" }, { name: "_to", type: "uint256" }], outputs: [] },
+  { type: "function", name: "reset", stateMutability: "nonpayable", inputs: [{ name: "_tokenId", type: "uint256" }], outputs: [] },
+] as const;
+
+function lockEntry(): AbiRegistryEntry {
+  return { ...voterEntry(), address: escrow, label: "VotingEscrow", expectedKind: "governance-lock", abi: lockAbi };
+}
+
+function escrowCall(data: `0x${string}`, event: string, params: Record<string, string>, to = escrow) {
+  return classifyGovernanceTransaction({
+    walletAddress,
+    registry: new Map([[escrow, lockEntry()], [voter, { ...voterEntry(), abi: lockAbi }]]),
+    tx: {
+      hash: "0x3",
+      from_address: walletAddress,
+      to_address: to,
+      receipt_status: "1",
+      input: data,
+      logs: [{ address: escrow, decoded_event: { label: event, params: Object.entries(params).map(([name, value]) => ({ name, value })) } }],
+    },
+  });
+}
+
+test("creating and increasing a lock take id and quantity from the escrow Deposit log", () => {
+  const created = escrowCall(encodeFunctionData({ abi: lockAbi, functionName: "createLock", args: [500n, 1n] }), "Deposit", { tokenId: "9", value: "500" });
+  assert.equal(created?.eventType, "governance_lock_created");
+  assert.equal(created?.metadataJson?.lockTokenId, "9");
+  assert.equal(created?.metadataJson?.lockAmountRaw, "500");
+
+  const increased = escrowCall(encodeFunctionData({ abi: lockAbi, functionName: "increaseAmount", args: [9n, 20n] }), "Deposit", { tokenId: "9", value: "20" });
+  assert.equal(increased?.eventType, "governance_lock_increase");
+  assert.equal(increased?.metadataJson?.lockTokenId, "9");
+  assert.equal(increased?.metadataJson?.lockAmountRaw, "20");
+});
+
+test("a merge names both locks and the quantity the surviving one holds", () => {
+  const merged = escrowCall(encodeFunctionData({ abi: lockAbi, functionName: "merge", args: [4n, 9n] }), "Merge", {
+    _from: "4", _to: "9", _amountFrom: "300", _amountTo: "500", _amountFinal: "800",
+  });
+  assert.equal(merged?.eventType, "governance_lock_merge");
+  assert.equal(merged?.coverageStatus, "full");
+  assert.equal(merged?.metadataJson?.lockTokenId, "9");
+  assert.equal(merged?.metadataJson?.mergedLockTokenId, "4");
+  assert.equal(merged?.metadataJson?.mergedAmountRaw, "300");
+  assert.equal(merged?.metadataJson?.lockTotalAmountRaw, "800");
+});
+
+test("resetting votes is a governance event of that lock", () => {
+  const reset = escrowCall(encodeFunctionData({ abi: lockAbi, functionName: "reset", args: [9n] }), "Abstained", {}, voter);
+  assert.equal(reset?.eventType, "governance_reset");
+  assert.equal(reset?.metadataJson?.lockTokenId, "9");
+});

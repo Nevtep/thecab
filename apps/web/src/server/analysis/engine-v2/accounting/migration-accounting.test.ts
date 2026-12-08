@@ -172,8 +172,7 @@ test("a linked lock migration keeps one continuous history on the new lock", () 
     .map((row) => row.lockPanel);
   const panel = panels.find((item) => item.lockExposureId === NEW_LOCK)!;
   assert.equal(panel.createdAt, events[0]!.occurredAt.toISOString());
-  assert.deepEqual(panel.lifecycle.map((item) => item.eventType), ["lock_created", "lock_created"]);
-  assert.equal(panel.lifecycle[1]!.amountDelta, null);
+  assert.deepEqual(panel.lifecycle.map((item) => item.eventType), ["lock_created", "lock_migrated"]);
   assert.equal(panels.find((item) => item.lockExposureId === OLD_LOCK)!.status, "withdrawn");
 });
 

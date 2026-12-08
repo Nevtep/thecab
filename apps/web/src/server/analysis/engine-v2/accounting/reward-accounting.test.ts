@@ -584,3 +584,22 @@ test("an Aero basic pool fee claim read from movements is partial without a hist
   assert.equal(reward!.coverageStatus, "partial");
   assert.ok(reward!.reasonCodes.includes("missing_historical_price"));
 });
+
+test("a governance claim paying several transfers produces one reward per transfer", () => {
+  const rewards = accountRewards({
+    events: [rewardEvent({
+      eventType: "governance_bribe_claim",
+      metadataJson: { rewardId: "0xclaim:governance_bribe_claim", rewardType: "governance_bribe", tokenAddress: "0xusdc", amountRaw: "81" },
+      evidenceJson: { movements: [
+        { assetType: "erc20", direction: "in", tokenAddress: "0xusdc", amountRaw: "81", valueUsdAtEvent: "0.0001" },
+        { assetType: "erc20", direction: "in", tokenAddress: "0xweth", amountRaw: "25", valueUsdAtEvent: "40" },
+        { assetType: "erc20", direction: "in", tokenAddress: "0xusdc", amountRaw: "56416491", valueUsdAtEvent: "56.41" },
+      ] },
+    })],
+  });
+
+  assert.deepEqual(rewards.map((reward) => [reward.tokenAddress, reward.amountRaw, reward.amountUsd]), [
+    ["0xusdc", "81", "0.0001"], ["0xweth", "25", "40"], ["0xusdc", "56416491", "56.41"],
+  ]);
+  assert.equal(new Set(rewards.map((reward) => reward.rewardId)).size, 3);
+});

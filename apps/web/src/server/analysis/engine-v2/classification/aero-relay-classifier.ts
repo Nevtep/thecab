@@ -129,6 +129,33 @@ export function relayDrafts(input: RelayInput): { drafts: Draft[]; sharesUnident
       }));
     }
     if (params.get("holder") !== input.wallet) continue;
+    if (log.label === "RewardClaimed") {
+      const tokenAddress = params.get("token")?.toLowerCase();
+      const amountRaw = params.get("amount");
+      const received = params.get("to") === input.wallet;
+      drafts.push({
+        eventType: "governance_relay_reward_claim",
+        eventFamily: "governance",
+        order: log.order,
+        reasons: received ? [] : ["relay_reward_sent_outside_wallet"],
+        unresolved: !received,
+        movements: input.movements
+          .filter((movement) => movement.direction === "in" && movement.tokenAddress === tokenAddress && movement.amountRaw === amountRaw)
+          .map(toEventMovement),
+        metadata: {
+          sourceSurface: "governance",
+          protocolSurface: "relay",
+          relayAddress: log.relay,
+          claimContract: log.relay,
+          governanceEventId: `${input.tx.hash.toLowerCase()}:governance_relay_reward_claim:${log.order}`,
+          rewardId: `${input.tx.hash.toLowerCase()}:governance_relay_reward_claim:${log.order}`,
+          rewardType: "relay_reward",
+          rewardItems: received ? [{ tokenAddress, amountRaw }] : [],
+          tokenAddress,
+          amountRaw,
+        },
+      });
+    }
     if (log.label === "WithdrawProcessed") {
       const tokenId = params.get("destinationTokenId");
       sharesUnidentified = true;

@@ -37,3 +37,18 @@ test("the same token id in another escrow does not inherit that history", () => 
   const out = applyLiveGovernance(response(), result([lock({ votingEscrow: "0xother" })]));
   assert.equal(out.locks.primaryLock?.lockExposureId, "8453:0xother:20366");
 });
+
+test("a history the live list does not name stays listed, without a current amount", () => {
+  const input = response() as unknown as { locks: { rows: object[] } };
+  input.locks.rows = [{
+    lockId: "10137", managedTokenId: null, lockExposureId: "lock:8453:0xve:10137", status: "partial", createdAt: null,
+    lockedAeroAmount: "12742.7", lockedAeroValueUsd: "4000", veAeroExposure: "1", lifecycle: [{ eventType: "relay_joined" }],
+  }];
+  const out = applyLiveGovernance(input as never, result([lock()]));
+
+  assert.deepEqual(out.locks.rows.map((row) => row.lockId), ["20366", "10137"]);
+  assert.equal(out.locks.rows[1]!.lockedAeroAmount, null);
+  assert.equal(out.locks.rows[1]!.lockedAeroValueUsd, null);
+  assert.equal(out.locks.rows[1]!.veAeroExposure, null);
+  assert.equal(out.locks.rows[1]!.lifecycle.length, 1);
+});

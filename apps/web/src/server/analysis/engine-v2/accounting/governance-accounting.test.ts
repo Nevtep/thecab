@@ -64,3 +64,33 @@ test("accountGovernance derives observed epoch buckets when protocol epoch id is
   assert.deepEqual(result.epochs[0]?.reasonCodes, ["derivedEpochFromEventTimestamp"]);
   assert.equal(result.epochs[0]?.coverageStatus, "partial");
 });
+
+const VE_AERO = "0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4";
+
+test("receiving a lock NFT starts that lock's history", () => {
+  const result = accountGovernance({
+    events: [govEvent({
+      eventType: "nft_received_by_transfer",
+      eventFamily: "activity",
+      metadataJson: {},
+      evidenceJson: { movements: [{ assetType: "erc721", direction: "in", tokenAddress: VE_AERO, tokenId: "110971", amountRaw: "1" }] },
+    })],
+  });
+
+  assert.equal(result.locks[0]?.lockKey, `8453:${VE_AERO}:110971`);
+  assert.equal(result.events[0]?.eventType, "nft_received_by_transfer");
+});
+
+test("a merge closes the merged lock and a lock increase keeps its quantity", () => {
+  const meta = (extra: Record<string, unknown>) => ({ votingEscrowAddress: VE_AERO, ...extra });
+  const result = accountGovernance({
+    events: [
+      govEvent({ id: "a", eventType: "governance_lock_created", metadataJson: meta({ lockTokenId: "4", lockAmountRaw: "300" }) }),
+      govEvent({ id: "b", eventType: "governance_lock_increase", metadataJson: meta({ lockTokenId: "9", lockAmountRaw: "20" }) }),
+      govEvent({ id: "c", eventType: "governance_lock_merge", metadataJson: meta({ lockTokenId: "9", mergedLockTokenId: "4", mergedAmountRaw: "300" }) }),
+    ],
+  });
+
+  assert.equal(result.locks.find((lock) => lock.tokenId === "4")?.status, "withdrawn");
+  assert.deepEqual(result.events.map((event) => event.amountRaw), ["300", "20", "300"]);
+});

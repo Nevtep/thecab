@@ -93,8 +93,15 @@ export function applyLiveGovernance(response: GovernanceResponse, result: LiveSn
       lockExpiry: { expiresAt, remainingDays: expiresAt ? Math.ceil((Date.parse(expiresAt) - Date.now()) / 86_400_000) : null, coverageState: "full", confidence: "high", reasonCodes: [reason] },
     },
     locks: {
-      // Past locks stay listed; the current ones are the ones read live.
-      rows: [...panels, ...response.locks.rows.filter((row) => row.status === "withdrawn")],
+      // The current locks are the ones read live. Past locks, and histories the chain
+      // names under another id (a stake inside a Relay), stay listed without current figures.
+      rows: [...panels, ...response.locks.rows.flatMap((row) => {
+        if (panels.some((panel) => panel.lockExposureId === row.lockExposureId)) return [];
+        if (row.status === "withdrawn") return [row];
+        return row.lifecycle?.some((item) => item.eventType === "relay_joined")
+          ? [{ ...row, lockedAeroAmount: null, lockedAeroValueUsd: null, veAeroExposure: null }]
+          : [];
+      })],
       primaryLockId: panels[0]?.lockExposureId ?? null,
       primaryLock: panels[0] ?? null,
     },

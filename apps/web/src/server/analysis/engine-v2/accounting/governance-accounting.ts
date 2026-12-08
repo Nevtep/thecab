@@ -1,3 +1,4 @@
+import { lookupProtocolContract } from "@/server/protocols/registry";
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
 import { matchLockByEscrow, votingEscrowFromLockKey } from "./governance-lock-identity";
 import {
@@ -135,6 +136,18 @@ function isGovernanceEvent(event: EngineV2DomainEventLike) {
   return event.eventFamily === "governance" || event.eventType.startsWith("governance_") || event.eventType.includes("lock") || event.eventType.includes("vote");
 }
 
+/** A lock NFT that arrived by transfer starts that lock's history in this wallet. */
+function receivedLock(event: EngineV2DomainEventLike) {
+  if (event.eventType !== "nft_received_by_transfer") return null;
+  const movements = asRecord(event.evidenceJson).movements;
+  const received = (Array.isArray(movements) ? movements.map(asRecord) : []).find((movement) => (
+    movement.direction === "in" && lookupProtocolContract(event.chainId, asString(movement.tokenAddress))?.role === "voting_escrow"
+  ));
+  return received
+    ? { votingEscrowAddress: asString(received.tokenAddress)!.toLowerCase(), lockTokenId: asString(received.tokenId) }
+    : null;
+}
+
 export function accountGovernance(input: { events: EngineV2DomainEventLike[]; links?: EngineV2EntityLinkLike[] }): EngineV2GovernanceProjection {
   const allLinks = input.links ?? [];
   const links = ownLinks(allLinks);
@@ -144,8 +157,9 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
   const events: EngineV2GovernanceEventProjection[] = [];
 
   for (const event of input.events) {
-    if (!isGovernanceEvent(event)) continue;
-    const metadata = asRecord(event.metadataJson);
+    const received = receivedLock(event);
+    if (!received && !isGovernanceEvent(event)) continue;
+    const metadata: Record<string, unknown> = { ...asRecord(event.metadataJson), ...received };
     const evidence = asRecord(event.evidenceJson);
     const lockLink = linkForEvent(links, event, "governance_lock");
     const tokenId = asString(metadata.lockTokenId) ?? asString(metadata.tokenId) ?? asString(evidence.lockTokenId);
@@ -193,6 +207,11 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
       locks.set(lockKey, current);
     }
 
+    if (event.eventType === "governance_lock_merge" && votingEscrowAddress) {
+      const merged = locks.get(`${event.chainId}:${votingEscrowAddress.toLowerCase()}:${asString(metadata.mergedLockTokenId)}`);
+      if (merged) merged.status = "withdrawn";
+    }
+
     if (tokenId && managedTokenId && (event.eventType.includes("depositManaged") || event.eventType.includes("deposit_managed"))) {
       managedLinks.push({
         userTokenId: tokenId,
@@ -231,7 +250,8 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
       votingEscrowAddress,
       txHash: event.txHash,
       occurredAt: event.occurredAt,
-      amountRaw: asString(metadata.amountRaw) ?? asString(evidence.amountRaw),
+      amountRaw: asString(metadata.lockAmountRaw) ?? asString(metadata.mergedAmountRaw)
+        ?? asString(metadata.amountRaw) ?? asString(evidence.amountRaw),
       lockEnd: asDate(metadata.lockEnd) ?? asDate(evidence.lockEnd),
       coverageStatus: event.coverageStatus,
       confidence: event.confidence,

@@ -34,6 +34,13 @@ function flattenAddresses(value: unknown): string[] {
   return address ? [address] : [];
 }
 
+/** Params of the escrow's only log with that name; null when there are none or several. */
+function soleEscrowLog(tx: MoralisDecodedTransaction, escrow: string, label: string) {
+  const logs = (tx.logs ?? []).filter((log) => normalizeAddress(log.address) === normalizeAddress(escrow) && log.decoded_event?.label === label);
+  if (logs.length !== 1) return null;
+  return new Map((logs[0]!.decoded_event!.params ?? []).map((param) => [param.name ?? "", String(param.value)]));
+}
+
 function governanceClassificationFromCall(input: {
   call: EngineV2DecodedCall;
   tx: MoralisDecodedTransaction;
@@ -79,9 +86,9 @@ function governanceClassificationFromCall(input: {
     };
   }
 
-  if (functionName === "poke") {
+  if (functionName === "poke" || functionName === "reset") {
     return {
-      eventType: "governance_poke",
+      eventType: functionName === "poke" ? "governance_poke" : "governance_reset",
       eventFamily: "governance",
       coverageStatus: tokenId ? "full" : "partial",
       confidence: "high",
@@ -151,26 +158,39 @@ function governanceClassificationFromCall(input: {
   }
 
   if (input.call.entry?.expectedKind === "governance-lock") {
-    if (functionName === "createLock") {
+    if (functionName === "createLock" || functionName === "increaseAmount") {
+      // The escrow's own `Deposit` log says which lock got how much.
+      const deposit = soleEscrowLog(input.tx, input.call.entry.address, "Deposit");
+      const lockTokenId = deposit?.get("tokenId") ?? (functionName === "increaseAmount" ? tokenId : null);
+      const lockAmountRaw = deposit?.get("value") ?? null;
       return {
-        eventType: "governance_lock_created",
+        eventType: functionName === "createLock" ? "governance_lock_created" : "governance_lock_increase",
         eventFamily: "governance",
-        coverageStatus: "full",
+        coverageStatus: lockTokenId && lockAmountRaw ? "full" : "partial",
         confidence: "high",
-        reasonCodes: [],
+        reasonCodes: lockTokenId && lockAmountRaw ? [] : ["missing_explicit_evidence"],
         evidence,
-        metadataJson: { votingEscrowAddress: input.call.entry.address },
+        metadataJson: { tokenId: lockTokenId, lockTokenId, lockAmountRaw, votingEscrowAddress: input.call.entry.address },
       };
     }
-    if (functionName === "increaseAmount") {
+    if (functionName === "merge") {
+      const merge = soleEscrowLog(input.tx, input.call.entry.address, "Merge");
+      const lockTokenId = merge?.get("_to") ?? asString(input.call.args[1]);
       return {
-        eventType: "governance_lock_increase",
+        eventType: "governance_lock_merge",
         eventFamily: "governance",
-        coverageStatus: "full",
+        coverageStatus: merge ? "full" : "partial",
         confidence: "high",
-        reasonCodes: [],
+        reasonCodes: merge ? [] : ["missing_explicit_evidence"],
         evidence,
-        metadataJson: { votingEscrowAddress: input.call.entry.address },
+        metadataJson: {
+          tokenId: lockTokenId,
+          lockTokenId,
+          mergedLockTokenId: merge?.get("_from") ?? asString(input.call.args[0]),
+          mergedAmountRaw: merge?.get("_amountFrom") ?? null,
+          lockTotalAmountRaw: merge?.get("_amountFinal") ?? null,
+          votingEscrowAddress: input.call.entry.address,
+        },
       };
     }
     if (functionName === "increaseUnlockTime") {

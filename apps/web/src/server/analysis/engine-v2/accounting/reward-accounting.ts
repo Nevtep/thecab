@@ -195,6 +195,8 @@ function resolveBasicDepositAtEventTime(input: {
   };
 }
 
+const MOVEMENT_SPLIT_CLAIMS = new Set(["manual_pool_fee_claim", "governance_bribe_claim", "governance_fee_claim"]);
+
 function readRewardItems(input: {
   event: EngineV2DomainEventLike;
   metadata: Record<string, unknown>;
@@ -214,7 +216,8 @@ function readRewardItems(input: {
     }));
   }
 
-  if (input.event.eventType !== "manual_pool_fee_claim") {
+  // These claims pay several transfers in one transaction: each one is its own reward.
+  if (!MOVEMENT_SPLIT_CLAIMS.has(input.event.eventType)) {
     return [{
       rewardId: input.baseRewardId,
       itemIndex: asInteger(input.metadata.itemIndex),

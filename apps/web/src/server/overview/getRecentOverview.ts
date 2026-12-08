@@ -1,4 +1,4 @@
-import { addLockValuesToPoints, lockQuantityChanges } from "@/server/overview/lockSeries";
+import { addLockValuesToPoints, lockQuantityHistory } from "@/server/overview/lockSeries";
 import { SUPPORTED_CHAIN_ID } from "@/chains/chains";
 import { assertSupportedChain } from "@/server/chains";
 import { hasReadableAnalysis } from "@/analysis/analysisStatus";
@@ -3208,7 +3208,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
 
   // Locks join the series shown, not the stored one, which is read back as idle plus deployed.
   const lockRows = protocolPositions.block.rows.filter((row) => row.family === "governance_lock");
-  const lockChanges = lockQuantityChanges(
+  const { changes: lockChanges, heldFrom: lockHeldFrom } = lockQuantityHistory(
     await readEngineV2SurfaceRows({ chainId: input.chainId, walletAddress: input.walletAddress, surface: "governance" }) ?? [],
     input.chainId,
   );
@@ -3233,6 +3233,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
         .reduce((sum, row) => sum + (row.primaryTokenAmount ?? 0), 0),
       changes: lockChanges.filter((change) => change.tokenAddress === address),
       priceByBucket: historicalPriceLookup.get(address) ?? new Map(),
+      heldFrom: lockHeldFrom.get(address),
     })),
     current: { bucketTimestamp: toBucketTimestamp(now.toISOString(), bucketConfig.granularity), valueUsd: governanceValueUsd },
   });
