@@ -1,6 +1,6 @@
 # Quickstart: manual sign-off
 
-Run from `apps/web`: `pnpm dev`. Voted pools and the concentrated gauge withdraw fix need a new analysis run first.
+Run from `apps/web`: `pnpm dev`. Run a new analysis first: stored data predates the phase 4 accounting changes.
 
 ## Screens (phase 4)
 
@@ -15,8 +15,22 @@ Check each screen in English and Spanish. Attach a screenshot when something fai
 | Rewards | Selected panel does not overflow; shares show `%`; same-symbol tokens are distinct; pending amounts | [ ] |
 | Governance | Epoch cards do not overlap; large lock amount fits; no raw codes; age shown for a stale read; voted pools | [ ] |
 | Activity | Donut legend is not cut or overlapped; wallet operations are not "Unknown"; KPIs do not change with filters | [ ] |
+| Pool detail | Idle balances per token; value change and impermanent loss apart from rewards; capital chart keeps other positions after an exit | [ ] |
+| Deposits and Strategies | Value change and reward return shown separately | [ ] |
+| Governance (lock) | Selecting a lock filters its rewards and shows its history; "Show all locks" restores them; estimated return | [ ] |
+| All | "Aerodrome (legacy)" or "Aero" next to shared names; token icons load; no huge unscaled amounts | [ ] |
 | Settings / Landing | Protocol copy says Aero | [ ] |
 
 ## Same entity, same value
 
 - [ ] Pick one open deposit, one pool and one strategy and compare Overview, Pools, Deposits, Strategies and Rewards.
+
+## Reconciliation
+
+Run from `apps/web` after the analysis. It reads the live positions once.
+
+```bash
+pnpm accounting:reconcile <wallet>
+```
+
+- [ ] All checks pass, or each failure is understood. Pools with an idle balance fail the live check while decision U4 is open.

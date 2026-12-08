@@ -53,16 +53,16 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 - S15 (user 2026-12-08, decision C) "toca e l design system" / "hay varios errores de assets de token quiza hay que mejorarlo en gral": token icon URLs use the checksum address. This is the only allowed change in `design-system/` (amends S0).
 
 ## Tasks
-- [ ] T1 Overview — S4.OVR, S8 (rewards card count, pending-analysis notice, event names) — inline — done except OVR-2, which waits for T10 residuals (L3)
-- [ ] T2 Pools — S4.POOL, S8 pool return notes — inline — done except POOL-10 (waits for T10) and the rebalance event values (L4)
-- [ ] T3 Deposits — S4.DEP, S8 (fee label, open deposit without live value, pending) — inline — done except pending amounts (T10) and the DEP-8 screen review (L5)
+- [x] T1 Overview — S4.OVR, S8 (rewards card count, pending-analysis notice, event names) — inline — OVR-2 closed by T13 (L3, L19)
+- [x] T2 Pools — S4.POOL, S8 pool return notes — inline — closed by T13 and T17 (L4, L19, L23)
+- [x] T3 Deposits — S4.DEP, S8 (fee label, open deposit without live value, pending) — inline — DEP-8 is a manual screen review (L5, L7)
 - [x] T4 Strategies — S4.STRAT — inline (L6)
 - [x] T5 Rewards — S4.REW, S7.3, S8 (raw keys, overlap, duplicate AERO rows, pending) — inline (L7; REW-2 waits for U2)
 - [x] T6 Governance — S4.GOV, S7.1, S7.2, S8 (epochs, votes, raw keys, data age) — inline (L8; GOV-1 partial, GOV-7 waits for U3)
 - [x] T7 Activity — S4.ACT, S7.4, S8 (legend, unknown events, raw codes) — inline (L9)
 - [ ] T8 Shared format, KPIs, coverage states — S1, S2, S3, S7.5 — inline — S2 and S7.5 done, S1 and S3 partial (L11)
 - [x] T9 Aero copy — S5 — inline (L10, partial)
-- [ ] T10 Inherited accounting and classification — S8 (F3-T6, F3-T5, F3-T8, F3-T9, stale deposits, CL gauge withdraw, transaction, baseline) — inline
+- [ ] T10 Inherited accounting and classification — S8 (F3-T6, F3-T5, F3-T8, F3-T9, stale deposits, CL gauge withdraw, transaction, baseline) — inline — closed by T13 to T17 except the baseline comparison
 - [ ] T11 Audit, PR, review cycles — S6 — inline
 - [x] T12 Token icons — S15, REW-2 — inline (8bbaa98)
 - [x] T13 Idle balances — S9, S10, S8.1, OVR-2, POOL-10, residuals up to the snapshot block — inline (L19; the snapshot-block half waits for U4)
@@ -74,7 +74,6 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 
 ## Open user decisions
 - U4 Current value of a pool with idle balance: include the idle (dated value, not live) or show live positions only and the idle apart.
-- U1 Overview history of the lock quantity (S8): walk back from the live quantity, or add the lock only where history exists.
 
 ## Log
 - L1 (2026-12-08, user, verbatim): "ya lo mergié, arrancá la fase 4 con el skill y metodologia y seguí hasta terminarla". PR #5 merged as e0149b8.
@@ -107,3 +106,9 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 - L21 (2026-12-08) T15. Governance return: fees, bribes and Relay rewards (no rebase) over the average value of the locked AERO on the days it was locked, annualized, with the period figure under it; unavailable when a lock has no evidenced start, an amount or a price is missing, or a liquid reward has no value. Platform ("Aerodrome (legacy)" or "Aero") comes only from the contract registry: deposits list and detail, lock panel, activity surface badge, and same-name tokens in rewards and pool idle balances. Basic pool deposits whose id carries no registered contract show no platform. Existing activity rows get it after a new analysis run.
 - L22 (2026-12-08) T16. Read model sums are exact decimals, converted to a number once. Raw token units are no longer shown when decimals are missing (deposit lifecycle, strategy rewards, governance rail, overview idle assets). Reconciliation adds three checks: swap and cash events are in cash flows, governance events are once in the lock history, and stored pools match one live position read (open in the books but not held, held but not booked, shown value against live positions). Not run against stored data: the command now does a live read and keeps the usual last-good snapshot, so the user runs it. Pools with idle balance will fail the live check while U4 is open.
 - L23 (2026-12-08) T17. S8.15 had two causes: pool history clamped capital for all positions together, so a profitable exit ate other positions' capital; and a rebalance kept only its last token leg and compared the whole withdrawal against the redeployed part. Both fixed with RED then GREEN; the history also uses the closed event-effects table, so a gauge stake or unstake no longer counts as capital, and a rebalance row shows the capital redeployed (the difference stays in its metadata). S8.6: the two open deposits of `0x0eCD…0954` (tokens 71663333, 71663509) have no event after their 2026-06-02 stake in the stored history, so nothing there says they closed; no code change. The new live reconciliation check lists such deposits. The residual half of S8.6 depends on U4.
+- L24 (2026-12-08) T18 (part). GOV-1: selecting a lock lists only the rewards whose claim names that lock (`lock` in the URL, with "show all"), and its history is a panel of its own. Not built: register columns and filters, selected-lock header, epochs filtered by lock. The new test was written with the code (no RED run); the screen has no test. Existing reward rows get their lock after a new analysis run. S3: every reason code literal found in the server has a translation; no shared component built. S1: not built. T18 stays open.
+- L25 (2026-12-08) Audit. Checks: `tsc` clean; unit 1211/1211; i18n parity; lint 3 errors and 17 warnings, same as the base; `design-system/` differs only by the token icon fix (S15). Native review assessment since b0417f4: medium, under budget, not due. Risk: item 6 (screen changes without tests).
+  - Met in code: S0, S2, S5, S7.5, S8.1, S8.2, S8.3, S8.5, S8.8, S8.9, S8.10, S8.11, S8.13, S8.14, S8.15, S8.16, S8.17, S8.18, S8.20, S8.21, S10, S11, S13, S14, S15.
+  - Met in code, visual check pending: S7.1, S7.2, S7.3, S7.4, S8.19.
+  - Partial: S1 (no single money contract or formatter); S3 (no shared component); S4 (GOV-1 partial; DEP-8 manual); S6 (not every bug ID has its own test; same value across screens not verified); S8.4 and S8.12 (veAERO and expiry need a screen check); S8.6 (no stored evidence that the two open deposits closed; residuals up to the snapshot block wait for U4); S8.7 (only the classification snapshot compared); S9 (same U4 half); S12 (read-model sums are exact; live overlays and list summaries still add floating point numbers).
+  - Not run: independent verifier (not authorized), new analysis run, reconciliation on stored data, screen review. Copilot cycles: 5 of 5 used before these commits, so they are not reviewed.
