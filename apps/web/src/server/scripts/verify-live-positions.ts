@@ -22,10 +22,10 @@ function loadLocalEnvFile() {
 
 async function main() {
   loadLocalEnvFile();
-  const { readLatestBlockNumber } = await import("@/server/live/multicall");
+  const { readLatestBlock } = await import("@/server/live/multicall");
   const { readLivePositions } = await import("@/server/live/positions");
   const { readLiveLocks } = await import("@/server/live/locks");
-  const block = await readLatestBlockNumber(8453);
+  const { number: block } = await readLatestBlock(8453);
   for (const wallet of process.argv.slice(2)) {
     const result = await readLivePositions({ chainId: 8453, walletAddress: wallet, block });
     const rows = [];

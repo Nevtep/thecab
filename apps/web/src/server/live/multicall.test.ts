@@ -59,3 +59,26 @@ test("calls are split into chunks and every read names its block", async () => {
   assert.deepEqual(seen.map((s) => s.batchSize), [2, 2, 1]);
   assert.ok(seen.every((s) => s.block === "latest"));
 });
+
+test("chunks are sent together, a few at a time, and keep their order", async () => {
+  let open = 0;
+  let most = 0;
+  let sent = 0;
+  const rpc = (async (_method: string, params: unknown[]) => {
+    const { args } = decodeFunctionData({ abi: aggregate3, data: (params[0] as { data: Hex }).data });
+    const order = sent++;
+    open += 1;
+    most = Math.max(most, open);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    open -= 1;
+    const returns = (args[0] as readonly unknown[]).map(() => ({
+      success: true, returnData: encodeFunctionResult({ abi: erc20, functionName: "balanceOf", result: BigInt(order) }),
+    }));
+    return encodeFunctionResult({ abi: aggregate3, functionName: "aggregate3", result: returns }) as never;
+  }) as never;
+
+  const results = await multicall({ chainId: 8453, block: 1n, calls: Array.from({ length: 10 }, () => call), chunkSize: 1, rpc });
+
+  assert.equal(most, 4);
+  assert.deepEqual(results.map((result) => result.status === "success" && result.value), Array.from({ length: 10 }, (_, i) => BigInt(i)));
+});

@@ -4,7 +4,7 @@ import { getRedisClient } from "@/server/cache/redis";
 import { listProtocolContracts } from "@/server/protocols/registry";
 
 import { readLiveLocks, type LiveLock, type LiveLocksResult, type LiveRelayReward } from "./locks";
-import { readBlockTimestamp, readLatestBlockNumber } from "./multicall";
+import { readLatestBlock } from "./multicall";
 import { createDurableLastGoodStore } from "./persistedStore";
 import { readLivePositions, type LiveGaugeEmissions, type LivePosition, type LivePositionsResult } from "./positions";
 import { readLiveStrategies, type LiveStrategiesResult, type LiveStrategy } from "./strategies";
@@ -116,10 +116,7 @@ export function clearLiveSnapshotMemoryForTests() {
 }
 
 async function compute(input: { chainId: number; walletAddress: string }, deps: LiveSnapshotDeps, nowMs: number): Promise<LiveSnapshot> {
-  const readBlock = deps.readBlock ?? (async (chainId: number) => {
-    const number = await readLatestBlockNumber(chainId);
-    return { number, timestamp: await readBlockTimestamp(chainId, number).catch(() => null) };
-  });
+  const readBlock = deps.readBlock ?? readLatestBlock;
   const { number: block, timestamp } = await readBlock(input.chainId);
   const args = { chainId: input.chainId, walletAddress: input.walletAddress, block };
   // One pinned block for the whole snapshot keeps positions, locks and prices consistent.

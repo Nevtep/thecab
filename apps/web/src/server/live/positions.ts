@@ -198,11 +198,12 @@ export async function readLivePositions(input: {
   const { chainId, block } = input;
   const wallet = input.walletAddress.toLowerCase() as Address;
   const max = input.maxEnumeratedPositions ?? DEFAULT_MAX_ENUMERATED_POSITIONS;
-  const positions: LivePosition[] = [];
   const reasonCodes = new Set<string>();
-  const gaugeEmissions: LiveGaugeEmissions[] = [];
 
-  for (const family of families(chainId)) {
+  // Families are read at the same block and do not depend on each other.
+  const read = await Promise.all(families(chainId).map(async (family) => {
+    const positions: LivePosition[] = [];
+    const gaugeEmissions: LiveGaugeEmissions[] = [];
     const tag = family.version;
     // 1. Unstaked: positions held by the wallet.
     const balance = value<bigint>((await mc({ chainId, block, calls: [{ target: family.npm, abi: npmAbi, functionName: "balanceOf", args: [wallet] }] }))[0]);
@@ -231,7 +232,7 @@ export async function readLivePositions(input: {
     }
 
     const all = [...walletIds.map((id) => ({ id, gauge: null as Address | null })), ...[...stakedByGauge].map(([id, gauge]) => ({ id, gauge }))];
-    if (all.length === 0) continue;
+    if (all.length === 0) return { positions, gaugeEmissions };
 
     // 3. Position data + pool addresses.
     const factory = value<Address>((await mc({ chainId, block, calls: [{ target: family.npm, abi: npmAbi, functionName: "factory" }] }))[0]);
@@ -329,7 +330,10 @@ export async function readLivePositions(input: {
         pendingEmissionsRaw: earnedValue === null ? null : earnedValue.toString(), rewardToken, reasonCodes: codes,
       });
     }
-  }
+    return { positions, gaugeEmissions };
+  }));
 
+  const positions = read.flatMap((family) => family.positions);
+  const gaugeEmissions = read.flatMap((family) => family.gaugeEmissions);
   return { positions, gaugeEmissions, coverage: reasonCodes.size === 0 ? "full" : "partial", reasonCodes: [...reasonCodes].sort() };
 }
