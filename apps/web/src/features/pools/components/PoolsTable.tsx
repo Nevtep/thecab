@@ -125,6 +125,7 @@ type PoolsTableProps = {
     pool: string;
     value: string;
     valueAsOf: (value: string) => string;
+    averageCapital: string;
     portfolioShare: string;
     rewards: string;
     apr: string;
@@ -297,7 +298,7 @@ export function PoolsTable(input: PoolsTableProps) {
           const pair = row.original.tokenSymbols.length >= 2
             ? `${row.original.tokenSymbols[0]} / ${row.original.tokenSymbols[1]}`
             : null;
-          const subtitle = [pair, row.original.feeTierLabel].filter(Boolean).join(" • ");
+          const subtitle = [row.original.formattedProtocol, pair, row.original.feeTierLabel].filter(Boolean).join(" • ");
           return (
             <DataTableStackedCell
               title={getValue()}
@@ -311,7 +312,12 @@ export function PoolsTable(input: PoolsTableProps) {
         id: "value",
         header: () => input.labels.value,
         meta: { numeric: true },
-        cell: ({ row }) => (
+        cell: ({ row }) => row.original.status === "closed" ? (
+          <DataTableValueCell
+            primary={row.original.formattedAverageCapitalUsd ?? input.labels.unknown}
+            secondary={input.labels.averageCapital}
+          />
+        ) : (
           <DataTableValueCell
             primary={row.original.formattedCurrentAttributedValueUsd}
             secondary={row.original.formattedValueAsOf

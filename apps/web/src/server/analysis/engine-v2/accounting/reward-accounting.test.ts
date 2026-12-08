@@ -42,7 +42,7 @@ test("accountRewards counts each reward once and preserves unresolved/excluded c
 
   assert.equal(rows.length, 3);
   assert.equal(rows.find((row) => row.rewardId === "reward-1")?.poolContribution, "contributes");
-  assert.equal(rows.find((row) => row.rewardId === "rebase-1")?.affectsTotals, false);
+  assert.equal(rows.find((row) => row.rewardId === "rebase-1")?.affectsTotals, true);
   assert.equal(rows.find((row) => row.rewardId === "excluded-1")?.poolContribution, "excluded");
 });
 
@@ -583,4 +583,83 @@ test("an Aero basic pool fee claim read from movements is partial without a hist
 
   assert.equal(reward!.coverageStatus, "partial");
   assert.ok(reward!.reasonCodes.includes("missing_historical_price"));
+});
+
+test("a governance claim paying several transfers produces one reward per transfer", () => {
+  const rewards = accountRewards({
+    events: [rewardEvent({
+      eventType: "governance_bribe_claim",
+      metadataJson: { rewardId: "0xclaim:governance_bribe_claim", rewardType: "governance_bribe", tokenAddress: "0xusdc", amountRaw: "81", rewardItems: [
+        { tokenAddress: "0xusdc", amountRaw: "81", valueUsdAtEvent: "0.0001" },
+        { tokenAddress: "0xweth", amountRaw: "25", valueUsdAtEvent: "40" },
+        { tokenAddress: "0xusdc", amountRaw: "56416491", valueUsdAtEvent: "56.41" },
+      ] },
+    })],
+  });
+
+  assert.deepEqual(rewards.map((reward) => [reward.tokenAddress, reward.amountRaw, reward.amountUsd]), [
+    ["0xusdc", "81", "0.0001"], ["0xweth", "25", "40"], ["0xusdc", "56416491", "56.41"],
+  ]);
+  assert.equal(new Set(rewards.map((reward) => reward.rewardId)).size, 3);
+});
+
+test("accountRewards books the emissions a strategy exit pays, unless AERO may be pool principal", () => {
+  const aero = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+  const weth = "0x4200000000000000000000000000000000000006";
+  const usdc = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+  const inbound = (tokenAddress: string, valueUsdAtEvent: string) => (
+    { assetType: "erc20", direction: "in", movementKind: "transfer", tokenAddress, amountRaw: "1000", valueUsdAtEvent }
+  );
+  const withdraw = (id: string, movements: unknown[]) => rewardEvent({
+    id,
+    txHash: `0x${id}`,
+    eventType: "strategy_withdraw",
+    eventFamily: "strategy",
+    metadataJson: { strategyExposureId: "8453:0xwrapper", primaryPoolId: "pool-1", poolId: "pool-1", wrapperAddress: "0xwrapper" },
+    evidenceJson: { movements },
+  });
+
+  const rows = accountRewards({
+    events: [
+      withdraw("pair-exit", [inbound(weth, "100"), inbound(usdc, "200"), inbound(aero, "37")]),
+      // One non-AERO leg: the pool could hold AERO, so the AERO may be principal.
+      withdraw("ambiguous-exit", [inbound(usdc, "200"), inbound(aero, "900")]),
+    ],
+  });
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]!.ownerStatus, "strategy");
+  assert.equal(rows[0]!.linkedEntityId, "8453:0xwrapper");
+  assert.equal(rows[0]!.rewardType, "strategy_reward");
+  assert.equal(rows[0]!.poolId, "pool-1");
+  assert.equal(rows[0]!.amountUsd, "37");
+  assert.equal(rows[0]!.tokenAddress, aero);
+  assert.equal(rows[0]!.affectsTotals, true);
+});
+
+test("a strategy claim without pool evidence counts in the pool of its strategy", () => {
+  const accounting = runChronologicalAccounting({
+    events: [
+      rewardEvent({
+        id: "strategy-in",
+        txHash: "0xin",
+        eventType: "strategy_deposit",
+        eventFamily: "strategy",
+        metadataJson: { strategyExposureId: "8453:0xwrapper", poolId: "pool-1", wrapperAddress: "0xwrapper" },
+      }),
+      rewardEvent({
+        id: "strategy-claim",
+        txHash: "0xclaim",
+        eventType: "strategy_reward_claim",
+        eventFamily: "strategy",
+        occurredAt: new Date("2026-01-02T00:00:00.000Z"),
+        metadataJson: { strategyExposureId: "8453:0xwrapper", amountUsd: "12" },
+      }),
+    ],
+  });
+
+  const reward = accounting.rewards.find((row) => row.txHash === "0xclaim")!;
+  assert.equal(reward.poolId, "pool-1");
+  assert.equal(reward.poolContribution, "contributes");
+  assert.equal(Number(accounting.pools.find((pool) => pool.poolId === "pool-1")!.rewardValueUsd), 12);
 });

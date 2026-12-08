@@ -1,3 +1,4 @@
+import { addLockValuesToPoints, lockQuantityHistory } from "@/server/overview/lockSeries";
 import { SUPPORTED_CHAIN_ID } from "@/chains/chains";
 import { assertSupportedChain } from "@/server/chains";
 import { hasReadableAnalysis } from "@/analysis/analysisStatus";
@@ -10,9 +11,9 @@ import {
 } from "@/server/asset-trust/assetTrust.types";
 import { classifyWalletAssetTrust } from "@/server/asset-trust/classifyWalletAssetTrust";
 import { resolveKnownProtocolAssetMatch } from "@/server/asset-trust/knownProtocolAssets";
+import { closestToLatestEarlier } from "@/server/prices/closest-price";
 import {
   getCurrentTokenPricesByAddress,
-  getHistoricalTokenPricesByAddress,
 } from "@/server/providers/alchemy";
 import { lookupProtocolContract } from "@/server/protocols/registry";
 import { buildHistoricalComponentValueLookup } from "@/server/valuation/historicalValueLookup";
@@ -48,6 +49,7 @@ import type {
   OverviewRequest,
   OverviewResponse,
 } from "@/server/overview/overview.types";
+import { collectedByKind } from "@/server/rewards/rewardKinds";
 
 export const DEFAULT_OVERVIEW_RANGE: OverviewRange = "30d";
 
@@ -99,10 +101,8 @@ const BASE_WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
 const BASE_CBBTC_ADDRESS = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
 const BASE_AERO_ADDRESS = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
 const BASE_USDC_ADDRESS = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
-const HISTORICAL_PRICE_BATCH_SIZE = 8;
 const CURRENT_PRICE_CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_ALCHEMY_CURRENT_PRICE_ADDRESSES_PER_REQUEST = 25;
-const MAX_ALCHEMY_HISTORICAL_ADDRESSES_PER_REQUEST = 24;
 const DUST_VALUE_THRESHOLD_USD = 1;
 
 type WalletTokenRecord = Record<string, unknown>;
@@ -177,9 +177,7 @@ function sumMovementUsd(
 }
 
 type OverviewRewardPriceState = {
-  latestPriceByToken: Map<string, number>;
-  earliestBucketByToken: Map<string, string>;
-  priceByTokenAndBucket: Map<string, Map<string, number>>;
+  pricesByToken: Map<string, Array<{ pricedAt: Date; priceUsd: number }>>;
 };
 
 function resolveOverviewKnownTokenDecimals(input: {
@@ -231,20 +229,11 @@ function parseOverviewTokenAmount(rawAmount: string, decimals: number | null) {
 
 function resolveOverviewRewardTokenPrice(input: {
   tokenAddress: string;
-  bucketTimestamp: string;
+  occurredAt: Date;
   priceState: OverviewRewardPriceState;
 }) {
-  const bucketPrice = input.priceState.priceByTokenAndBucket.get(input.tokenAddress)?.get(input.bucketTimestamp);
-  if (typeof bucketPrice === "number") {
-    return bucketPrice;
-  }
-
-  const earliestBucketTimestamp = input.priceState.earliestBucketByToken.get(input.tokenAddress);
-  if (earliestBucketTimestamp && input.bucketTimestamp < earliestBucketTimestamp) {
-    return 0;
-  }
-
-  return input.priceState.latestPriceByToken.get(input.tokenAddress) ?? 0;
+  const rows = input.priceState.pricesByToken.get(input.tokenAddress) ?? [];
+  return closestToLatestEarlier(rows, input.occurredAt)?.priceUsd ?? 0;
 }
 
 function normalizeOverviewRewardPricingAddress(input: {
@@ -263,64 +252,32 @@ function normalizeOverviewRewardPricingAddress(input: {
 }
 
 export function buildOverviewRewardPriceState(input: {
-  granularity: "hour" | "day";
-  tokenAddresses: string[];
-  currentPriceLookup: Map<string, { priceUsd: number; pricedAt: string | null; confidence: "high" | "medium" }>;
   priceRows: Array<{
     tokenAddress: string;
     pricedAt: Date;
     priceUsd: string | number;
   }>;
 }) {
-  const latestPriceByToken = new Map<string, number>();
-  const earliestBucketByToken = new Map<string, string>();
-  const priceByTokenAndBucket = new Map<string, Map<string, number>>();
+  const pricesByToken: OverviewRewardPriceState["pricesByToken"] = new Map();
 
-  for (const tokenAddress of input.tokenAddresses) {
-    const normalizedAddress = tokenAddress.toLowerCase();
-    const currentPriceEntry = input.currentPriceLookup.get(normalizedAddress);
-    if (currentPriceEntry) {
-      latestPriceByToken.set(normalizedAddress, currentPriceEntry.priceUsd);
-    }
-  }
-
-  for (const row of input.priceRows) {
-    const tokenAddress = row.tokenAddress.toLowerCase();
+  for (const row of [...input.priceRows].sort((left, right) => left.pricedAt.getTime() - right.pricedAt.getTime())) {
     const priceUsd = asNumber(row.priceUsd);
     if (priceUsd === null || priceUsd <= 0) {
       continue;
     }
 
-    const bucketTimestamp = toBucketTimestamp(row.pricedAt.toISOString(), input.granularity);
-    const priceByBucket = priceByTokenAndBucket.get(tokenAddress) ?? new Map<string, number>();
-    if (!priceByTokenAndBucket.has(tokenAddress)) {
-      priceByTokenAndBucket.set(tokenAddress, priceByBucket);
-    }
-    if (!priceByBucket.has(bucketTimestamp)) {
-      priceByBucket.set(bucketTimestamp, priceUsd);
-    }
-
-    if (!latestPriceByToken.has(tokenAddress)) {
-      latestPriceByToken.set(tokenAddress, priceUsd);
-    }
-
-    const earliestBucketTimestamp = earliestBucketByToken.get(tokenAddress);
-    if (!earliestBucketTimestamp || bucketTimestamp < earliestBucketTimestamp) {
-      earliestBucketByToken.set(tokenAddress, bucketTimestamp);
-    }
+    const tokenAddress = row.tokenAddress.toLowerCase();
+    const rows = pricesByToken.get(tokenAddress) ?? [];
+    rows.push({ pricedAt: row.pricedAt, priceUsd });
+    pricesByToken.set(tokenAddress, rows);
   }
 
-  return {
-    latestPriceByToken,
-    earliestBucketByToken,
-    priceByTokenAndBucket,
-  } satisfies OverviewRewardPriceState;
+  return { pricesByToken } satisfies OverviewRewardPriceState;
 }
 
 export function resolveOverviewClaimRewardValueUsd(input: {
   chainId: number;
   occurredAt: Date;
-  granularity: "hour" | "day";
   movements: Array<{
     tokenAddress: string | null;
     amountRaw?: string | null;
@@ -330,8 +287,6 @@ export function resolveOverviewClaimRewardValueUsd(input: {
   }>;
   priceState: OverviewRewardPriceState;
 }) {
-  const bucketTimestamp = toBucketTimestamp(input.occurredAt.toISOString(), input.granularity);
-
   const rewardValueUsd = input.movements.reduce((sum, movement) => {
     if (!movement.directionIn) {
       return sum;
@@ -368,7 +323,7 @@ export function resolveOverviewClaimRewardValueUsd(input: {
 
     const priceUsd = resolveOverviewRewardTokenPrice({
       tokenAddress: pricingAddress,
-      bucketTimestamp,
+      occurredAt: input.occurredAt,
       priceState: input.priceState,
     });
 
@@ -1006,7 +961,6 @@ export function buildOverviewChartEvents(input: {
             ? resolveOverviewClaimRewardValueUsd({
                 chainId: input.chainId,
                 occurredAt: row.occurredAt,
-                granularity,
                 movements: row.movements,
                 priceState: input.rewardPriceState,
               })
@@ -1707,44 +1661,6 @@ function buildBucketTimestamps(range: OverviewRange, referenceDate: Date, startA
   });
 }
 
-function fillMissingBucketPrices(
-  bucketTimestamps: string[],
-  priceSeriesByBucket: Map<string, number>,
-  fallbackPriceUsd: number | null,
-) {
-  let lastSeenPriceUsd: number | null = null;
-
-  for (const bucketTimestamp of bucketTimestamps) {
-    const nextPriceUsd = priceSeriesByBucket.get(bucketTimestamp);
-    if (nextPriceUsd !== undefined) {
-      lastSeenPriceUsd = nextPriceUsd;
-      continue;
-    }
-
-    if (lastSeenPriceUsd !== null) {
-      priceSeriesByBucket.set(bucketTimestamp, lastSeenPriceUsd);
-    }
-  }
-
-  let nextSeenPriceUsd: number | null = null;
-  for (const bucketTimestamp of [...bucketTimestamps].reverse()) {
-    const previousPriceUsd = priceSeriesByBucket.get(bucketTimestamp);
-    if (previousPriceUsd !== undefined) {
-      nextSeenPriceUsd = previousPriceUsd;
-      continue;
-    }
-
-    if (nextSeenPriceUsd !== null) {
-      priceSeriesByBucket.set(bucketTimestamp, nextSeenPriceUsd);
-      continue;
-    }
-
-    if (fallbackPriceUsd !== null) {
-      priceSeriesByBucket.set(bucketTimestamp, fallbackPriceUsd);
-    }
-  }
-}
-
 async function hydrateCurrentPriceLookup(input: {
   walletAddress: string;
   chainId: number;
@@ -1873,16 +1789,49 @@ async function hydrateCurrentPriceLookup(input: {
   return priceFetchFailed || missingAddresses.some((address) => !input.priceLookup.has(address));
 }
 
-async function hydrateHistoricalPriceLookup(input: {
-  walletAddress: string;
+/**
+ * Stored prices as one value per bucket, or null when they hold no series of the
+ * range's resolution: isolated prices are never spread across the range.
+ */
+export function buildCachedBucketSeries(input: {
+  rows: Array<{ pricedAt: Date; priceUsd: string; resolution: string }>;
+  bucketTimestamps: string[];
+  granularity: "hour" | "day";
+  cacheResolution: string;
+}) {
+  if (!input.rows.some((row) => row.resolution === input.cacheResolution)) return null;
+
+  const rows = input.rows
+    .map((row) => ({ pricedAt: row.pricedAt, priceUsd: Number(row.priceUsd) }))
+    .filter((row) => Number.isFinite(row.priceUsd))
+    .sort((left, right) => left.pricedAt.getTime() - right.pricedAt.getTime());
+  const latest = rows[rows.length - 1];
+  if (!latest) return null;
+
+  const bucketMs = (input.granularity === "day" ? 24 : 1) * 60 * 60 * 1000;
+  // Before its first price an asset had no quote, so it is worth nothing.
+  const priceSeriesByBucket = new Map(input.bucketTimestamps.map((bucketTimestamp) => [
+    bucketTimestamp,
+    closestToLatestEarlier(rows, new Date(Date.parse(bucketTimestamp) + bucketMs))?.priceUsd ?? 0,
+  ]));
+  return {
+    priceSeriesByBucket,
+    latestHistoricalPoint: { priceUsd: latest.priceUsd, pricedAt: latest.pricedAt.toISOString() },
+  };
+}
+
+/**
+ * Historical values of a chart come from stored prices only: workers fill them
+ * and a request never asks the provider. Returns true when a token has no
+ * series for the range.
+ */
+export async function hydrateHistoricalPriceLookup(input: {
   chainId: number;
-  range: OverviewRange;
   bucketTimestamps: string[];
   granularity: "hour" | "day";
   addresses: string[];
   historicalPriceLookup: Map<string, Map<string, number>>;
   latestHistoricalPriceLookup: Map<string, { priceUsd: number; pricedAt: string | null }>;
-  currentPriceLookup: Map<string, { priceUsd: number; pricedAt: string | null; confidence: "high" | "medium" }>;
 }) {
   const normalizedAddresses = Array.from(
     new Set(
@@ -1897,174 +1846,40 @@ async function hydrateHistoricalPriceLookup(input: {
     return false;
   }
 
-  const startTime = input.bucketTimestamps[0] ?? new Date().toISOString();
   const endTime = input.bucketTimestamps[input.bucketTimestamps.length - 1] ?? new Date().toISOString();
-  const providerInterval = input.granularity === "hour" ? "1h" : "1d";
-  const cacheResolution = input.granularity === "hour" ? "hourly" : "daily";
   const cachedPriceRows = await readOverviewPricePointsInRange({
     chainId: input.chainId,
     tokenAddresses: normalizedAddresses,
-    startAt: new Date(startTime),
+    // Earlier prices value the first buckets of the range.
+    startAt: new Date(0),
     endAt: new Date(endTime),
-    resolution: cacheResolution,
   });
   const cachedRowsByAddress = new Map<string, typeof cachedPriceRows>();
 
   for (const cachedPriceRow of cachedPriceRows) {
     const address = cachedPriceRow.tokenAddress.toLowerCase();
-    const existingRows = cachedRowsByAddress.get(address);
-    if (existingRows) {
-      existingRows.push(cachedPriceRow);
-      continue;
-    }
-
-    cachedRowsByAddress.set(address, [cachedPriceRow]);
+    cachedRowsByAddress.set(address, [...(cachedRowsByAddress.get(address) ?? []), cachedPriceRow]);
   }
 
-  const addressesNeedingRemoteLookup: string[] = [];
-
+  let hasMissingSeries = false;
   for (const address of normalizedAddresses) {
-    const priceSeriesByBucket = new Map<string, number>();
-    let latestHistoricalPoint: { priceUsd: number; pricedAt: string | null } | null = null;
+    const cached = buildCachedBucketSeries({
+      rows: cachedRowsByAddress.get(address) ?? [],
+      bucketTimestamps: input.bucketTimestamps,
+      granularity: input.granularity,
+      cacheResolution: input.granularity === "hour" ? "hourly" : "daily",
+    });
 
-    for (const cachedPriceRow of cachedRowsByAddress.get(address) ?? []) {
-      const priceUsd = Number(cachedPriceRow.priceUsd);
-      if (!Number.isFinite(priceUsd)) {
-        continue;
-      }
-
-      if (
-        !latestHistoricalPoint ||
-        cachedPriceRow.pricedAt.getTime() > new Date(latestHistoricalPoint.pricedAt ?? 0).getTime()
-      ) {
-        latestHistoricalPoint = {
-          priceUsd,
-          pricedAt: cachedPriceRow.pricedAt.toISOString(),
-        };
-      }
-
-      const bucketTimestamp = toBucketTimestamp(cachedPriceRow.pricedAt.toISOString(), input.granularity);
-      if (!priceSeriesByBucket.has(bucketTimestamp)) {
-        priceSeriesByBucket.set(bucketTimestamp, priceUsd);
-      }
-    }
-
-    fillMissingBucketPrices(
-      input.bucketTimestamps,
-      priceSeriesByBucket,
-      latestHistoricalPoint?.priceUsd ?? null,
-    );
-
-    if (priceSeriesByBucket.size > 0) {
-      input.historicalPriceLookup.set(address, priceSeriesByBucket);
-
-      if (latestHistoricalPoint) {
-        input.latestHistoricalPriceLookup.set(address, latestHistoricalPoint);
-      }
-
+    if (!cached) {
+      hasMissingSeries = true;
       continue;
     }
 
-    addressesNeedingRemoteLookup.push(address);
+    input.historicalPriceLookup.set(address, cached.priceSeriesByBucket);
+    input.latestHistoricalPriceLookup.set(address, cached.latestHistoricalPoint);
   }
 
-  if (addressesNeedingRemoteLookup.length === 0) {
-    return false;
-  }
-
-  const boundedAddresses = addressesNeedingRemoteLookup.slice(0, MAX_ALCHEMY_HISTORICAL_ADDRESSES_PER_REQUEST);
-  const skippedAddressCount = addressesNeedingRemoteLookup.length - boundedAddresses.length;
-  const historicalPriceResults: PromiseSettledResult<void>[] = [];
-
-  for (let batchStart = 0; batchStart < boundedAddresses.length; batchStart += HISTORICAL_PRICE_BATCH_SIZE) {
-    const batchAddresses = boundedAddresses.slice(batchStart, batchStart + HISTORICAL_PRICE_BATCH_SIZE);
-    const batchResults = await Promise.allSettled(
-      batchAddresses.map(async (address) => {
-        const priceSeriesByBucket = new Map<string, number>();
-        let latestHistoricalPoint: { priceUsd: number; pricedAt: string | null } | null = null;
-
-        try {
-          const historicalPrices = await getHistoricalTokenPricesByAddress(input.chainId, {
-            address,
-            startTime,
-            endTime,
-            interval: providerInterval,
-          });
-
-          await insertOverviewRawProviderRecord({
-            walletAddress: input.walletAddress,
-            chainId: input.chainId,
-            provider: "alchemy",
-            endpoint: "/prices/v1/tokens/historical",
-            requestJson: {
-              chainId: input.chainId,
-              address,
-              startTime,
-              endTime,
-              interval: providerInterval,
-              range: input.range,
-              maxAddressesPerRequest: MAX_ALCHEMY_HISTORICAL_ADDRESSES_PER_REQUEST,
-              skippedAddressCount,
-            },
-            responseJson: { resultCount: historicalPrices.data?.length ?? 0 },
-          });
-
-          for (const pricePoint of historicalPrices.data ?? []) {
-            const priceUsd = Number(pricePoint.value);
-            if (!Number.isFinite(priceUsd)) {
-              continue;
-            }
-
-            if (
-              !latestHistoricalPoint ||
-              new Date(pricePoint.timestamp).getTime() > new Date(latestHistoricalPoint.pricedAt ?? 0).getTime()
-            ) {
-              latestHistoricalPoint = {
-                priceUsd,
-                pricedAt: pricePoint.timestamp,
-              };
-            }
-
-            const bucketTimestamp = toBucketTimestamp(pricePoint.timestamp, input.granularity);
-            priceSeriesByBucket.set(bucketTimestamp, priceUsd);
-
-            await upsertOverviewPricePoint({
-              walletAddress: input.walletAddress,
-              chainId: input.chainId,
-              tokenAddress: address,
-              pricedAt: new Date(pricePoint.timestamp),
-              priceUsd: String(priceUsd),
-              resolution: cacheResolution,
-              metadataJson: {
-                provider: "alchemy",
-                range: input.range,
-              },
-            });
-          }
-        } catch (error) {
-          throw error;
-        }
-
-        fillMissingBucketPrices(
-          input.bucketTimestamps,
-          priceSeriesByBucket,
-          latestHistoricalPoint?.priceUsd ?? null,
-        );
-
-        if (priceSeriesByBucket.size > 0) {
-          input.historicalPriceLookup.set(address, priceSeriesByBucket);
-        }
-
-        if (latestHistoricalPoint) {
-          input.latestHistoricalPriceLookup.set(address, latestHistoricalPoint);
-        }
-      }),
-    );
-
-    historicalPriceResults.push(...batchResults);
-  }
-
-  return skippedAddressCount > 0 || historicalPriceResults.some((result) => result.status === "rejected");
+  return hasMissingSeries;
 }
 
 function buildHistoricalProtocolValueLookup(input: {
@@ -2259,7 +2074,7 @@ export function splitOverviewDeployedValues(
   };
 }
 
-/** A failed or missing position read must not be drawn as a drop. Locks are outside the series. */
+/** A failed or missing position read must not be drawn as a drop. Locks are added apart. */
 export function isOverviewLiveReadComplete(
   block: Pick<OverviewResponse["protocolPositions"], "rows" | "coverageReasonCodes">,
   providerPartial: boolean,
@@ -2457,12 +2272,25 @@ type OverviewAnalyzedRewardTotalRow = {
   } | null;
 };
 
-function isOverviewPositionReward(row: OverviewAnalyzedRewardTotalRow) {
+function isOverviewRealizedReward(row: OverviewAnalyzedRewardTotalRow) {
   const ownerStatus = row.owner?.status ?? row.sourceSurface ?? null;
-  if (ownerStatus !== "manual_deposit" && ownerStatus !== "strategy") {
-    return false;
+  return ownerStatus === "manual_deposit" || ownerStatus === "strategy" || ownerStatus === "governance";
+}
+
+// Same kinds as the Rewards screen, limited to the rewards the Overview total holds.
+export function splitAnalyzedOverviewRewards(rows: OverviewAnalyzedRewardTotalRow[] | null) {
+  if (!rows || rows.length === 0) {
+    return null;
   }
-  return !(row.rewardType ?? "").includes("fee");
+
+  const kinds = collectedByKind(
+    rows.filter(isOverviewRealizedReward).map((row) => ({
+      rewardType: row.rewardType,
+      owner: { status: row.owner?.status ?? row.sourceSurface ?? "" },
+      usdValueAtClaim: row.usdValueAtClaim ?? null,
+    })),
+  );
+  return kinds;
 }
 
 export function sumAnalyzedOverviewRewardTotals(rows: OverviewAnalyzedRewardTotalRow[] | null) {
@@ -2472,7 +2300,7 @@ export function sumAnalyzedOverviewRewardTotals(rows: OverviewAnalyzedRewardTota
   }
 
   return normalizedRows
-    .filter(isOverviewPositionReward)
+    .filter(isOverviewRealizedReward)
     .reduce((sum, row) => sum + (asNumber(row.usdValueAtClaim) ?? 0), 0);
 }
 
@@ -2487,7 +2315,7 @@ export function buildOverviewRangeRewards(input: {
     return null;
   }
 
-  const rewardRows = rows.filter(isOverviewPositionReward).flatMap((row) => {
+  const rewardRows = rows.filter(isOverviewRealizedReward).flatMap((row) => {
     const occurredAt = row.occurredAt ? new Date(row.occurredAt) : null;
     if (!occurredAt || !(occurredAt >= input.startAt && occurredAt <= input.endAt)) {
       return [];
@@ -2698,6 +2526,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
   const analyzedAccumulatedRewardsUsd = sumAnalyzedOverviewRewardTotals(analyzedRewardRows);
   const rangeRewards = buildOverviewRangeRewards({ rows: analyzedRewardRows, startAt: rangeStartAt, endAt: now });
   const estimatedRealizedRewardsUsd = analyzedAccumulatedRewardsUsd ?? sumRewardEventValueUsd(realizedRewardRows);
+  const realizedRewardsByKind = splitAnalyzedOverviewRewards(analyzedRewardRows);
   const snapshotValuesByBucket = buildSnapshotValueLookup({
     range: input.range,
     granularity: bucketConfig.granularity,
@@ -2774,6 +2603,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
     coverageStatus: "partial",
     coverageReasonCodes,
     estimatedRealizedRewardsUsd,
+    realizedRewardsByKind,
   };
   response.chart = {
     ...response.chart,
@@ -3008,6 +2838,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   const analyzedAccumulatedRewardsUsd = sumAnalyzedOverviewRewardTotals(analyzedRewardRows);
   const rangeRewards = buildOverviewRangeRewards({ rows: analyzedRewardRows, startAt: rangeStartAt, endAt: now });
   const estimatedRealizedRewardsUsd = analyzedAccumulatedRewardsUsd ?? sumRewardEventValueUsd(realizedRewardRows);
+  const realizedRewardsByKind = splitAnalyzedOverviewRewards(analyzedRewardRows);
 
   const tokenPricingContexts = tokens.map((token) => {
     const tokenAddress = asString(token.token_address)?.toLowerCase() ?? null;
@@ -3059,7 +2890,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   const historicalPriceLookup = new Map<string, Map<string, number>>();
   const latestHistoricalPriceLookup = new Map<string, { priceUsd: number; pricedAt: string | null }>();
   let priceFetchFailed = false;
-  let historicalPriceFetchFailed = false;
+  let historicalPriceMissing = false;
   priceFetchFailed = await hydrateCurrentPriceLookup({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
@@ -3075,16 +2906,13 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     endAt: now,
   });
 
-  historicalPriceFetchFailed = await hydrateHistoricalPriceLookup({
-    walletAddress: input.walletAddress,
+  historicalPriceMissing = await hydrateHistoricalPriceLookup({
     chainId: input.chainId,
-    range: input.range,
     bucketTimestamps,
     granularity: bucketConfig.granularity,
     addresses: uniqueTokenAddresses,
     historicalPriceLookup,
     latestHistoricalPriceLookup,
-    currentPriceLookup: priceLookup,
   });
 
   const hydratedAssetRows = tokenPricingContexts.map((context) => {
@@ -3288,21 +3116,18 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     basicValueUsd,
     deployedValueUsd,
   } = splitOverviewDeployedValues(input.chainId, protocolPositions.block.rows, cardPriceLookup);
-  // Chart and snapshot series total: idle + deployed, without governance locks.
+  // Stored snapshot series total: idle + deployed. Locks are added to the series shown.
   const totalValueUsd = sumNullableUsd([idleValueUsd, chartDeployedValueUsd]);
 
-  historicalPriceFetchFailed =
+  historicalPriceMissing =
     (await hydrateHistoricalPriceLookup({
-      walletAddress: input.walletAddress,
       chainId: input.chainId,
-      range: input.range,
       bucketTimestamps,
       granularity: bucketConfig.granularity,
       addresses: protocolPriceAddresses,
       historicalPriceLookup,
       latestHistoricalPriceLookup,
-      currentPriceLookup: priceLookup,
-    })) || historicalPriceFetchFailed;
+    })) || historicalPriceMissing;
 
   const historicalProtocolValues = buildHistoricalProtocolValueLookup({
     bucketTimestamps,
@@ -3359,15 +3184,11 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     ? await readOverviewPricePointsInRange({
         chainId: input.chainId,
         tokenAddresses: claimRewardPricingAddresses,
-        startAt: rangeStartAt,
+        startAt: new Date(0),
         endAt: now,
-        resolution: bucketConfig.granularity === "hour" ? "hourly" : "daily",
       })
     : [];
   const rewardPriceState = buildOverviewRewardPriceState({
-    granularity: bucketConfig.granularity,
-    tokenAddresses: claimRewardPricingAddresses,
-    currentPriceLookup: priceLookup,
     priceRows: rewardPriceRows,
   });
 
@@ -3402,18 +3223,51 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   );
   const hasRewardMarkers = chartSeries.points.some((point) => (point.rewardValueUsd ?? 0) > 0);
 
-  const firstChartValue = chartSeries.points.find((point) => point.totalValueUsd !== null)?.totalValueUsd ?? null;
-  const lastChartValue = [...chartSeries.points]
+  // Locks join the series shown, not the stored one, which is read back as idle plus deployed.
+  const lockRows = protocolPositions.block.rows.filter((row) => row.family === "governance_lock");
+  const { changes: lockChanges, heldFrom: lockHeldFrom } = lockQuantityHistory(
+    await readEngineV2SurfaceRows({ chainId: input.chainId, walletAddress: input.walletAddress, surface: "governance" }) ?? [],
+    input.chainId,
+  );
+  // Withdrawn locks have no live row, only history: their token needs prices too.
+  const lockTokenAddresses = [...new Set([
+    ...lockRows.flatMap((row) => row.primaryTokenAddress?.toLowerCase() ?? []),
+    ...lockChanges.map((change) => change.tokenAddress),
+  ])];
+  const lockPricesMissing = await hydrateHistoricalPriceLookup({
+    chainId: input.chainId,
+    bucketTimestamps,
+    granularity: bucketConfig.granularity,
+    addresses: lockTokenAddresses,
+    historicalPriceLookup,
+    latestHistoricalPriceLookup,
+  });
+  const lockSeries = addLockValuesToPoints({
+    points: chartSeries.points,
+    bucketMs: (bucketConfig.granularity === "day" ? 24 : 1) * 60 * 60 * 1000,
+    series: lockTokenAddresses.map((address) => ({
+      lockedNow: lockRows.filter((row) => row.primaryTokenAddress?.toLowerCase() === address)
+        .reduce((sum, row) => sum + (row.primaryTokenAmount ?? 0), 0),
+      changes: lockChanges.filter((change) => change.tokenAddress === address),
+      priceByBucket: historicalPriceLookup.get(address) ?? new Map(),
+      heldFrom: lockHeldFrom.get(address),
+    })),
+    current: { bucketTimestamp: toBucketTimestamp(now.toISOString(), bucketConfig.granularity), valueUsd: governanceValueUsd },
+  });
+  const displayPoints = lockSeries.points;
+
+  const firstChartValue = displayPoints.find((point) => point.totalValueUsd !== null)?.totalValueUsd ?? null;
+  const lastChartValue = [...displayPoints]
     .reverse()
     .find((point) => point.totalValueUsd !== null)?.totalValueUsd ?? null;
 
   const providerPartial =
     isWalletTokenReadIncomplete(tokensResult.value) ||
     protocolPositions.providerPartial ||
-    priceFetchFailed ||
-    historicalPriceFetchFailed;
+    priceFetchFailed;
   const missingPrices = assetRows.some((row) => row.priceUsd === null);
-  const chartPartial = chartSeries.hasPartialHistory || chartSeries.points.some((point) => point.totalValueUsd === null);
+  // The locked quantity of past days is carried back from today: never presented as complete.
+  const chartPartial = lockPricesMissing || lockSeries.missingPrice || lockRows.length > 0 || historicalPriceMissing || chartSeries.hasPartialHistory || chartSeries.points.some((point) => point.totalValueUsd === null);
   const uniqueCoverageReasonCodes = Array.from(
     new Set([
       ...buildCoverageReasonCodes(hydratedAssetRows, {
@@ -3458,6 +3312,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     changeOverSelectedPeriodPct:
       chartRows.length > 0 ? null : calculatePercentChange(lastChartValue, firstChartValue),
     estimatedRealizedRewardsUsd,
+    realizedRewardsByKind,
     manualDepositsValueUsd,
     automatedStrategiesValueUsd,
     residualAttributedValueUsd,
@@ -3476,7 +3331,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     coverageReasonCodes: chartPartial ? uniqueCoverageReasonCodes : uniqueCoverageReasonCodes,
     hasRewardMarkers,
     rangeRewardsUsd: rangeRewards?.totalUsd ?? null,
-    points: chartSeries.points,
+    points: displayPoints,
     events: mergeOverviewChartEvents(
       buildOverviewChartEvents({
         chainId: input.chainId,

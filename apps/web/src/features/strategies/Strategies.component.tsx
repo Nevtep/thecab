@@ -142,7 +142,7 @@ export function StrategiesComponent(input: StrategiesComponentProps) {
               shares: t("strategies:table.columns.shares"),
               rewards: t("strategies:table.columns.claimedRewards"),
               result: t("strategies:table.columns.result"),
-              apr: t("strategies:table.columns.estimatedApr"),
+              returnPct: t("strategies:table.columns.returnPct"),
               coverage: t("strategies:table.columns.coverage"),
               emptyTitle: t("strategies:states.emptyFilteredTitle"),
             }}

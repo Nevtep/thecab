@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { applyLiveGovernance } from "./governanceOverlay";
+
+const AERO = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+const lock = (over: object = {}) => ({
+  chainId: 8453, protocolVersion: "aerodrome", votingEscrow: "0xve", tokenId: "20366", lockedAmountRaw: "12742500000000000000000",
+  endTimestamp: "0", isPermanent: true, votingPowerRaw: "12742500000000000000000", state: "normal", expired: false, reasonCodes: [],
+  relay: { address: "0xrelay", name: "Autopilot" }, ...over,
+});
+const response = () => ({
+  screenKind: "ready",
+  summary: { lockedAero: { value: "x", coverageState: "full", reasonCodes: [] }, veAeroExposure: { value: null, coverageState: "full", reasonCodes: [] } },
+  locks: { rows: [{ lockId: "10137", managedTokenId: "20366", lockExposureId: "lock:8453:0xve:10137", status: "active", lifecycle: [], createdAt: null }], primaryLockId: "lock:8453:0xve:10137", primaryLock: null },
+}) as never;
+const result = (locks: object[], reasonCodes: string[] = []) =>
+  ({ status: "ok", snapshot: { chainId: 8453, locks, reasonCodes, tokenInfo: { [AERO]: { decimals: 18, price: { usd: 0.5 } } } } }) as never;
+
+test("locked AERO, veAERO and the primary lock come from the chain, in real units", () => {
+  const out = applyLiveGovernance(response(), result([lock()]));
+  assert.equal(out.summary.lockedAero.value, "12742.5");
+  assert.equal(out.summary.lockedAero.valueUsd, "6371.25");
+  assert.equal(out.summary.veAeroExposure.value, "12742.5");
+  assert.equal(out.locks.primaryLock?.lockId, "20366");
+  assert.equal(out.locks.primaryLock?.lockKind, "managed_or_relay");
+  assert.equal(out.locks.primaryLock?.lockExposureId, "lock:8453:0xve:10137");
+});
+
+test("an incomplete lock list keeps the persisted figures, flagged", () => {
+  const out = applyLiveGovernance(response(), result([lock()], ["relay_enumeration_unavailable:aero"]));
+  assert.equal(out.summary.lockedAero.value, "x");
+  assert.equal(out.summary.lockedAero.coverageState, "partial");
+});
+
+test("the same token id in another escrow does not inherit that history", () => {
+  const out = applyLiveGovernance(response(), result([lock({ votingEscrow: "0xother" })]));
+  assert.equal(out.locks.primaryLock?.lockExposureId, "8453:0xother:20366");
+});
+
+test("a history the live list does not name stays listed, without a current amount", () => {
+  const input = response() as unknown as { locks: { rows: object[] } };
+  input.locks.rows = [{
+    lockId: "10137", managedTokenId: null, lockExposureId: "lock:8453:0xve:10137", status: "partial", createdAt: null,
+    lockedAeroAmount: "12742.7", lockedAeroValueUsd: "4000", veAeroExposure: "1", lifecycle: [{ eventType: "relay_joined" }],
+  }];
+  const out = applyLiveGovernance(input as never, result([lock()]));
+
+  assert.deepEqual(out.locks.rows.map((row) => row.lockId), ["20366", "10137"]);
+  assert.equal(out.locks.rows[1]!.lockedAeroAmount, null);
+  assert.equal(out.locks.rows[1]!.lockedAeroValueUsd, null);
+  assert.equal(out.locks.rows[1]!.veAeroExposure, null);
+  assert.equal(out.locks.rows[1]!.lifecycle.length, 1);
+});
+
+test("figures from the last good read are not shown as fully covered", () => {
+  const stale = { ...(result([lock()]) as unknown as object), status: "stale" } as never;
+  const out = applyLiveGovernance(response(), stale);
+
+  assert.equal(out.summary.lockedAero.coverageState, "partial");
+  assert.equal(out.locks.primaryLock?.coverageState, "partial");
+});
+
+test("a Relay stake carries the history of the lock that joined that Relay, listed once", () => {
+  const input = response() as unknown as { locks: { rows: object[] } };
+  input.locks.rows = [{
+    lockId: "10137", managedTokenId: null, lockExposureId: "lock:8453:0xve:10137", status: "partial", createdAt: "2026-01-01T00:00:00.000Z",
+    relayAddresses: ["0xrelay"],
+    lifecycle: [{ eventId: "join", eventType: "relay_joined", occurredAt: "2026-02-01T00:00:00.000Z" }],
+  }];
+  const out = applyLiveGovernance(input as never, result([lock()]));
+
+  assert.deepEqual(out.locks.rows.map((row) => row.lockId), ["20366"]);
+  assert.equal(out.locks.primaryLock?.lockExposureId, "lock:8453:0xve:10137");
+  assert.equal(out.locks.primaryLock?.createdAt, "2026-01-01T00:00:00.000Z");
+  assert.equal(out.locks.primaryLock?.lifecycle.length, 1);
+});

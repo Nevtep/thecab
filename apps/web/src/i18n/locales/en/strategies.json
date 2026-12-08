@@ -53,7 +53,7 @@
       "shares": "Shares",
       "claimedRewards": "Claimed rewards",
       "result": "Result",
-      "estimatedApr": "Estimated APR",
+      "returnPct": "Return %",
       "coverage": "Coverage",
       "confidence": "Confidence"
     }

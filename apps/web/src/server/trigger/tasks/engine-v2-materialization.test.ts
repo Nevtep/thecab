@@ -6,6 +6,7 @@ import { emptyMaterializationContext } from "@/server/analysis/engine-v2/materia
 import {
   buildGaugePoolIdByGaugeAddress,
   hydrateAccountingInputWithPersistedPrices,
+  shareArrivalValuesUsd,
   runEngineV2AccountChronological,
   runEngineV2MaterializeReadModels,
 } from "./engine-v2-materialization.task";
@@ -265,7 +266,6 @@ test("hydrateAccountingInputWithPersistedPrices carries historical pricing into 
   assert.equal(accounting.events[2]?.metadataJson?.amountUsd, "10");
   assert.equal(accounting.deposits[0]?.openedValueUsd, "2600");
   assert.equal(accounting.strategies[0]?.depositedValueUsd, "1250");
-  assert.equal(accounting.strategies[0]?.rewardsUsd, "10");
   assert.equal(accounting.rewards[0]?.amountUsd, "10");
   assert.equal(
     (accounting.events[1]?.evidenceJson as { movements?: Array<{ direction?: string; valueUsdAtEvent?: string | null }> })?.movements?.find((movement) => movement.direction === "out")?.valueUsdAtEvent,
@@ -450,4 +450,66 @@ test("without a migration the unpriced leg stays unpriced and the value is flagg
   assert.equal(Number((add?.metadataJson as { valueUsd?: string }).valueUsd), 5);
   assert.equal(add?.coverageStatus, "partial");
   assert.deepEqual(add?.reasonCodes, ["capital_value_incomplete"]);
+});
+
+test("event movements are valued with the WETH price for native ETH and with the previous price when none is near", async () => {
+  const { hydrateAccountingInputWithPersistedPrices } = await import("./engine-v2-materialization.task");
+  const token = "0x00000000000000000000000000000000000000aa";
+  const weth = "0x4200000000000000000000000000000000000006";
+  const hydrated = hydrateAccountingInputWithPersistedPrices({
+    accountingInput: {
+      events: [{
+        eventType: "cash_in_native",
+        occurredAt: new Date("2026-09-09T12:00:00Z"),
+        metadataJson: {},
+        evidenceJson: {
+          movements: [
+            { direction: "in", assetType: "native", tokenAddress: null, amountRaw: "2000000000000000000" },
+            { direction: "in", assetType: "erc20", tokenAddress: token, amountRaw: "1000000" },
+          ],
+        },
+      }],
+    } as never,
+    tokenMetadataRows: [{ tokenAddress: token, decimals: 6 }],
+    pricePointRows: [
+      { tokenAddress: weth, pricedAt: new Date("2026-09-09T12:00:00Z"), priceUsd: "100" },
+      { tokenAddress: token, pricedAt: new Date("2026-09-07T00:00:00Z"), priceUsd: "3" },
+    ],
+  });
+
+  const movements = (hydrated.events[0]!.evidenceJson as { movements: Array<{ valueUsdAtEvent?: string }> }).movements;
+  assert.deepEqual(movements.map((movement) => Number(movement.valueUsdAtEvent)), [200, 3]);
+});
+
+test("a strategy exit does not count its emissions as withdrawn capital", () => {
+  const occurredAt = new Date("2026-10-15T00:00:00.000Z");
+  const weth = "0x4200000000000000000000000000000000000006";
+  const inbound = (tokenAddress: string) => ({ assetType: "erc20", direction: "in", tokenAddress, amountRaw: "10" });
+  const hydrated = hydrateAccountingInputWithPersistedPrices({
+    accountingInput: { events: [{
+      id: "exit", chainId: 8453, walletAddress: payload.walletAddress, eventType: "strategy_withdraw", eventFamily: "strategy",
+      occurredAt, txHash: "0xexit", sequenceIndex: 0, coverageStatus: "full", confidence: "high", reasonCodes: [],
+      metadataJson: {}, evidenceJson: { movements: [inbound(weth), inbound(USDC), inbound(AERO_LEGACY)] },
+    }], links: [] },
+    tokenMetadataRows: [weth, USDC, AERO_LEGACY].map((tokenAddress) => ({ tokenAddress, decimals: 0 })) as never,
+    pricePointRows: [[weth, "3"], [USDC, "1"], [AERO_LEGACY, "7"]].map(([tokenAddress, priceUsd]) => ({ tokenAddress, priceUsd, pricedAt: occurredAt })) as never,
+  });
+
+  assert.equal(Number((hydrated.events[0]!.metadataJson as Record<string, unknown>).valueUsdAtEvent), 40);
+});
+
+test("arrival value prices what the transferred shares held that day, and needs every leg", () => {
+  const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+  const WETH = "0x4200000000000000000000000000000000000006";
+  const values = shareArrivalValuesUsd({
+    contents: new Map([
+      ["full", [{ tokenAddress: USDC, amountRaw: "100000000" }, { tokenAddress: WETH, amountRaw: "0" }]],
+      ["unpriced", [{ tokenAddress: USDC, amountRaw: "100000000" }, { tokenAddress: WETH, amountRaw: "1" }]],
+    ]),
+    arrivedAtByKey: new Map([["full", new Date("2026-07-09T00:00:00.000Z")], ["unpriced", new Date("2026-07-09T00:00:00.000Z")]]),
+    tokenMetadataRows: [{ tokenAddress: USDC, decimals: 6 }, { tokenAddress: WETH, decimals: 18 }],
+    pricePointRows: [{ tokenAddress: USDC, priceUsd: "1", pricedAt: new Date("2026-07-09T00:00:00.000Z") }],
+  });
+
+  assert.deepEqual([...values], [["full", "100"]]);
 });

@@ -235,3 +235,18 @@ test("a stake in a contract no source identifies as a gauge is a custody gap", (
     assert.ok(event.reasonCodes.includes("position_collect_split_unresolved"));
   }
 });
+
+test("a migration whose collect is paid one unit short still reconciles and books what arrived", () => {
+  // The pool rounds down, so the migrator also has one unit less of WETH to give back.
+  const oneUnitLess = (logs: Array<{ logIndex: string | number; data: string }>) => logs.map((log) =>
+    [627, 643].includes(Number(log.logIndex))
+      ? { ...log, data: `0x${(BigInt(log.data) - 1n).toString(16).padStart(64, "0")}` }
+      : log) as never;
+
+  const events = classify(migrationTx("migration-slipstream-lp", { logs: oneUnitLess }));
+
+  assert.deepEqual(events.map((event) => event.eventType), LP_EXPECTED);
+  assert.equal(events.some((event) => event.reasonCodes.includes("migration_amounts_unreconciled")), false);
+  assert.deepEqual(flows(events[0]!.movements), [`in:${WETH}:154487993676006246`, `in:${USDC}:363327127`]);
+  assert.deepEqual(flows(events[1]!.movements), [`in:${WETH}:7883139247387422`, `in:${USDC}:184033558`]);
+});

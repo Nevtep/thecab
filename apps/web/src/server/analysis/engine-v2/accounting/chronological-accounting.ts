@@ -69,6 +69,7 @@ export function runChronologicalAccounting(input: EngineV2AccountingInput): Engi
     events,
     links,
     deposits,
+    strategies,
     gaugePoolIdByGaugeAddress: input.gaugePoolIdByGaugeAddress,
   });
   const depositsById = new Map(deposits.map((deposit) => [deposit.depositId, deposit] as const));

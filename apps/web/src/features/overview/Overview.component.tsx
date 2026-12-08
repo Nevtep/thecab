@@ -27,7 +27,7 @@ import {
   CabImpactMetricCard,
   ConnectedShell,
 } from "@/design-system";
-import { formatDateTime, formatPercent, formatRelativeTime, formatUsd } from "@/i18n/formatters";
+import { formatDateTime, formatDecimalAmount, formatPercent, formatRelativeTime, formatUsd } from "@/i18n/formatters";
 import { getExplorerBaseUrl } from "@/chains/chains";
 
 import {
@@ -207,7 +207,7 @@ function renderAssetRows(
                 {row.name ?? input.translate("states.unavailableValue")}
               </CabText>
               <CabText variant="caption" fontSize={12}>
-                {row.balance}
+                {formatDecimalAmount(row.balance, input.locale, input.translate("states.unavailableValue"))}
               </CabText>
             </CabStack>
             <CabStack alignItems="flex-end" gap="$1">
@@ -456,6 +456,21 @@ export function OverviewComponent({
     resolvedChartViewModel?.metrics.estimatedRealizedRewardsUsd ??
     shellViewModel?.metrics.estimatedRealizedRewardsUsd ??
     null;
+  const realizedRewardsByKind =
+    overviewViewModel?.metrics.realizedRewardsByKind ??
+    resolvedChartViewModel?.metrics.realizedRewardsByKind ??
+    shellViewModel?.metrics.realizedRewardsByKind ??
+    null;
+  const realizedRewardsKindParts = realizedRewardsByKind
+    ? ([
+        ["emissions", realizedRewardsByKind.emissionsUsd],
+        ["tradingFees", realizedRewardsByKind.tradingFeesUsd],
+        ["governance", realizedRewardsByKind.governanceUsd],
+        ["unidentified", realizedRewardsByKind.unidentifiedUsd],
+      ] as const)
+        .filter(([kind, value]) => kind !== "unidentified" || value > 0)
+        .map(([kind, value]) => `${t(`metrics.realizedRewardKinds.${kind}`)} ${formatCurrencyValue(value, locale, t("states.unavailableValue"))}`)
+    : [];
   const changeOverSelectedPeriodPct =
     overviewViewModel?.metrics.changeOverSelectedPeriodPct ??
     shellViewModel?.metrics.changeOverSelectedPeriodPct ??
@@ -634,7 +649,10 @@ export function OverviewComponent({
                     iconName="rewards"
                     accentColor={portfolioEvolutionSeriesMeta.rewards.color}
                     series={portfolioEvolutionModel?.data.map((point) => point.cumulativeRewardValueUsd) ?? []}
-                    meta={portfolioEvolutionModel ? t("portfolioEvolution.tooltip.eventCount", { count: portfolioEvolutionModel.footer.markerCount }) : null}
+                    meta={[
+                      ...realizedRewardsKindParts,
+                      ...(portfolioEvolutionModel ? [t("portfolioEvolution.tooltip.eventCount", { count: portfolioEvolutionModel.footer.markerCount })] : []),
+                    ].join(" · ") || null}
                   />
                 ) : null}
               </>

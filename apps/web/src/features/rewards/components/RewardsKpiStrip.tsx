@@ -12,6 +12,7 @@ type Props = {
     getLabel: (key: string) => string;
     formatValue: (kpi: RewardsKpi) => string;
     getCoverageLabel: (coverage: string) => string;
+    formatUsd: (value: number) => string;
   };
 };
 
@@ -55,7 +56,9 @@ export function RewardsKpiStrip({ kpis, buckets, labels }: Props) {
           iconName={resolveIconName(kpi)}
           accentColor={resolveAccentColor(kpi)}
           series={buildSeries(kpi, buckets)}
-          meta={`${labels.getLabel(kpi.context.labelKey)}${kpi.context.value === undefined ? "" : ` ${kpi.context.value}`}`}
+          meta={kpi.breakdown
+            ? kpi.breakdown.map((part) => `${labels.getLabel(part.labelKey)} ${labels.formatUsd(part.value)}`).join(" · ")
+            : `${labels.getLabel(kpi.context.labelKey)}${kpi.context.value === undefined ? "" : ` ${kpi.context.value}`}`}
         />
       ))}
     </div>

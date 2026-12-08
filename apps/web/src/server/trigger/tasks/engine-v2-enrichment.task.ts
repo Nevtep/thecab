@@ -10,7 +10,6 @@ import {
   planEnrichmentNeedsForClassification,
   persistTokenMetadataBatch,
   poolDefinitionSnapshot,
-  toPricePointValues,
   type EngineV2EnrichmentNeedInput,
 } from "@/server/analysis/engine-v2/enrichment";
 import { engineV2EnrichmentBatchPayloadSchema, engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
@@ -27,11 +26,11 @@ import {
   engineV2DomainEvents,
   engineV2EnrichmentNeeds,
   engineV2GovernanceLocks,
-  engineV2PricePoints,
   engineV2ProtocolKnownAddresses,
   engineV2ProtocolStateSnapshots,
   engineV2TokenMetadata,
 } from "@/server/db/schema";
+import { findStoredPriceNear, storePrice } from "@/server/prices/price-store";
 import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
 import { taskError, taskInfo, taskLog, taskWarn } from "@/server/trigger/tasks/task-logging";
 
@@ -43,6 +42,7 @@ export type EngineV2EnrichmentDeps = {
   trigger?: (taskId: string, payload: Record<string, unknown>, options: { idempotencyKey: string }) => Promise<unknown>;
 };
 
+const BASE_WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
 const AERODROME_POOL_ABI = parseAbi([
   "function token0() view returns (address)",
   "function token1() view returns (address)",
@@ -206,6 +206,19 @@ export function planNeedsFromDomainEventRows(rows: Array<typeof engineV2DomainEv
     const metadata = asRecord(event.metadataJson);
     const evidence = asRecord(event.evidenceJson);
     const movements = movementRecords(evidence.movements);
+    if (movements.some((movement) => movement.assetType === "native")) {
+      // Native ETH is priced as WETH.
+      appendNeed(needs, {
+        chainId: event.chainId,
+        walletAddress: event.walletAddress,
+        sourceDomainEventId: event.id,
+        needType: "historical_price",
+        targetType: "token",
+        targetId: `${BASE_WETH_ADDRESS}:${event.txHash}`,
+        reasonCodes: ["missing_historical_price"],
+        requestJson: { tokenAddress: BASE_WETH_ADDRESS, txHash: event.txHash, occurredAt: event.occurredAt.toISOString() },
+      });
+    }
     for (const tokenAddress of new Set([
       asString(metadata.tokenAddress),
       ...movements.map((movement) => asString(movement.tokenAddress)),
@@ -401,7 +414,6 @@ async function resolveTokenMetadataNeed(need: EngineV2EnrichmentNeedInput & { id
 }
 
 async function resolveHistoricalPriceNeed(need: EngineV2EnrichmentNeedInput & { id?: string }) {
-  const db = getDb();
   const request = asRecord(need.requestJson);
   const tokenAddress = extractTokenAddressFromNeed(need);
   const occurredAt = asDate(request.occurredAt);
@@ -409,15 +421,8 @@ async function resolveHistoricalPriceNeed(need: EngineV2EnrichmentNeedInput & { 
     return markNeedUnresolved(need);
   }
 
-  const existingRows = await db.select().from(engineV2PricePoints).where(and(
-    eq(engineV2PricePoints.chainId, need.chainId),
-    eq(engineV2PricePoints.tokenAddress, tokenAddress),
-    eq(engineV2PricePoints.resolution, "historical"),
-  )).orderBy(desc(engineV2PricePoints.pricedAt)).limit(24);
-  const existing = existingRows
-    .filter((row) => row.pricedAt instanceof Date)
-    .sort((left, right) => Math.abs((left.pricedAt?.getTime() ?? 0) - occurredAt.getTime()) - Math.abs((right.pricedAt?.getTime() ?? 0) - occurredAt.getTime()))[0];
-  if (existing && existing.pricedAt && Math.abs(existing.pricedAt.getTime() - occurredAt.getTime()) <= 60 * 60 * 1000) {
+  const existing = await findStoredPriceNear({ chainId: need.chainId, tokenAddress, at: occurredAt, maxDistanceMs: 60 * 60 * 1000 });
+  if (existing) {
     return markNeedResolved(need, {
       resolver: "db_historical_price",
       tokenAddress,
@@ -436,20 +441,14 @@ async function resolveHistoricalPriceNeed(need: EngineV2EnrichmentNeedInput & { 
   const pricedAt = asDate(nearest?.timestamp) ?? occurredAt;
   const priceUsd = nearest?.value ?? null;
 
-  await db.insert(engineV2PricePoints).values([
-    toPricePointValues({
-      chainId: need.chainId,
-      tokenAddress,
-      pricedAt,
-      priceUsd,
-      sourceProvider: "alchemy",
-      resolution: "historical",
-      status: priceUsd ? "resolved" : "unavailable",
-      metadataJson: {
-        requestOccurredAt: occurredAt.toISOString(),
-      },
-    }),
-  ]).onConflictDoNothing();
+  await storePrice({
+    chainId: need.chainId,
+    tokenAddress,
+    pricedAt,
+    priceUsd,
+    resolution: "historical",
+    metadataJson: { requestOccurredAt: occurredAt.toISOString() },
+  });
 
   return markNeedResolved(need, {
     resolver: "alchemy_historical_price",

@@ -24,6 +24,16 @@ Deuda técnica: unos procesos leen de una tabla, otros de la otra, y la escritur
 
 **Regla**: no puede haber dos tablas de precios. Una sola tabla (`engine_v2_price_points`), un solo camino de escritura y todos los procesos leyendo de ahí.
 
+Relevado (2026-12-07, por referencias desde rutas, tareas de Trigger y scripts):
+- Escriben `price_points` y siguen en uso: `upsertOverviewPricePoint`, `backfillWalletDailyPrices`, `hydrateHistoricalPoolPrices`.
+- Sin quién lo llame: `classifyRunLedgerEvents` (`enginePersistence.ts`). Solo desde un script manual: `computeSnapshots`.
+- Incumplimiento detectado (resuelto con la enmienda del 2026-12-07): `GET /api/wallet/overview/chart` consultaba el proveedor de precios y escribe `price_points` durante el request, y `AGENTS.md` deja los precios fuera de los requests.
+- Al copiar los datos no hay choques: `daily` y `spot` son resoluciones distintas de `historical`. La precedencia es una regla de lectura.
+
+**Regla de lectura** (aprobada 2026-12-07): se usa el precio válido más cercano en el tiempo al momento que se valúa, sin importar su resolución. Donde un lector arrastra el último precio anterior, uno posterior gana solo si está más cerca, y antes del primer precio no hay valor.
+
+**Estado (2026-12-07)**: código y migraciones `0018` y `0019` listos; ensayados en un Postgres descartable con una copia de las dos tablas (5582 filas copiadas, 984 repetidas eliminadas). Verificación independiente: un bloqueante (el gráfico extendía un precio suelto a todo el rango), corregido. Observado, previo a este cambio: el gráfico sigue rellenando hacia atrás los días anteriores al primer precio guardado de una serie. Pendiente menor: los `data-model.md` de las specs 008, 010 y 016 todavía describen `price_points`. Migrado y probado en local (2026-12-07): mismas filas y campos con valor en los read models; las sumas cambian menos de 0,01 %; el usuario dio por correctos los números. El gráfico ya no pide precios históricos al proveedor durante el request: los lee de la tabla y los llena el análisis; los precios actuales se siguen pidiendo, con caché (enmienda en `AGENTS.md`). El análisis completa el diario de todo token que la wallet movió y que el proveedor sabe valuar: a los que nunca tuvieron precio les pide además el precio actual en lote, sin depender de que alguien abra Overview. Se pide el historial de todo token que la wallet tuvo; si el proveedor responde que no tiene precio, no se insiste hasta que tenga precio actual. El AERO nuevo toma el precio del AERO anterior hasta su primer precio propio (23-10-2026 en la base local; confirmado por el usuario el 2026-12-08). Quedan fuera los tokens sin ningún movimiento en el historial analizado (2 en la base local, heredados de la lista de tokens anterior). Regla única en series diarias, gráfico y claims (2026-12-07): el precio más cercano partiendo del último anterior; antes del primer precio el activo vale 0; nunca el precio de hoy para un día pasado. El análisis registra los días sin precio: si el proveedor no lo tiene no se vuelve a pedir, y si el pedido falló se reintenta. Cada transacción pide el precio a su hora; si no lo hay, aplica la misma regla que el resto. El ETH nativo se valúa como WETH (antes no se valuaba: 31 movimientos en la base local). Los recibos de LP y las shares de estrategia no cotizan y siguen sin valor propio. El lookup por día de `deposit-read-models.ts` sigue usando un precio por día (el primero), no el más cercano al evento.
+
 Orden:
 1. Confirmar qué lectores y escritores de `price_points` siguen en uso. El código del motor v1 que ya no corre se borra en vez de migrarse.
 2. Adaptar `engine_v2_price_points`: resoluciones `daily` y `spot`, qué se hace con `confidence` (no existe en v2 y Overview la lee) y un índice único que no duplique filas con `block_number` nulo.
@@ -81,6 +91,9 @@ Orden:
 ### F3-T9 Conciliación interna
 - Comando `accounting:reconcile <wallet>` y test con los invariantes: (1) Σ valor de pools = valor de posiciones en Overview, (2) rewards de pool = Σ depósitos + Σ estrategias, (3) `capitalIn − capitalOut + Δvalor = valor actual` por depósito con evidencia completa, (4) cada evento con efecto contable está en una sola cuenta.
 
+### F3-T10 Historial de eventos del lock (agregado 2026-12-08)
+El historial se arma desde las transacciones del lock, no con fotos diarias: creación, incremento, rebase, merge, ingreso y salida de relay, cobro de rewards del relay, votos, poke, reset y migración. Las cantidades salen de los logs de cada transacción. Un cobro de bribes o fees con varios tokens genera un reward por token. La serie de Overview y el ciclo de vida de Governance usan esos eventos; lo que no tiene evidencia queda parcial.
+
 ## Criterios de aceptación
 - [ ] Los precios se escriben y se leen solo en `engine_v2_price_points`, `price_points` ya no existe y no queda lectura doble.
 - [ ] Cada bug confirmado tiene su test RED→GREEN; los descartados, evidencia.
@@ -100,3 +113,37 @@ Orden:
 - [ ] Shares de estrategia transferidos entre wallets: la wallet de origen sigue con la exposición "activa" y la de destino queda con shares **negativos** y también "activa" (evidencia 2026-12-07: `0x0eCD…0954` y `0xB4cD…7a10`, 4 wrappers Mellow con montos idénticos de signo opuesto y saldo on-chain 0 en ambas; suman ~USD 94k que no existen en esas wallets).
 - [ ] Revisar depósitos manuales que figuran abiertos y la wallet ya no posee (pool `0x70acdf…` en `0x0eCD…0954`).
 - [ ] Conciliar el consumo del inventario residual hasta el bloque del snapshot; mientras tanto, un pool con residual no muestra valor actual en vivo (Fase 1 lo deja persistido y fechado).
+- [x] El retorno de una estrategia se infla cuando los shares llegaron por transferencia: no tienen costo y todo el retiro figura como retorno.
+- [x] "Valor neto de la cartera" significa dos cosas en Overview: la tarjeta incluye los bloqueos de gobernanza (172.672,98 US$) y el gráfico no (168.685,76 US$ de valor final). Visto el 2026-12-07.
+
+## Estado al 2026-12-08
+- **Hecho**: tabla única de precios (T0); tabla cerrada de efectos y unstake como custodia (T3, B-4 confirmado); B-9 resuelto desde la Fase 1; retorno de depósitos con variación de valor; retorno por recompensas de pools ponderado por capital y solo con cobertura completa; valor en vivo de pools básicos y de locks, también en la serie de Overview; sumas exactas en `accounting/`; comando `npm run accounting:reconcile -- <wallet>`.
+- **Recompensas realizadas de Overview** (decisión del usuario): incluyen las comisiones de trading cobradas de posiciones, igual que Rewards, y las de governance, con el desglose en la tarjeta. Los cobros sin dueño resuelto o excluidos quedan fuera de ese total.
+- **Requiere volver a correr el análisis**: los read models guardados son anteriores a estos cambios.
+- **Cierre parcial** (decisión del usuario, 2026-12-08): la fase se cierra sin cumplir todos sus criterios. Los pendientes pasan a la [Fase 4](fase-4-pantallas-y-marca.md#pendientes-heredados-de-la-fase-3) y no se dan por cumplidos.
+- **Verificador independiente** (2026-12-08): corrió sobre 638f979, encontró cuatro bloqueantes en los retornos y se corrigieron en 0685f19.
+
+## Costo estimado de shares transferidas (decisión del usuario, 2026-12-08)
+Las shares de una estrategia que llegaron por transferencia toman como costo lo que contenían el día de llegada, al precio de ese día. Las cifras que dependen de esa estimación se marcan con ≈. Si una llegada no tiene precio, o salieron shares por transferencia, el retorno queda no disponible. Desde el 2026-12-08 el retorno por pool también usa esta estimación y se marca con ≈.
+
+## Revisión en pantalla del 2026-12-08
+
+Corregido en código, con tests. Revisado en pantalla por el usuario el 2026-12-08: Estrategias, Depósitos y Governance.
+
+- [x] El AERO que paga un retiro de estrategia Mellow no se registra como recompensa: 5 retiros, 8.894,79 AERO (unos USD 8.018).
+- [x] El retorno estimado de Rewards sale "No disponible": toma el rango de fechas de filas sin ordenar.
+- [x] Un mismo lock aparece como tres: el origen migrado (110971), su sucesor (10137) y el stake en el Relay (20366), con el historial copiado.
+- [x] La tarjeta del lock muestra solo los primeros 4 eventos del historial.
+- [x] El total de recompensas de Governance (102,32) deja fuera el rebase que Rewards y Overview sí suman (165,30).
+- [ ] Las tarjetas de epoch no muestran los pools votados (F3-T7).
+- [x] La línea de vida de una estrategia repite cada cobro, sin formatear cantidades, y compara retiros contra depósitos aunque las participaciones iniciales no tengan costo.
+- [x] `engine_v2_cash_flows` y `engine_v2_accounting_lots` suman una copia completa en cada análisis (ninguna pantalla las lee).
+
+## Retornos por pool (decisión del 2026-12-08)
+
+- Depósitos y estrategias muestran ganancia o pérdida porcentual; ya no muestran APR anualizado. Reemplaza el APR por depósito de la especificación de producto.
+- El APR es por pool: recompensas y comisiones sobre el capital promedio ponderado por tiempo, contando solo los días con capital en la pool, con un mínimo de 7 de esos días. No incluye la variación de precio.
+- Una pool cerrada se describe por su capital promedio, no con valor 0.
+- Una pool cerrada cuyo único hueco (propio o de un depósito) es evidencia sin resolver muestra un APR estimado (≈) si cada posición registra su capital entrando y saliendo con valor (decisión del usuario: "Sí, mostralo estimado"). Si una posición se movió antes de registrar una entrada, no hay estimado.
+- Los LP de un pool básico que llegan por transferencia toman como costo lo que contenían ese día, leído del pool en el bloque de llegada (decisión del usuario, 2026-12-08: "Sí, estimalo"). El APR se marca con ≈. Solo se asignan si el pool tuvo un único depósito; si salieron LP por transferencia o una llegada no tiene valor, no hay retorno.
+- El `Collect` del contrato de posiciones puede declarar una unidad más de lo que el pool transfiere (redondeo). Se acepta esa diferencia y se asienta lo recibido; antes el cobro quedaba sin posición (tx `0xbd84f9c8…`, posición 63488).

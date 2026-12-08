@@ -78,6 +78,10 @@ const EVENT_TYPES = new Set([
   "lock_extended",
   "lock_relocked",
   "lock_withdrawn",
+  "lock_migrated",
+  "lock_merged",
+  "lock_received",
+  "lock_sent",
   "vote_cast",
   "vote_reset",
   "relay_joined",
@@ -357,12 +361,14 @@ function normalizeEngineV2GovernanceEvent(row: Record<string, unknown>): Governa
   };
 }
 
-function normalizeEngineV2LockPanel(row: Record<string, unknown>): GovernanceLockPanel | null {
+export function normalizeEngineV2LockPanel(row: Record<string, unknown>): GovernanceLockPanel | null {
   const nested = asRecord(row.lockPanel);
   const source = Object.keys(nested).length > 0 ? nested : asString(row.kind) === "lock" ? row : null;
   if (!source) return null;
   const lockId = asString(source.lockId) ?? asString(source.tokenId) ?? asString(row.tokenId) ?? asString(row.lockId);
   const managedTokenId = asString(source.managedTokenId) ?? asString(row.managedTokenId);
+  // A migrated lock continues in its successor, which carries the whole history.
+  if (asString(source.supersededByLockExposureId)) return null;
   return {
     lockExposureId: asString(source.lockExposureId) ?? asString(source.lockKey) ?? asString(row.lockKey),
     lockId,
@@ -391,6 +397,7 @@ function normalizeEngineV2LockPanel(row: Record<string, unknown>): GovernanceLoc
     coverageState: normalizeCoverage(asString(source.coverageState) ?? asString(source.coverageStatus) ?? asString(row.coverageStatus)),
     confidence: normalizeConfidence(asString(source.confidence) ?? asString(row.confidence)),
     reasonCodes: asStringArray(source.reasonCodes ?? row.reasonCodes),
+    relayAddresses: asStringArray(source.relayAddresses),
     lifecycle: asObjectArray(source.lifecycle)
       .map(mapLifecycleItem)
       .filter((item): item is GovernanceLockLifecycleItem => Boolean(item)),

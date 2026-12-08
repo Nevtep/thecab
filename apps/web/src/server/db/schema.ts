@@ -374,31 +374,6 @@ export const strategyHistorySnapshots = pgTable(
   ],
 );
 
-export const pricePoints = pgTable(
-  "price_points",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    chainId: integer("chain_id").notNull(),
-    tokenAddress: varchar("token_address", { length: 42 }).notNull(),
-    pricedAt: timestamp("priced_at", { withTimezone: true }).notNull(),
-    source: varchar("source", { length: 24 }).notNull().default("alchemy"),
-    resolution: varchar("resolution", { length: 24 }).notNull().default("spot"),
-    confidence: varchar("confidence", { length: 16 }).notNull().default("high"),
-    priceUsd: numeric("price_usd", { precision: 38, scale: 18 }).notNull(),
-    metadataJson: jsonb("metadata_json").$type<Record<string, unknown>>().notNull().default({}),
-    createdAt: timestamp("created_at", { withTimezone: true }).$defaultFn(now).notNull(),
-  },
-  (table) => [
-    uniqueIndex("price_points_identity_uidx").on(
-      table.chainId,
-      table.tokenAddress,
-      table.pricedAt,
-      table.source,
-      table.resolution,
-    ),
-  ],
-);
-
 export const coverageReports = pgTable(
   "coverage_reports",
   {
@@ -1489,11 +1464,13 @@ export const engineV2PricePoints = pgTable(
     sourceProvider: varchar("source_provider", { length: 32 }).notNull(),
     resolution: varchar("resolution", { length: 32 }).notNull().default("historical"),
     status: varchar("status", { length: 24 }).notNull().default("resolved"),
+    // Null when the provider gave none.
+    confidence: varchar("confidence", { length: 16 }),
     metadataJson: jsonb("metadata_json").$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).$defaultFn(now).notNull(),
   },
   (table) => [
-    uniqueIndex("engine_v2_price_points_uidx").on(table.chainId, table.tokenAddress, table.blockNumber, table.sourceProvider, table.resolution),
+    uniqueIndex("engine_v2_price_points_identity_uidx").on(table.chainId, table.tokenAddress, table.pricedAt, table.sourceProvider, table.resolution),
     index("engine_v2_price_points_time_idx").on(table.chainId, table.tokenAddress, table.pricedAt),
   ],
 );

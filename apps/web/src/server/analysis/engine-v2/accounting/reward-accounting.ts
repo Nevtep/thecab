@@ -1,5 +1,7 @@
+import { listProtocolContracts } from "@/server/protocols/registry";
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
 import type { EngineV2DepositProjection } from "./deposit-accounting";
+import type { EngineV2StrategyProjection } from "./strategy-accounting";
 import {
   AMBIGUOUS_TOKEN_ID_REASON,
   UNKNOWN_DEPOSIT_FOR_MANAGER_REASON,
@@ -310,10 +312,35 @@ function stakedDepositsByGaugeToken(events: EngineV2DomainEventLike[]) {
   return staked;
 }
 
+const AERO_TOKENS = new Set(listProtocolContracts({ chainId: 8453, role: "aero_token" }).map((entry) => entry.address.toLowerCase()));
+
+/** Unstaking a position also pays its pending emissions: the AERO received in that transaction. */
+function unstakeEmissions(event: EngineV2DomainEventLike, claimedTxHashes: Set<string>) {
+  if (event.eventType !== "manual_gauge_unstake" || claimedTxHashes.has(event.txHash)) return [];
+  return movementRecords(asRecord(event.evidenceJson).movements).filter((movement) => (
+    movement.assetType === "erc20" && movement.direction === "in"
+    && AERO_TOKENS.has(asString(movement.tokenAddress)?.toLowerCase() ?? "")
+  ));
+}
+
+/**
+ * Leaving a strategy also pays its pending emissions. A pool holds two tokens, so AERO
+ * is certainly not principal only when two other tokens came back in the same exit.
+ */
+export function strategyExitEmissions(event: Pick<EngineV2DomainEventLike, "eventType" | "evidenceJson">) {
+  if (event.eventType !== "strategy_withdraw") return [];
+  const inbound = movementRecords(asRecord(event.evidenceJson).movements)
+    .filter((movement) => movement.assetType === "erc20" && movement.direction === "in");
+  const isAero = (movement: Record<string, unknown>) => AERO_TOKENS.has(asString(movement.tokenAddress)?.toLowerCase() ?? "");
+  const otherTokens = new Set(inbound.filter((movement) => !isAero(movement)).map((movement) => asString(movement.tokenAddress)?.toLowerCase()));
+  return otherTokens.size >= 2 ? inbound.filter(isAero) : [];
+}
+
 export function accountRewards(input: {
   events: EngineV2DomainEventLike[];
   links?: EngineV2EntityLinkLike[];
   deposits?: EngineV2DepositProjection[];
+  strategies?: EngineV2StrategyProjection[];
   gaugePoolIdByGaugeAddress?: Map<string, string>;
 }) {
   const links = ownLinks(input.links ?? []);
@@ -325,18 +352,30 @@ export function accountRewards(input: {
     bucket.push(deposit);
     depositsByPoolId.set(deposit.poolId, bucket);
   }
+  const poolIdByStrategyId = new Map((input.strategies ?? []).map((strategy) => [strategy.strategyExposureId, strategy.poolId] as const));
   const stakedDeposits = stakedDepositsByGaugeToken(input.events);
   // The episode that deposit accounting booked each event into.
   const depositIdByEventId = new Map((input.deposits ?? []).flatMap((deposit) => deposit.lifecycle
     .flatMap((entry) => (entry.eventId ? [[entry.eventId, deposit.depositId] as const] : []))));
   const seen = new Set<string>();
   const rewards: EngineV2RewardProjection[] = [];
+  const claimedTxHashes = new Set(input.events.filter((event) => event.eventType === "manual_gauge_reward_claim").map((event) => event.txHash));
+
+  const strategyClaimedTxHashes = new Set(input.events.filter((event) => event.eventType === "strategy_reward_claim").map((event) => event.txHash));
 
   for (const event of input.events) {
-    if (!isRewardEvent(event)) continue;
-    const metadata = asRecord(event.metadataJson);
+    const emissions = unstakeEmissions(event, claimedTxHashes);
+    const exitEmissions = strategyClaimedTxHashes.has(event.txHash) ? [] : strategyExitEmissions(event);
+    if (!isRewardEvent(event) && emissions.length === 0 && exitEmissions.length === 0) continue;
+    // The identity of an unstake is the position it was booked into, not what it names.
+    const unstakedDepositId = emissions.length > 0 && event.id ? depositIdByEventId.get(event.id) ?? null : null;
+    const metadata = emissions.length > 0
+      ? { rewardItems: emissions, toAddress: asRecord(event.metadataJson).toAddress, depositId: unstakedDepositId, poolId: depositsById.get(unstakedDepositId ?? "")?.poolId }
+      : exitEmissions.length > 0
+        ? { ...asRecord(event.metadataJson), rewardItems: exitEmissions, rewardType: "strategy_reward", sourceContract: asRecord(event.metadataJson).wrapperAddress }
+        : asRecord(event.metadataJson);
     const evidence = asRecord(event.evidenceJson);
-    const eventLinks = linksForEvent(links, event);
+    const eventLinks = emissions.length > 0 ? [] : linksForEvent(links, event);
     const depositLink = eventLinks.find((link) => link.entityType === "deposit");
     const strategyLink = eventLinks.find((link) => link.entityType === "strategy" || link.entityType === "strategy_exposure");
     const governanceLink = eventLinks.find((link) => link.entityType === "governance_lock" || link.entityType === "governance_epoch");
@@ -394,9 +433,11 @@ export function accountRewards(input: {
     const owner = resolvedDepositId && !strategyLink && !metadataStrategyExposureId
       ? owningDeposit(depositsById, resolvedDepositId)
       : null;
+    // A strategy claim names its strategy, not its pool.
+    const strategyPoolId = poolIdByStrategyId.get(strategyLink?.entityId ?? metadataStrategyExposureId ?? "") ?? null;
     const resolvedPoolId = owner && owner.depositId !== resolvedDepositId
       ? owner.poolId
-      : explicitPoolId ?? resolvedDeposit?.poolId ?? null;
+      : explicitPoolId ?? resolvedDeposit?.poolId ?? strategyPoolId;
     const ownerStatus = isExcluded ? "excluded" :
       strategyLink ? "strategy" :
       metadataStrategyExposureId ? "strategy" :
@@ -417,7 +458,7 @@ export function accountRewards(input: {
       ownerStatus === "manual_deposit" ? "reward_claim" :
       "unknown"
     );
-    const affectsTotals = asBoolean(metadata.affectsTotals) ?? (!isExcluded && rewardType !== "rebase" && ownerStatus !== "unresolved");
+    const affectsTotals = asBoolean(metadata.affectsTotals) ?? (!isExcluded && ownerStatus !== "unresolved");
     const poolContribution = isExcluded ? "excluded" :
       resolvedPoolId ? "contributes" :
       rewardType === "rebase" ? "none" :

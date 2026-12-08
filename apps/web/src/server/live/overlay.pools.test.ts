@@ -105,3 +105,22 @@ test("every overlaid value carries the moment it was observed", () => {
   const [fallback] = applyLiveStrategyValues([dated] as never[], null) as Array<{ currentValueAsOf?: string | null }>;
   assert.equal(fallback.currentValueAsOf, "2026-12-01");
 });
+
+test("a basic pool takes the live value of the wallet's pool shares", () => {
+  const basic = {
+    ...pool(),
+    positions: { manualDeposits: [{ depositId: `8453:basic_amm:${POOL}`, status: "staked", valueUsd: 100, isInRange: true }], automatedStrategies: [] },
+    currentStrategyValueUsd: 0,
+    currentAttributedValueUsd: 100,
+  };
+  const snapshot = {
+    chainId: 8453,
+    basicPositions: [{ pool: POOL, token0: "0xa", token1: "0xb", amount0Raw: "2000000", amount1Raw: "3000000" }],
+    tokenInfo: { "0xa": { decimals: 6, price: { usd: 10 } }, "0xb": { decimals: 6, price: { usd: 1 } } },
+  };
+  const [row] = applyLivePoolValues([basic], result(snapshot), []);
+  assert.equal(row.currentAttributedValueUsd, 23);
+  assert.equal(row.positions.manualDeposits[0].valueUsd, 23);
+  assert.equal(row.isInRange, true);
+  assert.deepEqual(row.coverageReasonCodes, ["live_current_value"]);
+});

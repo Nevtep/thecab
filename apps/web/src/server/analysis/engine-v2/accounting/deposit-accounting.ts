@@ -1,9 +1,12 @@
+import { addDecimal, subtractDecimal } from "./money";
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
+import { eventEffect } from "./event-effects";
 import { AMBIGUOUS_TOKEN_ID_REASON, eventPositionManager, isAeroEvent, parseNftDepositId } from "./deposit-identity";
 import {
   MIGRATION_SOURCE_HISTORY_MISSING_REASON, migratedFromEntityId, ownLinks, weakerConfidence, weakerCoverage,
 } from "./migration-links";
 
+export const CURRENT_VALUE_UNKNOWN_REASON = "position_current_value_unknown";
 export const REMAINING_LIQUIDITY_UNKNOWN_REASON = "position_remaining_liquidity_unknown";
 
 export type EngineV2DepositProjection = {
@@ -111,12 +114,6 @@ function basicClosure(held: bigint | null, removed: string | null) {
   return { closure: left === 0n ? "emptied" : "remaining", held: left };
 }
 
-function addDecimal(left: string, right: string | null) {
-  if (!right) return left;
-  const total = Number(left) + Number(right);
-  return Number.isFinite(total) ? String(total) : left;
-}
-
 function linkForEvent(links: EngineV2EntityLinkLike[], event: EngineV2DomainEventLike, entityType: string) {
   if (!event.id) return null;
   return links.find((link) => link.domainEventId === event.id && link.entityType === entityType) ?? null;
@@ -142,7 +139,8 @@ function depositIdentity(event: EngineV2DomainEventLike, links: EngineV2EntityLi
 }
 
 function isDepositEvent(event: EngineV2DomainEventLike) {
-  return event.eventFamily === "deposit" || event.eventType.startsWith("manual_");
+  return event.eventFamily === "deposit" || event.eventType.startsWith("manual_")
+    || (event.eventType === "nft_sent_by_transfer" && Boolean(asString(asRecord(event.metadataJson).positionManagerAddress)));
 }
 
 /** Position managers seen for each `chainId:tokenId`, collected up front so event order does not matter. */
@@ -221,7 +219,7 @@ function applyMigration(input: {
     deposit.reasonCodes = [...new Set([...deposit.reasonCodes, MIGRATION_SOURCE_HISTORY_MISSING_REASON])];
   }
   if (source) {
-    const basisUsd = String(Number(source.capitalInUsd) - Number(source.capitalOutUsd));
+    const basisUsd = subtractDecimal(source.capitalInUsd, source.capitalOutUsd);
     deposit.migratedFromDepositId = source.depositId;
     deposit.openedAt = source.openedAt;
     deposit.openedValueUsd = source.openedValueUsd;
@@ -241,7 +239,7 @@ function applyMigration(input: {
     source.capitalInUsd = "0";
     source.capitalOutUsd = "0";
     source.rewardsUsd = "0";
-    source.lifecycle.push({ ...lifecycleEntry(event, null), migrationSide: "source", basisDeltaUsd: String(-Number(basisUsd)) });
+    source.lifecycle.push({ ...lifecycleEntry(event, null), migrationSide: "source", basisDeltaUsd: subtractDecimal("0", basisUsd) });
   }
   deposit.openedAt ??= event.occurredAt;
   deposit.lifecycle.push(entry);
@@ -330,50 +328,59 @@ export function accountManualDeposits(input: {
       basicSharesByBaseId.set(identity.depositId, held === null || !shares ? null : held + BigInt(shares));
     }
 
-    if (event.eventType.includes("open") || event.eventType.includes("created") || event.eventType.includes("mint") || event.eventType.includes("deposit") || event.eventType.includes("increase") || event.eventType.includes("stake")) {
-      if (event.eventType.includes("increase") && emptiedDeposits.delete(depositId)) {
+    if (event.eventType === "nft_sent_by_transfer") {
+      // The position left the wallet: nothing was withdrawn, and no log says what it was worth.
+      existing.status = "closed";
+      existing.closedAt = event.occurredAt;
+      existing.currentOrCloseValueUsd = null;
+      existing.lifecycle.push(lifecycleEntry(event, null));
+      deposits.set(depositId, existing);
+      continue;
+    }
+
+    const effect = eventEffect(event.eventType);
+    if (effect === "capital_in" || effect === "custody_change") {
+      if (event.eventType === "manual_position_increase" && emptiedDeposits.delete(depositId)) {
         existing.status = "open";
         existing.closedAt = null;
       }
       existing.status = existing.status === "closed" ? "closed" : "open";
       existing.openedAt ??= event.occurredAt;
-      if (!(aeroBasic && BASIC_CUSTODY_EVENTS.has(event.eventType))) {
+      if (effect === "capital_in") {
         existing.openedValueUsd ??= valueUsd;
         existing.capitalInUsd = addDecimal(existing.capitalInUsd, valueUsd);
       }
     }
-    if (event.eventType.includes("decrease") || event.eventType.includes("withdraw") || event.eventType.includes("close")) {
+    if (effect === "capital_out") {
       existing.capitalOutUsd = addDecimal(existing.capitalOutUsd, valueUsd);
       existing.currentOrCloseValueUsd = valueUsd ?? existing.currentOrCloseValueUsd;
-      if (event.eventType.includes("close") || event.eventType.includes("withdraw")) {
-        // Set for Aero positions only; other withdrawals close as before.
-        let closure = asString(metadata.positionClosure);
-        if (aeroBasic && identity.depositId) {
-          const removal = basicClosure(held, shares);
-          basicSharesByBaseId.set(identity.depositId, removal.held);
-          closure = removal.closure;
-        }
-        if (closure === "remaining") {
-          existing.status = "open";
-        } else if (closure === "unknown") {
-          existing.status = "unknown";
-          if (existing.coverageStatus === "full") existing.coverageStatus = "partial";
-          existing.reasonCodes = [...new Set([...existing.reasonCodes, REMAINING_LIQUIDITY_UNKNOWN_REASON])];
-        } else {
-          existing.status = "closed";
-          existing.closedAt = event.occurredAt;
-          if (closure === "emptied") emptiedDeposits.add(depositId);
-        }
+      // Set for Aero positions only; other withdrawals close as before.
+      let closure = asString(metadata.positionClosure);
+      if (aeroBasic && identity.depositId) {
+        const removal = basicClosure(held, shares);
+        basicSharesByBaseId.set(identity.depositId, removal.held);
+        closure = removal.closure;
+      }
+      if (closure === "remaining") {
+        existing.status = "open";
+      } else if (closure === "unknown") {
+        existing.status = "unknown";
+        if (existing.coverageStatus === "full") existing.coverageStatus = "partial";
+        existing.reasonCodes = [...new Set([...existing.reasonCodes, REMAINING_LIQUIDITY_UNKNOWN_REASON])];
+      } else {
+        existing.status = "closed";
+        existing.closedAt = event.occurredAt;
+        if (closure === "emptied") emptiedDeposits.add(depositId);
       }
     }
-    if (event.eventType.includes("collect") || event.eventType.includes("reward") || event.eventType.includes("claim")) {
+    if (effect === "fee_income" || effect === "reward_income") {
       existing.rewardsUsd = addDecimal(existing.rewardsUsd, valueUsd);
     }
     existing.lifecycle.push(lifecycleEntry(event, valueUsd));
     deposits.set(depositId, existing);
 
     // An Aero basic episode lasts until its shares are known to be gone.
-    if (basicAmm && identity.depositId && (event.eventType.includes("close") || event.eventType.includes("withdraw"))
+    if (basicAmm && identity.depositId && effect === "capital_out"
       && (!aeroBasic || existing.status === "closed")) {
       activeBasicDepositByBaseId.delete(identity.depositId);
     }
@@ -392,9 +399,16 @@ export function accountManualDeposits(input: {
 
   // An open position stands at the capital still in it; its first add alone would hide later ones.
   for (const deposit of deposits.values()) {
-    const netCapitalUsd = Number(deposit.capitalInUsd) - Number(deposit.capitalOutUsd);
-    if (deposit.status === "open" && netCapitalUsd > 0) {
-      deposit.currentOrCloseValueUsd = String(netCapitalUsd);
+    const netCapital = subtractDecimal(deposit.capitalInUsd, deposit.capitalOutUsd);
+    const netCapitalUsd = Number(netCapital);
+    if (deposit.status !== "open") continue;
+    if (netCapitalUsd > 0) {
+      deposit.currentOrCloseValueUsd = netCapital;
+    } else if (Number(deposit.capitalOutUsd) > 0) {
+      // Withdrawals cover the capital: the history no longer says what the position is worth.
+      deposit.currentOrCloseValueUsd = null;
+      if (deposit.coverageStatus === "full") deposit.coverageStatus = "partial";
+      deposit.reasonCodes = [...new Set([...deposit.reasonCodes, CURRENT_VALUE_UNKNOWN_REASON])];
     }
   }
 

@@ -8,7 +8,7 @@ test("accountPools aggregates only explicit pool links and does not infer from t
     events: [],
     links: [],
     deposits: [{ depositId: "dep", tokenId: "1", poolId: "pool-1", status: "open", openedAt: null, closedAt: null, openedValueUsd: "100", currentOrCloseValueUsd: "110", capitalInUsd: "100", capitalOutUsd: "0", rewardsUsd: "0", lifecycle: [], coverageStatus: "full", confidence: "high", reasonCodes: [] }],
-    strategies: [{ strategyExposureId: "strat", strategyId: null, wrapperAddress: null, poolId: "pool-1", currentSharesRaw: "1", sharesReceivedRaw: "1", sharesRedeemedRaw: "0", depositedValueUsd: "50", withdrawnValueUsd: "0", rewardsUsd: "0", lifecycle: [], coverageStatus: "share_level", confidence: "high", reasonCodes: [] }],
+    strategies: [{ strategyExposureId: "strat", strategyId: null, wrapperAddress: null, poolId: "pool-1", currentSharesRaw: "1", sharesReceivedRaw: "1", sharesRedeemedRaw: "0", depositedValueUsd: "50", withdrawnValueUsd: "0", lifecycle: [], coverageStatus: "share_level", confidence: "high", reasonCodes: [] }],
     rewards: [{ rewardId: "reward", rewardType: "fee", tokenAddress: null, amountRaw: null, amountUsd: "5", ownerStatus: "governance", linkedEntityId: "lock", poolId: "pool-1", affectsTotals: true, poolContribution: "contributes", coverageStatus: "full", confidence: "high", reasonCodes: [], txHash: "0x", occurredAt: new Date() }],
     residualInventory: [],
   });

@@ -84,6 +84,8 @@ export type RewardsKpi = {
   labelKey: string;
   value: string | number | null;
   valueKind: "currency" | "count" | "percent";
+  /** Parts that add up to `value`. */
+  breakdown?: Array<{ labelKey: string; value: number }>;
   context: {
     labelKey: string;
     value?: string | number | null;

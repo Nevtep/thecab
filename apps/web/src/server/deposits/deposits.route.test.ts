@@ -15,7 +15,7 @@ test("normalizeDepositsListQueryParams resolves aliases defaults and named sorts
     from: "2026-05-01",
     to: "2026-05-28",
     returnSign: "any",
-    sort: "apr_asc",
+    sort: "returnpct_asc",
     page: "2",
     pageSize: "50",
   });
@@ -27,7 +27,7 @@ test("normalizeDepositsListQueryParams resolves aliases defaults and named sorts
   assert.equal(normalized.startDayUtc, "2026-05-01");
   assert.equal(normalized.endDayUtc, "2026-05-28");
   assert.equal(normalized.returnSign, "all");
-  assert.equal(normalized.sort, "estApr");
+  assert.equal(normalized.sort, "returnPct");
   assert.equal(normalized.direction, "asc");
   assert.equal(normalized.page, 2);
   assert.equal(normalized.pageSize, 50);

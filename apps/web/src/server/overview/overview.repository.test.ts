@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   buildOverviewRangeRewards,
   revalueAnalyzedSnapshotRows,
+  splitAnalyzedOverviewRewards,
   sumAnalyzedOverviewRewardTotals,
 } from "@/server/overview/getRecentOverview";
 import {
@@ -14,13 +15,23 @@ import {
   shouldPreserveAnalyzedPortfolioSnapshot,
 } from "@/server/overview/overview.repository";
 
-test("sumAnalyzedOverviewRewardTotals aggregates analyzed reward rows and excludes fee claims", () => {
-  assert.equal(sumAnalyzedOverviewRewardTotals([
+test("sumAnalyzedOverviewRewardTotals counts position and governance rewards, not unowned ones", () => {
+  const rows = [
     { usdValueAtClaim: 1200.5, rewardType: "strategy_reward", owner: { status: "strategy" } },
     { usdValueAtClaim: "300", rewardType: "manual_reward", owner: { status: "manual_deposit" } },
-    { usdValueAtClaim: 999999, rewardType: "fee_claim", owner: { status: "manual_deposit" } },
+    { usdValueAtClaim: 99, rewardType: "fee_claim", owner: { status: "manual_deposit" } },
     { usdValueAtClaim: 42, rewardType: "governance_fee", owner: { status: "governance" } },
-  ]), 1500.5);
+    { usdValueAtClaim: 7000, rewardType: "reward_claim", owner: { status: "unresolved" } },
+    { usdValueAtClaim: 8000, rewardType: "reward_claim", owner: { status: "excluded" } },
+  ];
+  assert.equal(sumAnalyzedOverviewRewardTotals(rows), 1641.5);
+  assert.deepEqual(splitAnalyzedOverviewRewards(rows), {
+    emissionsUsd: 1500.5,
+    tradingFeesUsd: 99,
+    governanceUsd: 42,
+    unidentifiedUsd: 0,
+  });
+  assert.equal(splitAnalyzedOverviewRewards(null), null);
 });
 
 test("sumAnalyzedOverviewRewardTotals returns null when no analyzed reward rows exist", () => {
@@ -209,7 +220,8 @@ test("buildOverviewDeployedSnapshotsFromEngineV2 can reverse-walk from current b
   });
 
   assert.equal(rows.at(-1)?.deployedValueUsd, "105");
-  assert.equal(rows.at(0)?.deployedValueUsd, "200");
+  // The close of the 19th is 12 hours from the next price and 10 days from the earlier one.
+  assert.equal(rows.at(0)?.deployedValueUsd, "210");
 });
 
 test("shouldPreserveAnalyzedPortfolioSnapshot keeps analysis snapshots from recent overwrite", () => {
@@ -263,7 +275,7 @@ test("buildOverviewDeployedSnapshotsFromEngineV2 values each day with the positi
   assert.deepEqual(rows.map((row) => Number(row.deployedValueUsd)), [0, 1000, 1000, 0, 500]);
 });
 
-test("buildOverviewRangeRewards keeps position rewards inside the range only", () => {
+test("buildOverviewRangeRewards keeps owned rewards inside the range only", () => {
   const range = { startAt: new Date("2026-11-07T00:00:00.000Z"), endAt: new Date("2026-12-07T00:00:00.000Z") };
   const row = (occurredAt: string, usdValueAtClaim: string, status = "manual_deposit", rewardType = "emission") =>
     ({ occurredAt, usdValueAtClaim, rewardType, owner: { status } });
@@ -279,8 +291,8 @@ test("buildOverviewRangeRewards keeps position rewards inside the range only", (
     ],
   });
 
-  assert.equal(rewards?.totalUsd, 120);
-  assert.equal(rewards?.rewardRows.length, 2);
+  assert.equal(rewards?.totalUsd, 136);
+  assert.equal(rewards?.rewardRows.length, 4);
   assert.equal(buildOverviewRangeRewards({ ...range, rows: [] }), null);
 });
 

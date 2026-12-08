@@ -188,3 +188,31 @@ test("a completion logged before the registration is not that request's completi
 test("the wallet's completion after its registration is one finished exit", () => {
   assert.deepEqual(reasonsOfExits([registered, completed(WALLET)]), [["relay_destination_stake_unresolved"]]);
 });
+
+const rewardClaimed = (holder = WALLET) => relayEvent("RewardClaimed", { holder, token: TOKEN_A, to: holder, amount: 101n });
+
+test("claiming a Relay reward is a governance reward of the amount the Relay logged", () => {
+  const events = classify(buildTx({ ...directCall, logs: [erc20(TOKEN_A, RELAY, WALLET, 101n), rewardClaimed()] }));
+
+  assert.deepEqual(events.map((event) => event.eventType), ["governance_relay_reward_claim"]);
+  const [claim] = events;
+  assert.equal(claim!.eventFamily, "governance");
+  assert.equal(claim!.coverageStatus, "full");
+  assert.equal(claim!.metadataJson!.rewardType, "relay_reward");
+  assert.equal(claim!.metadataJson!.relayAddress, RELAY);
+  assert.deepEqual(claim!.metadataJson!.rewardItems, [{ tokenAddress: TOKEN_A, amountRaw: "101" }]);
+});
+
+test("a Relay reward claimed for another holder is not this wallet's reward", () => {
+  const events = classify(buildTx({ ...directCall, logs: [rewardClaimed(THIRD_PARTY)] }));
+  assert.ok(!events.some((event) => event.eventType === "governance_relay_reward_claim"));
+});
+
+test("a Relay reward paid to another address is not collected by this wallet", () => {
+  const [claim] = classify(buildTx({ ...directCall, logs: [relayEvent("RewardClaimed", { holder: WALLET, token: TOKEN_A, to: THIRD_PARTY, amount: 101n })] }));
+
+  assert.equal(claim!.coverageStatus, "unresolved");
+  assert.equal(claim!.metadataJson!.amountRaw, undefined);
+  assert.equal(claim!.metadataJson!.tokenAddress, undefined);
+  assert.equal(claim!.metadataJson!.redirectedAmountRaw, "101");
+});

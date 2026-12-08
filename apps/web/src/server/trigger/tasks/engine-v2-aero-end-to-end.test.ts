@@ -484,8 +484,8 @@ test("the real basic pool adds, gauge claim and pool fee claim give one open dep
   assert.deepEqual(rows.deposits.map((row) => [row.depositId, row.poolLabel, row.poolKind, row.status]), [
     [BASIC_DEPOSIT, "AERO / USDC Volatile", "basic_volatile", "open_active"],
   ]);
-  // Deposit rows show emissions only; fee claims are counted in the deposit and pool totals, as for every deposit.
-  near(rows.deposits[0]!.totalRewardsUsd, claimed);
+  // A deposit row carries everything it collected, emissions and fees, so deposits add up to the pool.
+  near(rows.deposits[0]!.totalRewardsUsd, total);
   assert.deepEqual(rows.pools.map((row) => [row.label, row.poolType]), [["AERO / USDC Volatile", "volatile"]]);
   near(rows.pools[0]!.totalRewardsUsd, total);
 });
@@ -571,7 +571,7 @@ test("stake, claim, unstake and fee claim of any verified pool belong to its ope
   ]);
   assert.equal(accounting.pools[0]!.rewardValueUsd, "26");
   const rows = await materialized(accounting, poolContext(STABLE_POOL, ["AAA", "BBB"]));
-  assert.deepEqual(rows.deposits.map((row) => [row.poolLabel, row.poolKind, row.totalRewardsUsd]), [["AAA / BBB Stable", "basic_stable", 9]]);
+  assert.deepEqual(rows.deposits.map((row) => [row.poolLabel, row.poolKind, row.totalRewardsUsd]), [["AAA / BBB Stable", "basic_stable", 26]]);
   assert.deepEqual(rows.pools.map((row) => row.totalRewardsUsd), [26]);
 });
 

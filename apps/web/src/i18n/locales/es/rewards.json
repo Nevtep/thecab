@@ -16,7 +16,11 @@
     "allHistory": "todo el historial",
     "estimated": "estimado",
     "unavailable": "no disponible",
-    "ofTotal": "del total"
+    "ofTotal": "del total",
+    "emissions": "Emisiones",
+    "tradingFees": "Comisiones de trading",
+    "governance": "Gobernanza",
+    "unidentified": "Sin identificar"
   },
   "filters": {
     "search": "Buscar",

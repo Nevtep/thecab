@@ -75,6 +75,9 @@ export type DepositSummaryView = {
   unrealizedPnlUsd: number;
   totalReturnUsd: number;
   totalReturnPct: number | null;
+  /** Time-weighted capital behind the annualized return; null when it cannot be evidenced. */
+  averageCapitalUsd?: number | null;
+  investedDays?: number | null;
   estimatedAnnualizedReturnPct: number | null;
   isInRange: boolean | null;
   rangeLowerPrice: number | null;
@@ -96,7 +99,7 @@ export type DepositsListSummary = {
   closedCount: number;
   currentValueUsd: number;
   totalRewardsUsd: number;
-  weightedAnnualizedReturnPct: number | null;
+  totalReturnUsd: number | null;
   capitalDeployedPctOfManual: number | null;
   hasAutomatedExposure: boolean;
   coverageStatus: DepositCoverageStatus;

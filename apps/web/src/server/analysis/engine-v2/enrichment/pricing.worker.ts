@@ -7,7 +7,8 @@ export function toPricePointValues(input: {
   blockNumber?: string | null;
   priceUsd?: string | null;
   sourceProvider: "alchemy";
-  resolution: "historical" | "current";
+  resolution: "historical" | "daily" | "hourly" | "spot";
+  confidence?: "high" | "medium" | "low" | null;
   status?: "resolved" | "unavailable" | "diverged";
   metadataJson?: Record<string, unknown>;
 }): typeof engineV2PricePoints.$inferInsert {
@@ -20,6 +21,7 @@ export function toPricePointValues(input: {
     sourceProvider: input.sourceProvider,
     resolution: input.resolution,
     status: input.status ?? (input.priceUsd ? "resolved" : "unavailable"),
+    confidence: input.confidence ?? null,
     metadataJson: input.metadataJson ?? {},
   };
 }

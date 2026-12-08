@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { applyLiveDepositValues } from "./overlay";
+import { applyLiveDepositValues, applyLiveStrategyValues } from "./overlay";
 
 const PM = "0x00000000000000000000000000000000000000f1";
 const OTHER_PM = "0x00000000000000000000000000000000000000f2";
@@ -72,4 +72,70 @@ test("without a live read open rows are flagged and closed rows are untouched", 
   const [open, same] = applyLiveDepositValues([row(), closed], { status: "unavailable", error: "x" });
   assert.deepEqual(open.coverageReasonCodes, ["live_value_unavailable"]);
   assert.equal(same, closed);
+});
+
+const BASIC_POOL = "0x00000000000000000000000000000000000000b1";
+const basicSnapshot = (reasonCodes: string[] = []) =>
+  ({
+    status: "ok",
+    snapshot: {
+      chainId: 8453,
+      positions: [],
+      capturedAt: CAPTURED,
+      reasonCodes,
+      basicPositions: [{ pool: BASIC_POOL, token0: "0xa", token1: "0xb", amount0Raw: "2000000", amount1Raw: "3000000" }],
+      tokenInfo: { "0xa": { decimals: 6, price: { usd: 10 } }, "0xb": { decimals: 6, price: { usd: 1 } } },
+    },
+  }) as never;
+
+test("an open basic deposit takes its live value from the wallet's pool shares, in any episode", () => {
+  const [first, second] = applyLiveDepositValues(
+    [row({ depositId: `8453:basic_amm:${BASIC_POOL}`, tokenId: null }), row({ depositId: `8453:basic_amm:${BASIC_POOL}:2`, tokenId: null })],
+    basicSnapshot(),
+  );
+  assert.equal(first.currentValueUsd, 23);
+  assert.equal(second.currentValueUsd, 23);
+  assert.equal(first.status, "open_active");
+  assert.equal(first.currentValueAsOf, CAPTURED);
+});
+
+test("an open deposit's return is its value change plus what it already collected", () => {
+  const accounted = row({
+    capitalEnteredUsd: 120, capitalWithdrawnUsd: 0, totalRewardsUsd: 12, realizedPnlUsd: 0, unrealizedPnlUsd: 0, totalReturnUsd: 12,
+    averageCapitalUsd: 120, investedDays: 73, estimatedAnnualizedReturnPct: 0.5,
+  });
+  const [out] = applyLiveDepositValues([accounted], result([live(90)]));
+  assert.equal(out.unrealizedPnlUsd, -30);
+  assert.equal(out.totalReturnUsd, -18);
+  assert.equal(out.totalReturnPct, -0.15);
+  assert.equal(out.estimatedAnnualizedReturnPct, -0.15 * 5);
+});
+
+test("a live return is annualized over the time up to the live read", () => {
+  const [out] = applyLiveDepositValues([row({
+    openedAt: "2026-11-25T10:00:00.000Z", capitalEnteredUsd: 1000, capitalWithdrawnUsd: 0, totalRewardsUsd: 10, realizedPnlUsd: 0,
+    averageCapitalUsd: 1000, investedDays: 1, lifecycle: [],
+  })], result([live(1000)]));
+
+  assert.ok(Math.abs(out!.estimatedAnnualizedReturnPct! - (10 * 365) / (1000 * 11)) < 1e-9);
+});
+
+test("an open deposit without a live value shows no return percentage", () => {
+  const [row] = applyLiveDepositValues([{
+    depositId: "1", status: "open_active", totalReturnPct: 0.05, coverageStatus: "full", coverageReasonCodes: [], coveredEndDayUtc: "2026-01-01",
+  } as unknown as Parameters<typeof applyLiveDepositValues>[0][number]], null);
+
+  assert.equal(row!.totalReturnPct, null);
+});
+
+test("a live strategy value moves its return with it", () => {
+  const exposure = {
+    strategyExposureId: "s", wrapperAddress: "0xw", status: "active", coverageStatus: "full", coverageReasonCodes: [],
+    currentEstimatedValueUsd: 1000, depositedValueUsd: 1000, totalReturnUsd: 0, totalReturnPct: 0,
+  };
+  const result = { status: "fresh", snapshot: { capturedAt: "2026-01-02T00:00:00.000Z", strategies: [{ wrapperAddress: "0xw", valueUsd: 700 }] } };
+  const [row] = applyLiveStrategyValues([exposure], result as unknown as Parameters<typeof applyLiveStrategyValues>[1]);
+
+  assert.equal(row!.totalReturnUsd, -300);
+  assert.equal(row!.totalReturnPct, -0.3);
 });

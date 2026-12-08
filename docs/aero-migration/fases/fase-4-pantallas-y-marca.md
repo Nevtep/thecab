@@ -47,3 +47,36 @@ Orden: Overview → Pools → Deposits → Strategies → Rewards → Governance
 |---|---|
 | Un cambio de mapper rompe otra pantalla | Tests de contrato por ruta + typecheck |
 | Regresión visual sin E2E | Capturas manuales en el `quickstart` |
+
+## Defectos de diseño observados (2026-12-08, capturas del usuario)
+- [ ] Gobernanza: las tarjetas de epoch y el panel de detalle se enciman o quedan cortados; la información está apretada y no se lee.
+- [ ] Gobernanza: el monto bloqueado desborda su tarjeta; se muestran códigos internos (`partial`, `high`, `explicitReturnUnavailable`).
+- [ ] Rewards: el panel del reward seleccionado desborda (cantidad, valor y hash se superponen); porcentajes sin `%`.
+- [ ] Actividad: la leyenda de la distribución se superpone y el gráfico queda cortado; se muestran claves internas (`excluded_unrecognized_asset_transfer`).
+- [ ] Estados sin traducir (`CLOSED`, `ACTIVE`).
+
+## Pendientes heredados de la Fase 3
+
+La Fase 3 se cerró como parcial el 2026-12-08. Se resuelven antes de la Fase 5.
+
+- [ ] F3-T6: clasificar liquidación y reasignación y aplicar el orden de reparto de la spec §2.7 (hoy el swap conserva la atribución al pool sea cual sea el token recibido; los tokens del par no llegan al accounting).
+- [ ] F3-T4: mostrar pendientes en Rewards y Depósitos.
+- [ ] F3-T5: retorno total e IL a nivel pool.
+- [ ] F3-T7: votos por epoch, tarjetas de epoch, base del retorno estimado y atribución.
+- [ ] F3-T8: sumas exactas también en los agregados de `materializers/`.
+- [ ] Depósitos manuales abiertos que la wallet ya no posee y consumo de residuales hasta el bloque del snapshot.
+- [ ] Comparación contra la línea base.
+- [ ] Revisar: el clasificador marca el `withdraw(tokenId)` de gauges CL como `basic_amm` con el token AERO como pool.
+- [ ] Governance: mostrar la antigüedad de los datos cuando son de la última lectura buena (hoy solo quedan marcados como parciales).
+- [ ] F3-T9: comparar los pools con las posiciones en vivo de Overview y controlar también eventos de caja, swaps y gobernanza.
+- [ ] Decisión del usuario: la serie histórica de Overview arrastra hacia atrás la cantidad bloqueada de hoy; la spec §10.20 excluye los locks hasta tener su historial.
+- [ ] F3-T7: las tarjetas de epoch no muestran los pools votados; en Governance se ven claves sin traducir y veAERO y vencimiento "No disponible".
+- [ ] Retornos por pool (notas del verificador): una pool cerrada con residual muestra el capital promedio y no el residual; la columna Valor ordena las cerradas por valor actual; "Tiempo invertido" cuenta todo el período y no solo los días con capital; la tarjeta de resultado total omite sin aviso los depósitos sin porcentaje.
+- [ ] Un depósito abierto sin valor en vivo sigue mostrando en dólares un resultado que solo contiene recompensas.
+- [ ] El detalle de pool muestra valores de eventos de rebalanceo difíciles de interpretar y la serie de rendimiento parece omitir capital de estrategias (observado en capturas, sin diagnosticar).
+- [ ] Rewards: se ven claves sin traducir (`rewards:evidence.resolvedOwner`, `rewards:countingRules.unresolved`), el hash de la transacción se superpone con el gráfico de tokens, hay dos filas "AERO" que no se distinguen y un reward de relay muestra contribución a pool "unresolved".
+- [ ] Gobernanza: se ven `explicitReturnUnavailable` y `missingGovernanceCurrentState`; la segunda aparece junto a "Valor actual leído en vivo".
+- [ ] Overview: la tarjeta de recompensas muestra la cantidad de marcadores del gráfico como si fueran eventos de reward (153; la pantalla de Rewards cuenta 119); dice que el análisis histórico está pendiente con el análisis al día; la actividad muestra nombres internos de eventos.
+- [ ] Actividad: la leyenda de la distribución se superpone; hay 268 eventos "Desconocido" aunque la tarjeta dice que excluye los no resueltos; se ven códigos de razón sin traducir.
+- [ ] Depósitos: revisar la etiqueta de comisión (0,01 % en CL50 y 0 % en CL10) y el texto que dice Aerodrome.
+- [ ] Clasificación: `engine-v2-classification.task.ts` borra eventos y vínculos y después inserta sin transacción (anterior a la Fase 3; un reintento los restaura).

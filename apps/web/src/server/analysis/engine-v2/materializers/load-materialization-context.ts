@@ -18,6 +18,8 @@ export type EngineV2MaterializationPoolState = {
   tickSpacing: number | null;
   feeTierBps: number | null;
   poolType?: string | null;
+  /** `factory()` of the pool; it tells which protocol deployed it. */
+  factoryAddress?: string | null;
 };
 
 export type EngineV2MaterializationStrategyState = {
@@ -53,6 +55,8 @@ export type EngineV2MaterializationContext = {
   strategyStateByWrapperAddress: Map<string, EngineV2MaterializationStrategyState>;
   /** What shares received by transfer held on arrival, keyed by `eventId:wrapperAddress`. */
   shareContentsByEventId?: Map<string, EngineV2MaterializationHeldQuantity[]>;
+  /** USD value of those contents on the day the shares arrived, only when every token was priced. */
+  shareArrivalValueUsdByKey?: Map<string, string>;
 };
 
 function asRecord(value: unknown): Record<string, unknown> {

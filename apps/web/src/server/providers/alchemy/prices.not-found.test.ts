@@ -17,9 +17,9 @@ test("a token that had a price before is never remembered as having none", async
       },
     },
   });
-  mock.module("@/server/providers/priced-tokens.repository", {
+  mock.module("@/server/prices/price-store", {
     namedExports: {
-      readPreviouslyPricedTokens: async (_chainId: number, addresses: string[]) =>
+      readPricedTokenAddresses: async (_chainId: number, addresses: string[]) =>
         new Set(addresses.filter((address) => address === KNOWN)),
     },
   });

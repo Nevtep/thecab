@@ -58,8 +58,8 @@ export function buildDepositsListResponse(input: {
       case "totalRewards":
         cmp = left.totalRewardsUsd - right.totalRewardsUsd;
         break;
-      case "estApr":
-        cmp = compareNullableNumber(left.estimatedAnnualizedReturnPct, right.estimatedAnnualizedReturnPct);
+      case "returnPct":
+        cmp = compareNullableNumber(left.totalReturnPct, right.totalReturnPct);
         break;
     }
     if (cmp === 0) {
@@ -131,8 +131,8 @@ function aggregateSummary(items: DepositSummaryView[]): DepositsListSummary {
   let openActiveCount = 0;
   let openOutOfRangeCount = 0;
   let closedCount = 0;
-  let weightedReturnSum = 0;
-  let weightedDenominator = 0;
+  let evidencedReturnUsd = 0;
+  let evidencedReturnCount = 0;
   let capitalEnteredTotal = 0;
   let currentDeployed = 0;
   const reasonCodeSet = new Set<string>();
@@ -154,9 +154,9 @@ function aggregateSummary(items: DepositSummaryView[]): DepositsListSummary {
       currentDeployed += item.currentValueUsd;
     }
 
-    if (item.estimatedAnnualizedReturnPct !== null && item.openedValueUsd > 0) {
-      weightedReturnSum += item.estimatedAnnualizedReturnPct * item.openedValueUsd;
-      weightedDenominator += item.openedValueUsd;
+    if (item.totalReturnPct !== null) {
+      evidencedReturnUsd += item.totalReturnUsd;
+      evidencedReturnCount += 1;
     }
 
     for (const code of item.coverageReasonCodes) reasonCodeSet.add(code);
@@ -173,9 +173,8 @@ function aggregateSummary(items: DepositSummaryView[]): DepositsListSummary {
   const capitalDeployedPctOfManual = capitalEnteredTotal > 0
     ? currentDeployed / capitalEnteredTotal
     : null;
-  const weightedAnnualizedReturnPct = weightedDenominator > 0
-    ? weightedReturnSum / weightedDenominator
-    : null;
+  // Results add up across successive deposits; their capital does not, so there is no percentage here.
+  const totalReturnUsd = evidencedReturnCount > 0 ? evidencedReturnUsd : null;
 
   return {
     totalCount: items.length,
@@ -184,7 +183,7 @@ function aggregateSummary(items: DepositSummaryView[]): DepositsListSummary {
     closedCount,
     currentValueUsd,
     totalRewardsUsd,
-    weightedAnnualizedReturnPct,
+    totalReturnUsd,
     capitalDeployedPctOfManual,
     hasAutomatedExposure: false,
     coverageStatus,

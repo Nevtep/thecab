@@ -75,6 +75,18 @@ export function valuePositions(positions: LivePosition[], infoByToken: Map<strin
   });
 }
 
+/** USD of the pool shares' underlying tokens; `null` when either side cannot be priced. */
+export function valueBasicPosition(
+  position: { token0: Address; token1: Address; amount0Raw: string; amount1Raw: string },
+  infoByToken: Record<string, TokenInfo>,
+): number | null {
+  const codes = new Set<string>();
+  return sum([
+    value(position.amount0Raw, position.token0, infoByToken[position.token0.toLowerCase()], codes),
+    value(position.amount1Raw, position.token1, infoByToken[position.token1.toLowerCase()], codes),
+  ]);
+}
+
 /**
  * Reasons for everything the snapshot reports outside position principal and fees: lock balances are
  * valued in USD, pending emissions are reported as quantities and only need decimals.

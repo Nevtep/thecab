@@ -52,7 +52,7 @@ const SORT_FIELD_TO_COLUMN_ID: Record<DepositsSortField, string> = {
   currentValue: "currentValue",
   totalReturn: "totalReturn",
   totalRewards: "totalRewards",
-  estApr: "estApr",
+  returnPct: "returnPct",
 };
 
 const COLUMN_ID_TO_SORT_FIELD: Record<string, DepositsSortField> = {
@@ -60,7 +60,7 @@ const COLUMN_ID_TO_SORT_FIELD: Record<string, DepositsSortField> = {
   currentValue: "currentValue",
   totalReturn: "totalReturn",
   totalRewards: "totalRewards",
-  estApr: "estApr",
+  returnPct: "returnPct",
 };
 
 function sortFieldToColumnId(sort: DepositsSortField): string {
@@ -221,9 +221,9 @@ export function DepositsTable({
           />
         ),
       }),
-      columnHelper.accessor((row) => row.estimatedAnnualizedReturnPct, {
-        id: "estApr",
-        header: () => labels.columns.estApr,
+      columnHelper.accessor((row) => row.totalReturnPct, {
+        id: "returnPct",
+        header: () => labels.columns.returnPct,
         cell: (info) => {
           const value = info.getValue();
           return value === null ? (

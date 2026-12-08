@@ -1,6 +1,9 @@
-import type { DepositSummaryView } from "@/server/deposits/deposits.types";
+import { CURRENT_VALUE_UNKNOWN_REASON } from "@/server/analysis/engine-v2/accounting/deposit-accounting";
+import { depositDecomposition, hasWithdrawal, holdValueUsd, type DepositReturnLifecycle } from "@/server/deposits/depositReturn";
+import type { DepositDetailView, DepositSummaryView } from "@/server/deposits/deposits.types";
 
-import type { LiveSnapshotResult } from "./snapshot";
+import type { LiveSnapshot, LiveSnapshotResult } from "./snapshot";
+import { valueBasicPosition } from "./valuation";
 
 export const LIVE_VALUE_OVERLAY_REASON = "live_current_value";
 export const LIVE_VALUE_STALE_REASON = "live_value_stale";
@@ -16,38 +19,105 @@ function withReason<T extends DepositSummaryView>(row: T, reason: string, partia
 
 /** The persisted value kept as a fallback, dated with the last day the analysis covers. */
 function persisted<T extends DepositSummaryView>(row: T): T {
-  return { ...withReason(row, LIVE_VALUE_UNAVAILABLE_REASON, true), currentValueAsOf: row.coveredEndDayUtc };
+  // Without a value today the analysed return holds rewards only, which is not a percentage gain or loss.
+  return { ...withReason(row, LIVE_VALUE_UNAVAILABLE_REASON, true), totalReturnPct: null, currentValueAsOf: row.coveredEndDayUtc };
+}
+
+type LiveDeposit = { pool: string | null; principalUsd: number | null; inRange: boolean | null };
+
+/** A basic deposit is the wallet's shares of one pool, so later episodes read the same shares. */
+const liveDepositKey = (depositId: string) => depositId.toLowerCase().replace(/^(\d+:basic_amm:0x[0-9a-f]{40}):\d+$/, "$1");
+
+/** Open positions read live: concentrated ones by token id, basic ones by pool. */
+function liveDeposits(snapshot: LiveSnapshot | null): Map<string, LiveDeposit> {
+  if (!snapshot) return new Map();
+  return new Map([
+    ...snapshot.positions.filter((position) => !position.closed).map((position) => [
+      `${position.chainId}:${position.positionManager.toLowerCase()}:${position.tokenId}`,
+      { pool: position.pool?.toLowerCase() ?? null, principalUsd: position.valuation.principalUsd, inRange: position.inRange },
+    ] as const),
+    ...(snapshot.basicPositions ?? []).map((position) => [
+      `${snapshot.chainId}:basic_amm:${position.pool.toLowerCase()}`,
+      { pool: position.pool.toLowerCase(), principalUsd: valueBasicPosition(position, snapshot.tokenInfo ?? {}), inRange: null },
+    ] as const),
+  ]);
 }
 
 /**
  * Overlays current value and range onto open persisted rows, matched by the explicit deposit
- * identity `chainId:positionManager:tokenId` (token IDs repeat across position managers).
- * Only current state changes: capital, rewards, PnL and returns stay as the analysis accounted
- * them. A row whose live value cannot be shown keeps the persisted one, flagged with its date.
+ * identity `chainId:positionManager:tokenId` (token IDs repeat across position managers), or
+ * `chainId:basic_amm:pool` for basic pools.
+ * Capital and collected income stay as the analysis accounted them; the value change and the
+ * returns that depend on the current value are recomputed from it. A row whose live value cannot be shown keeps the persisted one, flagged with its date.
  */
+/**
+ * Annualized over the capital-days up to the live read: those the analysis accounted,
+ * plus the capital still in the position for the time since.
+ */
+function annualizedAt(row: DepositSummaryView, totalReturnUsd: number, netCapitalUsd: number, capturedAt: string) {
+  if (!row.averageCapitalUsd || !row.investedDays) return null;
+  const elapsed = row.openedAt ? (Date.parse(capturedAt) - Date.parse(row.openedAt)) / 86_400_000 : row.investedDays;
+  const since = Math.max(elapsed - row.investedDays, 0);
+  const capitalDays = row.averageCapitalUsd * row.investedDays + Math.max(netCapitalUsd, 0) * since;
+  return (totalReturnUsd * 365) / capitalDays;
+}
+
+/** Return of an open deposit at its live value; untouched when its capital is not fully evidenced. */
+function withLiveReturn<T extends DepositSummaryView>(row: T, valueUsd: number, snapshot: LiveSnapshot): T {
+  // A successful live read answers "what is it worth", the only doubt this reason raises.
+  const valueWasUnknown = row.coverageReasonCodes?.includes(CURRENT_VALUE_UNKNOWN_REASON) ?? false;
+  const reasonCodes = (row.coverageReasonCodes ?? []).filter((code) => code !== CURRENT_VALUE_UNKNOWN_REASON);
+  const covered = row.coverageStatus === "full"
+    || (valueWasUnknown && reasonCodes.every((code) => code.startsWith("live_value")));
+  if (!covered || !(row.capitalEnteredUsd > 0)) return row;
+  const netCapitalUsd = row.capitalEnteredUsd - row.capitalWithdrawnUsd;
+  const unrealizedPnlUsd = valueUsd - netCapitalUsd;
+  const totalReturnUsd = row.totalRewardsUsd + row.realizedPnlUsd + unrealizedPnlUsd;
+  const lifecycle = (row as T & { lifecycle?: DepositReturnLifecycle }).lifecycle ?? [];
+  const holdUsd = hasWithdrawal(lifecycle)
+    ? null
+    : holdValueUsd(lifecycle, (token) => snapshot.tokenInfo?.[token]?.price?.usd ?? null);
+  const accounted = (row as Partial<DepositDetailView>).decomposition;
+  return {
+    ...row,
+    ...(valueWasUnknown ? { coverageStatus: "full", coverageReasonCodes: reasonCodes } : {}),
+    unrealizedPnlUsd,
+    totalReturnUsd,
+    totalReturnPct: totalReturnUsd / row.capitalEnteredUsd,
+    estimatedAnnualizedReturnPct: annualizedAt(row, totalReturnUsd, netCapitalUsd, snapshot.capturedAt),
+    ...(accounted ? {
+      decomposition: depositDecomposition({
+        rewardsUsd: accounted.rewardsUsd,
+        feesUsd: accounted.feesUsd,
+        realizedPnlUsd: row.realizedPnlUsd,
+        unrealizedPnlUsd,
+        netCapitalUsd,
+        holdUsd,
+        unattributedReasonCodes: accounted.unattributedReasonCodes,
+      }),
+    } : {}),
+  };
+}
+
 export function applyLiveDepositValues<T extends DepositSummaryView>(rows: T[], result: LiveSnapshotResult | null): T[] {
   const snapshot = result && result.status !== "unavailable" ? result.snapshot : null;
   const stale = result?.status === "stale";
-  const byDepositId = new Map(
-    (snapshot?.positions ?? [])
-      .filter((position) => !position.closed)
-      .map((position) => [`${position.chainId}:${position.positionManager.toLowerCase()}:${position.tokenId}`, position]),
-  );
+  const byDepositId = liveDeposits(snapshot);
 
   return rows.map((row) => {
     if (row.status === "closed") return row;
-    const live = byDepositId.get(row.depositId.toLowerCase());
+    const live = byDepositId.get(liveDepositKey(row.depositId));
     if (!snapshot || !live) return persisted(row);
 
     const ranged: T = live.inRange === null
       ? row
       : { ...row, isInRange: live.inRange, status: live.inRange ? "open_active" : "open_out_of_range" };
 
-    const principalUsd = live.valuation.principalUsd;
+    const principalUsd = live.principalUsd;
     if (principalUsd === null) return persisted(ranged);
 
     return {
-      ...withReason(ranged, stale ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON, stale),
+      ...withReason(withLiveReturn(ranged, principalUsd, snapshot), stale ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON, stale),
       currentValueUsd: principalUsd,
       currentValueAsOf: snapshot.capturedAt,
     };
@@ -86,8 +156,18 @@ function flag<T extends Reasoned>(row: T, reason: string, partial: boolean): T {
   };
 }
 
-/** Overlays the current value of active strategy exposures; accounting fields are untouched. */
-export function applyLiveStrategyValues<T extends PersistedExposure & Reasoned & {
+type StrategyReturn = { depositedValueUsd?: number | null; totalReturnUsd?: number | null; totalReturnPct?: number | null };
+
+/** The return moves by as much as the value did since the analysis; an unknown return stays unknown. */
+function liveStrategyReturn(row: StrategyReturn & { currentEstimatedValueUsd: number | null }, valueUsd: number) {
+  if (row.totalReturnUsd == null) return {};
+  if (row.currentEstimatedValueUsd === null) return { totalReturnUsd: null, totalReturnPct: null };
+  const totalReturnUsd = row.totalReturnUsd + valueUsd - row.currentEstimatedValueUsd;
+  return { totalReturnUsd, totalReturnPct: row.depositedValueUsd ? totalReturnUsd / row.depositedValueUsd : null };
+}
+
+/** Overlays the current value of active strategy exposures and the return that depends on it. */
+export function applyLiveStrategyValues<T extends PersistedExposure & Reasoned & StrategyReturn & {
   currentEstimatedValueUsd: number | null; displayValueUsd?: number | null; coveredEndDayUtc?: string | null; currentValueAsOf?: string | null;
 }>(
   rows: T[],
@@ -101,6 +181,7 @@ export function applyLiveStrategyValues<T extends PersistedExposure & Reasoned &
     if (!live) return { ...flag(row, LIVE_VALUE_UNAVAILABLE_REASON, true), currentValueAsOf: row.coveredEndDayUtc ?? null };
     return {
       ...flag(row, stale ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON, stale),
+      ...liveStrategyReturn(row, live.valueUsd),
       currentEstimatedValueUsd: live.valueUsd,
       displayValueUsd: live.valueUsd,
       currentValueAsOf: result && result.status !== "unavailable" ? result.snapshot.capturedAt : null,
@@ -137,10 +218,10 @@ export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSn
   const snapshot = result && result.status !== "unavailable" ? result.snapshot : null;
   const stale = result?.status === "stale";
   const matched = matchLiveStrategies(exposures, result);
-  const open = (snapshot?.positions ?? []).filter((position) => !position.closed);
+  const open = [...liveDeposits(snapshot)];
   const positionsIncomplete = !snapshot
     || snapshot.reasonCodes.some((code) => POSITION_DISCOVERY_FAILURE.test(code))
-    || open.some((position) => position.pool === null);
+    || open.some(([, position]) => position.pool === null);
   const strategiesIncomplete = !snapshot || snapshot.reasonCodes.some((code) => code.startsWith("strategy_"));
 
   return rows.map((row) => {
@@ -148,24 +229,21 @@ export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSn
     const deposits = (row.positions?.manualDeposits ?? []) as PoolDepositEntry[];
     const entries = (row.positions?.automatedStrategies ?? []) as PoolStrategyEntry[];
     const openDeposits = deposits.filter((deposit) => deposit.status !== "closed");
-    const live = new Map(
-      open.filter((position) => position.pool?.toLowerCase() === pool)
-        .map((position) => [`${position.chainId}:${position.positionManager.toLowerCase()}:${position.tokenId}`, position]),
-    );
+    const live = new Map(open.filter(([, position]) => position.pool === pool));
     const liveStrategies = (snapshot?.strategies ?? []).filter((strategy) => strategy.poolAddress?.toLowerCase() === pool);
 
     const hasManual = openDeposits.length > 0 || live.size > 0;
     const hasStrategy = entries.length > 0 || liveStrategies.length > 0;
     if (!hasManual && !hasStrategy) return row;
 
-    const positionsKnown = hasManual && !positionsIncomplete && openDeposits.every((deposit) => live.has(deposit.depositId.toLowerCase()));
+    const positionsKnown = hasManual && !positionsIncomplete && openDeposits.every((deposit) => live.has(liveDepositKey(deposit.depositId)));
     const hasResidual = row.currentResidualValueUsd !== 0;
-    const manualLive = !hasResidual && positionsKnown && [...live.values()].every((position) => position.valuation.principalUsd !== null);
+    const manualLive = !hasResidual && positionsKnown && [...live.values()].every((position) => position.principalUsd !== null);
     const strategyLive = !hasResidual && hasStrategy && !strategiesIncomplete
       && entries.every((entry) => matched.get(entry.exposureId)?.poolAddress?.toLowerCase() === pool)
       && liveStrategies.every((strategy) => strategy.valueUsd !== null);
 
-    const manualUsd = manualLive ? [...live.values()].reduce((sum, position) => sum + (position.valuation.principalUsd ?? 0), 0) : row.currentManualValueUsd;
+    const manualUsd = manualLive ? [...live.values()].reduce((sum, position) => sum + (position.principalUsd ?? 0), 0) : row.currentManualValueUsd;
     const strategyUsd = strategyLive ? liveStrategies.reduce((sum, strategy) => sum + (strategy.valueUsd ?? 0), 0) : row.currentStrategyValueUsd;
     const ranges = positionsKnown ? [...live.values()].flatMap((position) => (position.inRange === null ? [] : [position.inRange])) : [];
     const isInRange = ranges.length > 0 ? ranges.every(Boolean) : row.isInRange;
@@ -183,9 +261,9 @@ export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSn
       status: ranges.length > 0 ? (isInRange ? "active" : "inactive") : row.status,
       positions: {
         manualDeposits: deposits.map((deposit) => {
-          const position = positionsKnown ? live.get(deposit.depositId.toLowerCase()) : undefined;
+          const position = positionsKnown && deposit.status !== "closed" ? live.get(liveDepositKey(deposit.depositId)) : undefined;
           return position
-            ? { ...deposit, valueUsd: manualLive ? position.valuation.principalUsd : deposit.valueUsd, isInRange: position.inRange ?? deposit.isInRange }
+            ? { ...deposit, valueUsd: manualLive ? position.principalUsd : deposit.valueUsd, isInRange: position.inRange ?? deposit.isInRange }
             : deposit;
         }),
         automatedStrategies: entries.map((entry) => {

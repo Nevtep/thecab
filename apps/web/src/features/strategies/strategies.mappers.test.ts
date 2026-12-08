@@ -9,6 +9,9 @@ import {
   getStrategyTxExplorerUrl,
   mapStrategyDetailResponseToViewModel,
   mapStrategiesListResponseToViewModel,
+  markEstimated,
+  strategyDepositedValueUsd,
+  strategyTimelineEvents,
 } from "@/features/strategies/strategies.mappers";
 import type { StrategiesListResponse, StrategyDetailResponse } from "@/features/strategies/strategies.types";
 
@@ -60,6 +63,14 @@ test("mapStrategiesListResponseToViewModel derives row signs and selected state"
   };
 
   const viewModel = mapStrategiesListResponseToViewModel(response);
+
+  // The KPI covers every strategy, so it stays marked when a filter hides the estimated row.
+  const filtered = mapStrategiesListResponseToViewModel({
+    ...response,
+    kpis: { ...response.kpis, coverageReasonCodes: ["strategy_share_cost_estimated"] },
+    strategies: [],
+  });
+  assert.match(filtered.formattedKpis.totalReturnUsd, /^≈ /);
 
   assert.equal(viewModel.items[0]?.totalReturnSign, "positive");
   assert.equal(viewModel.items[0]?.isSelected, false);
@@ -166,4 +177,41 @@ test("coverage note tone mapping distinguishes full, degraded, and unknown strat
   assert.equal(getStrategyCoverageTone("share_level"), "warning");
   assert.equal(getStrategyCoverageTone("partial"), "warning");
   assert.equal(getStrategyCoverageTone("unknown"), "danger");
+});
+
+test("the strategy timeline lists each claim once, with a readable amount", () => {
+  const life = (id: string, eventType: string, txHash: string) => ({ id, eventType, txHash, occurredAt: "2026-05-01T00:00:00.000Z", usdValue: null, coverageReasonCodes: [] });
+  const reward = (id: string, txHash: string) => ({ id, txHash, claimedAt: "2026-05-01T00:00:00.000Z", amountUsd: 12, amountFormatted: "203.582831151345837931", tokenSymbol: "AERO", coverageReasonCodes: [] });
+  const events = strategyTimelineEvents({
+    lifecycle: [life("claim", "strategy_claim", "0xclaim000000000000"), life("exit", "strategy_withdraw", "0xexit0000000000000")],
+    rewards: [reward("r1", "0xclaim000000000000"), reward("r2", "0xexit0000000000000")],
+  } as never, "en-US");
+
+  assert.deepEqual(events.map((event) => event.id).sort(), ["life:exit", "reward:r1", "reward:r2"]);
+  assert.equal(events.find((event) => event.id === "reward:r1")?.detail?.includes("203.582831151"), false);
+});
+
+test("deposited value is unavailable when the cost of some shares is unknown", () => {
+  assert.equal(strategyDepositedValueUsd({ depositedValueUsd: 10, coverageReasonCodes: ["strategy_share_cost_unknown"] }), null);
+  assert.equal(strategyDepositedValueUsd({ depositedValueUsd: 10, coverageReasonCodes: [] }), 10);
+});
+
+test("a figure that rests on an estimated cost is marked as approximate", () => {
+  const estimated = { coverageReasonCodes: ["strategy_share_cost_estimated"] };
+
+  assert.equal(markEstimated("$10", estimated), "≈ $10");
+  assert.equal(markEstimated("—", estimated), "—");
+  assert.equal(markEstimated("$10", { coverageReasonCodes: [] }), "$10");
+});
+
+test("the estimated APR takes its tone from its own sign, not from the result", () => {
+  const view = mapStrategiesListResponseToViewModel({
+    kpis: { currentStrategyValueUsd: 0, activeStrategyCount: 0, totalClaimedRewardsUsd: 0, totalReturnUsd: -10, protocolCoveragePct: null, coverageReasonCodes: [] },
+    strategies: [{ strategyExposureId: "s", totalReturnUsd: -10, totalReturnPct: -0.02, estimatedAnnualizedReturnPct: 0.27, coverageReasonCodes: [] }],
+    selectedStrategy: null,
+  } as unknown as StrategiesListResponse);
+
+  assert.equal(view.items[0]!.totalReturnSign, "negative");
+  assert.equal(view.items[0]!.returnPctSign, "negative");
+  assert.match(view.items[0]!.formattedReturnPct, /2/);
 });

@@ -51,6 +51,10 @@ export type PoolsListItem = {
   investedDays: number | null;
   totalReturnPct: number | null;
   annualizedReturnPct: number | null;
+  /** Capital times the days it was deployed; the weight of this return in totals. */
+  capitalDaysUsd?: number | null;
+  /** Time-weighted average capital of the period; never a sum of successive positions. */
+  averageCapitalUsd?: number | null;
   isInRange: boolean | null;
   coverageStatus: "full" | "share_level" | "partial" | "unknown";
   coverageReasonCodes: string[];
@@ -176,6 +180,7 @@ export type PoolDetailResponse = {
     protocolFamily: string;
     status: "active" | "inactive" | "closed" | "unknown";
     currentAttributedValueUsd: number;
+    averageCapitalUsd?: number | null;
     capitalInvestedUsd: number;
     capitalEnteredUsd: number;
     capitalWithdrawnUsd: number;

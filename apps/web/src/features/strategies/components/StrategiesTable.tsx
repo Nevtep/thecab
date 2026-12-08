@@ -27,7 +27,7 @@ type StrategiesTableProps = {
     shares: string;
     rewards: string;
     result: string;
-    apr: string;
+    returnPct: string;
     coverage: string;
     emptyTitle: string;
   };
@@ -98,14 +98,14 @@ export function StrategiesTable({ items, loading = false, labels, getCoverageLab
           />
         ),
       }),
-      columnHelper.accessor("estimatedAnnualizedReturnPct", {
-        id: "apr",
-        header: () => labels.apr,
+      columnHelper.accessor("totalReturnPct", {
+        id: "returnPct",
+        header: () => labels.returnPct,
         meta: { numeric: true },
         cell: ({ row }) => (
           <DataTablePercentCell
-            value={row.original.formattedApr}
-            tone={returnTone(row.original.totalReturnSign)}
+            value={row.original.formattedReturnPct}
+            tone={returnTone(row.original.returnPctSign)}
           />
         ),
       }),

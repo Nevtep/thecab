@@ -110,8 +110,8 @@ export type DepositPerformanceDecompositionViewModel = {
   capitalWithdrawnTooltipLabel: string | null;
   totalReturnLabel: string;
   totalReturnValue: string;
-  estAnnualizedReturnLabel: string;
-  estAnnualizedReturnValue: string;
+  returnPctLabel: string;
+  returnPctValue: string;
   rows: DepositDecompositionRowViewModel[];
 };
 
@@ -493,12 +493,12 @@ export function mapDepositDecompositionToViewModel(input: {
       defaultValue: "Total return",
     }),
     totalReturnValue: formatSignedUsd(decomposition.totalReturnUsd, input.locale),
-    estAnnualizedReturnLabel: input.translate("deposits:detail.decomposition.estAnnualizedReturn", {
-      defaultValue: "Est. annualized return",
+    returnPctLabel: input.translate("deposits:detail.decomposition.returnPct", {
+      defaultValue: "Return on capital",
     }),
-    estAnnualizedReturnValue: input.deposit.estimatedAnnualizedReturnPct === null
+    returnPctValue: input.deposit.totalReturnPct === null
       ? "—"
-      : formatSignedPercent(input.deposit.estimatedAnnualizedReturnPct, input.locale),
+      : formatSignedPercent(input.deposit.totalReturnPct, input.locale),
     rows: rows.map(([key, value]) => ({
       key,
       label: input.translate(`deposits:detail.decomposition.components.${key.replace(/Usd$/, "")}`, {
@@ -546,13 +546,6 @@ export function mapDepositSecondaryStatsToViewModel(input: {
   translate: (key: string, options?: { defaultValue?: string }) => string;
 }) {
   return [
-    {
-      key: "estApr",
-      label: input.translate("deposits:detail.secondary.estApr", { defaultValue: "Est. APR" }),
-      value: input.deposit.estimatedAnnualizedReturnPct === null
-        ? "—"
-        : formatSignedPercent(input.deposit.estimatedAnnualizedReturnPct, input.locale),
-    },
     {
       key: "totalRewards",
       label: input.translate("deposits:detail.secondary.totalRewards", { defaultValue: "Total rewards" }),

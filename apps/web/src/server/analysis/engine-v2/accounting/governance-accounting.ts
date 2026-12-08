@@ -1,3 +1,4 @@
+import { lookupProtocolContract } from "@/server/protocols/registry";
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
 import { matchLockByEscrow, votingEscrowFromLockKey } from "./governance-lock-identity";
 import {
@@ -135,6 +136,19 @@ function isGovernanceEvent(event: EngineV2DomainEventLike) {
   return event.eventFamily === "governance" || event.eventType.startsWith("governance_") || event.eventType.includes("lock") || event.eventType.includes("vote");
 }
 
+/** A lock NFT arriving or leaving by transfer starts or ends that lock's history in this wallet. */
+function transferredLock(event: EngineV2DomainEventLike) {
+  const direction = event.eventType === "nft_received_by_transfer" ? "in" : event.eventType === "nft_sent_by_transfer" ? "out" : null;
+  if (!direction) return null;
+  const movements = asRecord(event.evidenceJson).movements;
+  const received = (Array.isArray(movements) ? movements.map(asRecord) : []).find((movement) => (
+    movement.direction === direction && lookupProtocolContract(event.chainId, asString(movement.tokenAddress))?.role === "voting_escrow"
+  ));
+  return received
+    ? { votingEscrowAddress: asString(received.tokenAddress)!.toLowerCase(), lockTokenId: asString(received.tokenId) }
+    : null;
+}
+
 export function accountGovernance(input: { events: EngineV2DomainEventLike[]; links?: EngineV2EntityLinkLike[] }): EngineV2GovernanceProjection {
   const allLinks = input.links ?? [];
   const links = ownLinks(allLinks);
@@ -142,10 +156,24 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
   const managedLinks: EngineV2ManagedLockProjection[] = [];
   const epochs = new Map<string, EngineV2GovernanceEpochProjection>();
   const events: EngineV2GovernanceEventProjection[] = [];
+  // What each lock holds, as far as its own events say.
+  const heldByLock = new Map<string, bigint>();
 
-  for (const event of input.events) {
-    if (!isGovernanceEvent(event)) continue;
-    const metadata = asRecord(event.metadataJson);
+  // One transfer can move several lock NFTs: each one has its own history.
+  const perLock = input.events.flatMap((event) => {
+    if (!event.eventType.endsWith("_by_transfer")) return [event];
+    const movements = asRecord(event.evidenceJson).movements;
+    const locksMoved = (Array.isArray(movements) ? movements.map(asRecord) : [])
+      .filter((movement) => lookupProtocolContract(event.chainId, asString(movement.tokenAddress))?.role === "voting_escrow");
+    return locksMoved.length > 1
+      ? locksMoved.map((movement) => ({ ...event, evidenceJson: { ...asRecord(event.evidenceJson), movements: [movement] } }))
+      : [event];
+  });
+
+  for (const event of perLock) {
+    const transferred = transferredLock(event);
+    if (!transferred && !isGovernanceEvent(event)) continue;
+    const metadata: Record<string, unknown> = { ...asRecord(event.metadataJson), ...transferred };
     const evidence = asRecord(event.evidenceJson);
     const lockLink = linkForEvent(links, event, "governance_lock");
     const tokenId = asString(metadata.lockTokenId) ?? asString(metadata.tokenId) ?? asString(evidence.lockTokenId);
@@ -171,6 +199,10 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
       if (event.eventType.includes("grant") || event.eventType.includes("transfer_in")) current.originKind = "protocol_grant_or_external_transfer";
       if (event.eventType.includes("depositManaged") || event.eventType.includes("deposit_managed")) current.status = "deposited_managed";
       if (managedTokenId) current.managedTokenId = managedTokenId;
+      if (event.eventType === "governance_managed_exit") {
+        current.status = "unknown";
+        current.managedTokenId = null;
+      }
       current.reasonCodes = [...new Set([...current.reasonCodes, ...event.reasonCodes])];
       if (event.eventType === "lock_migrated") {
         const fromKey = migratedFromEntityId(allLinks, event, "governance_lock");
@@ -191,6 +223,11 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
         }
       }
       locks.set(lockKey, current);
+    }
+
+    if (event.eventType === "governance_lock_merge" && votingEscrowAddress) {
+      const merged = locks.get(`${event.chainId}:${votingEscrowAddress.toLowerCase()}:${asString(metadata.mergedLockTokenId)}`);
+      if (merged) merged.status = "withdrawn";
     }
 
     if (tokenId && managedTokenId && (event.eventType.includes("depositManaged") || event.eventType.includes("deposit_managed"))) {
@@ -224,6 +261,22 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
       epochs.set(epochContext.epochId, current);
     }
 
+    let amountRaw = asString(metadata.lockAmountRaw) ?? asString(metadata.mergedAmountRaw)
+      ?? asString(metadata.amountRaw) ?? asString(evidence.amountRaw);
+    if (lockKey) {
+      const held = heldByLock.get(lockKey);
+      const total = asString(metadata.lockTotalAmountRaw) ?? (event.eventType === "lock_migrated" ? amountRaw : null)
+        ?? (event.eventType === "governance_lock_created" ? amountRaw : null);
+      if (total) heldByLock.set(lockKey, BigInt(total));
+      else if (held !== undefined && amountRaw && /increase|rebase/.test(event.eventType)) heldByLock.set(lockKey, held + BigInt(amountRaw));
+      if (event.eventType === "nft_sent_by_transfer") {
+        amountRaw = held === undefined ? null : held.toString();
+        heldByLock.delete(lockKey);
+        const sent = locks.get(lockKey);
+        if (sent) sent.status = "withdrawn";
+      }
+    }
+
     events.push({
       eventId: event.id ?? null,
       eventType: event.eventType,
@@ -231,7 +284,7 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
       votingEscrowAddress,
       txHash: event.txHash,
       occurredAt: event.occurredAt,
-      amountRaw: asString(metadata.amountRaw) ?? asString(evidence.amountRaw),
+      amountRaw,
       lockEnd: asDate(metadata.lockEnd) ?? asDate(evidence.lockEnd),
       coverageStatus: event.coverageStatus,
       confidence: event.confidence,

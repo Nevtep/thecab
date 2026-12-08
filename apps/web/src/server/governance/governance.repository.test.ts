@@ -6,6 +6,7 @@ import test from "node:test";
 import {
   filterGovernanceEvents,
   filterGovernanceRewards,
+  normalizeEngineV2LockPanel,
 } from "@/server/governance/governance.repository";
 import type {
   GovernanceRepositoryEventRow,
@@ -133,4 +134,13 @@ test("governance route stays provider-free and delegates to service", () => {
   assert.doesNotMatch(source, /moralis/i);
   assert.doesNotMatch(source, /alchemy/i);
   assert.doesNotMatch(source, /fetch\(/);
+});
+
+test("a superseded lock is not listed: its successor carries the history", () => {
+  const row = (lockId: string, supersededByLockExposureId: string | null) => ({
+    kind: "lock", lockPanel: { lockExposureId: `lock-${lockId}`, lockId, status: "active", relayAddresses: ["0xrelay"], supersededByLockExposureId, lifecycle: [] },
+  });
+
+  assert.equal(normalizeEngineV2LockPanel(row("1", "lock-2")), null);
+  assert.deepEqual(normalizeEngineV2LockPanel(row("2", null))?.relayAddresses, ["0xrelay"]);
 });

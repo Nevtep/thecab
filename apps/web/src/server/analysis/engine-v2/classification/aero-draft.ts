@@ -176,6 +176,8 @@ export type PositionFlow = {
   /** The contract on the other side of those transfers. */
   pool: string | null;
   transfers: Movement[];
+  /** Units `amount0` and `amount1` announced beyond what the pool transferred. */
+  short: [bigint, bigint];
 };
 
 /**
@@ -185,7 +187,7 @@ export type PositionFlow = {
  * A pool's `token0` is the lower address. Anything else identifies nothing: a
  * transfer is never picked only because its amount matches.
  */
-function eventTransfers(movements: Movement[], event: PositionEvent, side: "fromAddress" | "toAddress", excluded: string[]) {
+function eventTransfers(movements: Movement[], event: PositionEvent, side: "fromAddress" | "toAddress", excluded: string[], tolerance: bigint) {
   const amounts = event.amounts.filter((amount) => amount > 0n);
   const transfers = movements
     .filter((movement) => movement.assetType === "erc20" && movement.tokenAddress && logIndexOf(movement) < event.order)
@@ -197,8 +199,9 @@ function eventTransfers(movements: Movement[], event: PositionEvent, side: "from
   const ordered = [...transfers].sort((left, right) => (left.tokenAddress! < right.tokenAddress! ? -1 : 1));
   if (ordered.length === 2 && ordered[0]!.tokenAddress === ordered[1]!.tokenAddress) return null;
   const byIndex = event.amounts.map((amount) => (amount > 0n ? ordered.shift()! : null));
-  if (byIndex.some((movement, index) => movement && movement.amountRaw !== event.amounts[index]!.toString())) return null;
-  return { pool, tokens: byIndex.map((movement) => movement?.tokenAddress ?? null), transfers };
+  const short = byIndex.map((movement, index) => (movement ? event.amounts[index]! - BigInt(movement.amountRaw ?? 0) : 0n));
+  if (short.some((difference) => difference < 0n || difference > tolerance)) return null;
+  return { pool, tokens: byIndex.map((movement) => movement?.tokenAddress ?? null), transfers, short };
 }
 
 /** Tokens and pool of all the events of one kind of a position, each read from its own transfers. */
@@ -207,10 +210,15 @@ export function positionFlow(input: {
   events: PositionEvent[];
   side: "fromAddress" | "toAddress";
   excluded: string[];
+  /**
+   * Units a transfer may fall short of the logged amount. Only the position manager's
+   * `Collect` needs it: it logs what it asked the pool for, and the pool rounds down.
+   */
+  tolerance?: bigint;
 }): PositionFlow {
   const found = input.events
     .filter((event) => event.amounts.some((amount) => amount > 0n))
-    .map((event) => ({ event, flow: eventTransfers(input.movements, event, input.side, input.excluded) }));
+    .map((event) => ({ event, flow: eventTransfers(input.movements, event, input.side, input.excluded, input.tolerance ?? 0n) }));
   const pools = new Set(found.map(({ flow }) => flow?.pool ?? null));
   const pool = pools.size === 1 ? [...pools][0]! : null;
   const tokenAt = (index: 0 | 1) => {
@@ -218,5 +226,11 @@ export function positionFlow(input: {
     const tokens = new Set(found.filter(({ event }) => event.amounts[index] > 0n).map(({ flow }) => flow?.tokens[index] ?? null));
     return tokens.size === 1 && pools.size <= 1 ? [...tokens][0]! : null;
   };
-  return { tokens: [tokenAt(0), tokenAt(1)], pool, transfers: found.flatMap(({ flow }) => flow?.transfers ?? []) };
+  const shortAt = (index: 0 | 1) => found.reduce((sum, { flow }) => sum + (flow?.short[index] ?? 0n), 0n);
+  return {
+    tokens: [tokenAt(0), tokenAt(1)],
+    pool,
+    transfers: found.flatMap(({ flow }) => flow?.transfers ?? []),
+    short: [shortAt(0), shortAt(1)],
+  };
 }

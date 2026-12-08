@@ -10,7 +10,7 @@ import { ActivityInsightsPanel } from "@/features/activity/components/ActivityIn
 import { ActivityKpiStrip } from "@/features/activity/components/ActivityKpiStrip";
 import { SelectedActivityRail } from "@/features/activity/components/SelectedActivityRail";
 import type { ActivityUrlState, ActivityViewModel } from "@/features/activity/activity.types";
-import { formatCompactNumber, formatDateTime, formatTokenAmount, formatUsd } from "@/i18n/formatters";
+import { formatCompactNumber, formatDateTime, formatDecimalAmount, formatTokenAmount, formatUsd } from "@/i18n/formatters";
 
 import styles from "@/features/activity/ActivityWorkspace.module.css";
 
@@ -228,12 +228,8 @@ export function ActivityComponent(input: Props) {
             getReason: (value) => t(`activity:reasons.${value}`, { defaultValue: value }),
             getEntityKind: (value) => t(`activity:entityKinds.${value}`, { defaultValue: value }),
             formatDateTime: (value) => formatDateTime(value, i18n.language),
-            formatAmount: (value) => {
-              const parsed = value === null ? null : Number(value);
-              return parsed !== null && Number.isFinite(parsed)
-                ? formatTokenAmount(parsed, i18n.language, { maximumFractionDigits: 6 })
-                : "";
-            },
+            // Without known decimals there is no quantity to show: raw units are not one.
+            formatAmount: (value) => formatDecimalAmount(value, i18n.language, "—"),
             formatUsd: (value) => {
               const parsed = value === null ? null : Number(value);
               return parsed !== null && Number.isFinite(parsed) ? formatUsd(parsed, i18n.language) : "";

@@ -6,6 +6,7 @@ import {
   buildLockedGovernanceResponse,
   buildReadyGovernanceResponse,
   createGovernanceActiveChips,
+  withLiveLockDetail,
 } from "@/server/governance/governance.service";
 import type {
   GovernanceAnalysisState,
@@ -442,4 +443,23 @@ test("buildReadyGovernanceResponse falls back to empty selected detail when filt
   assert.equal(response.selectedDetail.selectionKind, "empty");
   assert.equal(response.rewards.pagination.totalRows, 0);
   assert.ok(response.filters.activeChips.some((chip) => chip.id === "search"));
+});
+
+test("a lock that only the live read knows can be selected", () => {
+  const liveLock: GovernanceLockPanel = { ...lockPanel, lockId: "999", lockExposureId: "8453:0xlive:999" };
+  const response = buildReadyGovernanceResponse({
+    request: request({ selectedKind: "lock", selectedGovernanceId: liveLock.lockExposureId }),
+    analysis: readyAnalysis,
+    repository: repository({
+      lockPanels: [lockPanel],
+      primaryLockId: lockPanel.lockExposureId,
+      selectedDetailTarget: { kind: "lock", lock: lockPanel },
+    }),
+  });
+  const overlaid = { ...response, locks: { ...response.locks, rows: [...response.locks.rows, liveLock] } };
+
+  for (const selectedKind of ["lock", null] as const) {
+    const selected = withLiveLockDetail(overlaid, request({ selectedKind, selectedGovernanceId: liveLock.lockExposureId }));
+    assert.equal(selected.selectedDetail.selectionId, liveLock.lockExposureId);
+  }
 });
