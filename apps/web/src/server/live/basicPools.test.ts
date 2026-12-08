@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { encodeAbiParameters, type Address } from "viem";
+import { encodeAbiParameters, stringToHex, type Address } from "viem";
 
 import { readLiveBasicPositions } from "./basicPools";
 import type { LiveCall, LiveCallResult } from "./multicall";
@@ -13,7 +13,8 @@ const TOKEN1 = "0x00000000000000000000000000000000000000d2";
 
 function multicallOf(values: Record<string, unknown>) {
   return async ({ calls }: { calls: LiveCall[] }): Promise<LiveCallResult[]> => calls.map((call) => {
-    const key = `${call.target === POOL ? "pool" : "gauge"}.${call.functionName}`;
+    const kind = call.target === POOL ? "pool" : call.target === GAUGE ? "gauge" : "registry";
+    const key = `${kind}.${call.functionName}`;
     return key in values ? { status: "success", value: values[key] } : { status: "failure", reason: "call_reverted" };
   });
 }
@@ -72,4 +73,77 @@ test("a failed read is reported and never turned into a value", async () => {
 
   assert.deepEqual(failedShares, { positions: [], reasonCodes: ["basic_position_read_incomplete"] });
   assert.deepEqual(failedList, { positions: [], reasonCodes: ["basic_position_discovery_unavailable"] });
+});
+
+const GAUGE_FACTORY = "0x00000000000000000000000000000000000000f1";
+const NONE = "0x0000000000000000000000000000000000000000";
+const onChain = {
+  ...chain,
+  "pool.POOL_TYPE": stringToHex("V2_VOLATILE", { size: 32 }),
+  "registry.gaugeFactories": [GAUGE_FACTORY],
+  "registry.factoryToGauges": [GAUGE],
+  "registry.gaugeToTarget": POOL,
+  "registry.targetToFactory": GAUGE_FACTORY,
+  "registry.targetToGauge": GAUGE,
+};
+const holding = (...tokens: string[]) => async () => ({
+  result: tokens.map((token_address) => ({ token_address })),
+  truncated: false,
+  failedBalanceCount: 0,
+});
+const found = (result: Awaited<ReturnType<typeof readLiveBasicPositions>>) =>
+  result.positions.map((p) => [p.pool, p.gauge, p.stakedSharesRaw, p.walletSharesRaw]);
+
+test("a registered pool share token held by the wallet is a basic position, read from the chain only", async () => {
+  const result = await readLiveBasicPositions(input, {
+    listHeldTokens: holding(POOL),
+    multicall: multicallOf({ ...onChain, "registry.gaugeFactories": [], "registry.targetToGauge": NONE }),
+    rpc,
+  });
+
+  assert.deepEqual(result.reasonCodes, []);
+  assert.deepEqual(found(result), [[POOL, null, "0", "10"]]);
+});
+
+test("a token the protocol registry does not know is never a position", async () => {
+  const result = await readLiveBasicPositions(input, {
+    listHeldTokens: holding(POOL),
+    multicall: multicallOf({ ...onChain, "registry.gaugeFactories": [], "registry.targetToFactory": NONE }),
+    rpc,
+  });
+
+  assert.deepEqual(result, { positions: [], reasonCodes: [] });
+});
+
+test("a fully staked pool is found through its gauge, since the wallet holds no share token", async () => {
+  const result = await readLiveBasicPositions(input, {
+    listHeldTokens: holding(),
+    multicall: multicallOf({ ...onChain, "pool.balanceOf": 0n }),
+    rpc,
+  });
+
+  assert.deepEqual(found(result), [[POOL, GAUGE, "90", "0"]]);
+});
+
+test("an incomplete holdings read is reported", async () => {
+  const result = await readLiveBasicPositions(input, {
+    listHeldTokens: async () => ({ result: [], truncated: true, failedBalanceCount: 0 }),
+    multicall: multicallOf(onChain),
+    rpc,
+  });
+
+  assert.deepEqual(result.reasonCodes, ["basic_position_discovery_unavailable"]);
+  assert.deepEqual(found(result), [[POOL, GAUGE, "90", "10"]]);
+});
+
+test("an unreadable gauge list is reported instead of showing no basic positions", async () => {
+  const withoutRegistry: Record<string, unknown> = { ...onChain };
+  delete withoutRegistry["registry.gaugeFactories"];
+  const result = await readLiveBasicPositions(input, {
+    listHeldTokens: holding(),
+    multicall: multicallOf(withoutRegistry),
+    rpc,
+  });
+
+  assert.deepEqual(result, { positions: [], reasonCodes: ["basic_position_discovery_unavailable"] });
 });
