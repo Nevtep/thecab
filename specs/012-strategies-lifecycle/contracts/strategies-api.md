@@ -38,7 +38,7 @@ Returns the Strategies DataView list, selected panel bootstrap data, and KPI str
 | Param | Type | Required | Default | Notes |
 |---|---|---:|---|---|
 | `chainId` | int | yes | - | Must be supported. |
-| `status` | `active` \| `closed` \| `all` | no | `active` | Status filter. |
+| `status` | `active` \| `closed` \| `all` | no | `all` | Status filter. The response also carries `totalStrategyCount`, the unfiltered count: the screen is empty only when it is 0. Closed strategies have no current value. |
 | `protocol` | `mellow` \| `all` | no | `mellow` | Initial feature only ships Mellow. |
 | `pool` | uuid | no | - | Underlying pool filter, used by Pool/Deposit cross-links. |
 | `coverage` | `full` \| `share_level` \| `partial` \| `unknown` \| `all` | no | `all` | Coverage filter. |

@@ -159,6 +159,8 @@ export type StrategyDetailView = StrategySummaryView & {
 };
 
 export type StrategiesListResponse = {
+  /** Every strategy of the wallet, whatever the filters match. */
+  totalStrategyCount: number;
   chainId: number;
   walletAddress: string;
   analysisStatus: StrategiesAnalysisStatus;

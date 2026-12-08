@@ -6,6 +6,7 @@ import { useMemo } from "react";
 import {
   CabBadge,
   DataTable,
+  DataTableEmptyState,
   DataTablePercentCell,
   DataTableStatusCell,
   DataTableValueCell,
@@ -28,6 +29,7 @@ type StrategiesTableProps = {
     result: string;
     apr: string;
     coverage: string;
+    emptyTitle: string;
   };
   getCoverageLabel: (coverage: StrategyRowViewModel["coverageStatus"]) => string;
   onSelect: (strategyExposureId: string) => void;
@@ -128,6 +130,7 @@ export function StrategiesTable({ items, loading = false, labels, getCoverageLab
       rowKey={(row) => row.strategyExposureId}
       selectedRowId={selectedRowId}
       onRowSelect={onSelect}
+      emptyState={<DataTableEmptyState title={labels.emptyTitle} />}
       stickyHeader
       loading={loading}
     />

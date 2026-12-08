@@ -55,6 +55,7 @@ test("mapStrategiesListResponseToViewModel derives row signs and selected state"
       confidence: "high",
       coverageReasonCodes: ["shareLevelAccounting"],
     }],
+    totalStrategyCount: 1,
     selectedStrategy: null,
   };
 
