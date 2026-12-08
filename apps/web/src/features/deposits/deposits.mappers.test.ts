@@ -5,6 +5,7 @@ import {
   mapDepositDetailResponseToViewModel,
   getDepositConfidenceLabelKey,
   getDepositCoverageLabelKey,
+  mapDepositDecompositionToViewModel,
   mapDepositUnattributedReasonLabels,
   mapDepositsListResponseToViewModel,
 } from "@/features/deposits/deposits.mappers";
@@ -114,6 +115,15 @@ test("mapDepositsListResponseToViewModel derives total-return sign", () => {
 
   assert.equal(viewModel.items[0]?.totalReturnSign, "positive");
   assert.equal(viewModel.items[1]?.totalReturnSign, "negative");
+  // Value change only: the rewards of the deposit are not added to it.
+  assert.equal(viewModel.items[0]?.knownTotalReturnUsd, 200);
+
+  // Without a live value an open deposit has no result, only its rewards.
+  const unpriced = mapDepositsListResponseToViewModel({
+    ...response,
+    items: [{ ...response.items[0]!, status: "open_active", coverageReasonCodes: ["live_value_unavailable"] }],
+  });
+  assert.equal(unpriced.items[0]?.knownTotalReturnUsd, null);
 });
 
 test("coverage and confidence helpers resolve the expected i18n keys", () => {
@@ -304,4 +314,25 @@ test("mapDepositDetailResponseToViewModel maps range lifecycle decomposition and
   assert.equal(viewModel.decomposition.rows.find((row) => row.key === "rebalanceEffectUsd")?.tooltipLabel?.includes("$200.00 → $180.00"), true);
   assert.equal(viewModel.decomposition.rows.find((row) => row.key === "unattributedUsd")?.tooltipLabel, "Price unavailable");
   assert.equal(viewModel.secondaryStats.find((row) => row.key === "coverage")?.value, "Partial");
+});
+
+test("an open deposit without a live value shows no total in the decomposition", () => {
+  const view = mapDepositDecompositionToViewModel({
+    deposit: {
+      status: "open_active", coverageReasonCodes: ["live_value_unavailable"], totalReturnPct: 4, lifecycle: [],
+      capitalEnteredUsd: 100, capitalWithdrawnUsd: 0,
+      decomposition: {
+        totalReturnUsd: 10, rewardsUsd: 10, feesUsd: 0, assetPriceEffectUsd: 0, rebalanceEffectUsd: 0,
+        realizedPnlUsd: 0, unrealizedPnlUsd: 0, unattributedUsd: 0, unattributedReasonCodes: [],
+      },
+    } as never,
+    locale: "en",
+    translate: (key) => key,
+  });
+
+  assert.equal(view.totalReturnValue, "—");
+  // What the rewards paid is known without a value today.
+  assert.notEqual(view.returnPctValue, "—");
+  assert.equal(view.rows[0]?.shareLabel, "—");
+  assert.match(view.rows[0]!.valueLabel, /10/);
 });

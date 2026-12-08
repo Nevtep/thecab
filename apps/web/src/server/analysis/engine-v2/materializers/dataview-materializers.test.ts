@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { runChronologicalAccounting } from "@/server/analysis/engine-v2/accounting";
 
-import { materializeDepositRows, materializePoolRows, materializeResidualRows, materializeStrategyRows } from "./dataview-materializers";
+import { latestVotedPools, materializeDepositRows, materializePoolRows, materializeResidualRows, materializeStrategyRows } from "./dataview-materializers";
 import { materializeAllDataViewRows } from "./index";
 import {
   collectMaterializationPoolIds,
@@ -151,6 +151,7 @@ test("materializePoolRows applies same-pool rebalances as capital delta in histo
     reasonCodes: [],
   };
   const accounting = runChronologicalAccounting({
+    poolTokensByPoolId: new Map([[poolId, [token0, token1]]]),
     events: [
       {
         ...baseEvent,
@@ -202,18 +203,102 @@ test("materializePoolRows applies same-pool rebalances as capital delta in histo
 
   const [poolRow] = materializePoolRows(accounting, buildContext());
   const pool = poolRow?.rowJson as {
-    history?: { points?: Array<{ dayUtc: string; deployedValueUsd: number; capitalOutUsd: number }> };
+    history?: { points?: Array<{ dayUtc: string; deployedValueUsd: number; residualValueUsd: number; totalValueUsd: number; capitalOutUsd: number }> };
     timeline?: { items?: Array<{ eventType: string; metadataJson?: Record<string, unknown> }> };
   };
 
+  // Between the withdrawal and the redeposit the value is idle in the pool, not gone.
   assert.deepEqual(
-    pool.history?.points?.map((point) => [point.dayUtc, point.deployedValueUsd, point.capitalOutUsd]),
+    pool.history?.points?.map((point) => [point.dayUtc, point.deployedValueUsd, point.residualValueUsd, point.totalValueUsd, point.capitalOutUsd]),
     [
-      ["2026-01-01", 100, 0],
-      ["2026-01-03", 90, 10],
+      ["2026-01-01", 100, 0, 100, 0],
+      ["2026-01-02", 0, 90, 90, 0],
+      ["2026-01-03", 90, 0, 90, 10],
     ],
   );
   assert.ok(pool.timeline?.items?.some((item) => item.eventType === "rebalance_same_pool"));
+});
+
+test("materializePoolRows keeps the part of a rebalanced flow that was not reused", () => {
+  const poolId = "8453:0xpool";
+  const token0 = "0x00000000000000000000000000000000000000aa";
+  const token1 = "0x00000000000000000000000000000000000000bb";
+  const baseEvent = {
+    chainId: 8453,
+    walletAddress: "0x0000000000000000000000000000000000000001",
+    eventFamily: "deposit",
+    coverageStatus: "full",
+    confidence: "high",
+    reasonCodes: [],
+  };
+  const accounting = runChronologicalAccounting({
+    poolTokensByPoolId: new Map([[poolId, [token0, token1]]]),
+    events: [
+      {
+        ...baseEvent,
+        id: "initial-deposit",
+        eventType: "manual_position_created",
+        occurredAt: new Date("2026-01-01T00:00:00.000Z"),
+        txHash: "0xinitial",
+        sequenceIndex: 0,
+        metadataJson: { depositId: "dep-1", tokenId: "1", poolId, valueUsd: "100" },
+        evidenceJson: { movements: [{ direction: "out", tokenAddress: token0, amountRaw: "100", amountUsd: "100" }] },
+      },
+      {
+        ...baseEvent,
+        id: "withdraw-1",
+        eventType: "manual_position_withdraw",
+        occurredAt: new Date("2026-01-02T00:00:00.000Z"),
+        txHash: "0xwithdraw",
+        sequenceIndex: 1,
+        metadataJson: { depositId: "dep-1", tokenId: "1", poolId, valueUsd: "100" },
+        evidenceJson: { movements: [{ direction: "in", tokenAddress: token0, amountRaw: "100", amountUsd: "100" }] },
+      },
+      {
+        ...baseEvent,
+        id: "swap-1",
+        eventType: "swap",
+        eventFamily: "swap",
+        occurredAt: new Date("2026-01-02T00:01:00.000Z"),
+        txHash: "0xswap",
+        sequenceIndex: 2,
+        evidenceJson: {
+          movements: [
+            { direction: "out", tokenAddress: token0, amountRaw: "100", amountUsd: "100" },
+            { direction: "in", tokenAddress: token1, amountRaw: "90", amountUsd: "90" },
+          ],
+        },
+      },
+      {
+        ...baseEvent,
+        id: "redeposit-1",
+        eventType: "manual_position_created",
+        occurredAt: new Date("2026-01-03T00:00:00.000Z"),
+        txHash: "0xredeposit",
+        sequenceIndex: 3,
+        metadataJson: { depositId: "dep-2", tokenId: "2", poolId, valueUsd: "140" },
+        evidenceJson: { movements: [{ direction: "out", tokenAddress: token1, amountRaw: "90", amountUsd: "90" }] },
+      },
+    ],
+  });
+
+  const [poolRow] = materializePoolRows(accounting, buildContext());
+  const pool = poolRow?.rowJson as {
+    history?: { points?: Array<{ dayUtc: string; deployedValueUsd: number; residualValueUsd: number; totalValueUsd: number; capitalOutUsd: number }> };
+    timeline?: { items?: Array<{ eventType: string; metadataJson?: Record<string, unknown> }> };
+  };
+
+  // Between the withdrawal and the redeposit the value is idle in the pool, not gone.
+  assert.deepEqual(
+    pool.history?.points?.map((point) => [point.dayUtc, point.deployedValueUsd, point.residualValueUsd, point.totalValueUsd, point.capitalOutUsd]),
+    [
+      ["2026-01-01", 100, 0, 100, 0],
+      ["2026-01-02", 0, 90, 90, 0],
+      ["2026-01-03", 140, 0, 140, 10],
+    ],
+  );
+  // 90 came from the idle balance; the other 50 is new capital.
+  assert.equal((pool.history?.points?.at(-1) as { capitalInUsd?: number }).capitalInUsd, 50);
 });
 
 test("materializeResidualRows keeps same withdrawal token lots unique by source event", () => {
@@ -462,8 +547,8 @@ test("materializeStrategyRows uses close value for closed strategies and annuali
   assert.equal(strategy.currentEstimatedValueUsd, 900);
   assert.equal(strategy.closeValueUsd, 900);
   assert.equal(strategy.displayValueUsd, 900);
-  assert.equal(strategy.totalReturnUsd, 20);
-  assert.equal(strategy.totalReturnPct, 0.02);
+  assert.equal(strategy.totalReturnUsd, -100);
+  assert.equal(strategy.totalReturnPct, -0.1);
   assert.equal(strategy.investedDays, 10);
   assert.equal(strategy.estimatedAnnualizedReturnPct, 4.38);
 });
@@ -1302,6 +1387,37 @@ test("materializeAllDataViewRows preserves observed governance epoch buckets wit
   });
 });
 
+test("a governance epoch card lists the pools of the lock's latest vote", () => {
+  const votingEscrowAddress = "0x00000000000000000000000000000000000000aa";
+  const lockKey = `8453:${votingEscrowAddress}:110971`;
+  const poolA = "0x00000000000000000000000000000000000000a1";
+  const poolB = "0x00000000000000000000000000000000000000b2";
+  const vote = (id: string, minute: number, poolAddress: string) => ({
+    id,
+    chainId: 8453,
+    walletAddress,
+    eventType: "governance_vote",
+    eventFamily: "governance",
+    occurredAt: new Date(`2026-05-29T21:0${minute}:00.000Z`),
+    txHash: `0x${id}`,
+    sequenceIndex: minute,
+    coverageStatus: "full" as const,
+    confidence: "high" as const,
+    reasonCodes: [],
+    metadataJson: { lockTokenId: "110971", tokenId: "110971", votingEscrowAddress, votedPools: [{ poolAddress, weightPercent: "100" }] },
+  });
+  const accounting = runChronologicalAccounting({
+    events: [vote("first-vote", 1, poolA), vote("second-vote", 2, poolB)],
+    links: ["first-vote", "second-vote"].map((domainEventId) => ({ domainEventId, entityType: "governance_lock", entityId: lockKey })),
+  });
+
+  const epochRow = materializeAllDataViewRows(accounting, buildContext())
+    .find((row) => row.surface === "governance" && (row.rowJson as Record<string, unknown>)?.kind === "epoch");
+  const epoch = (epochRow?.rowJson as { epoch: { votedPools: Array<{ poolId: string; weightPercent: string | null }> } }).epoch;
+
+  assert.deepEqual(epoch.votedPools.map((pool) => [pool.poolId, pool.weightPercent]), [[`8453:${poolB}`, "100"]]);
+});
+
 test("materializeAllDataViewRows uses the primary direct lock in governance summary metrics when multiple locks exist", () => {
   const votingEscrowAddress = "0x00000000000000000000000000000000000000aa";
   const accounting = runChronologicalAccounting({
@@ -1734,6 +1850,7 @@ test("pool average and seven-day minimum count only the days with capital in the
   } as unknown as Parameters<typeof materializePoolRows>[0], buildContext())[0]!.rowJson as Record<string, unknown>;
 
   const short = poolOf(exposure("a", 1, 2), exposure("b", 30, 31));
+  assert.equal(short.investedDays, 2);
   assert.equal(short.averageCapitalUsd, 1000);
   assert.equal(short.totalReturnPct, 2);
   assert.equal(short.annualizedReturnPct, null);
@@ -1833,4 +1950,112 @@ test("shares transferred in a pool with two deposits leave the pool without a re
 
   assert.notEqual(priced([]).annualizedReturnPct, null);
   assert.equal(priced([lpTransfer("in", 5)]).annualizedReturnPct, null);
+});
+
+test("the pool history counts the capital of transferred strategy shares at their arrival value", () => {
+  const pool = strategyOnlyPool({ closeDay: 11, arrival: true });
+  const points = (pool.history as { points: Array<{ deployedValueUsd: number }> }).points;
+
+  assert.deepEqual(points.map((point) => point.deployedValueUsd), [1000, 0]);
+});
+
+test("a pool's tick spacing is not shown as its fee", () => {
+  const accounting = runChronologicalAccounting({
+    events: [{
+      chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "deposit", coverageStatus: "full", confidence: "high", reasonCodes: [],
+      id: "a", eventType: "manual_position_created", occurredAt: new Date("2026-01-01T00:00:00.000Z"), txHash: "0xa", sequenceIndex: 0,
+      metadataJson: { depositId: "1", tokenId: "1", poolId: "8453:0xpool", valueUsd: "1000" },
+    }],
+  });
+  const context = buildContext();
+  context.poolStateByPoolId.set("8453:0xpool", {
+    poolId: "8453:0xpool", poolAddress: "0xpool", token0Address: null, token1Address: null, tickSpacing: 50, feeTierBps: null,
+  });
+
+  const [row] = materializeDepositRows(accounting, context);
+
+  assert.equal((row!.rowJson as { feeTierBps: number | null }).feeTierBps, null);
+});
+
+test("a later vote or reset without allocation evidence never revives an older ballot", () => {
+  const vote = (eventType: string, day: number, pools?: string[]) => ({
+    eventType,
+    occurredAt: new Date(Date.UTC(2026, 0, day)),
+    metadataJson: {
+      votingEscrowAddress: "0xve",
+      lockTokenId: "1",
+      ...(pools ? { votedPools: pools.map((poolAddress) => ({ poolAddress, weightPercent: "100" })) } : {}),
+    },
+  });
+  const first = vote("governance_vote", 1, ["0xaaa"]);
+  const ballot = (...events: Array<ReturnType<typeof vote>>) => latestVotedPools(events, 8453, buildContext()).length;
+
+  assert.equal(ballot(first), 1);
+  assert.equal(ballot(first, vote("governance_poke", 2)), 1);
+  assert.equal(ballot(first, vote("governance_vote", 2)), 0);
+  assert.equal(ballot(vote("governance_reset", 2), first), 0);
+});
+
+test("pool evidence comes only from each lock's latest vote", () => {
+  const event = (eventType: string, day: number, lockTokenId: string, extra: object = {}) => ({
+    eventType,
+    occurredAt: new Date(Date.UTC(2026, 0, day)),
+    metadataJson: { votingEscrowAddress: "0xve", lockTokenId, ...extra },
+  });
+  const voted = { votedPools: [{ poolAddress: "0xaaa", weightPercent: "100" }] };
+  const ballot = (...events: Array<ReturnType<typeof event>>) =>
+    latestVotedPools(events, 8453, buildContext()).map((pool) => [pool.poolId, pool.weightPercent]);
+
+  // A second lock whose allocation is unknown makes the epoch shares unknown.
+  assert.deepEqual(ballot(event("governance_vote", 1, "1", voted), event("governance_vote", 2, "2")), [["8453:0xaaa", null]]);
+  // Fee claims and replaced votes are not allocation evidence.
+  assert.deepEqual(ballot(event("governance_fee_claim", 1, "1", { poolId: "8453:0xbbb" })), []);
+  assert.deepEqual(ballot(event("governance_vote", 1, "1", { poolId: "8453:0xbbb" }), event("governance_reset", 2, "1")), []);
+  // A vote recorded with a single pool id keeps it.
+  assert.deepEqual(ballot(event("governance_vote", 1, "1", { poolId: "8453:0xbbb" })), [["8453:0xbbb", null]]);
+});
+
+test("one position's profitable exit does not eat another position's capital in the pool history", () => {
+  const event = (id: string, eventType: string, day: number, valueUsd: string | null) =>
+    ({ eventId: id, eventType, txHash: id, occurredAt: new Date(Date.UTC(2026, 0, day)), valueUsd });
+  const strategy = (strategyExposureId: string, lifecycle: unknown[], currentSharesRaw: string) => ({
+    strategyExposureId, strategyId: strategyExposureId, wrapperAddress: null, poolId: "8453:0xpool",
+    currentSharesRaw, sharesReceivedRaw: "5", sharesRedeemedRaw: currentSharesRaw === "0" ? "5" : "0",
+    depositedValueUsd: "100", withdrawnValueUsd: "0", lifecycle, coverageStatus: "full", confidence: "high", reasonCodes: [],
+  });
+  const [row] = materializePoolRows({
+    events: [{ chainId: 8453, walletAddress }],
+    pools: [{ poolId: "8453:0xpool", rewardValueUsd: "0", coverageStatus: "full", reasonCodes: [] }],
+    strategies: [
+      strategy("gain", [event("a", "strategy_deposit", 1, "100"), event("b", "strategy_withdraw", 2, "150")], "0"),
+      strategy("kept", [event("c", "strategy_deposit", 1, "100")], "5"),
+    ],
+    rewards: [], deposits: [], residualInventory: [], rebalances: [],
+  } as unknown as Parameters<typeof materializePoolRows>[0], buildContext());
+  const points = (row!.rowJson as { history: { points: Array<{ strategyValueUsd: number }> } }).history.points;
+
+  assert.deepEqual(points.map((point) => point.strategyValueUsd), [200, 100]);
+});
+
+test("a pool's capital includes every liquidity increase of its deposits", () => {
+  const poolId = "8453:0xpool";
+  const token = "0x00000000000000000000000000000000000000aa";
+  const step = (id: string, day: number, eventType: string, direction: "in" | "out", usd: string) => ({
+    id, eventType, eventFamily: "deposit", chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001",
+    occurredAt: new Date(Date.UTC(2026, 0, day)), txHash: `0x${id}`, sequenceIndex: day,
+    coverageStatus: "full", confidence: "high", reasonCodes: [],
+    metadataJson: { depositId: "dep-1", tokenId: "1", poolId, valueUsd: usd },
+    evidenceJson: { movements: [{ direction, tokenAddress: token, amountRaw: usd, amountUsd: usd }] },
+  });
+  const accounting = runChronologicalAccounting({
+    events: [
+      step("mint", 1, "manual_position_created", "out", "100"),
+      step("increase", 2, "manual_position_increase", "out", "50"),
+      step("exit", 3, "manual_position_withdraw", "in", "150"),
+    ],
+  });
+
+  const [row] = materializePoolRows(accounting, buildContext());
+
+  assert.equal((row?.rowJson as { capitalEnteredUsd?: number }).capitalEnteredUsd, 150);
 });

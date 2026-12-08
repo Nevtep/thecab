@@ -220,3 +220,24 @@ test("buildRewardsSummary spans first to last claim whatever the row order", () 
 
   assert.equal(buildRewardsSummary(rows, capital).estimatedRewardReturnPct, "54.75");
 });
+
+test("token distribution tells apart two tokens with the same symbol", () => {
+  const first = "0x1111111111111111111111111111111111111111";
+  const second = "0x2222222222222222222222222222222222222222";
+  const base = reward();
+  const response = buildReadyResponse({
+    request: request(),
+    analysisStatus: "ready",
+    runId: null,
+    completedAt: null,
+    repository: repository([
+      reward({ rewardEventId: "a", token: { ...base.token, address: first, symbol: "AERO" } }),
+      reward({ rewardEventId: "b", token: { ...base.token, address: second, symbol: "AERO" } }),
+    ]),
+  });
+
+  assert.deepEqual(response.distributions.token.items.map((item) => item.label).sort(), [
+    "AERO (0x1111…1111)",
+    "AERO (0x2222…2222)",
+  ]);
+});

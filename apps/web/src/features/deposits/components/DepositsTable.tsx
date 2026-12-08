@@ -1,5 +1,6 @@
 "use client";
 
+import { platformName } from "@/server/protocols/platform";
 import { createColumnHelper, type SortingState } from "@tanstack/react-table";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, type ReactNode } from "react";
@@ -14,6 +15,7 @@ import {
   DataTableValueCell,
 } from "@/design-system";
 import { formatDate, formatPercent, formatUsd } from "@/i18n/formatters";
+import { CoverageCell } from "@/features/data-coverage/CoverageCell.component";
 import {
   formatDatedValue,
   getDepositConfidenceLabelKey,
@@ -140,7 +142,10 @@ export function DepositsTable({
       columnHelper.accessor((row) => row.poolLabel, {
         id: "pool",
         header: () => labels.columns.pool,
-        cell: (info) => <span>{info.getValue()}</span>,
+        cell: (info) => {
+          const platform = platformName(info.row.original.depositId);
+          return <span>{platform ? `${info.getValue()} · ${platform}` : info.getValue()}</span>;
+        },
       }),
       columnHelper.accessor((row) => row.status, {
         id: "status",
@@ -211,15 +216,17 @@ export function DepositsTable({
           />
         ),
       }),
-      columnHelper.accessor((row) => row.totalReturnUsd, {
+      columnHelper.accessor((row) => row.knownTotalReturnUsd, {
         id: "totalReturn",
         header: () => labels.columns.totalReturn,
-        cell: (info) => (
-          <DataTablePercentCell
-            value={formatUsd(info.getValue(), locale)}
-            tone={toneForReturn(info.getValue())}
-          />
-        ),
+        cell: (info) => {
+          const value = info.getValue();
+          return value === null ? (
+            <span>—</span>
+          ) : (
+            <DataTablePercentCell value={formatUsd(value, locale)} tone={toneForReturn(value)} />
+          );
+        },
       }),
       columnHelper.accessor((row) => row.totalReturnPct, {
         id: "returnPct",
@@ -237,10 +244,12 @@ export function DepositsTable({
         id: "coverage",
         header: () => labels.columns.coverage,
         cell: (info) => (
-          <CabCoverageBadge
-            state={info.getValue()}
-            label={t(getDepositCoverageLabelKey(info.getValue()), { defaultValue: info.getValue() })}
-          />
+          <CoverageCell reasonCodes={info.row.original.coverageReasonCodes}>
+            <CabCoverageBadge
+              state={info.getValue()}
+              label={t(getDepositCoverageLabelKey(info.getValue()), { defaultValue: info.getValue() })}
+            />
+          </CoverageCell>
         ),
       }),
       columnHelper.accessor((row) => row.confidence, {

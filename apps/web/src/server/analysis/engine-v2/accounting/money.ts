@@ -30,3 +30,15 @@ function combine(left: string, right: string | null, sign: 1n | -1n) {
 
 export const addDecimal = (left: string, right: string | null) => combine(left, right, 1n);
 export const subtractDecimal = (left: string, right: string | null) => combine(left, right, -1n);
+
+/** Exact sum; a missing or non-numeric value adds nothing, as the stored columns allow. */
+export const sumDecimals = (values: Iterable<string | number | null | undefined>) => {
+  let total = "0";
+  for (const value of values) {
+    if (value !== null && value !== undefined && value !== "") total = addDecimal(total, String(value));
+  }
+  return total;
+};
+
+/** Total of USD numbers without accumulated binary drift. */
+export const sumUsd = (values: number[]) => Number(sumDecimals(values));

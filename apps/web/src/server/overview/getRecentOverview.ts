@@ -1,3 +1,4 @@
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { addLockValuesToPoints, lockQuantityHistory } from "@/server/overview/lockSeries";
 import { SUPPORTED_CHAIN_ID } from "@/chains/chains";
 import { assertSupportedChain } from "@/server/chains";
@@ -50,6 +51,7 @@ import type {
   OverviewResponse,
 } from "@/server/overview/overview.types";
 import { collectedByKind } from "@/server/rewards/rewardKinds";
+import { pendingAnalysisReasons } from "./analysis-pending";
 
 export const DEFAULT_OVERVIEW_RANGE: OverviewRange = "30d";
 
@@ -678,7 +680,8 @@ export function buildOverviewActivityFromEngineV2Rows(input: {
         eventType: row.action ?? "unclassified",
         classification,
         labelKey: getOverviewActivityLabelKey(classification),
-        detail: row.summary ?? row.selectedDetail?.actionSummary ?? null,
+        // Engine V2 uses the event type as its summary: the translated label already says it.
+        detail: [row.summary, row.selectedDetail?.actionSummary].find((text) => text && text !== row.action) ?? null,
         txHash: row.txHash ?? null,
         confidence: null,
         isUnclassified: classification === "other",
@@ -1203,7 +1206,7 @@ function buildOverviewActivityBlock(input: {
     ...input.response.activity,
     coverageStatus: input.historyFulfilled ? "recent" : "partial",
     coverageReasonCodes:
-      input.historyFulfilled ? ["analysisPending"] : ["providerPartial", "analysisPending"],
+      [...(input.historyFulfilled ? [] : ["providerPartial" as const]), ...pendingAnalysisReasons(input.response.analysis)],
     items: input.history.slice(0, 10).map((item: Record<string, unknown>, index) => ({
       id:
         asString(item.transaction_hash) ??
@@ -1309,7 +1312,7 @@ export async function getRecentOverviewActivity(input: OverviewRequest): Promise
   }
 
   if (!historyFulfilled) {
-    const coverageReasonCodes = buildProviderPartialReasonCodes(response.coverage.reasonCodes);
+    const coverageReasonCodes = buildProviderPartialReasonCodes(response);
     response.coverage = {
       ...response.coverage,
       status: "partial",
@@ -1488,7 +1491,12 @@ function formatBalance(balanceRaw: string | null, decimals: number | null) {
     return "0";
   }
 
-  const safeDecimals = Math.max(0, decimals ?? 0);
+  // Without the token decimals the raw units are not a balance.
+  if (decimals === null) {
+    return "";
+  }
+
+  const safeDecimals = Math.max(0, decimals);
   const raw = BigInt(balanceRaw);
   const divisor = BigInt(10) ** BigInt(safeDecimals);
   const whole = raw / divisor;
@@ -2256,11 +2264,11 @@ function sumNullableUsd(values: Array<number | null>) {
     return null;
   }
 
-  return pricedValues.reduce((sum, value) => sum + value, 0);
+  return sumUsd(pricedValues.map((value) => value));
 }
 
 function sumRewardEventValueUsd(values: Array<{ amountUsd: string | number | null }>) {
-  return values.reduce((sum, row) => sum + (asNumber(row.amountUsd) ?? 0), 0);
+  return sumUsd(values.map((row) => (asNumber(row.amountUsd) ?? 0)));
 }
 
 type OverviewAnalyzedRewardTotalRow = {
@@ -2299,9 +2307,8 @@ export function sumAnalyzedOverviewRewardTotals(rows: OverviewAnalyzedRewardTota
     return null;
   }
 
-  return normalizedRows
-    .filter(isOverviewRealizedReward)
-    .reduce((sum, row) => sum + (asNumber(row.usdValueAtClaim) ?? 0), 0);
+  return sumUsd(normalizedRows
+    .filter(isOverviewRealizedReward).map((row) => (asNumber(row.usdValueAtClaim) ?? 0)));
 }
 
 // Same rewards as the lifetime total, limited to the selected range. Null when none were analyzed.
@@ -2325,7 +2332,7 @@ export function buildOverviewRangeRewards(input: {
 
   return {
     rewardRows,
-    totalUsd: rewardRows.reduce((sum, row) => sum + (asNumber(row.amountUsd) ?? 0), 0),
+    totalUsd: sumUsd(rewardRows.map((row) => (asNumber(row.amountUsd) ?? 0))),
   };
 }
 
@@ -2429,12 +2436,13 @@ function buildCoverageReasonCodes(
     providerPartial: boolean;
     chartPartial: boolean;
     hasRecentActivity: boolean;
+    analysis: OverviewResponse["analysis"];
   },
 ): OverviewCoverageReasonCode[] {
   const hiddenRows = rows.filter((row) => row.assetRow.isHiddenByDefault);
   const visibleRows = rows.filter((row) => !row.assetRow.isHiddenByDefault);
   const visibleUnpricedRows = visibleRows.filter((row) => row.assetRow.valueUsd === null);
-  const reasonCodes: OverviewCoverageReasonCode[] = ["analysisPending"];
+  const reasonCodes: OverviewCoverageReasonCode[] = pendingAnalysisReasons(input.analysis);
 
   if (input.providerPartial) {
     reasonCodes.push("providerPartial");
@@ -2464,9 +2472,9 @@ function buildCoverageReasonCodes(
 }
 
 function buildProviderPartialReasonCodes(
-  existingReasonCodes: OverviewCoverageReasonCode[] | null | undefined,
+  response: OverviewResponse,
 ): OverviewCoverageReasonCode[] {
-  return Array.from(new Set([...(existingReasonCodes ?? []), "analysisPending", "providerPartial"]));
+  return Array.from(new Set([...(response.coverage.reasonCodes ?? []), ...pendingAnalysisReasons(response.analysis), "providerPartial" as const]));
 }
 
 function isProviderRequestFailed(error: unknown) {
@@ -2512,7 +2520,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
       endAt: now,
     }),
   ]);
-  const coverageReasonCodes = buildProviderPartialReasonCodes(response.coverage.reasonCodes);
+  const coverageReasonCodes = buildProviderPartialReasonCodes(response);
   const rewardValuesByBucket = buildRewardValueLookup({
     granularity: bucketConfig.granularity,
     rewardRows: realizedRewardRows,
@@ -2629,7 +2637,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
 
 async function getRecentOverviewCurrentStateFallback(input: OverviewRequest): Promise<OverviewResponse> {
   const response = await getRecentOverviewShell(input);
-  const coverageReasonCodes = buildProviderPartialReasonCodes(response.coverage.reasonCodes);
+  const coverageReasonCodes = buildProviderPartialReasonCodes(response);
 
   response.coverage = {
     ...response.coverage,
@@ -2933,7 +2941,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
           }
         : null);
     const priceUsd = resolvedPriceEntry?.priceUsd ?? null;
-    const valueUsd = priceUsd !== null ? Number.parseFloat(balance) * priceUsd : null;
+    const valueUsd = priceUsd !== null && balance !== "" ? Number.parseFloat(balance) * priceUsd : null;
     const movement24hBaseline = getHistoricalBaselinePrice(
       historicalSeries,
       bucketTimestamps[Math.max(0, bucketTimestamps.length - 2)] ?? null,
@@ -2992,7 +3000,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   const visibleAssetRows = hydratedAssetRows.filter((row) => !row.assetRow.isHiddenByDefault);
   const visibleIdleTokens = visibleAssetRows.flatMap((row) => {
     const tokenAddress = row.assetRow.tokenAddress;
-    if (typeof tokenAddress !== "string" || tokenAddress.length === 0) {
+    if (typeof tokenAddress !== "string" || tokenAddress.length === 0 || row.assetRow.balance === "") {
       return [];
     }
 
@@ -3246,8 +3254,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     points: chartSeries.points,
     bucketMs: (bucketConfig.granularity === "day" ? 24 : 1) * 60 * 60 * 1000,
     series: lockTokenAddresses.map((address) => ({
-      lockedNow: lockRows.filter((row) => row.primaryTokenAddress?.toLowerCase() === address)
-        .reduce((sum, row) => sum + (row.primaryTokenAmount ?? 0), 0),
+      lockedNow: sumUsd(lockRows.filter((row) => row.primaryTokenAddress?.toLowerCase() === address).map((row) => (row.primaryTokenAmount ?? 0))),
       changes: lockChanges.filter((change) => change.tokenAddress === address),
       priceByBucket: historicalPriceLookup.get(address) ?? new Map(),
       heldFrom: lockHeldFrom.get(address),
@@ -3274,6 +3281,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
         providerPartial,
         chartPartial,
         hasRecentActivity: analyzedActivityRows.length > 0 || (engineV2ActivityRows?.length ?? 0) > 0,
+        analysis: response.analysis,
       }),
       ...(protocolPositions.block.coverageReasonCodes ?? []),
     ]),

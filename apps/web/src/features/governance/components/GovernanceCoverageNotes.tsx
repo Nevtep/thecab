@@ -1,6 +1,7 @@
 "use client";
 
-import { CabBadge, CabStack, CabText, cabColors } from "@/design-system";
+import { CabStack, CabText, cabColors } from "@/design-system";
+import { CoverageStatement } from "@/features/data-coverage/CoverageStatement.component";
 import type { GovernanceViewModel } from "@/features/governance/governance.types";
 
 type Props = {
@@ -18,24 +19,14 @@ type Props = {
   };
 };
 
-function coverageTone(coverage: string): "neutral" | "success" | "warning" | "danger" | "info" {
-  if (coverage === "full") return "success";
-  if (coverage === "partial") return "warning";
-  if (coverage === "excluded" || coverage === "unsupported" || coverage === "unresolved") return "danger";
-  return "neutral";
-}
-
 export function GovernanceCoverageNotes({ coverageNotes, labels }: Props) {
   return (
     <CabStack gap="$2">
-      <CabStack row gap="$2" flexWrap="wrap">
-        <CabBadge tone={coverageTone(coverageNotes.coverageState)} size="sm">
-          {labels.getCoverage(coverageNotes.coverageState)}
-        </CabBadge>
-        <CabBadge tone="info" size="sm" variant="emphasis">
-          {labels.getConfidence(coverageNotes.confidence)}
-        </CabBadge>
-      </CabStack>
+      <CoverageStatement
+        state={coverageNotes.coverageState}
+        levelLabel={labels.getCoverage(coverageNotes.coverageState)}
+        reasons={coverageNotes.reasonCodes.map(labels.getReason)}
+      />
       <CabStack gap="$1">
         <CabText variant="caption" color={cabColors.text.secondary}>
           {labels.affectsTotals}: {coverageNotes.affectsTotals ? labels.yes : labels.no}
@@ -44,16 +35,6 @@ export function GovernanceCoverageNotes({ coverageNotes, labels }: Props) {
           {labels.coverage}: {labels.getCoverage(coverageNotes.coverageState)} · {labels.confidence}: {labels.getConfidence(coverageNotes.confidence)}
         </CabText>
       </CabStack>
-      {coverageNotes.reasonCodes.length > 0 ? (
-        <CabStack gap="$1">
-          <CabText variant="caption" color={cabColors.text.muted}>{labels.reasonCodes}</CabText>
-          {coverageNotes.reasonCodes.map((reason) => (
-            <CabText key={reason} variant="caption" color={cabColors.text.secondary}>
-              {labels.getReason(reason)}
-            </CabText>
-          ))}
-        </CabStack>
-      ) : null}
     </CabStack>
   );
 }

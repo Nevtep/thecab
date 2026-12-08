@@ -1,5 +1,6 @@
 "use client";
 
+import { tokenOptionLabel } from "@/features/rewards/rewardsKpi";
 import { CabButton, CabDataPanel, CabInput, CabStack, CabText } from "@/design-system";
 import {
   REWARDS_COVERAGE_OPTIONS,
@@ -73,7 +74,7 @@ export function RewardsFiltersBar({ state, viewModel, labels, onStateChange, onC
         >
           <option value="all">{labels.all}</option>
           {(viewModel?.availableFilters.tokens ?? []).map((token) => (
-            <option key={token.tokenAddress} value={token.tokenAddress}>{token.symbol ?? token.tokenAddress}</option>
+            <option key={token.tokenAddress} value={token.tokenAddress}>{tokenOptionLabel(token, viewModel?.availableFilters.tokens ?? [])}</option>
           ))}
         </select>
         <select

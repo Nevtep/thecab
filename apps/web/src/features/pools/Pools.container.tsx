@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { CabSidebar, CabSidebarNavItem, CabStack, CabText, CabTopNav, ConnectedShell } from "@/design-system";
 import { getOverviewNavigationItems } from "@/features/overview/overview.mappers";
 import { PoolsComponent } from "@/features/pools/Pools.component";
-import { mapPoolDetailResponseToViewModel, mapPoolsListResponseToViewModel } from "@/features/pools/pools.mappers";
+import { mapPoolDetailResponseToViewModel, mapPoolsListResponseToViewModel, hasNoPools } from "@/features/pools/pools.mappers";
 import { createDefaultPoolsListFilters } from "@/features/pools/pools.queries";
 import { buildDepositsPoolHref } from "@/features/deposits/deposits.navigation";
 import type { PoolDetailRange } from "@/features/pools/pools.types";
@@ -184,7 +184,7 @@ export function PoolsContainer({ selectedPoolId = null }: { selectedPoolId?: str
         : "error" as const;
     }
 
-    if (!poolsQuery.data || poolsQuery.data.items.length === 0) {
+    if (hasNoPools(poolsQuery.data)) {
       return "empty" as const;
     }
 

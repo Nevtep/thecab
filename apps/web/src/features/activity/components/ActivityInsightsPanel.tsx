@@ -55,7 +55,7 @@ export function ActivityInsightsPanel({ charts, labels }: Props) {
       <CabBarChart
         title={labels.timelineTitle}
         subtitle={labels.timelineSubtitle}
-        height={128}
+        height={200}
         data={charts.timeline}
         xKey="label"
         series={[
@@ -68,7 +68,7 @@ export function ActivityInsightsPanel({ charts, labels }: Props) {
       <CabDonutChart
         title={labels.actionTitle}
         subtitle={labels.actionSubtitle}
-        height={128}
+        height={200}
         data={donutData}
         valueFormatter={labels.formatCount}
         centerContent={

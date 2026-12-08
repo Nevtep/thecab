@@ -1,8 +1,9 @@
+import { addDecimal, sumDecimals } from "@/server/analysis/engine-v2/accounting/money";
 import { poolProtocolFamily } from "@/server/protocols/aero/poolProtocol";
 import { CURRENT_VALUE_UNKNOWN_REASON } from "../accounting/deposit-accounting";
 import { formatUnits } from "viem";
 import { eventEffect } from "@/server/analysis/engine-v2/accounting/event-effects";
-import { depositDecomposition, exitPrices, holdValueUsd } from "@/server/deposits/depositReturn";
+import { depositDecomposition, exitPrices, hasWithdrawal, holdValueUsd, type DepositReturnLifecycle } from "@/server/deposits/depositReturn";
 import type { EngineV2AccountingOutput } from "@/server/analysis/engine-v2/accounting";
 import { poolShareTransfers, shareContentsKey } from "@/server/analysis/resolve-transferred-share-contents";
 import { matchLockByEscrow, votingEscrowFromLockKey } from "@/server/analysis/engine-v2/accounting/governance-lock-identity";
@@ -21,6 +22,11 @@ function row(input: Omit<EngineV2ReadModelRowInput, "walletAddress" | "chainId">
     ...input,
     walletAddress: input.walletAddress.toLowerCase(),
   };
+}
+
+/** Adds money without binary floating-point drift; the result is a number only once. */
+function addUsd(...values: number[]) {
+  return Number(sumDecimals(values));
 }
 
 function toNumber(value: string | null | undefined) {
@@ -107,8 +113,7 @@ function addIntegerStrings(left: string, right: string) {
 function addNullableDecimalStrings(left: string | null, right: string | null) {
   if (left === null) return right;
   if (right === null) return left;
-  const sum = Number(left) + Number(right);
-  return Number.isFinite(sum) ? String(sum) : left;
+  return addDecimal(left, right);
 }
 
 function movementRecords(value: unknown) {
@@ -391,7 +396,7 @@ function buildStrategyHistory(input: {
   let cumulativeRewardsUsd = 0;
   const rewardsByDay = input.rewards.reduce<Map<string, number>>((acc, reward) => {
     const dayUtc = reward.occurredAt.toISOString().slice(0, 10);
-    acc.set(dayUtc, (acc.get(dayUtc) ?? 0) + toNumber(reward.amountUsd));
+    acc.set(dayUtc, Number(sumDecimals([acc.get(dayUtc), reward.amountUsd])));
     return acc;
   }, new Map());
 
@@ -406,7 +411,7 @@ function buildStrategyHistory(input: {
       entry.estimatedValueUsd = toNullableNumber(event.valueUsd);
     }
     if (rewardsByDay.has(dayUtc)) {
-      cumulativeRewardsUsd += rewardsByDay.get(dayUtc) ?? 0;
+      cumulativeRewardsUsd = addUsd(cumulativeRewardsUsd, rewardsByDay.get(dayUtc) ?? 0);
       rewardsByDay.delete(dayUtc);
     }
     entry.cumulativeRewardsUsd = cumulativeRewardsUsd;
@@ -414,7 +419,7 @@ function buildStrategyHistory(input: {
   }
 
   for (const [dayUtc, rewardUsd] of Array.from(rewardsByDay.entries()).sort(([left], [right]) => left.localeCompare(right))) {
-    cumulativeRewardsUsd += rewardUsd;
+    cumulativeRewardsUsd = addUsd(cumulativeRewardsUsd, rewardUsd);
     history.set(dayUtc, history.get(dayUtc) ?? {
       dayUtc,
       estimatedValueUsd: null,
@@ -437,6 +442,55 @@ function resolvedPoolLabel(poolId: string | null | undefined, context: EngineV2M
   if (!poolId) return null;
   const label = visiblePoolLabel(poolId, context);
   return label === UNRESOLVED_POOL_LABEL ? null : label;
+}
+
+/**
+ * Pools of each lock's latest vote in an epoch (a new vote or a reset replaces the lock's allocation,
+ * even when its pools are unknown; a poke keeps it).
+ * Shares are per lock, so they are dropped when several locks voted.
+ */
+export function latestVotedPools(
+  events: Array<{ eventType: string; occurredAt: Date; metadataJson?: unknown }>,
+  chainId: number,
+  context: EngineV2MaterializationContext,
+) {
+  const byLock = new Map<string, Array<{ poolId: string; label: string | null; weightPercent: string | null }>>();
+  for (const event of [...events].sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime())) {
+    if (event.eventType !== "governance_vote" && event.eventType !== "governance_reset") continue;
+    const metadata = asRecord(event.metadataJson);
+    const pools = Array.isArray(metadata.votedPools) ? metadata.votedPools : [];
+    byLock.set(`${asString(metadata.votingEscrowAddress)}:${asString(metadata.lockTokenId)}`, pools.flatMap((item) => {
+      const record = asRecord(item);
+      const poolAddress = asString(record.poolAddress);
+      if (!poolAddress) return [];
+      const poolId = `${chainId}:${poolAddress.toLowerCase()}`;
+      return [{ poolId, label: resolvedPoolLabel(poolId, context) ?? shortId(poolAddress, "Pool"), weightPercent: asString(record.weightPercent) }];
+    }));
+    // A vote recorded with one pool id and no decoded ballot.
+    const poolId = asString(metadata.poolId);
+    const key = `${asString(metadata.votingEscrowAddress)}:${asString(metadata.lockTokenId)}`;
+    if (event.eventType === "governance_vote" && poolId && byLock.get(key)?.length === 0) {
+      byLock.set(key, [{
+        poolId,
+        label: asString(metadata.poolLabel) ?? resolvedPoolLabel(poolId, context) ?? shortId(poolId, "Pool"),
+        weightPercent: asString(metadata.weightPercent),
+      }]);
+    }
+  }
+  // A lock with an unknown ballot still voted, so shares only hold when it is the only lock.
+  const onlyLock = byLock.size === 1;
+  return [...new Map([...byLock.values()].flat().map((vote) => [vote.poolId, {
+    poolId: vote.poolId,
+    label: vote.label ?? vote.poolId,
+    weightPercent: onlyLock ? vote.weightPercent : null,
+  }])).values()];
+}
+
+/** Lock an event names with its escrow and token id; null when it names none. */
+function governanceLockExposureId(chainId: number, metadata: Record<string, unknown>) {
+  const escrow = asString(metadata.votingEscrowAddress);
+  const tokenId = asString(metadata.lockTokenId);
+  return escrow && tokenId ? `${chainId}:${escrow.toLowerCase()}:${tokenId}` : null;
 }
 
 function getGovernanceLockContext(input: {
@@ -839,18 +893,42 @@ function resolveRewardPoolContext(input: {
   };
 }
 
-function classifyManualCapitalFlow(eventType: string) {
-  if (eventType.includes("collect") || eventType.includes("reward") || eventType.includes("claim")) return null;
-  if (eventType.includes("decrease") || eventType.includes("withdraw") || eventType.includes("close") || eventType.includes("burn")) return -1;
-  if (eventType.includes("open") || eventType.includes("created") || eventType.includes("mint") || eventType.includes("deposit") || eventType.includes("increase") || eventType.includes("stake") || eventType.includes("transfer_in")) return 1;
-  return null;
+function openHoldLifecycle(
+  deposit: EngineV2AccountingOutput["deposits"][number],
+  sourceEventsById: Parameters<typeof buildDepositLifecycleTokenDeltas>[0]["sourceEventsById"],
+  context: EngineV2MaterializationContext,
+): DepositReturnLifecycle | null {
+  if (deposit.status === "closed") return null;
+  const lifecycle = deposit.lifecycle.map((event) => ({
+    eventType: normalizeDepositLifecycleEventType(event.eventType, event.migrationSide),
+    signedTokenDeltas: buildDepositLifecycleTokenDeltas({ eventId: event.eventId, sourceEventsById, context }),
+  }));
+  return hasWithdrawal(lifecycle) ? null : lifecycle;
 }
 
-function classifyStrategyCapitalFlow(eventType: string) {
-  if (eventType.includes("reward") || eventType.includes("claim") || eventType.includes("fee_dilution") || eventType.includes("rebalance")) return null;
-  if (eventType.includes("withdraw") || eventType.includes("unstake") || eventType.includes("redeem") || eventType.includes("close")) return -1;
-  if (eventType.includes("deposit") || eventType.includes("stake") || eventType.includes("share_receive") || eventType.includes("transfer_in")) return 1;
-  return null;
+/** Open idle balances of a pool, one row per token. A token with an unpriced part has no value. */
+function poolResidualTokens(
+  residuals: EngineV2AccountingOutput["residualInventory"],
+  context: EngineV2MaterializationContext,
+) {
+  const byToken = new Map<string, { amountRaw: bigint; valueUsd: number | null }>();
+  for (const residual of residuals) {
+    const current = byToken.get(residual.tokenAddress) ?? { amountRaw: 0n, valueUsd: 0 };
+    current.amountRaw += BigInt(residual.amountRaw);
+    current.valueUsd = current.valueUsd === null || residual.valueUsdAtEvent === null
+      ? null
+      : Number(sumDecimals([current.valueUsd, residual.valueUsdAtEvent]));
+    byToken.set(residual.tokenAddress, current);
+  }
+  return [...byToken.entries()].map(([tokenAddress, item]) => {
+    const metadata = getTokenMetadata(context, tokenAddress);
+    return {
+      tokenAddress,
+      symbol: metadata?.symbol ?? null,
+      amountFormatted: formatTokenAmount(item.amountRaw.toString(), metadata?.decimals ?? null, "erc20"),
+      valueUsd: item.valueUsd,
+    };
+  });
 }
 
 function buildPoolHistoryPoints(input: {
@@ -862,10 +940,12 @@ function buildPoolHistoryPoints(input: {
     dayUtc: string;
     capitalInUsd: number;
     capitalOutUsd: number;
-    manualDeltaUsd: number;
-    strategyDeltaUsd: number;
+    positionDeltas: Map<string, number>;
+    endedPositions: string[];
     rewardValueUsd: number;
     activityCount: number;
+    residualDeltaUsd: number;
+    residualValueMissing: boolean;
   }>();
 
   const upsertBucket = (occurredAt: Date) => {
@@ -874,66 +954,85 @@ function buildPoolHistoryPoints(input: {
       dayUtc,
       capitalInUsd: 0,
       capitalOutUsd: 0,
-      manualDeltaUsd: 0,
-      strategyDeltaUsd: 0,
+      positionDeltas: new Map<string, number>(),
+      endedPositions: [],
       rewardValueUsd: 0,
       activityCount: 0,
+      residualDeltaUsd: 0,
+      residualValueMissing: false,
     };
     buckets.set(dayUtc, current);
     return current;
   };
-  const rebalancedPrimitiveEventIds = new Set(
-    input.accounting.rebalances
-      .filter((rebalance) => rebalance.poolId === input.poolId)
-      .flatMap((rebalance) => [
-        rebalance.sourceWithdrawalId,
-        rebalance.withdrawalEventId,
-        rebalance.depositEventId,
-        ...rebalance.swapEventIds,
-      ])
-      .filter((eventId): eventId is string => typeof eventId === "string" && eventId.length > 0),
-  );
+  // The reused part of a rebalance is neither capital out nor in. Null: not priced.
+  const reused = new Map<string, number | null>();
+  const addReused = (eventId: string | null, valueUsd: string | null) => {
+    if (!eventId) return;
+    const current = reused.get(eventId);
+    reused.set(eventId, current === null || valueUsd === null ? null : addUsd(current ?? 0, toNumber(valueUsd)));
+  };
+  for (const rebalance of input.accounting.rebalances) {
+    if (rebalance.poolId !== input.poolId) continue;
+    addReused(rebalance.sourceWithdrawalId, rebalance.withdrawnCapitalUsd);
+    addReused(rebalance.depositEventId, rebalance.redeployedCapitalUsd);
+  }
+
+  // Capital is followed per position, so one exit never takes another position's capital.
+  const manualKeys = new Set<string>();
+  const strategyKeys = new Set<string>();
+  const move = (occurredAt: Date, key: string, delta: number) => {
+    const deltas = upsertBucket(occurredAt).positionDeltas;
+    deltas.set(key, addUsd(deltas.get(key) ?? 0, delta));
+  };
+  const record = (
+    position: CapitalPosition,
+    key: string,
+    arrivals: Map<string, number>,
+    endedAt: Date | null,
+  ) => {
+    for (const event of position.lifecycle) {
+      const reusedUsd = event.eventId ? reused.get(event.eventId) : undefined;
+      const effect = eventEffect(event.eventType);
+      const valueUsd = toNumber(event.valueUsd);
+      const bucket = upsertBucket(event.occurredAt);
+      // A rebalance leg is counted once, by the rebalance itself.
+      if (reusedUsd === undefined) bucket.activityCount += 1;
+      // Only what did not come from, or go back into, the pool is capital in or out.
+      const externalUsd = reusedUsd === null ? 0 : Math.max(0, addUsd(valueUsd, -(reusedUsd ?? 0)));
+      // A migration moves the basis between pools without being capital in or out.
+      move(event.occurredAt, key, addUsd(
+        toNumber(event.basisDeltaUsd),
+        (event.eventId ? arrivals.get(event.eventId) : undefined) ?? 0,
+      ));
+      if (effect === "capital_in") {
+        bucket.capitalInUsd = addUsd(bucket.capitalInUsd, externalUsd);
+        move(event.occurredAt, key, valueUsd);
+      } else if (effect === "capital_out") {
+        bucket.capitalOutUsd = addUsd(bucket.capitalOutUsd, externalUsd);
+        move(event.occurredAt, key, -valueUsd);
+      }
+    }
+    if (endedAt) upsertBucket(endedAt).endedPositions.push(key);
+  };
 
   for (const deposit of input.accounting.deposits) {
     if (deposit.poolId !== input.poolId) continue;
-    for (const event of deposit.lifecycle) {
-      if (event.eventId && rebalancedPrimitiveEventIds.has(event.eventId)) {
-        continue;
-      }
-      const flow = classifyManualCapitalFlow(event.eventType);
-      const valueUsd = toNumber(event.valueUsd);
-      const bucket = upsertBucket(event.occurredAt);
-      bucket.activityCount += 1;
-      // A migration moves the basis between pools without being capital in or out.
-      bucket.manualDeltaUsd += toNumber(event.basisDeltaUsd);
-      if (flow === 1) {
-        bucket.capitalInUsd += valueUsd;
-        bucket.manualDeltaUsd += valueUsd;
-      } else if (flow === -1) {
-        bucket.capitalOutUsd += valueUsd;
-        bucket.manualDeltaUsd -= valueUsd;
-      }
-    }
+    const key = `deposit:${deposit.depositId}`;
+    manualKeys.add(key);
+    record(deposit, key, new Map(), deposit.closedAt ?? null);
   }
 
   for (const strategy of input.accounting.strategies) {
     if (strategy.poolId !== input.poolId) continue;
-    for (const event of strategy.lifecycle) {
-      if (event.eventId && rebalancedPrimitiveEventIds.has(event.eventId)) {
-        continue;
-      }
-      const flow = classifyStrategyCapitalFlow(event.eventType);
-      const valueUsd = toNumber(event.valueUsd);
-      const bucket = upsertBucket(event.occurredAt);
-      bucket.activityCount += 1;
-      if (flow === 1) {
-        bucket.capitalInUsd += valueUsd;
-        bucket.strategyDeltaUsd += valueUsd;
-      } else if (flow === -1) {
-        bucket.capitalOutUsd += valueUsd;
-        bucket.strategyDeltaUsd -= valueUsd;
-      }
-    }
+    const key = `strategy:${strategy.strategyExposureId}`;
+    strategyKeys.add(key);
+    // Shares received by transfer bring the capital they were costed at.
+    record(
+      strategy,
+      key,
+      strategyShareCost(strategy, input.context).arrivals,
+      isActiveStrategyExposure(strategy) ? null : lastCapitalMovementAt(strategy),
+    );
   }
 
   for (const reward of input.accounting.rewards) {
@@ -941,7 +1040,7 @@ function buildPoolHistoryPoints(input: {
     if (rewardPool.poolId !== input.poolId) continue;
     const bucket = upsertBucket(reward.occurredAt);
     bucket.activityCount += 1;
-      bucket.rewardValueUsd += toNumber(reward.amountUsd);
+      bucket.rewardValueUsd = addUsd(bucket.rewardValueUsd, toNumber(reward.amountUsd));
   }
 
   for (const rebalance of input.accounting.rebalances) {
@@ -949,31 +1048,47 @@ function buildPoolHistoryPoints(input: {
     const capitalDeltaUsd = toNumber(rebalance.capitalDeltaUsd);
     const bucket = upsertBucket(rebalance.occurredAt);
     bucket.activityCount += 1;
-    bucket.manualDeltaUsd += capitalDeltaUsd;
     if (capitalDeltaUsd >= 0) {
-      bucket.capitalInUsd += capitalDeltaUsd;
+      bucket.capitalInUsd = addUsd(bucket.capitalInUsd, capitalDeltaUsd);
     } else {
-      bucket.capitalOutUsd += Math.abs(capitalDeltaUsd);
+      bucket.capitalOutUsd = addUsd(bucket.capitalOutUsd, Math.abs(capitalDeltaUsd));
     }
   }
 
+  for (const change of input.accounting.residualValueChanges ?? []) {
+    if (change.poolId !== input.poolId) continue;
+    const bucket = upsertBucket(change.occurredAt);
+    if (change.valueUsdDelta === null) bucket.residualValueMissing = true;
+    else bucket.residualDeltaUsd = addUsd(bucket.residualDeltaUsd, change.valueUsdDelta);
+  }
+
   const days = [...buckets.keys()].sort((left, right) => left.localeCompare(right));
-  let runningManualValueUsd = 0;
-  let runningStrategyValueUsd = 0;
+  let runningResidualValueUsd = 0;
+  let residualValueMissing = false;
+  const capitalByPosition = new Map<string, number>();
+  const capitalOf = (keys: Set<string>) => addUsd(...[...keys].map((key) => capitalByPosition.get(key) ?? 0));
   let cumulativeRewardsUsd = 0;
 
   return days.map((dayUtc) => {
     const bucket = buckets.get(dayUtc)!;
-    runningManualValueUsd = Math.max(0, runningManualValueUsd + bucket.manualDeltaUsd);
-    runningStrategyValueUsd = Math.max(0, runningStrategyValueUsd + bucket.strategyDeltaUsd);
-    cumulativeRewardsUsd += bucket.rewardValueUsd;
-    const deployedValueUsd = runningManualValueUsd + runningStrategyValueUsd;
+    for (const [key, delta] of bucket.positionDeltas) {
+      capitalByPosition.set(key, Math.max(0, addUsd(capitalByPosition.get(key) ?? 0, delta)));
+    }
+    // A closed position holds nothing, whatever its exit was worth.
+    for (const key of bucket.endedPositions) capitalByPosition.set(key, 0);
+    const runningManualValueUsd = capitalOf(manualKeys);
+    const runningStrategyValueUsd = capitalOf(strategyKeys);
+    cumulativeRewardsUsd = addUsd(cumulativeRewardsUsd, bucket.rewardValueUsd);
+    const deployedValueUsd = addUsd(runningManualValueUsd, runningStrategyValueUsd);
+    // Idle balance of the pool, at the value of the events that moved it.
+    runningResidualValueUsd = Math.max(0, addUsd(runningResidualValueUsd, bucket.residualDeltaUsd));
+    residualValueMissing ||= bucket.residualValueMissing;
 
     return {
       dayUtc,
-      totalValueUsd: deployedValueUsd,
+      totalValueUsd: addUsd(deployedValueUsd, runningResidualValueUsd),
       deployedValueUsd,
-      residualValueUsd: 0,
+      residualValueUsd: runningResidualValueUsd,
       manualValueUsd: runningManualValueUsd,
       strategyValueUsd: runningStrategyValueUsd,
       rewardValueUsd: bucket.rewardValueUsd,
@@ -983,6 +1098,7 @@ function buildPoolHistoryPoints(input: {
       metadata: {
         valueBasis: "event_flows",
         activityCount: bucket.activityCount,
+        ...(residualValueMissing ? { residualValueMissing: true } : {}),
       },
     };
   });
@@ -1089,7 +1205,7 @@ function buildPoolTimelineItems(input: {
       occurredAt: rebalance.occurredAt.toISOString(),
       confidence: confidence(rebalance.confidence),
       coverageStatus: coverageStatus(rebalance.coverageStatus),
-      attributedValueUsd: toNullableNumber(rebalance.capitalDeltaUsd),
+      attributedValueUsd: toNullableNumber(rebalance.redeployedCapitalUsd),
       relatedDepositId: null,
       relatedStrategyId: null,
       metadataJson: {
@@ -1192,8 +1308,8 @@ function normalizeGovernanceRewardType(value: string) {
 }
 
 function sumStringNumbers(values: Array<string | null | undefined>) {
-  const total = values.reduce((sum, value) => sum + toNumber(value), 0);
-  return total > 0 ? String(total) : null;
+  const total = sumDecimals(values);
+  return Number(total) > 0 ? total : null;
 }
 
 function sumOwnedRewardClaimsUsd(input: {
@@ -1203,18 +1319,12 @@ function sumOwnedRewardClaimsUsd(input: {
   /** Collected trading fees are reported apart from emissions. */
   fees?: boolean;
 }) {
-  return input.accounting.rewards.reduce((sum, reward) => {
-    if (reward.ownerStatus !== input.ownerStatus) {
-      return sum;
-    }
-    if (reward.linkedEntityId !== input.linkedEntityId || !reward.affectsTotals) {
-      return sum;
-    }
-    if (reward.rewardType.includes("fee") !== (input.fees ?? false)) {
-      return sum;
-    }
-    return sum + toNumber(reward.amountUsd);
-  }, 0);
+  return Number(sumDecimals(input.accounting.rewards
+    .filter((reward) => reward.ownerStatus === input.ownerStatus
+      && reward.linkedEntityId === input.linkedEntityId
+      && reward.affectsTotals
+      && reward.rewardType.includes("fee") === (input.fees ?? false))
+    .map((reward) => reward.amountUsd)));
 }
 
 /** A deposit and the ones it continues through evidenced migrations, newest first. */
@@ -1269,16 +1379,16 @@ export function materializeDepositRows(
         const token1Metadata = getTokenMetadata(context, poolState?.token1Address);
         const openedByTransferIn = deposit.lifecycle.some((event) => normalizeDepositLifecycleEventType(event.eventType) === "transfer_in" && !event.migrationSide);
         const lifecycle = depositRowLifecycle(accounting, deposit);
-        const collected = (fees: boolean) => deposit.migratedToDepositId ? 0 : depositMigrationChain(accounting, deposit)
-          .reduce((sum, item) => sum + sumOwnedRewardClaimsUsd({
+        const collected = (fees: boolean) => deposit.migratedToDepositId ? 0 : Number(sumDecimals(depositMigrationChain(accounting, deposit)
+          .map((item) => sumOwnedRewardClaimsUsd({
             accounting,
             ownerStatus: "manual_deposit",
             linkedEntityId: item.depositId,
             fees,
-          }), 0);
+          }))));
         const emissionsUsd = collected(false);
         const feesUsd = collected(true);
-        const resolvedRewardsUsd = emissionsUsd + feesUsd;
+        const resolvedRewardsUsd = addUsd(emissionsUsd, feesUsd);
         const depositSummaryStatus = deposit.status === "closed"
           ? "closed"
           : rangeMetadata.isInRange === false
@@ -1322,9 +1432,10 @@ export function materializeDepositRows(
           decomposition.realizedPnlUsd = 0;
         }
         const totalReturnUsd = decomposition.totalReturnUsd;
-        const totalReturnPct = evidenced ? totalReturnUsd / capitalEnteredUsd : null;
+        // Return is what the deposit paid; its value change is shown apart.
+        const totalReturnPct = evidenced ? resolvedRewardsUsd / capitalEnteredUsd : null;
         const estimatedAnnualizedReturnPct = averageCapitalUsd && investedDays
-          ? (totalReturnUsd / averageCapitalUsd) * (365 / investedDays)
+          ? (resolvedRewardsUsd / averageCapitalUsd) * (365 / investedDays)
           : null;
 
         return {
@@ -1338,7 +1449,7 @@ export function materializeDepositRows(
         poolKind,
       }),
       poolKind,
-      feeTierBps: poolState?.feeTierBps ?? poolState?.tickSpacing ?? null,
+      feeTierBps: poolState?.feeTierBps ?? null,
       tokenId: deposit.tokenId,
       token0Symbol: token0Metadata?.symbol ?? null,
       token1Symbol: token1Metadata?.symbol ?? null,
@@ -1434,11 +1545,10 @@ export function materializeStrategyRows(
           .filter((reward) => reward.ownerStatus === "strategy" && reward.linkedEntityId === strategy.strategyExposureId)
           .sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime());
         const shareCost = strategyShareCost(strategy, context);
-        const depositedValueUsd = toNumber(strategy.depositedValueUsd)
-          + [...shareCost.arrivals.values()].reduce((sum, value) => sum + value, 0);
+        const depositedValueUsd = Number(sumDecimals([strategy.depositedValueUsd, ...shareCost.arrivals.values()]));
         const withdrawnValueUsd = toNumber(strategy.withdrawnValueUsd);
         // The reward ledger is the only source: an exit pays emissions without a claim event.
-        const totalRewardsUsd = strategyRewards.reduce((sum, reward) => sum + (reward.affectsTotals ? toNumber(reward.amountUsd) : 0), 0);
+        const totalRewardsUsd = Number(sumDecimals(strategyRewards.filter((reward) => reward.affectsTotals).map((reward) => reward.amountUsd)));
         const strategyIsActive = isActiveStrategyExposure(strategy);
         const closeValueUsd = strategyIsActive ? null : withdrawnValueUsd;
         // A closed exposure's value already is what was withdrawn.
@@ -1451,8 +1561,9 @@ export function materializeStrategyRows(
         const costReason = shareCost.unknown ? SHARE_COST_UNKNOWN_REASON : shareCost.estimated ? SHARE_COST_ESTIMATED_REASON : null;
         const reasonCodes = costReason ? [...new Set([...strategy.reasonCodes, costReason])] : strategy.reasonCodes;
         // Without the cost of every share, what came out cannot be told apart from profit.
+        // Value change only: rewards are reported on their own.
         const totalReturnUsd = !shareCostUnknown && displayValueUsd !== null
-          ? displayValueUsd + withdrawnWhileActiveUsd + totalRewardsUsd - depositedValueUsd
+          ? displayValueUsd + withdrawnWhileActiveUsd - depositedValueUsd
           : null;
         const totalReturnPct = totalReturnUsd !== null && depositedValueUsd > 0
           ? totalReturnUsd / depositedValueUsd
@@ -1646,12 +1757,14 @@ export function materializePoolRows(
               rangeDisplayFractionDigits: rangeMetadata.rangeDisplayFractionDigits,
               isInRange: rangeMetadata.isInRange,
               valueUsd: toNullableNumber(persistedDepositValueUsd(deposit)),
+              // What was put in, to price "had it been held" at the live read (IL).
+              holdLifecycle: openHoldLifecycle(deposit, sourceEventsById, context),
               tokens: tokenSymbols.map((symbol) => ({ symbol, amount: null })),
               annualizedReturnPct: null,
             };
           });
         const currentManualDeposits = manualDeposits.filter((deposit) => deposit.status !== "closed");
-        const currentManualValueUsd = currentManualDeposits.reduce((sum, deposit) => sum + (deposit.valueUsd ?? 0), 0);
+        const currentManualValueUsd = Number(sumDecimals(currentManualDeposits.map((deposit) => deposit.valueUsd)));
         const poolStrategies = accounting.strategies.filter((strategy) => strategy.poolId === pool.poolId);
         const activePoolStrategies = poolStrategies.filter((strategy) => isActiveStrategyExposure(strategy));
         const automatedStrategies = activePoolStrategies
@@ -1670,25 +1783,23 @@ export function materializePoolRows(
             };
           });
         const linkedStrategyLabels = automatedStrategies.map((strategy) => strategy.strategyLabel);
-        const currentStrategyValueUsd = automatedStrategies.reduce((sum, strategy) => sum + (strategy.valueUsd ?? 0), 0);
+        const currentStrategyValueUsd = Number(sumDecimals(automatedStrategies.map((strategy) => strategy.valueUsd)));
         const currentResiduals = accounting.residualInventory.filter((residual) => residual.poolId === pool.poolId);
-        const currentResidualValueUsd = currentResiduals.reduce((sum, residual) => sum + toNumber(residual.valueUsdAtEvent), 0);
-        const currentAttributedValueUsd = currentManualValueUsd + currentStrategyValueUsd + currentResidualValueUsd;
-        const capitalEnteredUsd = accounting.deposits
-          .filter((deposit) => deposit.poolId === pool.poolId)
-          .reduce((sum, deposit) => sum + toNumber(deposit.openedValueUsd), 0)
-          + poolStrategies.reduce((sum, strategy) => sum + toNumber(strategy.depositedValueUsd), 0);
-        const capitalWithdrawnUsd = accounting.deposits
-          .filter((deposit) => deposit.poolId === pool.poolId)
-          .reduce((sum, deposit) => sum + toNumber(deposit.capitalOutUsd), 0)
-          + poolStrategies.reduce((sum, strategy) => sum + toNumber(strategy.withdrawnValueUsd), 0);
+        const currentResidualValueUsd = Number(sumDecimals(currentResiduals.map((residual) => residual.valueUsdAtEvent)));
+        const currentAttributedValueUsd = addUsd(currentManualValueUsd, currentStrategyValueUsd);
+        const capitalEnteredUsd = Number(sumDecimals([
+          // The same capital Deposits and Strategies report: increases and costed share arrivals included.
+          ...accounting.deposits.filter((deposit) => deposit.poolId === pool.poolId).map((deposit) => deposit.capitalInUsd),
+          ...poolStrategies.flatMap((strategy) => [strategy.depositedValueUsd, ...strategyShareCost(strategy, context).arrivals.values()]),
+        ]));
+        const capitalWithdrawnUsd = Number(sumDecimals([
+          ...accounting.deposits.filter((deposit) => deposit.poolId === pool.poolId).map((deposit) => deposit.capitalOutUsd),
+          ...poolStrategies.map((strategy) => strategy.withdrawnValueUsd),
+        ]));
         const capitalInvestedUsd = Math.max(capitalEnteredUsd - capitalWithdrawnUsd, 0);
         const hasCurrentExposure = currentManualDeposits.length > 0 || activePoolStrategies.length > 0;
         const isInRange = poolPositionInRange({ manualDeposits: currentManualDeposits, automatedStrategies: [] });
         const totalRewardsUsd = toNumber(pool.rewardValueUsd);
-        const firstActivityAt = activityDates[0] ?? null;
-        const lastActivityAt = activityDates.at(-1) ?? null;
-        const investedDays = investedDaysBetween(firstActivityAt, hasCurrentExposure ? new Date() : lastActivityAt ?? null);
         const transferredShares = withTransferredPoolShares(
           accounting.deposits.filter((deposit) => deposit.poolId === pool.poolId),
           accounting,
@@ -1702,11 +1813,15 @@ export function materializePoolRows(
         );
         const capitalDays = poolCapital?.capitalDays ?? null;
         const fundedDays = poolCapital?.fundedDays ?? 0;
+        // Only days with capital count; without capital intervals the duration is unknown.
+        const investedDays = fundedDays > 0 ? Math.max(Math.ceil(fundedDays), 1) : null;
         // A pool is only as evidenced as its deposits.
         const depositsEvidenced = accounting.deposits
           .filter((deposit) => deposit.poolId === pool.poolId && !deposit.migratedToDepositId)
           .every((deposit) => deposit.coverageStatus === "full");
-        const hasCapitalBasis = pool.coverageStatus === "full" && depositsEvidenced && capitalDays !== null && capitalDays > 0;
+        const shareCostsKnown = poolStrategies.every((strategy) => !strategyShareCost(strategy, context).unknown);
+        const hasCapitalBasis = pool.coverageStatus === "full" && depositsEvidenced && shareCostsKnown
+          && capitalDays !== null && capitalDays > 0;
         // User rule: a closed pool whose only gap, its own or a deposit's, is unresolved evidence is estimated, when
         // every position shows its capital coming in and going out with a value.
         const poolDeposits = transferredShares.deposits;
@@ -1756,6 +1871,9 @@ export function materializePoolRows(
       capitalWithdrawnUsd,
       realizedPnlUsd: null,
       unrealizedPnlUsd: null,
+      // A closed pool's value change is evidenced here; an open one needs the live read.
+      valueChangeUsd: hasCapitalBasis && !hasCurrentExposure ? capitalWithdrawnUsd - capitalEnteredUsd : null,
+      valueChangeBasisKnown: hasCapitalBasis,
       totalRewardsUsd,
       investedDays,
       totalReturnPct,
@@ -1773,6 +1891,7 @@ export function materializePoolRows(
       currentManualValueUsd,
       currentStrategyValueUsd,
       currentResidualValueUsd,
+      residualTokens: poolResidualTokens(currentResiduals, context),
       history: { points: historyPoints },
       timeline: { items: timelineItems },
       positions: {
@@ -2028,13 +2147,15 @@ export function materializeGovernanceRows(
           eventId: event.eventId ?? `${lock.lockKey}:${event.txHash}`,
           eventType: normalizeGovernanceEventType(event.eventType),
           occurredAt: event.occurredAt.toISOString(),
+          txHash: event.txHash,
           // Claims are paid in other tokens: only amounts of AERO are a change of the lock.
           amountDelta: /claim|bribe|fee/.test(event.eventType) && !event.eventType.includes("rebase")
             ? null
             : aeroUnits(event.amountRaw),
           durationDeltaDays: governanceDurationDeltaDays({
             currentLockEnd: event.lockEnd,
-            previousLockEnd: index > 0 ? lifecycleEvents[index - 1]?.lockEnd ?? null : null,
+            // Votes and claims between two lock changes carry no end date.
+            previousLockEnd: lifecycleEvents.slice(0, index).findLast((earlier) => earlier.lockEnd)?.lockEnd ?? null,
             occurredAt: event.occurredAt,
           }),
           coverageState: governanceCoverageStatus(event.coverageStatus),
@@ -2144,6 +2265,7 @@ export function materializeGovernanceRows(
             governanceEventId: reward.sourceDomainEventId ?? null,
             txHash: reward.txHash,
             claimedAt: reward.occurredAt.toISOString(),
+            lockExposureId: governanceLockExposureId(chainId, sourceMetadata),
             rewardType,
             token: {
               address: reward.tokenAddress,
@@ -2156,7 +2278,7 @@ export function materializeGovernanceRows(
               iconUrl: asString(sourceMetadata.tokenIconUrl),
               decimals: tokenDecimals,
             },
-            amount: amountFormatted ?? reward.amountRaw,
+            amount: amountFormatted,
             amountRaw: reward.amountRaw,
             amountFormatted,
             tokenDecimals,
@@ -2205,34 +2327,51 @@ export function materializeGovernanceRows(
         reward.sourceDomainEventId ? governanceEpochByEventId.get(reward.sourceDomainEventId)?.epochId === epoch.epochId : false
       );
     });
-    const votedPools = Array.from(new Map(
-      epochSourceEvents
-        .map((event) => {
-          const metadata = asRecord(event.metadataJson);
-          const poolId = asString(metadata.poolId);
-          return poolId
-            ? [poolId, {
-                poolId,
-                label: asString(metadata.poolLabel) ?? resolvedPoolLabel(poolId, context) ?? shortId(poolId, "Pool") ?? poolId,
-                weightPercent: asString(metadata.weightPercent) ?? asString(metadata.weight),
-              }]
-            : null;
-        })
-        .filter((entry): entry is [string, { poolId: string; label: string; weightPercent: string | null }] => Boolean(entry)),
-    ).values());
+    const summarize = (events: typeof epochSourceEvents, rewards: typeof epochRewards) => {
+      const hasManualVote = events.some((event) => event.eventType.includes("vote") || event.eventType.includes("poke"));
+      const hasRelayVote = events.some((event) => event.eventType.includes("relay") || event.eventType.includes("deposit_managed"));
+      const usdOf = (type: string) => sumStringNumbers(rewards.filter((reward) => normalizeGovernanceRewardType(reward.rewardType) === type).map((reward) => reward.amountUsd));
+      return {
+        votedPools: latestVotedPools(events, chainId, context),
+        voteMode: hasManualVote && hasRelayVote ? "mixed" : hasRelayVote ? "relay" : hasManualVote ? "manual" : "unknown",
+        resetState: events.some((event) => event.eventType.includes("reset")) ? "reset" : "not_reset",
+        rewardState: rewards.length === 0
+          ? "none"
+          : rewards.some((reward) => governanceCoverageStatus(reward.coverageStatus) !== "full") ? "partial" : "claimed",
+        feesUsd: usdOf("fee"),
+        bribesUsd: usdOf("bribe"),
+        rebasesUsd: usdOf("rebase"),
+        coverageState: worstGovernanceCoverage([
+          governanceCoverageStatus(epoch.coverageStatus),
+          ...events.map((event) => governanceCoverageStatus(event.coverageStatus)),
+          ...rewards.map((reward) => governanceCoverageStatus(reward.coverageStatus)),
+        ]),
+        confidence: worstGovernanceConfidence([
+          governanceConfidence(epoch.confidence),
+          ...events.map((event) => governanceConfidence(event.confidence)),
+          ...rewards.map((reward) => governanceConfidence(reward.confidence)),
+        ]),
+      };
+    };
+    const lockOf = (metadataJson: unknown) => governanceLockExposureId(chainId, asRecord(metadataJson));
+    const lockOfReward = (reward: typeof epochRewards[number]) => (
+      lockOf(reward.sourceDomainEventId ? sourceEventsById.get(reward.sourceDomainEventId)?.metadataJson : null)
+    );
+    const lockIds = new Set([
+      ...epochSourceEvents.map((event) => lockOf(event.metadataJson)),
+      ...epochRewards.map(lockOfReward),
+    ].filter((id): id is string => id !== null));
+    const byLock = Object.fromEntries([...lockIds].map((id) => [id, summarize(
+      epochSourceEvents.filter((event) => lockOf(event.metadataJson) === id),
+      epochRewards.filter((reward) => lockOfReward(reward) === id),
+    )]));
+    const summary = summarize(epochSourceEvents, epochRewards);
     const explicitEpochStartAt = epochSourceEvents
       .map((event) => asString(asRecord(event.metadataJson).epochStartAt) ?? asString(asRecord(event.metadataJson).epochStart))
       .find((value): value is string => Boolean(value)) ?? null;
     const explicitEpochEndAt = epochSourceEvents
       .map((event) => asString(asRecord(event.metadataJson).epochEndAt) ?? asString(asRecord(event.metadataJson).epochEnd))
       .find((value): value is string => Boolean(value)) ?? null;
-    const hasManualVote = epochSourceEvents.some((event) => event.eventType.includes("vote") || event.eventType.includes("poke"));
-    const hasRelayVote = epochSourceEvents.some((event) => event.eventType.includes("relay") || event.eventType.includes("deposit_managed"));
-    const rewardState = epochRewards.length === 0
-      ? "none"
-      : epochRewards.some((reward) => governanceCoverageStatus(reward.coverageStatus) !== "full")
-        ? "partial"
-        : "claimed";
 
     return row({
       chainId,
@@ -2240,16 +2379,8 @@ export function materializeGovernanceRows(
       surface: "governance",
       rowKey: `epoch:${epoch.epochId}`,
       sourceDomainEventId: epoch.events[0] ?? null,
-      coverageStatus: worstGovernanceCoverage([
-        governanceCoverageStatus(epoch.coverageStatus),
-        ...epochSourceEvents.map((event) => governanceCoverageStatus(event.coverageStatus)),
-        ...epochRewards.map((reward) => governanceCoverageStatus(reward.coverageStatus)),
-      ]),
-      confidence: worstGovernanceConfidence([
-        governanceConfidence(epoch.confidence),
-        ...epochSourceEvents.map((event) => governanceConfidence(event.confidence)),
-        ...epochRewards.map((reward) => governanceConfidence(reward.confidence)),
-      ]),
+      coverageStatus: summary.coverageState,
+      confidence: summary.confidence,
       rowJson: {
         kind: "epoch",
         epoch: {
@@ -2257,23 +2388,8 @@ export function materializeGovernanceRows(
           epochLabel: governanceEpochLabel(epoch.epochId),
           epochStartAt: explicitEpochStartAt ?? toIso(epoch.epochStartAt ?? epochSourceEvents[0]?.occurredAt ?? null),
           epochEndAt: explicitEpochEndAt ?? toIso(epoch.epochEndAt ?? epochSourceEvents.at(-1)?.occurredAt ?? null),
-          votedPools,
-          voteMode: hasManualVote && hasRelayVote ? "mixed" : hasRelayVote ? "relay" : hasManualVote ? "manual" : "unknown",
-          resetState: epochSourceEvents.some((event) => event.eventType.includes("reset")) ? "reset" : "not_reset",
-          rewardState,
-          feesUsd: sumStringNumbers(epochRewards.filter((reward) => normalizeGovernanceRewardType(reward.rewardType) === "fee").map((reward) => reward.amountUsd)),
-          bribesUsd: sumStringNumbers(epochRewards.filter((reward) => normalizeGovernanceRewardType(reward.rewardType) === "bribe").map((reward) => reward.amountUsd)),
-          rebasesUsd: sumStringNumbers(epochRewards.filter((reward) => normalizeGovernanceRewardType(reward.rewardType) === "rebase").map((reward) => reward.amountUsd)),
-          coverageState: worstGovernanceCoverage([
-            governanceCoverageStatus(epoch.coverageStatus),
-            ...epochSourceEvents.map((event) => governanceCoverageStatus(event.coverageStatus)),
-            ...epochRewards.map((reward) => governanceCoverageStatus(reward.coverageStatus)),
-          ]),
-          confidence: worstGovernanceConfidence([
-            governanceConfidence(epoch.confidence),
-            ...epochSourceEvents.map((event) => governanceConfidence(event.confidence)),
-            ...epochRewards.map((reward) => governanceConfidence(reward.confidence)),
-          ]),
+          ...summary,
+          byLock,
         },
       },
       evidenceJson: {

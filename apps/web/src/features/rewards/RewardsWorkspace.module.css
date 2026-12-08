@@ -182,9 +182,8 @@
 }
 
 .railHeroValue {
-  display: grid;
-  gap: 4px;
-  justify-items: end;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   text-align: right;
 }
 
@@ -281,6 +280,9 @@
   color: rgb(46, 197, 201);
   display: inline-flex;
   gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   text-decoration: none;
 }
 

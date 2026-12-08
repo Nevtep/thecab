@@ -151,7 +151,8 @@ export function SelectedGovernanceRail({ selectedDetail, chainId, loading = fals
                   {selectedDetail.tokenMovements.map((movement, index) => {
                     const tokenAddress = asString(movement.tokenAddress);
                     const tokenSymbol = asString(movement.tokenSymbol) ?? asString(movement.symbol);
-                    const amount = asString(movement.amount) ?? asString(movement.amountRaw);
+                    // Raw units are never shown: without the token decimals the amount is unavailable.
+                    const amount = asString(movement.amountFormatted) ?? asString(movement.amount);
                     const amountUsd = asString(movement.amountUsd) ?? asString(movement.valueUsd);
                     return (
                       <CabStack key={movementKey(movement, index)} row alignItems="center" justifyContent="space-between" gap="$3">

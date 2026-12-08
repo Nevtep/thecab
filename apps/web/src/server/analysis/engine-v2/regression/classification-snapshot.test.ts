@@ -26,6 +26,9 @@ let canonicalRows: Row[] = [];
 function fakeDb() {
   return {
     select: () => ({ from: () => ({ where: async () => canonicalRows }) }),
+    async transaction(run: (trx: unknown) => Promise<unknown>) {
+      return run(this);
+    },
     delete: () => ({ where: async () => undefined }),
     insert: (table: Table) => ({
       values: (value: Row | Row[]) => {

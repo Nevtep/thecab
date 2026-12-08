@@ -153,7 +153,7 @@ function dividePow10(rawAmount: string, decimals: number) {
   return negative ? -value : value;
 }
 
-function buildDailyPriceSeriesByToken(input: {
+export function buildDailyPriceSeriesByToken(input: {
   dayRows: string[];
   priceRows: Array<{ tokenAddress: string; priceUsd: string; pricedAt: Date }>;
   capturedAt: Date;

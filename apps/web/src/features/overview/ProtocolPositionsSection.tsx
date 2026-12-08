@@ -23,7 +23,7 @@ import {
 import { cabColors } from "@/design-system/tokens";
 import { formatWalletAddressLabel } from "@/features/overview/overview.mappers";
 import type { OverviewViewModel } from "@/features/overview/overview.types";
-import { formatDateTime, formatNumber, formatPercent, formatUsd } from "@/i18n/formatters";
+import { formatDateTime, formatNumber, formatPercent, formatUsdValue } from "@/i18n/formatters";
 
 import styles from "./ProtocolPositionsSection.module.css";
 
@@ -65,10 +65,6 @@ function sumKnownUsd(values: Array<number | null | undefined>) {
   }
 
   return knownValues.reduce((sum, value) => sum + value, 0);
-}
-
-function formatCurrencyValue(value: number | null, locale: string, fallbackLabel: string) {
-  return value === null ? fallbackLabel : formatUsd(value, locale);
 }
 
 function buildPoolKey(row: ProtocolPositionRow) {
@@ -398,7 +394,7 @@ export function ProtocolPositionsSection({
           <div className={styles.summaryMetricsGrid}>
             <CabImpactMetricCard
               label={t("protocolPositions.metrics.totalProtocolValue")}
-              value={formatCurrencyValue(totalProtocolValueUsd, locale, t("states.unavailableValue"))}
+              value={formatUsdValue(totalProtocolValueUsd, locale, t("states.unavailableValue"))}
               iconName="coins"
               accentColor={cabColors.brand.signalTeal}
               size="compact"
@@ -431,7 +427,7 @@ export function ProtocolPositionsSection({
               <div className={styles.distributionHeader}>
                 <CabEyebrow tone="secondary">{t("protocolPositions.metrics.distributionByPool")}</CabEyebrow>
                 <CabText variant="label" className={styles.distributionHeaderValue}>
-                  {formatCurrencyValue(totalProtocolValueUsd, locale, t("states.unavailableValue"))}
+                  {formatUsdValue(totalProtocolValueUsd, locale, t("states.unavailableValue"))}
                 </CabText>
               </div>
 
@@ -454,7 +450,7 @@ export function ProtocolPositionsSection({
                       size="sm"
                     />
                     <CabText variant="caption" fontSize={12} color={groupPalette[index % groupPalette.length]}>
-                      {formatCurrencyValue(group.totalValueUsd, locale, t("states.unavailableValue"))}
+                      {formatUsdValue(group.totalValueUsd, locale, t("states.unavailableValue"))}
                     </CabText>
                   </div>
                 ))}
@@ -500,7 +496,7 @@ export function ProtocolPositionsSection({
 
                       <div className={styles.groupValue}>
                         <CabText variant="label">
-                          {formatCurrencyValue(group.totalValueUsd, locale, t("states.unavailableValue"))}
+                          {formatUsdValue(group.totalValueUsd, locale, t("states.unavailableValue"))}
                         </CabText>
                         <CabText variant="caption" fontSize={12} color={cabColors.text.secondary}>
                           {group.label}

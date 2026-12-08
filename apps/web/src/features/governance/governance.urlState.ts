@@ -32,6 +32,7 @@ export function createDefaultGovernanceUrlState(): GovernanceUrlState {
     confidence: null,
     selectedKind: null,
     selectedGovernanceId: null,
+    lock: null,
     sort: {
       key: "occurredAt",
       direction: "desc",
@@ -66,6 +67,7 @@ export function parseGovernanceUrlState(searchParams: URLSearchParams): Governan
     confidence: normalizeGovernanceConfidence(searchParams.get("confidence")),
     selectedKind: explicitSelectionKind,
     selectedGovernanceId: normalizeGovernanceSelectionId(pickFirst(searchParams, ["selectedGovernanceId", "selected", "rewardEventId", "governanceEventId"])),
+    lock: normalizeGovernanceSelectionId(searchParams.get("lock")),
     sort: {
       key: normalizeGovernanceSortKey(searchParams.get("sort")),
       direction: normalizeGovernanceSortDirection(searchParams.get("direction")),
@@ -90,6 +92,7 @@ export function serializeGovernanceUrlState(state: GovernanceUrlState): string {
   if (state.confidence) params.set("confidence", state.confidence);
   if (state.selectedKind) params.set("kind", state.selectedKind);
   if (state.selectedGovernanceId) params.set("selected", state.selectedGovernanceId);
+  if (state.lock) params.set("lock", state.lock);
   if (state.sort.key !== defaults.sort.key) params.set("sort", state.sort.key);
   if (state.sort.direction !== defaults.sort.direction) params.set("direction", state.sort.direction);
   if (state.page !== defaults.page) params.set("page", String(state.page));
@@ -111,6 +114,7 @@ export function normalizeGovernanceFiltersForQueryKey(state: GovernanceUrlState)
     confidence: state.confidence,
     selectedKind: state.selectedKind,
     selectedGovernanceId: state.selectedGovernanceId,
+    lock: state.lock,
     sort: state.sort,
     page: state.page,
     pageSize: state.pageSize,
@@ -143,6 +147,7 @@ export function resetGovernanceFilter(state: GovernanceUrlState, target: string)
     confidence: target === "confidence" ? null : state.confidence,
     selectedKind: target === "selected" ? null : state.selectedKind,
     selectedGovernanceId: target === "selected" ? null : state.selectedGovernanceId,
+    lock: target === "lock" ? null : state.lock,
     page: 1,
   };
 }

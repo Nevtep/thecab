@@ -75,3 +75,11 @@ test("a Relay stake carries the history of the lock that joined that Relay, list
   assert.equal(out.locks.primaryLock?.createdAt, "2026-01-01T00:00:00.000Z");
   assert.equal(out.locks.primaryLock?.lifecycle.length, 1);
 });
+
+test("live lock figures carry when they were read", () => {
+  const live = result([lock()]) as unknown as { snapshot: Record<string, unknown> };
+  live.snapshot.capturedAt = "2026-12-08T01:00:00.000Z";
+  const out = applyLiveGovernance(response(), live as never);
+
+  assert.equal(out.summary.lockedAero.asOf, "2026-12-08T01:00:00.000Z");
+});

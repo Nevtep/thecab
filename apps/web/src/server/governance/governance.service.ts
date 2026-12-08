@@ -1,15 +1,15 @@
+import { toMoneyValue } from "@/server/money/money-value";
+import { sumUsd, sumDecimals } from "@/server/analysis/engine-v2/accounting/money";
+import { governanceReturn } from "@/server/governance/governanceReturn";
+import { lockQuantityHistory, lockTokenAddress } from "@/server/overview/lockSeries";
+import { buildDailyPriceSeriesByToken } from "@/server/overview/overview.repository";
+import { readPrices } from "@/server/prices/price-store";
 import { applyLiveGovernance } from "@/server/live/governanceOverlay";
 import { getLiveSnapshot } from "@/server/live/snapshot";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import { getExplorerTxUrl } from "@/server/chains";
-import {
-  findGovernanceDataView,
-  readGovernanceAnalysisContext,
-  type GovernanceRepositoryEventRow,
-  type GovernanceRepositoryResult,
-  type GovernanceSelectedDetailTarget,
-} from "@/server/governance/governance.repository";
+import { findGovernanceDataView, readGovernanceAnalysisContext, type GovernanceRepositoryEventRow, type GovernanceRepositoryResult, type GovernanceSelectedDetailTarget, scopeEpochsToLock } from "@/server/governance/governance.repository";
 import { governanceLockIdentity, resolvePrimaryGovernanceLockPanel } from "@/server/governance/governance-locks";
 import type {
   GovernanceAnalysisState,
@@ -151,9 +151,13 @@ function buildSummary(repository: GovernanceRepositoryResult): GovernanceSummary
     rows: repository.lockPanels,
     primaryLockId: repository.primaryLockId,
   });
-  const rewardsUsd = repository.allRewardRows
-    .filter((row) => row.affectsTotals)
-    .reduce((sum, row) => sum + (asNumber(row.valueUsdAtClaim) ?? 0), 0);
+  // Expired locks still hold their AERO until withdrawn.
+  const holding = repository.lockPanels.filter((row) => row.status !== "withdrawn");
+  const totalOf = (field: "lockedAeroAmount" | "lockedAeroValueUsd" | "veAeroExposure") => (
+    holding.length === 0 || holding.some((row) => row[field] === null) ? null : sumDecimals(holding.map((row) => row[field]!))
+  );
+  const rewardsUsd = sumUsd(repository.allRewardRows
+    .filter((row) => row.affectsTotals).map((row) => (asNumber(row.valueUsdAtClaim) ?? 0)));
   const summary = repository.metricSnapshot?.summary ?? {};
   const explicitReturn = asString(summary.estimatedGovernanceReturn);
   const coverageStates = [
@@ -173,8 +177,8 @@ function buildSummary(repository: GovernanceRepositoryResult): GovernanceSummary
   return {
     lockedAero: lockPanel
       ? valueState({
-          value: lockPanel.lockedAeroAmount,
-          valueUsd: lockPanel.lockedAeroValueUsd,
+          value: totalOf("lockedAeroAmount"),
+          valueUsd: totalOf("lockedAeroValueUsd"),
           coverageState: lockPanel.coverageState,
           confidence: lockPanel.confidence,
           reasonCodes: lockPanel.reasonCodes,
@@ -182,7 +186,7 @@ function buildSummary(repository: GovernanceRepositoryResult): GovernanceSummary
       : emptyValue(["governanceLockUnavailable"]),
     veAeroExposure: lockPanel
       ? valueState({
-          value: lockPanel.veAeroExposure,
+          value: totalOf("veAeroExposure"),
           coverageState: lockPanel.coverageState,
           confidence: lockPanel.confidence,
           reasonCodes: lockPanel.reasonCodes,
@@ -229,7 +233,7 @@ function buildRewardBreakdown(rows: GovernanceRewardRow[]): GovernanceResponse["
       coverageState: worstCoverage([existing.coverageState, row.coverageState]),
     });
   }
-  const totalValue = [...totals.values()].reduce((sum, entry) => sum + entry.value, 0);
+  const totalValue = sumUsd([...totals.values()].map((entry) => entry.value));
   return {
     totalValueUsd: totalValue > 0 ? fixed(totalValue) : null,
     coverageState: worstCoverage([...totals.values()].map((entry) => entry.coverageState)),
@@ -491,7 +495,7 @@ function selectedDetailFromEpoch(row: GovernanceEpochSummary, chainId: number): 
   const rewardValues = [row.feesUsd, row.bribesUsd, row.rebasesUsd]
     .map(asNumber)
     .filter((value): value is number => value !== null);
-  const valueUsd = rewardValues.length > 0 ? fixed(rewardValues.reduce((sum, value) => sum + value, 0)) : null;
+  const valueUsd = rewardValues.length > 0 ? fixed(sumUsd(rewardValues.map((value) => value))) : null;
   const linkedContexts = row.votedPools.map((pool) => ({
     kind: "pool" as const,
     entityId: pool.poolId,
@@ -546,7 +550,9 @@ function selectedDetailFromEpoch(row: GovernanceEpochSummary, chainId: number): 
 function selectedDetailFromLock(row: GovernanceLockPanel): GovernanceSelectedDetail {
   const reasonCodes = dedupeStrings([
     ...row.reasonCodes,
-    ...(row.lockedAeroAmount === null || row.veAeroExposure === null ? ["missingGovernanceCurrentState"] : []),
+    // A lock read from the chain explains its own gaps with the live read's reasons.
+    ...(!row.reasonCodes.some((code) => code.startsWith("live_")) && (row.lockedAeroAmount === null || row.veAeroExposure === null)
+      ? ["missingGovernanceCurrentState"] : []),
   ]);
 
   return {
@@ -604,7 +610,11 @@ function buildSelectedDetail(input: {
   if (target?.kind === "lock") return selectedDetailFromLock(target.lock);
   if (target?.kind === "reward") return selectedDetailFromReward(target.reward, input.request.chainId);
   if (target?.kind === "event") return selectedDetailFromEvent(target.event, input.request.chainId);
-  if (target?.kind === "epoch") return selectedDetailFromEpoch(target.epoch, input.request.chainId);
+  if (target?.kind === "epoch") {
+    // The same slice of the epoch its card shows for the selected lock.
+    const [epoch] = scopeEpochsToLock([target.epoch], input.request.lock).epochs;
+    return epoch ? selectedDetailFromEpoch(epoch, input.request.chainId) : emptySelectedDetail();
+  }
   return emptySelectedDetail();
 }
 
@@ -645,6 +655,40 @@ export function buildLockedGovernanceResponse(input: GovernanceRequest, analysis
   };
 }
 
+/** What the register shows per lock, from the claims and events that name it. */
+function withRegisterFacts(panel: GovernanceLockPanel, rewards: GovernanceRewardRow[]): GovernanceLockPanel {
+  const claims = rewards.filter((reward) => panel.lockExposureId !== null && reward.lockExposureId === panel.lockExposureId);
+  const valued = claims.flatMap((reward) => reward.valueUsdAtClaim === null ? [] : [reward.valueUsdAtClaim]);
+  const activity = [...panel.lifecycle.map((item) => item.occurredAt), ...claims.flatMap((reward) => reward.claimedAt ? [reward.claimedAt] : [])].sort();
+  return {
+    ...panel,
+    lastActivityAt: activity.at(-1) ?? null,
+    rewardsClaimedCount: claims.length,
+    rewardsClaimedUsd: claims.length > 0 && valued.length === claims.length ? sumDecimals(valued) : null,
+    remainingDays: remainingDays(panel.expiresAt),
+  };
+}
+
+/** Applied again after the live read, which replaces the lock rows. */
+export function withLockRegister(response: GovernanceResponse, rewards: GovernanceRewardRow[]): GovernanceResponse {
+  const rows = response.locks.rows.map((panel) => withRegisterFacts(panel, rewards));
+  const primary = response.locks.primaryLock;
+  return {
+    ...response,
+    locks: { ...response.locks, rows, primaryLock: primary ? withRegisterFacts(primary, rewards) : primary },
+    summary: response.summary ? { ...response.summary, locks: countLocks(rows) } : response.summary,
+  };
+}
+
+function countLocks(rows: GovernanceLockPanel[]) {
+  const past = rows.filter((row) => row.status === "withdrawn" || row.status === "expired").length;
+  return {
+    active: rows.filter((row) => row.status === "active").length,
+    managed: rows.filter((row) => row.managedTokenId !== null || row.lockKind === "managed_or_relay" || row.lockKind === "deposited_managed").length,
+    past,
+  };
+}
+
 export function buildReadyGovernanceResponse(input: {
   request: GovernanceRequest;
   repository: GovernanceRepositoryResult;
@@ -660,6 +704,7 @@ export function buildReadyGovernanceResponse(input: {
     input.repository.allRewardRows.length > 0 ||
     input.repository.events.length > 0,
   );
+  const lockPanels = input.repository.lockPanels.map((panel) => withRegisterFacts(panel, input.repository.allRewardRows));
   return {
     screenKind: hasGovernanceData ? "ready" : "empty",
     walletAddress: input.request.walletAddress,
@@ -669,18 +714,17 @@ export function buildReadyGovernanceResponse(input: {
       ...input.request,
       activeChips: createGovernanceActiveChips(input.request),
     },
-    summary: buildSummary(input.repository),
+    summary: { ...buildSummary(input.repository), locks: countLocks(input.repository.lockPanels) },
     locks: {
-      rows: input.repository.lockPanels,
+      rows: lockPanels,
       primaryLockId: input.repository.primaryLockId,
-      primaryLock,
+      primaryLock: primaryLock ? withRegisterFacts(primaryLock, input.repository.allRewardRows) : primaryLock,
     },
-    epochTimeline: {
-      epochs: input.repository.epochs,
-    },
-    rewardBreakdown: buildRewardBreakdown(input.repository.allRewardRows),
+    epochTimeline: scopeEpochsToLock(input.repository.epochs, input.request.lock),
+    rewardBreakdown: buildRewardBreakdown(input.repository.allRewardRows
+      .filter((row) => !input.request.lock || row.lockExposureId === input.request.lock)),
     rewards: {
-      rows: input.repository.rewardRows,
+      rows: input.repository.rewardRows.map((row) => ({ ...row, money: toMoneyValue({ amount: row.amount, usd: row.valueUsdAtClaim }) })),
       pagination: {
         page: input.request.page,
         pageSize: input.request.pageSize,
@@ -718,7 +762,98 @@ export async function getGovernanceDataView(input: GovernanceRequest): Promise<G
 
   const repository = await findGovernanceDataView(input);
   const accounted = buildReadyGovernanceResponse({ request: input, repository, analysis: { ...analysis, status: readable, isStale: readable === "stale" } });
-  return withLiveLockDetail(applyLiveGovernance(accounted, await getLiveSnapshot(input).catch(() => null)), input);
+  const read = applyLiveGovernance(accounted, await getLiveSnapshot(input).catch(() => null));
+  const live = withLiveLockDetail(withLockRegister(read, repository.allRewardRows), input);
+  return withGovernanceReturn(live, repository, input).catch(() => live);
+}
+
+/** Whether the lock's own history adds up to what it holds now. */
+function historyExplains(lock: GovernanceLockPanel, chainId: number, address: string, amount: number) {
+  const migratedAt = lock.lifecycle.findIndex((item) => item.eventType === "lock_migrated");
+  // A migrated successor repeats its predecessor's events: its own history starts at the migration.
+  const own = migratedAt > 0 ? { ...lock, lifecycle: lock.lifecycle.slice(migratedAt) } : lock;
+  const explained = lockQuantityHistory([{ kind: "lock", lockPanel: own }], chainId).changes
+    .filter((change) => change.tokenAddress === address)
+    .reduce((sum, change) => sum + change.amount, 0);
+  return Math.abs(explained - amount) < 1e-6;
+}
+
+/**
+ * What each held lock holds now, for the return's average. A lock whose own history does
+ * not say when it began (such as one only the live read knows) has no usable amount:
+ * the start of another lock of the same token cannot stand in for it. Nor has one whose
+ * live balance changed since the analysis.
+ */
+export function heldLockAmounts(rows: GovernanceLockPanel[], chainId: number, accounted: GovernanceLockPanel[] = []) {
+  // An open lock of the analysis that no current row carries (by id, or by its whole
+  // history inside a Relay stake) left since then: its token has no capital basis.
+  const missing = accounted.filter((lock) => lock.status !== "withdrawn" && !rows.some((row) =>
+    row.lockExposureId === lock.lockExposureId
+    || ((lock.lifecycle?.length ?? 0) > 0 && lock.lifecycle.every((item) => row.lifecycle?.some((other) => other.eventId === item.eventId)))));
+  const unknown = missing.map((lock) => ({ address: lockTokenAddress(chainId, lock.lockExposureId), amount: null as number | null }));
+  return unknown.concat(rows.filter((row) => row.status !== "withdrawn").map((row) => {
+    const address = lockTokenAddress(chainId, row.lockExposureId);
+    const started = address ? lockQuantityHistory([{ kind: "lock", lockPanel: row }], chainId).heldFrom.has(address) : false;
+    const amount = asNumber(row.lockedAeroAmount);
+    return { address, amount: started && amount !== null && historyExplains(row, chainId, address!, amount) ? amount : null };
+  }));
+}
+
+/** Return of the locks from stored reward values and price history; no provider is called. */
+async function withGovernanceReturn(
+  response: GovernanceResponse,
+  repository: GovernanceRepositoryResult,
+  input: GovernanceRequest,
+): Promise<GovernanceResponse> {
+  const now = new Date();
+  const history = lockQuantityHistory(
+    repository.lockPanels.map((lockPanel) => ({ kind: "lock", lockPanel })),
+    input.chainId,
+  );
+  const held = heldLockAmounts(response.locks.rows, input.chainId, repository.lockPanels);
+  const addresses = [...new Set([
+    ...history.changes.map((change) => change.tokenAddress),
+    ...held.flatMap((row) => row.address ?? []),
+  ])];
+  if (addresses.length === 0) return response;
+
+  const start = Math.min(...[...history.heldFrom.values()].map((date) => date.getTime()), now.getTime());
+  const dayRows: string[] = [];
+  for (let day = Math.floor(start / 86_400_000); day <= Math.floor(now.getTime() / 86_400_000); day += 1) {
+    dayRows.push(new Date(day * 86_400_000).toISOString().slice(0, 10));
+  }
+  const { priceSeriesByToken } = buildDailyPriceSeriesByToken({
+    dayRows,
+    priceRows: await readPrices({ chainId: input.chainId, tokenAddresses: addresses, endAt: now }),
+    capturedAt: now,
+  });
+  const result = governanceReturn({
+    rewards: repository.allRewardRows,
+    tokens: addresses.map((address) => {
+      const rows = held.filter((row) => row.address === address);
+      return {
+        lockedNow: rows.some((row) => row.amount === null) ? null : sumUsd(rows.map((row) => row.amount!)),
+        changes: history.changes.filter((change) => change.tokenAddress === address),
+        heldFrom: history.heldFrom.get(address),
+        priceByDay: priceSeriesByToken.get(address) ?? new Map(),
+      };
+    }),
+    now,
+  });
+
+  return {
+    ...response,
+    summary: {
+      ...response.summary,
+      estimatedGovernanceReturn: result.annualizedPct === null
+        ? emptyValue(result.reasonCodes)
+        : {
+            ...valueState({ value: String(result.annualizedPct), coverageState: "partial", confidence: "medium", reasonCodes: [] }),
+            periodPct: result.periodPct,
+            periodDays: result.days,
+          },
+    },
+  };
 }
 
 /**

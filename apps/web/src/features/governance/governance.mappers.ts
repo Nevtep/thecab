@@ -69,6 +69,7 @@ export function mapGovernanceResponseToViewModel(response: GovernanceResponse): 
       primaryLock,
     },
     epochTimeline: {
+      ...response.epochTimeline,
       epochs: [...response.epochTimeline.epochs].sort((left, right) =>
         (left.epochStartAt ?? left.epochId).localeCompare(right.epochStartAt ?? right.epochId),
       ),

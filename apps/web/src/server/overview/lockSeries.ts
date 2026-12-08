@@ -19,6 +19,13 @@ function aeroToken(chainId: number, version: string) {
     .find((entry) => entry.protocolVersion === version)?.address.toLowerCase();
 }
 
+/** The AERO a lock holds: each escrow locks the token of its own protocol version. */
+export function lockTokenAddress(chainId: number, lockExposureId: string | null | undefined) {
+  const parts = lockExposureId?.toLowerCase().split(":") ?? [];
+  const version = lookupProtocolContract(chainId, parts.find((part) => part.startsWith("0x")) ?? null)?.protocolVersion;
+  return version ? aeroToken(chainId, version) : undefined;
+}
+
 /**
  * Quantity changes from the accounted lock histories (merged histories repeat an
  * event), and since when each token was locked. A token has a start only when every
@@ -38,8 +45,14 @@ export function lockQuantityHistory(rows: GovernanceRow[], chainId: number) {
     const migrated = lifecycle.find((item) => item.eventType === "lock_migrated");
     // A successor repeats its predecessor's events; its own history starts at the migration.
     const isSuccessor = Boolean(migrated) && version === "aero";
-    const start = isSuccessor ? migrated : STARTS.slice(1).map((type) => lifecycle.find((item) => item.eventType === type)).find(Boolean);
+    const startOf = (items: typeof lifecycle) => STARTS.slice(1).map((type) => items.find((item) => item.eventType === type)).find(Boolean);
+    const start = isSuccessor ? migrated : startOf(lifecycle);
     starts.set(tokenAddress, [...starts.get(tokenAddress) ?? [], start ? new Date(start.occurredAt) : null]);
+    // What a successor repeats from before the migration happened to the old token.
+    const inherited = new Set(isSuccessor ? lifecycle.slice(0, lifecycle.indexOf(migrated!)) : []);
+    const legacy = aeroToken(chainId, "aerodrome");
+    const legacyStart = startOf([...inherited]);
+    if (legacy && legacyStart) starts.set(legacy, [...starts.get(legacy) ?? [], new Date(legacyStart.occurredAt)]);
 
     for (const item of lifecycle) {
       const amount = Number(item.amountDelta);
@@ -56,8 +69,9 @@ export function lockQuantityHistory(rows: GovernanceRow[], chainId: number) {
       const sign = ADDS.has(item.eventType) ? 1 : item.eventType === "lock_withdrawn" || item.eventType === "lock_sent" ? -1 : 0;
       if (!sign) continue;
       // A successor repeats its predecessor's events: they happened with the legacy token.
+      const changed = inherited.has(item) && legacy ? legacy : tokenAddress;
       if (changes.has(item.eventId) && version !== "aerodrome") continue;
-      changes.set(item.eventId, { eventId: item.eventId, occurredAt, amount: sign * amount, tokenAddress });
+      changes.set(item.eventId, { eventId: item.eventId, occurredAt, amount: sign * amount, tokenAddress: changed });
     }
   }
   const heldFrom = new Map([...starts].flatMap(([address, dates]) => (

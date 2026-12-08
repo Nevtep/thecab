@@ -1,3 +1,4 @@
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { formatUnits } from "viem";
 
 import type { GovernanceLockPanel, GovernanceResponse, GovernanceValueState } from "@/server/governance/governance.types";
@@ -48,7 +49,7 @@ export function applyLiveGovernance(response: GovernanceResponse, result: LiveSn
   const stale = result!.status === "stale";
   const reason = stale ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON;
   const state = (value: string | null, valueUsd?: string | null): GovernanceValueState => ({
-    value, valueUsd, coverageState: stale || value === null || valueUsd === null ? "partial" : "full", confidence: "high", reasonCodes: [reason],
+    value, valueUsd, coverageState: stale || value === null || valueUsd === null ? "partial" : "full", confidence: "high", reasonCodes: [reason], asOf: snapshot.capturedAt,
   });
   const amountOf = (lock: LiveLock) => formatUnits(BigInt(lock.lockedAmountRaw!), AERO_DECIMALS);
   const usdOf = (lock: LiveLock) => {
@@ -56,7 +57,7 @@ export function applyLiveGovernance(response: GovernanceResponse, result: LiveSn
     return price === null ? null : Number(amountOf(lock)) * price;
   };
   const values = locks.map(usdOf);
-  const valueUsd = values.some((value) => value === null) ? null : String(values.reduce<number>((sum, value) => sum + value!, 0));
+  const valueUsd = values.some((value) => value === null) ? null : String(sumUsd(values.map((value) => value!)));
   const power = total(locks.map((lock) => lock.votingPowerRaw === null ? null : BigInt(lock.votingPowerRaw)));
   const expiresAt = locks.map(expiryOf).filter((value): value is string => value !== null).sort()[0] ?? null;
 

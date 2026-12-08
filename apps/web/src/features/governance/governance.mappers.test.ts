@@ -269,3 +269,9 @@ test("mapGovernanceResponseToViewModel preserves no-results and selected-unavail
   assert.equal(noResults.filters.activeChips[0]?.id, "search");
   assert.equal(noResults.selectedDetail.selectionKind, "empty");
 });
+
+test("the view model says when epochs could not be scoped to the lock", () => {
+  const viewModel = mapGovernanceResponseToViewModel({ ...response, epochTimeline: { ...response.epochTimeline, scopedToLock: false } });
+
+  assert.equal(viewModel.epochTimeline.scopedToLock, false);
+});

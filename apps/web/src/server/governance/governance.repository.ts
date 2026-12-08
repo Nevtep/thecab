@@ -188,7 +188,8 @@ function mapLifecycleItem(value: Record<string, unknown>): GovernanceLockLifecyc
     eventId,
     eventType: normalizeEventType(eventType),
     occurredAt,
-    amountDelta: asString(value.amountDelta) ?? asString(value.amountDeltaRaw),
+    amountDelta: asString(value.amountDelta),
+    txHash: asString(value.txHash),
     durationDeltaDays: typeof value.durationDeltaDays === "number" ? value.durationDeltaDays : null,
     coverageState: normalizeCoverage(asString(value.coverageState) ?? asString(value.coverageStatus)),
     confidence: normalizeConfidence(asString(value.confidence)),
@@ -238,7 +239,7 @@ function mapEpoch(row: typeof governanceEpochSummaries.$inferSelect): Governance
       return {
         poolId,
         label: asString(pool.label) ?? shortId(poolId, "Pool"),
-        weightPercent: asString(pool.weightPercent) ?? asString(pool.weight),
+        weightPercent: asString(pool.weightPercent),
       };
     }),
     voteMode: row.voteMode === "manual" || row.voteMode === "relay" || row.voteMode === "mixed" ? row.voteMode : "unknown",
@@ -279,7 +280,7 @@ function mapReward(row: typeof governanceRewardRows.$inferSelect): GovernanceRew
       symbol: row.tokenSymbol ?? (row.tokenAddress ? shortId(row.tokenAddress, "Token") : "n/a"),
       iconUrl: asString(context.tokenIconUrl),
     },
-    amount: row.amountDecimal ?? row.amountRaw,
+    amount: row.amountDecimal,
     valueUsdAtClaim: row.valueUsdAtClaim,
     epochId: row.epochId,
     pool: row.poolId
@@ -425,6 +426,19 @@ function sortRewards(rows: GovernanceRewardRow[], input: GovernanceRequest) {
   });
 }
 
+/** Epochs as the selected lock saw them. Stored epochs without that detail stay whole. */
+export function scopeEpochsToLock(epochs: GovernanceEpochSummary[], lock: string | null | undefined) {
+  const scopedToLock = Boolean(lock) && epochs.some((epoch) => epoch.byLock);
+  return {
+    scopedToLock,
+    epochs: epochs.flatMap(({ byLock, ...epoch }) => {
+      if (!scopedToLock) return [epoch];
+      const slice = byLock?.[lock!];
+      return slice ? [{ ...epoch, ...slice }] : [];
+    }),
+  };
+}
+
 export function filterGovernanceRewards(rows: GovernanceRewardRow[], input: GovernanceRequest) {
   return rows.filter((row) => {
     if (!isInsideDatePreset(row.claimedAt, input)) return false;
@@ -443,6 +457,7 @@ export function filterGovernanceRewards(rows: GovernanceRewardRow[], input: Gove
         "reward_distributor";
       if (rewardSurface !== input.protocolSurface) return false;
     }
+    if (input.lock && row.lockExposureId !== input.lock) return false;
     if (input.rewardType !== "all" && row.rewardType !== input.rewardType) return false;
     if (input.epochId && row.epochId !== input.epochId) return false;
     if (input.poolId && row.pool?.poolId !== input.poolId) return false;

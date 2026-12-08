@@ -2,12 +2,16 @@
   "title": "Gobernanza",
   "subtitle": "Inspeccione locks veAERO, votos, relays, fees, bribes, rebases y rewards de gobernanza.",
   "kpis": {
+    "returnPeriod": "{{value}} en {{days}} días · arriba, anualizado",
     "lockedAero": "AERO bloqueado",
     "veAeroExposure": "Exposición veAERO",
     "lockExpiry": "Vencimiento del lock",
     "governanceRewards": "Rewards de gobernanza",
     "estimatedReturn": "Retorno de gobernanza estimado",
-    "coverage": "Cobertura"
+    "coverage": "Cobertura",
+    "lastRead": "leído el {{time}}",
+    "locks": "Locks activos",
+    "locksMeta": "{{managed}} en Relay · {{past}} anteriores"
   },
   "actions": {
     "refresh": "Actualizar"
@@ -39,6 +43,7 @@
     "1y": "1a"
   },
   "lock": {
+    "platform": "Plataforma",
     "empty": "No se materializó exposición veAERO para esta wallet.",
     "status": "Estado",
     "lockId": "Lock ID",
@@ -56,6 +61,33 @@
       "withdrawn": "Retirado",
       "partial": "Parcial",
       "unknown": "Desconocido"
+    },
+    "rewardsOfLock": "Recompensas del lock #{{lock}}",
+    "showAllRewards": "Ver todos los locks",
+    "amountDelta": "AERO {{value}}",
+    "durationDelta_one": "{{count}} día agregado",
+    "durationDelta_other": "{{count}} días agregados"
+  },
+  "register": {
+    "relay": "Gestionado / Relay",
+    "inRelay": "En Relay",
+    "lastActivity": "Última actividad",
+    "rewardsClaimed": "Recompensas cobradas",
+    "claims_one": "{{count}} cobro",
+    "claims_other": "{{count}} cobros",
+    "remainingDays_one": "Falta {{count}} día",
+    "remainingDays_other": "Faltan {{count}} días",
+    "selected": "Lock seleccionado",
+    "noMatches": "Ningún lock coincide con este filtro.",
+    "epochsNotScoped": "Los epochs muestran todos los locks. Ejecuta un nuevo análisis para verlos por lock.",
+    "filters": {
+      "all": "Todos",
+      "active": "Activos",
+      "expired": "Vencidos",
+      "withdrawn": "Retirados",
+      "managed": "Relay / gestionados",
+      "direct": "Directos",
+      "partial": "Parciales / desconocidos"
     }
   },
   "timeline": {

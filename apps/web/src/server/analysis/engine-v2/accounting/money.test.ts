@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { addDecimal, subtractDecimal } from "@/server/analysis/engine-v2/accounting/money";
+import { addDecimal, subtractDecimal, sumDecimals } from "@/server/analysis/engine-v2/accounting/money";
 
 test("a million small additions do not drift", () => {
   let total = "0";
@@ -16,4 +16,9 @@ test("adds and subtracts exactly, keeping the left side when the right one is un
   assert.equal(addDecimal("1", "1e-7"), "1.0000001");
   assert.equal(addDecimal("5", null), "5");
   assert.equal(addDecimal("5", "n/a"), "5");
+});
+
+test("sumDecimals adds stored values exactly and skips missing ones", () => {
+  assert.equal(sumDecimals(["0.1", "0.2", null, "", 1000000000000000]), "1000000000000000.3");
+  assert.equal(sumDecimals([]), "0");
 });

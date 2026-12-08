@@ -177,6 +177,9 @@ export function DepositsComponent(input: DepositsComponentProps) {
             labels={{
               totalDeposits: t("deposits:list.kpis.totalDeposits"),
               totalDepositsValue,
+              returnExcluded: input.viewModel.summary.returnExcludedCount
+                ? t("deposits:list.kpis.returnExcluded", { count: input.viewModel.summary.returnExcludedCount })
+                : null,
               currentValue: t("deposits:list.kpis.currentValue"),
               totalRewards: t("deposits:list.kpis.totalRewards"),
               totalReturn: t("deposits:list.kpis.totalReturn"),

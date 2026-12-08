@@ -16,7 +16,7 @@ import { resolveRequestLocale } from "@/i18n/resolveRequestLocale";
 
 export const metadata: Metadata = {
   title: "The Cab",
-  description: "Portfolio command cabin for Aerodrome on Base",
+  description: "Portfolio command cabin for Aero on Base",
 };
 
 export default async function RootLayout({

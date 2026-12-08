@@ -1,7 +1,8 @@
+import { knownValueChangeUsd } from "@/server/deposits/depositReturn";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { applyLiveDepositValues, applyLiveStrategyValues } from "./overlay";
+import { applyLiveDepositValues, applyLivePoolValues, applyLiveStrategyValues } from "./overlay";
 
 const PM = "0x00000000000000000000000000000000000000f1";
 const OTHER_PM = "0x00000000000000000000000000000000000000f2";
@@ -99,7 +100,7 @@ test("an open basic deposit takes its live value from the wallet's pool shares, 
   assert.equal(first.currentValueAsOf, CAPTURED);
 });
 
-test("an open deposit's return is its value change plus what it already collected", () => {
+test("an open deposit's value change and its reward return stay apart", () => {
   const accounted = row({
     capitalEnteredUsd: 120, capitalWithdrawnUsd: 0, totalRewardsUsd: 12, realizedPnlUsd: 0, unrealizedPnlUsd: 0, totalReturnUsd: 12,
     averageCapitalUsd: 120, investedDays: 73, estimatedAnnualizedReturnPct: 0.5,
@@ -107,8 +108,8 @@ test("an open deposit's return is its value change plus what it already collecte
   const [out] = applyLiveDepositValues([accounted], result([live(90)]));
   assert.equal(out.unrealizedPnlUsd, -30);
   assert.equal(out.totalReturnUsd, -18);
-  assert.equal(out.totalReturnPct, -0.15);
-  assert.equal(out.estimatedAnnualizedReturnPct, -0.15 * 5);
+  assert.equal(out.totalReturnPct, 0.1);
+  assert.equal(out.estimatedAnnualizedReturnPct, 0.5);
 });
 
 test("a live return is annualized over the time up to the live read", () => {
@@ -120,12 +121,13 @@ test("a live return is annualized over the time up to the live read", () => {
   assert.ok(Math.abs(out!.estimatedAnnualizedReturnPct! - (10 * 365) / (1000 * 11)) < 1e-9);
 });
 
-test("an open deposit without a live value shows no return percentage", () => {
+test("an open deposit without a live value keeps its reward return and has no value change", () => {
   const [row] = applyLiveDepositValues([{
     depositId: "1", status: "open_active", totalReturnPct: 0.05, coverageStatus: "full", coverageReasonCodes: [], coveredEndDayUtc: "2026-01-01",
   } as unknown as Parameters<typeof applyLiveDepositValues>[0][number]], null);
 
-  assert.equal(row!.totalReturnPct, null);
+  assert.equal(row!.totalReturnPct, 0.05);
+  assert.equal(knownValueChangeUsd(row!), null);
 });
 
 test("a live strategy value moves its return with it", () => {
@@ -138,4 +140,24 @@ test("a live strategy value moves its return with it", () => {
 
   assert.equal(row!.totalReturnUsd, -300);
   assert.equal(row!.totalReturnPct, -0.3);
+});
+
+test("one live read gives a position the same value in Deposits and in Pools", () => {
+  const pool = "0x00000000000000000000000000000000000000a1";
+  const read = result([
+    live(130, { pool, valuation: { principalUsd: 130 } }),
+    live(70, { tokenId: "2", pool, valuation: { principalUsd: 70 } }),
+  ]);
+  (read as { snapshot: { reasonCodes: string[] } }).snapshot.reasonCodes = [];
+  const rows = [row(), row({ depositId: `8453:${PM}:2`, tokenId: "2" })];
+
+  const deposits = applyLiveDepositValues(rows, read);
+  const [poolRow] = applyLivePoolValues([{
+    poolAddress: pool, currentManualValueUsd: 1, currentStrategyValueUsd: 0, currentResidualValueUsd: 55,
+    currentAttributedValueUsd: 1, coverageStatus: "full", coverageReasonCodes: [], status: "active", isInRange: true,
+    positions: { manualDeposits: rows.map((entry) => ({ depositId: entry.depositId, status: entry.status, valueUsd: 1 })), automatedStrategies: [] },
+  } as never], read, []) as unknown as Array<{ currentAttributedValueUsd: number; positions: { manualDeposits: Array<{ valueUsd: number }> } }>;
+
+  assert.deepEqual(poolRow.positions.manualDeposits.map((entry) => entry.valueUsd), deposits.map((entry) => entry.currentValueUsd));
+  assert.equal(poolRow.currentAttributedValueUsd, 200);
 });

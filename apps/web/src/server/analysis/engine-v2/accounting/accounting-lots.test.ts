@@ -64,6 +64,7 @@ test("runChronologicalAccounting emits derived same-pool rebalance without remov
   const token1 = "0x00000000000000000000000000000000000000bb";
   const poolId = "8453:0xpool";
   const output = runChronologicalAccounting({
+    poolTokensByPoolId: new Map([[poolId, [token0, token1]]]),
     events: [
       event({
         id: "withdraw-1",
@@ -184,4 +185,186 @@ test("cash-in and cash-out events only book movements in their own direction", (
   });
   assert.deepEqual(result.cashFlows.map((flow) => [flow.flowKind, flow.amountRaw]), [["cash_in", "100"], ["cash_out", "20"]]);
   assert.equal(result.residualInventory[0]?.amountRaw, "80");
+});
+
+const PAIR_A = "0x00000000000000000000000000000000000000a1";
+const PAIR_B = "0x00000000000000000000000000000000000000b1";
+const OUTSIDE = "0x00000000000000000000000000000000000000c1";
+const POOL = "8453:0xpool";
+const OTHER_POOL = "8453:0xother";
+
+const move = (direction: "in" | "out", tokenAddress: string, amountRaw: string, amountUsd = amountRaw) =>
+  ({ direction, tokenAddress, amountRaw, amountUsd });
+
+function step(id: string, minute: number, eventType: string, movements: ReturnType<typeof move>[], poolId?: string) {
+  return event({
+    id,
+    eventType,
+    eventFamily: eventType === "swap" ? "swap" : "deposit",
+    sequenceIndex: minute,
+    occurredAt: new Date(Date.UTC(2026, 0, 1, 0, minute)),
+    txHash: `0x${id}`,
+    evidenceJson: { movements },
+    ...(poolId ? { metadataJson: { poolId } } : {}),
+  });
+}
+
+const pairs = new Map([[POOL, [PAIR_A, PAIR_B]], [OTHER_POOL, [PAIR_A, PAIR_B]]]);
+
+function openByPool(result: ReturnType<typeof accountCashAndResidualInventory>) {
+  return result.residualInventory
+    .filter((item) => item.poolId)
+    .map((item) => [item.poolId, item.tokenAddress, item.amountRaw, item.valueUsdAtEvent]);
+}
+
+test("a swap into the pool's other token keeps the idle balance in that pool without being a rebalance", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("withdraw", 0, "manual_position_withdraw", [move("in", PAIR_A, "100")], POOL),
+      step("swap", 1, "swap", [move("out", PAIR_A, "40"), move("in", PAIR_B, "80", "40")]),
+    ],
+  });
+
+  assert.deepEqual(openByPool(result), [[POOL, PAIR_A, "60", "60"], [POOL, PAIR_B, "80", "40"]]);
+  assert.deepEqual(result.rebalances, []);
+  assert.equal(result.residualValueChanges.reduce((sum, change) => sum + (change.valueUsdDelta ?? 0), 0), 100);
+});
+
+test("a swap into a token outside the pool pair is a liquidation", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("withdraw", 0, "manual_position_withdraw", [move("in", PAIR_A, "100")], POOL),
+      step("swap", 1, "swap", [move("out", PAIR_A, "100"), move("in", OUTSIDE, "7", "100")]),
+    ],
+  });
+
+  assert.deepEqual(openByPool(result), []);
+  assert.equal(result.residualValueChanges.reduce((sum, change) => sum + (change.valueUsdDelta ?? 0), 0), 0);
+});
+
+test("balances are spent in the order they arrived, and a swap splits its proceeds by source", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("cashin", 0, "cash_in", [move("in", PAIR_A, "30")]),
+      step("withdraw", 1, "manual_position_withdraw", [move("in", PAIR_A, "100")], POOL),
+      step("other", 2, "manual_position_withdraw", [move("in", PAIR_A, "100")], OTHER_POOL),
+      // 30 free, then 100 from the first pool and 20 from the second.
+      step("swap", 3, "swap", [move("out", PAIR_A, "150"), move("in", PAIR_B, "300", "150")]),
+    ],
+  });
+
+  assert.deepEqual(openByPool(result), [
+    [OTHER_POOL, PAIR_A, "80", "80"],
+    [POOL, PAIR_B, "200", "100"],
+    [OTHER_POOL, PAIR_B, "40", "20"],
+  ]);
+});
+
+test("a deposit spends its own pool's idle balance before older balances", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("other", 0, "manual_position_withdraw", [move("in", PAIR_A, "50")], OTHER_POOL),
+      step("withdraw", 1, "manual_position_withdraw", [move("in", PAIR_A, "100")], POOL),
+      step("deposit", 2, "manual_position_created", [move("out", PAIR_A, "100")], POOL),
+    ],
+  });
+
+  assert.deepEqual(openByPool(result), [[OTHER_POOL, PAIR_A, "50", "50"]]);
+  assert.deepEqual(result.rebalances.map((item) => item.poolId), [POOL]);
+});
+
+test("a rebalance adds every token leg and counts only the part that was redeployed", () => {
+  const token0 = "0x00000000000000000000000000000000000000aa";
+  const token1 = "0x00000000000000000000000000000000000000bb";
+  const poolId = "8453:0xpool";
+  const leg = (direction: "in" | "out", tokenAddress: string, amount: string) => ({ direction, tokenAddress, amountRaw: amount, amountUsd: amount });
+  const output = runChronologicalAccounting({
+    events: [
+      event({
+        id: "withdraw-1", eventType: "manual_position_withdraw", eventFamily: "deposit", txHash: "0xw",
+        evidenceJson: { movements: [leg("in", token0, "100"), leg("in", token1, "50")] }, metadataJson: { poolId },
+      }),
+      event({
+        id: "deposit-1", eventType: "manual_position_created", eventFamily: "deposit", txHash: "0xd", sequenceIndex: 1,
+        occurredAt: new Date("2026-01-01T00:02:00.000Z"),
+        evidenceJson: { movements: [leg("out", token0, "40"), leg("out", token1, "50")] }, metadataJson: { poolId },
+      }),
+    ],
+  });
+
+  const [rebalance] = output.rebalances;
+  assert.deepEqual(
+    [rebalance?.withdrawnCapitalUsd, rebalance?.redeployedCapitalUsd, rebalance?.capitalDeltaUsd],
+    ["90", "90", "0"],
+  );
+});
+
+test("tokens a withdrawal also paid out do not become part of the pool pair", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("exit", 0, "manual_position_withdraw", [move("in", PAIR_A, "100"), move("in", OUTSIDE, "5")], POOL),
+      step("swap", 1, "swap", [move("out", PAIR_A, "100"), move("in", OUTSIDE, "7", "100")]),
+    ],
+  });
+
+  assert.deepEqual(openByPool(result), [[POOL, OUTSIDE, "5", "5"]]);
+});
+
+test("swap proceeds keep one lot per source withdrawal of the same pool", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("first", 0, "manual_position_withdraw", [move("in", PAIR_A, "100")], POOL),
+      step("second", 1, "manual_position_withdraw", [move("in", PAIR_A, "300")], POOL),
+      step("swap", 2, "swap", [move("out", PAIR_A, "400"), move("in", PAIR_B, "800", "400")]),
+    ],
+  });
+
+  const open = result.residualInventory.filter((item) => item.poolId);
+  assert.deepEqual(open.map((item) => [item.sourceWithdrawalId, item.amountRaw]), [["first", "200"], ["second", "600"]]);
+});
+
+test("a swap that returns two pool tokens never gives each the whole withdrawal value", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("withdraw", 0, "manual_position_withdraw", [move("in", PAIR_A, "100")], POOL),
+      step("swap", 1, "swap", [move("out", PAIR_A, "100"), move("in", PAIR_B, "80", "80"), move("in", PAIR_A, "20", "20")]),
+      step("deposit", 2, "manual_position_created", [move("out", PAIR_B, "80", "80"), move("out", PAIR_A, "20", "20")], POOL),
+    ],
+  });
+
+  assert.deepEqual(result.rebalances.map((item) => [item.withdrawnCapitalUsd, item.capitalDeltaUsd]), [[null, null]]);
+});
+
+test("one token spent across several transfers is still a single-token swap", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("cashin", 0, "cash_in", [move("in", PAIR_A, "30")]),
+      step("withdraw", 1, "manual_position_withdraw", [move("in", PAIR_A, "100")], POOL),
+      step("swap", 2, "swap", [move("out", PAIR_A, "30"), move("out", PAIR_A, "50"), move("in", PAIR_B, "80")]),
+    ],
+  });
+
+  assert.deepEqual(openByPool(result), [[POOL, PAIR_A, "50", "50"], [POOL, PAIR_B, "50", "50"]]);
+});
+
+test("an unattributed spend still leaves the queue", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("cashin", 0, "cash_in", [move("in", PAIR_A, "100")]),
+      step("withdraw", 1, "manual_position_withdraw", [move("in", PAIR_A, "100")], POOL),
+      step("unknown", 2, "third_party_transaction_unattributed", [move("out", PAIR_A, "100")]),
+      step("cashout", 3, "cash_out", [move("out", PAIR_A, "100")]),
+    ],
+  });
+
+  assert.deepEqual(openByPool(result), []);
 });

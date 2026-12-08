@@ -8,12 +8,13 @@ import { RewardsFiltersBar } from "@/features/rewards/components/RewardsFiltersB
 import { RewardsKpiStrip } from "@/features/rewards/components/RewardsKpiStrip";
 import { RewardsOverTimePanel } from "@/features/rewards/components/RewardsOverTimePanel";
 import { RewardsPoolContributionBreakdown } from "@/features/rewards/components/RewardsPoolContributionBreakdown";
+import { PendingRewardsPanel } from "@/features/rewards/components/PendingRewardsPanel";
 import { RewardsSourceBreakdown } from "@/features/rewards/components/RewardsSourceBreakdown";
 import { RewardsTokenBreakdown } from "@/features/rewards/components/RewardsTokenBreakdown";
 import { SelectedRewardRail } from "@/features/rewards/components/SelectedRewardRail";
 import { RewardsEmptyState } from "@/features/rewards/components/RewardsEmptyState";
 import type { RewardsKpi, RewardsUrlState, RewardsViewModel } from "@/features/rewards/rewards.types";
-import { formatCompactUsd, formatDateTime, formatDecimalAmount, formatPercentPoints, formatTokenAmount, formatUsd } from "@/i18n/formatters";
+import { formatCompactUsd, formatDateTime, formatDecimalAmount, formatPercentPoints, formatTokenAmount, formatUsdValue } from "@/i18n/formatters";
 
 import styles from "@/features/rewards/RewardsWorkspace.module.css";
 
@@ -30,12 +31,6 @@ type RewardsComponentProps = {
   onOpenHref: (href: string) => void;
 };
 
-function formatCurrency(locale: string, value: string | number | null) {
-  const parsed = typeof value === "number" ? value : value === null ? null : Number(value);
-  if (parsed === null || !Number.isFinite(parsed)) return "";
-  return formatUsd(parsed, locale);
-}
-
 function formatNumber(locale: string, value: string | number | null) {
   const parsed = typeof value === "number" ? value : value === null ? null : Number(value);
   if (parsed === null || !Number.isFinite(parsed)) return "";
@@ -43,7 +38,7 @@ function formatNumber(locale: string, value: string | number | null) {
 }
 
 function formatKpi(locale: string, kpi: RewardsKpi) {
-  if (kpi.valueKind === "currency") return formatCurrency(locale, kpi.value);
+  if (kpi.valueKind === "currency") return formatUsdValue(kpi.value, locale, "");
   if (kpi.valueKind === "percent") return kpi.value === null ? "" : `${formatNumber(locale, kpi.value)}%`;
   return formatNumber(locale, kpi.value);
 }
@@ -76,11 +71,15 @@ export function RewardsComponent(input: RewardsComponentProps) {
   }
 
   if (input.screenState === "empty" || !input.viewModel) {
+    // Nothing claimed yet does not mean nothing to claim.
     return (
-      <RewardsEmptyState
-        title={t("rewards:empty.noRewardsTitle")}
-        description={t("rewards:empty.noRewardsDescription")}
-      />
+      <CabStack className={styles.workspace}>
+        <PendingRewardsPanel pending={input.viewModel?.pending} locale={i18n.language} />
+        <RewardsEmptyState
+          title={t("rewards:empty.noRewardsTitle")}
+          description={t("rewards:empty.noRewardsDescription")}
+        />
+      </CabStack>
     );
   }
 
@@ -120,6 +119,7 @@ export function RewardsComponent(input: RewardsComponentProps) {
           formatUsd: (value) => formatCompactUsd(value, i18n.language),
         }}
       />
+      <PendingRewardsPanel pending={input.viewModel.pending} locale={i18n.language} />
       <RewardsFiltersBar
         state={input.urlState}
         viewModel={input.viewModel}
@@ -221,11 +221,12 @@ export function RewardsComponent(input: RewardsComponentProps) {
               emptyTitle: t("rewards:empty.filteredTitle"),
               emptyDescription: t("rewards:empty.filteredDescription"),
               formatAmount: (value: string | null) => formatDecimalAmount(value, i18n.language, "—"),
-              formatUsd: (value: string | number | null) => formatCurrency(i18n.language, value),
+              formatUsd: (value: string | number | null) => formatUsdValue(value, i18n.language, ""),
               formatDateTime: (value) => formatDateTime(value, i18n.language),
               getCoverage: labels.getCoverage,
               getConfidence: labels.getConfidence,
               getSource: labels.getSource,
+              getContributionStatus: (status: string) => t(`rewards:contributionStatus.${status}`),
             }}
             loading={input.isRefreshing}
             onStateChange={input.onStateChange}
@@ -263,8 +264,9 @@ export function RewardsComponent(input: RewardsComponentProps) {
             rewardType: t("rewards:claimDetails.rewardType"),
             openTx: t("rewards:claimDetails.openTx"),
             reason: t("rewards:coverageNotes.reason"),
+            getText: (key: string) => t(key, { defaultValue: key.slice(key.lastIndexOf(".") + 1) }),
             formatAmount: (value: string | null) => formatDecimalAmount(value, i18n.language, "—"),
-            formatUsd: (value: string | number | null) => formatCurrency(i18n.language, value),
+            formatUsd: (value: string | number | null) => formatUsdValue(value, i18n.language, ""),
             formatDateTime: (value: string) => formatDateTime(value, i18n.language),
           }}
         />

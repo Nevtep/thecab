@@ -26,3 +26,7 @@ Multi-address accounts and fund backtracing; Mellow automatic strategies (not ye
 ## Success criteria
 - Three-way reconciliation (DB read models, live reads, on-chain truth set) matches within the tolerances defined in F5 for the reference wallets.
 - No screen shows a confident total when coverage is partial.
+
+## Money in DataView responses (phase 4, F4-T1)
+
+Every token amount that comes from stored history carries `money`: `amountRaw`, `decimals`, `amount` (already scaled), `usd`, `usdStatus` (`priced` or `unavailable`), `coverage` (`full`, `partial`, `unavailable`) and `reasonCodes`. Raw units are never an amount: without decimals or a stored scaled value, `amount` is null. Screens format it through `formatMoney`. Live reads (pending claimables, current composition) keep their own live types, and USD-only aggregates keep their fields.

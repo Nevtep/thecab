@@ -29,6 +29,7 @@ function formatAddressLabel(value: string) {
 }
 
 function formatProtocolFamily(value: string) {
+  if (value === "aerodrome") return "Aerodrome (legacy)";
   return value
     .split(/[_\s-]+/)
     .filter(Boolean)
@@ -184,7 +185,9 @@ export function mapPoolsListResponseToViewModel(response: PoolsListResponse, loc
         response.summary.weightedAnnualizedReturnPct === null
           ? null
           : formatPercent(response.summary.weightedAnnualizedReturnPct / 100, locale),
-      estimatedImpermanentLossUsd: null,
+      estimatedImpermanentLossUsd: response.summary.impermanentLossUsd == null
+        ? null
+        : formatUsd(response.summary.impermanentLossUsd, locale),
     },
     summarySeries: response.summary.series,
     formattedCoveredRange: formatDayRange(response.coveredRange.startDayUtc, response.coveredRange.endDayUtc, locale),
@@ -199,6 +202,7 @@ export function mapPoolsListResponseToViewModel(response: PoolsListResponse, loc
           : formatPercent(0, locale),
         formattedCurrentAttributedValueUsd: formatUsd(item.currentAttributedValueUsd, locale),
         formattedValueAsOf: formatDatedValue(item, locale),
+        formattedIdleValueUsd: item.currentResidualValueUsd ? formatUsd(item.currentResidualValueUsd, locale) : null,
         formattedCapitalInvestedUsd: formatUsd(item.capitalInvestedUsd, locale),
         formattedCapitalEnteredUsd: formatUsd(item.capitalEnteredUsd, locale),
         formattedCapitalWithdrawnUsd: formatUsd(item.capitalWithdrawnUsd, locale),
@@ -216,8 +220,8 @@ export function mapPoolsListResponseToViewModel(response: PoolsListResponse, loc
 }
 
 /** A closed pool holds nothing today: it is described by the average capital it had. */
-function formatAverageCapital(pool: { status: string; averageCapitalUsd?: number | null }, locale: string) {
-  return pool.status === "closed" && pool.averageCapitalUsd != null
+function formatAverageCapital(pool: { status: string; currentAttributedValueUsd: number; averageCapitalUsd?: number | null }, locale: string) {
+  return pool.status === "closed" && !(pool.currentAttributedValueUsd > 0) && pool.averageCapitalUsd != null
     ? `≈ ${formatUsd(pool.averageCapitalUsd, locale)}`
     : null;
 }
@@ -257,6 +261,10 @@ export function mapPoolDetailResponseToViewModel(response: PoolDetailResponse, l
       formattedCapitalEnteredUsd: formatUsd(response.header.capitalEnteredUsd, locale),
       formattedCapitalWithdrawnUsd: formatUsd(response.header.capitalWithdrawnUsd, locale),
       formattedTotalRewardsUsd: formatUsd(response.header.totalRewardsUsd, locale),
+      formattedValueChangeUsd: response.header.valueChangeUsd == null ? null : formatUsd(response.header.valueChangeUsd, locale),
+      formattedImpermanentLossUsd: response.header.impermanentLossUsd == null
+        ? null
+        : formatUsd(response.header.impermanentLossUsd, locale),
       formattedInvestedDays: formatInvestedDays(response.header.investedDays, locale),
       formattedTotalReturnPct:
         response.header.totalReturnPct === null
@@ -355,4 +363,9 @@ export function mapPoolDetailResponseToViewModel(response: PoolDetailResponse, l
       })),
     },
   };
+}
+
+/** Empty means the wallet has no pools; filters without matches keep the screen and its controls. */
+export function hasNoPools(response: { summary: { poolCount: number } } | null | undefined) {
+  return !response || response.summary.poolCount === 0;
 }

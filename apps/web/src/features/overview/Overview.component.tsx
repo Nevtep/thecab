@@ -1,5 +1,6 @@
 "use client";
 
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { hasReadableAnalysis, readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { useRouter } from "next/navigation";
 import { useMemo, useSyncExternalStore } from "react";
@@ -27,9 +28,10 @@ import {
   CabImpactMetricCard,
   ConnectedShell,
 } from "@/design-system";
-import { formatDateTime, formatDecimalAmount, formatPercent, formatRelativeTime, formatUsd } from "@/i18n/formatters";
+import { formatDateTime, formatDecimalAmount, formatPercent, formatRelativeTime, formatUsd, formatUsdValue } from "@/i18n/formatters";
 import { getExplorerBaseUrl } from "@/chains/chains";
 
+import { coverageStatement } from "@/features/data-coverage/coverageStatement";
 import {
   formatWalletAddressLabel,
   getOverviewAnalysisAction,
@@ -93,10 +95,6 @@ type OverviewComponentProps = {
   onToggleDustAssets: (checked: boolean) => void;
 };
 
-function formatCurrencyValue(value: number | null, locale: string, fallbackLabel: string) {
-  return value === null ? fallbackLabel : formatUsd(value, locale);
-}
-
 function sumKnownUsd(values: Array<number | null | undefined>) {
   const knownValues = values.filter((value): value is number => typeof value === "number");
 
@@ -104,7 +102,7 @@ function sumKnownUsd(values: Array<number | null | undefined>) {
     return null;
   }
 
-  return knownValues.reduce((sum, value) => sum + value, 0);
+  return sumUsd(knownValues);
 }
 
 function buildTransactionExplorerUrl(txHash: string | null, chainId: number | null) {
@@ -122,7 +120,7 @@ function buildCoverageMessage(
 ) {
   const reasonLabels = getOverviewCoverageReasonLabelKeys(reasonCodes).map((labelKey) => translate(labelKey));
 
-  return [translate(`coverage:status.${status}`), ...reasonLabels].join(" · ");
+  return coverageStatement(status, translate(`coverage:status.${status}`), reasonLabels).text;
 }
 
 function buildSourceSubtitle(
@@ -212,7 +210,7 @@ function renderAssetRows(
             </CabStack>
             <CabStack alignItems="flex-end" gap="$1">
               <CabText variant="label">
-                {formatCurrencyValue(row.priceUsd, input.locale, input.translate("states.unavailableValue"))}
+                {formatUsdValue(row.priceUsd, input.locale, input.translate("states.unavailableValue"))}
               </CabText>
               <CabText variant="caption" fontSize={12}>
                 {row.valueUsd === null
@@ -469,7 +467,7 @@ export function OverviewComponent({
         ["unidentified", realizedRewardsByKind.unidentifiedUsd],
       ] as const)
         .filter(([kind, value]) => kind !== "unidentified" || value > 0)
-        .map(([kind, value]) => `${t(`metrics.realizedRewardKinds.${kind}`)} ${formatCurrencyValue(value, locale, t("states.unavailableValue"))}`)
+        .map(([kind, value]) => `${t(`metrics.realizedRewardKinds.${kind}`)} ${formatUsdValue(value, locale, t("states.unavailableValue"))}`)
     : [];
   const changeOverSelectedPeriodPct =
     overviewViewModel?.metrics.changeOverSelectedPeriodPct ??
@@ -622,7 +620,7 @@ export function OverviewComponent({
               <>
                 <CabImpactMetricCard
                   label={t("metrics.netPortfolioValue")}
-                  value={formatCurrencyValue(netPortfolioMetricValueUsd, locale, t("states.unavailableValue"))}
+                  value={formatUsdValue(netPortfolioMetricValueUsd, locale, t("states.unavailableValue"))}
                   iconName="dashboard"
                   accentColor={portfolioEvolutionSeriesMeta.total.color}
                   series={portfolioEvolutionModel?.data.map((point) => point.totalValueUsd) ?? []}
@@ -630,14 +628,14 @@ export function OverviewComponent({
                 />
                 <CabImpactMetricCard
                   label={t("metrics.deployedValue")}
-                  value={formatCurrencyValue(deployedMetricValueUsd, locale, t("states.unavailableValue"))}
+                  value={formatUsdValue(deployedMetricValueUsd, locale, t("states.unavailableValue"))}
                   iconName="arrowUpToLine"
                   accentColor={portfolioEvolutionSeriesMeta.deployed.color}
                   series={portfolioEvolutionModel?.data.map((point) => point.deployedValueUsd) ?? []}
                 />
                 <CabImpactMetricCard
                   label={t("metrics.idleValue")}
-                  value={formatCurrencyValue(idleMetricValueUsd, locale, t("states.unavailableValue"))}
+                  value={formatUsdValue(idleMetricValueUsd, locale, t("states.unavailableValue"))}
                   iconName="wallet"
                   accentColor={portfolioEvolutionSeriesMeta.idle.color}
                   series={portfolioEvolutionModel?.data.map((point) => point.idleValueUsd) ?? []}
@@ -645,14 +643,11 @@ export function OverviewComponent({
                 {showHistoricalAnalysisCards ? (
                   <CabImpactMetricCard
                     label={t("metrics.estimatedRealizedRewards")}
-                    value={formatCurrencyValue(estimatedRealizedRewardsMetricValueUsd, locale, t("states.unavailableValue"))}
+                    value={formatUsdValue(estimatedRealizedRewardsMetricValueUsd, locale, t("states.unavailableValue"))}
                     iconName="rewards"
                     accentColor={portfolioEvolutionSeriesMeta.rewards.color}
                     series={portfolioEvolutionModel?.data.map((point) => point.cumulativeRewardValueUsd) ?? []}
-                    meta={[
-                      ...realizedRewardsKindParts,
-                      ...(portfolioEvolutionModel ? [t("portfolioEvolution.tooltip.eventCount", { count: portfolioEvolutionModel.footer.markerCount })] : []),
-                    ].join(" · ") || null}
+                    meta={realizedRewardsKindParts.join(" · ") || null}
                   />
                 ) : null}
               </>

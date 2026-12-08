@@ -126,3 +126,14 @@ test("buildReadyActivityResponse reports empty ready data separately from locked
   assert.equal(response.screenKind, "empty");
   assert.equal(response.selectedActivity, null);
 });
+
+test("activity KPIs are screen totals: filters change rows and charts, not the cards", () => {
+  const all = [row({ activityId: "a" }), row({ activityId: "b" })];
+  const response = buildReadyActivityResponse({
+    request: request(),
+    analysis: readyAnalysis,
+    repository: { summaryRows: all, allRows: [all[0]!], rows: [all[0]!], totalRows: 1, availableFilters: { actions: [], surfaces: [], tokens: [], pools: [] } },
+  } as never);
+
+  assert.equal(response.summary?.totalEvents, 2);
+});

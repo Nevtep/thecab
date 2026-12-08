@@ -337,3 +337,29 @@ test("a bribe claim lists only what its distributors paid the wallet", () => {
 
   assert.deepEqual(result?.metadataJson?.rewardItems, [{ tokenAddress: token, amountRaw: "81" }, { tokenAddress: token, amountRaw: "25" }]);
 });
+
+test("a vote records the pools its Voted logs name, with each one's share", () => {
+  const poolA = "0x00000000000000000000000000000000000000aa";
+  const poolB = "0x00000000000000000000000000000000000000bb";
+  const voted = (pool: string, tokenId: string, weight: string) => ({
+    address: voter,
+    decoded_event: { label: "Voted", params: [{ name: "pool", value: pool }, { name: "tokenId", value: tokenId }, { name: "weight", value: weight }] },
+  });
+  const result = classifyGovernanceTransaction({
+    registry: new Map([[voter, voterEntry()]]),
+    walletAddress,
+    tx: {
+      hash: "0xvote",
+      receipt_status: "1",
+      from_address: walletAddress,
+      to_address: voter,
+      input: encodeFunctionData({ abi, functionName: "vote", args: [7n, [poolA, poolB], [1n, 3n]] }),
+      logs: [voted(poolA, "7", "25"), voted(poolB, "7", "75"), voted(poolA, "8", "40")],
+    },
+  });
+
+  assert.deepEqual(result?.metadataJson?.votedPools, [
+    { poolAddress: poolA, weightPercent: "25" },
+    { poolAddress: poolB, weightPercent: "75" },
+  ]);
+});

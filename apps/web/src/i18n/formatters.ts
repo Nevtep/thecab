@@ -1,3 +1,5 @@
+import type { MoneyValue } from "@/server/money/money-value";
+
 export type TokenFormatOptions = {
   minimumFractionDigits?: number;
   maximumFractionDigits?: number;
@@ -162,9 +164,37 @@ export function formatCompactAxisNumber(value: number, locale: string): string {
   }).format(value);
 }
 
-/** Display form of a token quantity already scaled by its decimals. */
-export function formatDecimalAmount(value: string | number | null | undefined, locale: string, fallback: string): string {
-  if (value === null || value === undefined || value === "") return fallback;
+function finiteNumber(value: string | number | null | undefined) {
+  if (value === null || value === undefined || value === "") return null;
   const parsed = Number(value);
-  return Number.isFinite(parsed) ? formatTokenAmount(parsed, locale) : fallback;
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** Display form of a USD value as stored or computed; an unknown one is never shown as zero. */
+export function formatUsdValue(value: string | number | null | undefined, locale: string, fallback: string): string {
+  const parsed = finiteNumber(value);
+  return parsed === null ? fallback : formatUsd(parsed, locale);
+}
+
+/** Display form of a token quantity already scaled by its decimals. */
+export function formatDecimalAmount(
+  value: string | number | null | undefined,
+  locale: string,
+  fallback: string,
+  options: TokenFormatOptions = {},
+): string {
+  const parsed = finiteNumber(value);
+  return parsed === null ? fallback : formatTokenAmount(parsed, locale, options);
+}
+
+/** The one display form of a token amount and its value. */
+export function formatMoney(money: MoneyValue | undefined, locale: string, fallback: string, options: TokenFormatOptions = {}) {
+  const smallest = 10 ** -(options.maximumFractionDigits ?? 6);
+  const parsed = Number(money?.amount);
+  return {
+    amount: parsed > 0 && parsed < smallest
+      ? `<${formatTokenAmount(smallest, locale, { maximumFractionDigits: options.maximumFractionDigits ?? 6 })}`
+      : formatDecimalAmount(money?.amount, locale, fallback, options),
+    usd: formatUsdValue(money?.usd, locale, fallback),
+  };
 }

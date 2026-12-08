@@ -13,7 +13,7 @@
     "currentValue": "Current strategy value",
     "activeCount": "Active strategies",
     "claimedRewards": "Claimed rewards",
-    "totalReturn": "Total return",
+    "totalReturn": "Value change",
     "protocolCoverage": "Protocol coverage",
     "unavailable": "Unavailable"
   },
@@ -23,7 +23,7 @@
     "protocol": "Protocol",
     "pool": "Pool",
     "coverage": "Coverage",
-    "returnSign": "Return",
+    "returnSign": "Value change",
     "sort": "Sort",
     "shareLevel": "Share-level",
     "partial": "Partial"
@@ -41,7 +41,8 @@
     "returnDesc": "Return high",
     "returnAsc": "Return low",
     "coverageDesc": "Coverage high",
-    "coverageAsc": "Coverage low"
+    "coverageAsc": "Coverage low",
+    "unknown": "Unknown"
   },
   "table": {
     "title": "Detected exposures",
@@ -53,7 +54,7 @@
       "shares": "Shares",
       "claimedRewards": "Claimed rewards",
       "result": "Result",
-      "returnPct": "Return %",
+      "returnPct": "Value change %",
       "coverage": "Coverage",
       "confidence": "Confidence"
     }
@@ -69,7 +70,7 @@
     "sharesRedeemed": "Shares redeemed",
     "currentShares": "Current shares",
     "currentValue": "Current estimated value",
-    "totalReturn": "Total return",
+    "totalReturn": "Value change",
     "transaction": "Transaction",
     "status": "Status",
     "poolUnavailable": "Underlying pool unavailable",

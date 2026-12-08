@@ -1,3 +1,4 @@
+import type { MoneyValue } from "@/server/money/money-value";
 import type {
   StrategiesAnalysisStatus,
   StrategiesCoverageFilter,
@@ -98,6 +99,7 @@ export type StrategyRewardView = {
   amountRaw: string | null;
   amountFormatted: string | null;
   amountUsd: number | null;
+  money?: MoneyValue;
   claimedAt: string | null;
   txHash: string | null;
   resolutionStatus: "resolved" | "unresolved";
@@ -111,6 +113,7 @@ export type StrategyLifecycleTokenDelta = {
   amountRaw: string;
   amountFormatted: string | null;
   usdValue: number | null;
+  money?: MoneyValue;
   priceSource: StrategyPriceSource | null;
 };
 

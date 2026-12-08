@@ -1,3 +1,4 @@
+import type { MoneyValue } from "@/server/money/money-value";
 import type {
   GOVERNANCE_CONFIDENCE_STATES,
   GOVERNANCE_COVERAGE_STATES,
@@ -30,6 +31,11 @@ export type GovernanceValueState = {
   coverageState: GovernanceCoverageState;
   confidence: GovernanceConfidence;
   reasonCodes: string[];
+  /** When a figure read from the chain was taken. */
+  asOf?: string | null;
+  /** Return over the days the figure was measured on, before annualizing. */
+  periodPct?: number | null;
+  periodDays?: number | null;
 };
 
 export type GovernanceSummary = {
@@ -44,6 +50,8 @@ export type GovernanceSummary = {
   };
   governanceRewardsClaimedUsd: GovernanceValueState;
   estimatedGovernanceReturn: GovernanceValueState;
+  /** Locks in the register; absent before the register is read. */
+  locks?: { active: number; managed: number; past: number };
   overallCoverage: {
     coverageState: GovernanceCoverageState;
     confidence: GovernanceConfidence;
@@ -68,6 +76,12 @@ export type GovernanceLockPanel = {
   lifecycle: GovernanceLockLifecycleItem[];
   /** Relays this lock was deposited into: its history continues in that Relay stake. */
   relayAddresses?: string[];
+  /** Latest lifecycle event or claim evidenced for this lock. */
+  lastActivityAt?: string | null;
+  rewardsClaimedCount?: number;
+  /** Null without claims, or when any claim of the lock has no value. */
+  rewardsClaimedUsd?: string | null;
+  remainingDays?: number | null;
 };
 
 export type GovernanceLockLifecycleItem = {
@@ -76,6 +90,7 @@ export type GovernanceLockLifecycleItem = {
   occurredAt: string;
   amountDelta: string | null;
   durationDeltaDays: number | null;
+  txHash?: string | null;
   coverageState: GovernanceCoverageState;
   confidence: GovernanceConfidence;
 };
@@ -98,7 +113,14 @@ export type GovernanceEpochSummary = {
   rebasesUsd: string | null;
   coverageState: GovernanceCoverageState;
   confidence: GovernanceConfidence;
+  /** What each lock did in this epoch; absent in analyses stored before it existed. */
+  byLock?: Record<string, GovernanceEpochLockSlice>;
 };
+
+export type GovernanceEpochLockSlice = Pick<
+  GovernanceEpochSummary,
+  "votedPools" | "voteMode" | "resetState" | "rewardState" | "feesUsd" | "bribesUsd" | "rebasesUsd" | "coverageState" | "confidence"
+>;
 
 export type GovernanceRewardRow = {
   governanceRewardId: string;
@@ -106,6 +128,8 @@ export type GovernanceRewardRow = {
   governanceEventId: string | null;
   txHash: string | null;
   claimedAt: string | null;
+  /** Lock the claim names in its own evidence; null when it names none. */
+  lockExposureId?: string | null;
   rewardType: GovernanceRewardType;
   token: {
     address: string | null;
@@ -114,6 +138,7 @@ export type GovernanceRewardRow = {
   };
   amount: string | null;
   valueUsdAtClaim: string | null;
+  money?: MoneyValue;
   epochId: string | null;
   pool: {
     poolId: string;
@@ -188,6 +213,8 @@ export type GovernanceResponse = {
   };
   epochTimeline: {
     epochs: GovernanceEpochSummary[];
+    /** False when the selected lock cannot be told apart in the stored epochs. */
+    scopedToLock?: boolean;
   };
   rewardBreakdown: {
     totalValueUsd: string | null;
@@ -225,6 +252,8 @@ export type GovernanceFilters = {
   confidence: GovernanceConfidence | null;
   selectedKind: "lock" | "event" | "reward" | "epoch" | "metric" | null;
   selectedGovernanceId: string | null;
+  /** Lock whose rewards are listed; null lists every lock's. */
+  lock?: string | null;
   sort: {
     key: GovernanceSortKey;
     direction: "asc" | "desc";

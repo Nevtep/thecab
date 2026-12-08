@@ -15,6 +15,7 @@ type DepositsKpiStripProps = {
     totalRewards: string;
     totalReturn: string;
     openPositions: string;
+    returnExcluded: string | null;
   };
 };
 
@@ -47,6 +48,7 @@ export function DepositsKpiStrip({ summary, locale, labels }: DepositsKpiStripPr
       iconName: "activity" as const,
       accentColor: cabColors.brand.cabGold,
       series: [summary.totalReturnUsd],
+      meta: labels.returnExcluded,
     },
     {
       label: labels.openPositions,
@@ -68,6 +70,7 @@ export function DepositsKpiStrip({ summary, locale, labels }: DepositsKpiStripPr
           iconName={card.iconName}
           accentColor={card.accentColor}
           series={card.series}
+          meta={"meta" in card ? card.meta : null}
         />
       ))}
     </div>

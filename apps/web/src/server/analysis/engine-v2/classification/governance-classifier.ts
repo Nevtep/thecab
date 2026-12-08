@@ -56,6 +56,23 @@ function claimedItems(tx: MoralisDecodedTransaction, walletAddress: string, dist
   });
 }
 
+/** Pools of one lock's vote, as the voter's `Voted` logs name them; shares are of this vote's weight. */
+function votedPools(tx: MoralisDecodedTransaction, voter: string, tokenId: string | null) {
+  if (!tokenId) return [];
+  const votes = (tx.logs ?? []).flatMap((log) => {
+    if (log.decoded_event?.label !== "Voted" || normalizeAddress(log.address) !== normalizeAddress(voter)) return [];
+    const params = new Map((log.decoded_event.params ?? []).map((param) => [param.name ?? "", String(param.value)]));
+    const poolAddress = normalizeAddress(params.get("pool"));
+    const weight = params.get("weight");
+    return params.get("tokenId") === tokenId && poolAddress && weight ? [{ poolAddress, weight: BigInt(weight) }] : [];
+  });
+  const total = votes.reduce((sum, vote) => sum + vote.weight, 0n);
+  return votes.map((vote) => ({
+    poolAddress: vote.poolAddress,
+    weightPercent: total > 0n ? String(Number((vote.weight * 1_000_000n) / total) / 10_000) : null,
+  }));
+}
+
 function governanceClassificationFromCall(input: {
   call: EngineV2DecodedCall;
   tx: MoralisDecodedTransaction;
@@ -87,6 +104,7 @@ function governanceClassificationFromCall(input: {
   } satisfies Record<string, unknown>;
 
   if (functionName === "vote") {
+    const pools = votedPools(input.tx, input.call.targetAddress, tokenId);
     return {
       eventType: "governance_vote",
       eventFamily: "governance",
@@ -98,6 +116,7 @@ function governanceClassificationFromCall(input: {
         tokenId,
         lockTokenId: tokenId,
         votingEscrowAddress,
+        ...(pools.length > 0 ? { votedPools: pools } : {}),
       },
     };
   }

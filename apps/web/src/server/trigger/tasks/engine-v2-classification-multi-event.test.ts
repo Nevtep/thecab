@@ -16,27 +16,31 @@ const written = new Map<string, Row[]>();
 const deleted: Array<{ table: string; sql: string; params: unknown[] }> = [];
 mock.module("@/server/db/client", {
   namedExports: {
-    getDb: () => ({
-      select: () => ({ from: () => ({ where: async () => [{ id: "canonical-1", txHash: "0xfeed" }] }) }),
-      delete: (table: Table) => ({
-        where: async (condition: SQL) => {
-          deleted.push({ table: getTableName(table), ...new PgDialect().sqlToQuery(condition) });
-        },
-      }),
-      insert: (table: Table) => ({
-        values: (value: Row | Row[]) => {
-          const name = getTableName(table);
-          const rows = Array.isArray(value) ? value : [value];
-          written.set(name, [...(written.get(name) ?? []), ...rows]);
-          return {
-            onConflictDoNothing: async () => undefined,
-            onConflictDoUpdate: () => Object.assign(Promise.resolve(), {
-              returning: async () => rows.map((row) => ({ id: `event-${row.txEventIndex}` })),
-            }),
-          };
-        },
-      }),
-    }),
+    getDb: () => {
+      const db: Record<string, unknown> = {
+        select: () => ({ from: () => ({ where: async () => [{ id: "canonical-1", txHash: "0xfeed" }] }) }),
+        delete: (table: Table) => ({
+          where: async (condition: SQL) => {
+            deleted.push({ table: getTableName(table), ...new PgDialect().sqlToQuery(condition) });
+          },
+        }),
+        insert: (table: Table) => ({
+          values: (value: Row | Row[]) => {
+            const name = getTableName(table);
+            const rows = Array.isArray(value) ? value : [value];
+            written.set(name, [...(written.get(name) ?? []), ...rows]);
+            return {
+              onConflictDoNothing: async () => undefined,
+              onConflictDoUpdate: () => Object.assign(Promise.resolve(), {
+                returning: async () => rows.map((row) => ({ id: `event-${row.txEventIndex}` })),
+              }),
+            };
+          },
+        }),
+      };
+      db.transaction = async (run: (trx: unknown) => Promise<unknown>) => run(db);
+      return db;
+    },
   },
 });
 

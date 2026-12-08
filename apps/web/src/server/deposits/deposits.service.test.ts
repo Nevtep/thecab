@@ -150,7 +150,7 @@ test("buildDepositsListResponse filters sorts paginates and aggregates deposits"
   assert.equal(result.summary.hasAutomatedExposure, true);
   assert.equal(result.summary.coverageStatus, "partial");
   // Only deposits with an evidenced return add up; no annualized figure.
-  assert.equal(result.summary.totalReturnUsd, 170);
+  assert.equal(result.summary.totalReturnUsd, 140);
   assert.equal("weightedAnnualizedReturnPct" in result.summary, false);
   assert.deepEqual(result.summary.coverageReasonCodes, ["unattributedResidual"]);
 });
@@ -248,4 +248,13 @@ test("buildDepositDetailResponse rejects decomposition drift", () => {
       },
     }),
   }), /RECONCILIATION_DRIFT/);
+});
+test("the result card says how many deposits it leaves out", () => {
+  const response = buildDepositsListResponse({
+    walletAddress: "0xabc", chainId: 8453, analysisStatus: "ready", hasAutomatedExposure: false,
+    request: { status: "all", poolId: null, returnSign: "all", startDayUtc: null, endDayUtc: null, sort: "openedAt", direction: "desc", page: 1, pageSize: 25 },
+    rows: [createSummary({ depositId: "a" }), createSummary({ depositId: "b", totalReturnPct: null })],
+  });
+
+  assert.equal(response.summary.returnExcludedCount, 1);
 });

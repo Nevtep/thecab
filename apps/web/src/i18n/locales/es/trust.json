@@ -16,7 +16,7 @@
     "suspiciousSymbol": "El símbolo o el nombre parece sospechoso o imita a otro activo.",
     "zeroOrDustValue": "El valor con precio es de polvo o prácticamente cero.",
     "unrecognizedContract": "Este contrato no está reconocido por las fuentes de protocolos conocidas para esta etapa.",
-    "knownAerodromeToken": "Este activo coincide con metadatos de tokens de Aerodrome en Base.",
+    "knownAerodromeToken": "Este activo coincide con metadatos de tokens de Aero en Base.",
     "knownProtocolContract": "Este activo coincide con metadatos de protocolos conocidos para esta vista de wallet.",
     "hasReliablePrice": "Se resolvió un precio confiable basado en dirección para este activo.",
     "userHidden": "Reservado para una futura anulación de usuario oculta.",

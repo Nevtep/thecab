@@ -1,3 +1,4 @@
+import type { MoneyValue } from "@/server/money/money-value";
 import type {
   DepositConfidence,
   DepositCoverageStatus,
@@ -100,6 +101,8 @@ export type DepositsListSummary = {
   currentValueUsd: number;
   totalRewardsUsd: number;
   totalReturnUsd: number | null;
+  /** Deposits without an evidenced result, left out of the total above. */
+  returnExcludedCount?: number;
   capitalDeployedPctOfManual: number | null;
   hasAutomatedExposure: boolean;
   coverageStatus: DepositCoverageStatus;
@@ -113,6 +116,7 @@ export type DepositLifecycleTokenDelta = {
   amountRaw: string;
   amountFormatted: string | null;
   usdValue: number | null;
+  money?: MoneyValue;
   priceSource: DepositPriceSource | null;
 };
 
@@ -210,5 +214,7 @@ export type DepositDetailResponse = {
   analysisStatus: DepositsAnalysisStatus;
   coveredRange: DepositsCoveredRange;
   deposit: DepositDetailView;
+  /** Live claimable amounts; null when the chain could not be read, absent for closed deposits. */
+  pending?: import("@/server/live/pending").PendingRewards | null;
   valueChart: DepositValueChartView;
 };

@@ -134,7 +134,12 @@
     "governance_unassociated_no_pool": "Governance reward visible; not counted at pool level without explicit pool evidence.",
     "no_pool_contribution": "No pool contribution.",
     "unresolved_owner": "Not counted until owner resolves.",
-    "excluded_activity": "Excluded from economic totals."
+    "excluded_activity": "Excluded from economic totals.",
+    "explicit_pool_evidence": "Counted once through explicit pool evidence.",
+    "none": "No pool contribution.",
+    "unresolved": "Not counted until the pool is resolved.",
+    "excluded": "Excluded from economic totals.",
+    "unavailable": "Pool contribution is unavailable."
   },
   "notes": {
     "noDoubleCount": "Attribution avoids double counting across layers."
@@ -159,5 +164,39 @@
   },
   "a11y": {
     "rowsPerPage": "Rows per page"
+  },
+  "contributionStatus": {
+    "contributes": "Counted",
+    "none": "Not counted",
+    "unresolved": "Unresolved",
+    "excluded": "Excluded",
+    "unavailable": "Unavailable"
+  },
+  "sourceSurfaces": {
+    "deposit": "Deposits",
+    "strategy": "Strategies",
+    "governance": "Governance",
+    "wallet": "Wallet",
+    "pools": "Pools",
+    "governance_reward": "Governance",
+    "engine_v2_reward": "Analysis",
+    "manual_deposit": "Deposits",
+    "unresolved": "Unresolved",
+    "excluded": "Excluded",
+    "unavailable": "Unavailable"
+  },
+  "pending": {
+    "title": "Pending to claim",
+    "unavailable": "Pending amounts could not be read from the chain.",
+    "none": "Nothing pending to claim.",
+    "incomplete": "Some positions could not be read, so these amounts are incomplete.",
+    "shared": "shared by several positions",
+    "asOf": "Read from the chain at {{time}}",
+    "stale": "Last successful read: {{time}}",
+    "kind": {
+      "emissions": "Emissions",
+      "fees": "Trading fees",
+      "relay": "Relay rewards"
+    }
   }
 }

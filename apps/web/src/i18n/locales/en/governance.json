@@ -2,12 +2,16 @@
   "title": "Governance",
   "subtitle": "Inspect veAERO locks, votes, relays, fees, bribes, rebases, and governance rewards.",
   "kpis": {
+    "returnPeriod": "{{value}} over {{days}} days · annualized above",
     "lockedAero": "Locked AERO",
     "veAeroExposure": "veAERO exposure",
     "lockExpiry": "Lock expiry",
     "governanceRewards": "Governance rewards",
     "estimatedReturn": "Estimated governance return",
-    "coverage": "Coverage"
+    "coverage": "Coverage",
+    "lastRead": "read {{time}}",
+    "locks": "Active locks",
+    "locksMeta": "{{managed}} in Relay · {{past}} past"
   },
   "actions": {
     "refresh": "Refresh"
@@ -39,6 +43,7 @@
     "1y": "1y"
   },
   "lock": {
+    "platform": "Platform",
     "empty": "No veAERO lock exposure has been materialized for this wallet.",
     "status": "Status",
     "lockId": "Lock ID",
@@ -56,6 +61,33 @@
       "withdrawn": "Withdrawn",
       "partial": "Partial",
       "unknown": "Unknown"
+    },
+    "rewardsOfLock": "Rewards of lock #{{lock}}",
+    "showAllRewards": "Show all locks",
+    "amountDelta": "AERO {{value}}",
+    "durationDelta_one": "{{count}} day added",
+    "durationDelta_other": "{{count}} days added"
+  },
+  "register": {
+    "relay": "Managed / Relay",
+    "inRelay": "In Relay",
+    "lastActivity": "Last activity",
+    "rewardsClaimed": "Rewards claimed",
+    "claims_one": "{{count}} claim",
+    "claims_other": "{{count}} claims",
+    "remainingDays_one": "{{count}} day left",
+    "remainingDays_other": "{{count}} days left",
+    "selected": "Selected lock",
+    "noMatches": "No lock matches this filter.",
+    "epochsNotScoped": "Epochs show every lock. Run a new analysis to see them per lock.",
+    "filters": {
+      "all": "All",
+      "active": "Active",
+      "expired": "Expired",
+      "withdrawn": "Withdrawn",
+      "managed": "Relay / managed",
+      "direct": "Direct",
+      "partial": "Partial / unknown"
     }
   },
   "timeline": {

@@ -42,6 +42,7 @@ function eventVisual(eventType: string): { icon: CabIconName; color: string } {
 }
 
 export function PoolTimeline(input: {
+  confidenceLabel: (confidence: string) => string;
   title: string;
   emptyLabel: string;
   items: Array<{
@@ -110,7 +111,7 @@ export function PoolTimeline(input: {
                   </CabStack>
                   <CabStack gap="$0.5" alignItems="flex-end">
                     <CabText variant="mono">{item.formattedAttributedValueUsd ?? "--"}</CabText>
-                    <CabText variant="caption" color={cabColors.text.muted}>{item.confidence}</CabText>
+                    <CabText variant="caption" color={cabColors.text.muted}>{input.confidenceLabel(item.confidence)}</CabText>
                   </CabStack>
                 </CabStack>
               );

@@ -21,6 +21,8 @@ const deltasOf = (lifecycle: DepositReturnLifecycle, types: Set<string>, directi
 export function holdValueUsd(lifecycle: DepositReturnLifecycle, priceOf: (tokenAddress: string) => number | null): number | null {
   // A transfer or migration brought quantities that its lifecycle does not list.
   if (lifecycle.some((event) => event.eventType === "transfer_in")) return null;
+  // Every addition of capital must say what it added, or the comparison is short.
+  if (lifecycle.some((event) => CAPITAL_IN.has(event.eventType) && deltasOf([event], CAPITAL_IN, "out").length === 0)) return null;
   const deposited = deltasOf(lifecycle, CAPITAL_IN, "out");
   if (deposited.length === 0) return null;
   let total = 0;
@@ -44,6 +46,22 @@ export function exitPrices(lifecycle: DepositReturnLifecycle) {
     if (delta.tokenAddress && amount > 0 && typeof delta.usdValue === "number") prices.set(delta.tokenAddress.toLowerCase(), delta.usdValue / amount);
   }
   return (tokenAddress: string) => prices.get(tokenAddress) ?? null;
+}
+
+/**
+ * Value change of a deposit, never mixed with its rewards. Null when its capital
+ * is not evidenced, or it is open and has no value today.
+ */
+export function knownValueChangeUsd(deposit: {
+  status: string;
+  totalReturnPct: number | null;
+  realizedPnlUsd: number;
+  unrealizedPnlUsd: number;
+  coverageReasonCodes: string[];
+}) {
+  if (deposit.totalReturnPct === null) return null;
+  if (deposit.status !== "closed" && deposit.coverageReasonCodes.includes("live_value_unavailable")) return null;
+  return deposit.realizedPnlUsd + deposit.unrealizedPnlUsd;
 }
 
 export function depositDecomposition(input: {

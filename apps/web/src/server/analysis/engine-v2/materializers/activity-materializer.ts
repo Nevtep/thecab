@@ -47,7 +47,10 @@ export function materializeActivityRows(input: {
       confidence: event.confidence,
       reasonCodes: event.reasonCodes,
       // A migration moves a holding to its new contract: shown as a transfer.
-      ...(MIGRATION_EVENT_TYPES.has(event.eventType) ? { metadata: { actionType: "transfer" } } : {}),
+      metadata: {
+        ...(MIGRATION_EVENT_TYPES.has(event.eventType) ? { actionType: "transfer" } : {}),
+        ...(typeof event.metadataJson?.protocolVersion === "string" ? { protocolVersion: event.metadataJson.protocolVersion } : {}),
+      },
       selectedDetail: {
         actionSummary: event.eventType,
         transaction: {

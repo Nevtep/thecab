@@ -1,12 +1,12 @@
 {
   "meta": {
     "title": "The Cab | Torre de control para capital on-chain",
-    "description": "The Cab le da a usuarios de Aerodrome una cabina precisa para monitorear exposición de wallet, pools, estrategias, rewards, governance y flujo histórico de capital."
+    "description": "The Cab le da a usuarios de Aero una cabina precisa para monitorear exposición de wallet, pools, estrategias, rewards, governance y flujo histórico de capital."
   },
   "hero": {
-    "eyebrow": "Cabina de comando para portfolios en Aerodrome",
+    "eyebrow": "Cabina de comando para portfolios en Aero",
     "title": "Una torre de control para tu capital on-chain.",
-    "body": "The Cab le da a usuarios de Aerodrome una cabina precisa para monitorear exposición de wallet, participación en pools, depósitos manuales, estrategias Mellow, rewards, actividad de governance y flujo histórico de capital.",
+    "body": "The Cab le da a usuarios de Aero una cabina precisa para monitorear exposición de wallet, participación en pools, depósitos manuales, estrategias Mellow, rewards, actividad de governance y flujo histórico de capital.",
     "support": "Conectá tu wallet para obtener una vista rápida del estado actual. Ejecutá el análisis histórico cuando quieras desbloquear vistas profundas de pools, depósitos, estrategias, rewards, governance y actividad.",
     "primaryCta": {
       "disconnected": "Conectar wallet",
@@ -16,7 +16,7 @@
     "secondaryCta": "Cómo funciona el análisis",
     "badges": {
       "base": "Base mainnet",
-      "aerodrome": "Analytics para Aerodrome",
+      "aerodrome": "Analytics para Aero",
       "mellow": "Estrategias Mellow",
       "wallet": "Análisis por wallet"
     },
@@ -34,7 +34,7 @@
   "value": {
     "eyebrow": "Los datos están on-chain. La lectura no siempre es clara.",
     "heading": "El historial de una wallet no está diseñado para explicar performance.",
-    "body": "La actividad en Aerodrome puede pasar por pools, gauges, depósitos manuales, estrategias Mellow, claims, votos, swaps, retiros y balances residuales. Un historial de wallet muestra transacciones. The Cab reconstruye la imagen operativa detrás de esas transacciones.",
+    "body": "La actividad en Aero puede pasar por pools, gauges, depósitos manuales, estrategias Mellow, claims, votos, swaps, retiros y balances residuales. Un historial de wallet muestra transacciones. The Cab reconstruye la imagen operativa detrás de esas transacciones.",
     "cards": {
       "poolExposure": {
         "title": "La exposición por pool se fragmenta",
@@ -42,7 +42,7 @@
       },
       "strategies": {
         "title": "Las estrategias no son depósitos manuales",
-        "body": "Las estrategias Mellow usan wrappers, shares, contratos de rewards y su propio modelo de cobertura. The Cab separa la exposición automatizada de los depósitos manuales en Aerodrome."
+        "body": "Las estrategias Mellow usan wrappers, shares, contratos de rewards y su propio modelo de cobertura. The Cab separa la exposición automatizada de los depósitos manuales en Aero."
       },
       "rewards": {
         "title": "Los rewards necesitan atribución",
@@ -57,7 +57,7 @@
   "productPromise": {
     "eyebrow": "Vista de cabina",
     "heading": "De actividad de wallet a inteligencia operativa del portfolio.",
-    "body": "The Cab convierte actividad cruda de wallet en un modelo estructurado de tu portfolio en Aerodrome: pools, depósitos, estrategias, rewards, governance, actividad y cobertura.",
+    "body": "The Cab convierte actividad cruda de wallet en un modelo estructurado de tu portfolio en Aero: pools, depósitos, estrategias, rewards, governance, actividad y cobertura.",
     "cards": {
       "overview": {
         "title": "Overview rápido de la wallet",
@@ -65,11 +65,11 @@
       },
       "pools": {
         "title": "Exposición por pool",
-        "body": "Visualizá cada pool de Aerodrome como una unidad de mercado: depósitos manuales, estrategias automatizadas, rewards, balances residuales y actividad agrupada por pool."
+        "body": "Visualizá cada pool de Aero como una unidad de mercado: depósitos manuales, estrategias automatizadas, rewards, balances residuales y actividad agrupada por pool."
       },
       "deposits": {
         "title": "Ciclo de vida de depósitos manuales",
-        "body": "Seguimiento de depósitos directos en Aerodrome desde mint y cambios de liquidez hasta staking, claims, retiros y cierre."
+        "body": "Seguimiento de depósitos directos en Aero desde mint y cambios de liquidez hasta staking, claims, retiros y cierre."
       },
       "strategies": {
         "title": "Accounting para estrategias automatizadas",
@@ -103,7 +103,7 @@
       "historicalAnalysis": {
         "label": "03",
         "title": "Ejecutá el análisis histórico",
-        "body": "Dispará un análisis en segundo plano que reconstruye actividad en Aerodrome y Mellow: pools, depósitos, estrategias, rewards, governance y movimientos de wallet."
+        "body": "Dispará un análisis en segundo plano que reconstruye actividad en Aero y Mellow: pools, depósitos, estrategias, rewards, governance y movimientos de wallet."
       },
       "unlockSections": {
         "label": "04",
@@ -120,7 +120,7 @@
   "modelClarity": {
     "eyebrow": "Modelo claro",
     "heading": "Pools, depósitos y estrategias están conectados, pero no son lo mismo.",
-    "body": "The Cab separa exposición de mercado, ciclo de vida de depósitos manuales y accounting de estrategias automatizadas. Así mantiene claridad cuando el capital se mueve entre pools de Aerodrome, depósitos directos, wrappers de Mellow, rewards y balances residuales.",
+    "body": "The Cab separa exposición de mercado, ciclo de vida de depósitos manuales y accounting de estrategias automatizadas. Así mantiene claridad cuando el capital se mueve entre pools de Aero, depósitos directos, wrappers de Mellow, rewards y balances residuales.",
     "blocks": {
       "pool": {
         "title": "Pool",
@@ -128,7 +128,7 @@
       },
       "deposit": {
         "title": "Depósito",
-        "body": "Un depósito es exposición directa del usuario dentro de un pool de Aerodrome. The Cab sigue su ciclo de vida a través de cambios de liquidez, staking, claims, retiros y cierre."
+        "body": "Un depósito es exposición directa del usuario dentro de un pool de Aero. The Cab sigue su ciclo de vida a través de cambios de liquidez, staking, claims, retiros y cierre."
       },
       "strategy": {
         "title": "Estrategia",
@@ -204,7 +204,7 @@
   },
   "cta": {
     "eyebrow": "Listo para despegar",
-    "heading": "Llevá tu portfolio en Aerodrome a la cabina.",
+    "heading": "Llevá tu portfolio en Aero a la cabina.",
     "body": "Conectá tu wallet, inspeccioná el estado actual y ejecutá análisis histórico cuando necesites la imagen operativa completa.",
     "secondary": "Revisar flujo de análisis",
     "supportText": "La conexión de wallet sigue siendo read-only en product v1 y mantiene Base mainnet como alcance soportado del análisis."

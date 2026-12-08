@@ -20,6 +20,9 @@ mock.module("@/server/db/client", {
   namedExports: {
     getDb: () => ({
       select: () => ({ from: () => ({ where: async () => [{ id: "canonical-1", txHash: "0x1" }] }) }),
+      async transaction(run: (trx: unknown) => Promise<unknown>) {
+        return run(this);
+      },
       delete: () => ({ where: async () => undefined }),
       insert: (table: Table) => ({
         values: (value: Row | Row[]) => {

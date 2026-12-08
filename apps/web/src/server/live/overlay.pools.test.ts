@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { applyLivePoolValues, applyLiveStrategyValues } from "./overlay";
+import { applyLivePoolValues, applyLiveStrategyValues, compareLivePositions } from "./overlay";
 
 const POOL = "0x00000000000000000000000000000000000000b1";
 const NPM = "0x00000000000000000000000000000000000000a1";
@@ -77,14 +77,12 @@ test("an active strategy takes its live value by wrapper; ambiguous or closed on
   assert.deepEqual([stale.currentEstimatedValueUsd, stale.coverageStatus], [60, "partial"]);
 });
 
-// A residual may already be back inside a live position, so adding both would count it twice.
-test("a pool with residual inventory keeps its persisted, dated values", () => {
-  const withResidual = { ...pool(), currentResidualValueUsd: 100, currentAttributedValueUsd: 240 };
-  const [row] = applyLivePoolValues([withResidual], result({ positions: [position("1", 150, { inRange: false }), position("2", 100)], strategies: [strategy(60)] }), exposures);
-  assert.deepEqual([row.currentManualValueUsd, row.currentStrategyValueUsd, row.currentAttributedValueUsd], [100, 40, 240]);
-  assert.equal(row.isInRange, false);
-  assert.equal(row.currentValueAsOf, "2026-12-01");
-  assert.ok(row.coverageReasonCodes.includes("live_value_unavailable"));
+// Idle balance is not part of the current value, so a live value can never count it twice.
+test("a pool with idle balance shows its live positions, with the idle apart", () => {
+  const withResidual = { ...pool(), currentResidualValueUsd: 100 };
+  const [row] = applyLivePoolValues([withResidual], result({ positions: [position("1", 150)], strategies: [strategy(60)] }), exposures);
+  assert.deepEqual([row.currentManualValueUsd, row.currentStrategyValueUsd, row.currentResidualValueUsd, row.currentAttributedValueUsd], [150, 60, 100, 210]);
+  assert.deepEqual(row.coverageReasonCodes, ["live_current_value"]);
 });
 
 test("range and status are updated even when the position cannot be priced", () => {
@@ -123,4 +121,63 @@ test("a basic pool takes the live value of the wallet's pool shares", () => {
   assert.equal(row.positions.manualDeposits[0].valueUsd, 23);
   assert.equal(row.isInRange, true);
   assert.deepEqual(row.coverageReasonCodes, ["live_current_value"]);
+});
+
+test("an open pool reports its value change and its IL apart from rewards", () => {
+  const token = "0x00000000000000000000000000000000000000e1";
+  const held = {
+    ...pool(),
+    valueChangeBasisKnown: true, capitalEnteredUsd: 100, capitalWithdrawnUsd: 0,
+    valueChangeUsd: null as number | null, impermanentLossUsd: null as number | null,
+    positions: {
+      manualDeposits: [{
+        depositId: `8453:${NPM}:1`, status: "open_active", valueUsd: 100, isInRange: true,
+        holdLifecycle: [{ eventType: "mint_position", signedTokenDeltas: [{ tokenAddress: token, direction: "out", amountFormatted: "10" }] }],
+      }],
+      automatedStrategies: [],
+    },
+  };
+  const [row] = applyLivePoolValues([held], result({ positions: [position("1", 80)], tokenInfo: { [token]: { price: { usd: 9 } } } }), []);
+
+  assert.equal(row.valueChangeUsd, -20);
+  assert.equal(row.impermanentLossUsd, -10);
+  assert.equal(row.totalRewardsUsd, 9);
+});
+
+test("stored pools are compared with the live positions of the same read", () => {
+  const rows = [{ ...pool(), poolId: "8453:pool" }];
+  const agreeing = compareLivePositions(rows, result({ positions: [position("1", 150)], strategies: [strategy(60)] }), exposures);
+  assert.deepEqual(agreeing, []);
+
+  const drifted = compareLivePositions(rows, result({ positions: [position("2", 20)], strategies: [strategy(60)] }), exposures);
+  assert.deepEqual(drifted, [
+    `8453:${NPM}:1: shown open but not held on-chain`,
+    `8453:${NPM}:2: held on-chain but not in the books`,
+    "8453:pool: pool shows 160, live positions are 80",
+  ]);
+
+  assert.deepEqual(compareLivePositions(rows, null, exposures), ["live positions could not be read"]);
+});
+
+test("a live position the books do not have yet leaves the value change unavailable", () => {
+  const booked = { ...pool(), valueChangeBasisKnown: true, capitalEnteredUsd: 100, capitalWithdrawnUsd: 0, positions: { manualDeposits: pool().positions.manualDeposits, automatedStrategies: [] } };
+  const changeOf = (live: object) => (applyLivePoolValues([booked], result(live), [])[0] as { valueChangeUsd?: number | null }).valueChangeUsd;
+
+  assert.equal(changeOf({ positions: [position("1", 120)] }), 20);
+  assert.equal(changeOf({ positions: [position("1", 120), position("2", 100)] }), null);
+  assert.equal(changeOf({ positions: [position("1", 120)], strategies: [strategy(100)] }), null);
+});
+
+test("reconciliation does not pass on a partly read wallet or an unbooked strategy", () => {
+  const partial = compareLivePositions([], result({ reasonCodes: ["wallet_enumeration_unavailable:aero"] }), []);
+  assert.match(partial.join(), /partly read/);
+
+  assert.match(compareLivePositions([], result({ strategies: [strategy(100)] }), []).join(), /not in the books/);
+  assert.match(compareLivePositions([], result({}), exposures).join(), /not held/);
+});
+
+test("reconciliation does not pass when basic positions could not be read", () => {
+  for (const code of ["basic_position_discovery_unavailable", "basic_position_read_incomplete"]) {
+    assert.match(compareLivePositions([], result({ reasonCodes: [code] }), []).join(), /partly read/);
+  }
 });
