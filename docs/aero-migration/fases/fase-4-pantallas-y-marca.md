@@ -81,6 +81,48 @@ La Fase 3 se cerró como parcial el 2026-12-08. Se resuelven antes de la Fase 5.
 - [x] Depósitos: revisar la etiqueta de comisión (0,01 % en CL50 y 0 % en CL10) y el texto que dice Aerodrome.
 - [x] Clasificación: `engine-v2-classification.task.ts` borra eventos y vínculos y después inserta sin transacción (anterior a la Fase 3; un reintento los restaura).
 
+## Estado de cada bug de interfaz (2026-12-08)
+
+"Sin cambio" indica que el bug no se reproduce en el código actual; la evidencia está en la celda y en el registro de `odd/tasks/aero-fase-4-pantallas-y-marca.md` (L3 a L9).
+
+| Bug | Estado | Commit, test o evidencia |
+|---|---|---|
+| OVR-1 | Sin cambio | El servidor entrega las posiciones ya valuadas (test existente); 6058c00 quitó el respaldo por símbolo |
+| OVR-2 | Sin cambio en Overview | El saldo libre diario se reconstruye de los movimientos de la wallet (`buildIdleBalancesByDay`); a7f0e8b + `accounting-lots.test.ts` |
+| OVR-3 | Sin cambio | Los marcadores existen (`deposit-activity.test.ts`) |
+| POOL-1, POOL-8 | Corregido | c72bf34 + `poolsSummary.test.ts` |
+| POOL-2 | Sin cambio | Estado según la exposición actual (`pools.repository.test.ts`) |
+| POOL-3 | Sin cambio | Resuelto en la fase 3; 0801dd0 + `overlay.pools.test.ts` deja el saldo libre fuera del valor |
+| POOL-4, POOL-9 | Sin cambio | APR por pool y días invertidos materializados (fase 3; e2b4116) |
+| POOL-5, POOL-7 | Sin cambio | Derivan de las filas ya corregidas |
+| POOL-6 | Sin cambio | Se excluyen depósitos cerrados y estrategias inactivas (`pools.mappers.test.ts`) |
+| POOL-10 | Corregido | a7f0e8b + `accounting-lots.test.ts`, `pools.mappers.test.ts` |
+| POOL-11 | Sin cambio | `PoolTimeline` reemplazó al panel; `PoolRelatedLinks.tsx` no tiene importadores |
+| DEP-1, DEP-2 | Sin cambio | Grilla propia de indicadores; los ids no se validan como UUID |
+| DEP-3 | Sin cambio | Emisiones del retiro de gauge registradas desde la fase 3 |
+| DEP-4, DEP-7 | Sin cambio | Reemplazados en la fase 3: porcentaje por depósito y APR por pool |
+| DEP-5, DEP-6 | Sin cambio | Esas tarjetas y sparklines no se renderizan |
+| DEP-8 | Firma manual | Es una revisión visual: fila "Deposits" del `quickstart` |
+| STRAT-1 a STRAT-5, STRAT-7, STRAT-8 | Sin cambio | Sin series inventadas; indicadores sobre todas las filas; valores separados; `StrategyLifecycleTimeline` (L6) |
+| STRAT-6 | Sin cambio | La selección escribe `selectedStrategyId` (`strategies.urlState.test.ts`) |
+| REW-1 | Sin cambio | Ids opacos y selección limpiada al filtrar (`rewards.urlState.test.ts`) |
+| REW-2 | Corregido | 8bbaa98 + `tokenAssets.test.ts` |
+| REW-3, GOV-5, ACT-7 | Corregido | 0e0f023 + `money-value.test.ts`, `formatDecimalAmount.test.ts` |
+| REW-4, GOV-6 | Sin cambio | Vínculo distribuidor-pool por `GaugeCreated`; sin vínculo queda sin resolver |
+| REW-5 | Sin cambio en el gráfico | Grafica recompensas acumuladas; ea8236c quitó el sparkline de APR de un día |
+| REW-6 | Sin cambio | La descomposición del depósito separa recompensas y comisiones |
+| REW-7, STRAT-3 | Sin cambio | Los indicadores usan todas las filas (`rewards.service.test.ts`) |
+| GOV-1 | Corregido | 5097ddf, d7e099b, 2d82da8 + `governance.service.test.ts`, `governance.lockRegister.test.ts`, `governance.kpis.test.ts` |
+| GOV-2, GOV-3, GOV-4 | Sin cambio | Estado en vivo y materializado; epochs materializados; lock en la URL (`governance.urlState.test.ts`) |
+| GOV-7 | Corregido | 18d6248 + `governanceReturn.test.ts` (decisión B del usuario) |
+| GOV-8 | Sin trabajo propio | Es la secuencia propuesta para GOV-1 a GOV-7 |
+| ACT-1 a ACT-4 | Sin cambio | Taxonomía de acciones ya presente (clasificadores y `activity.repository.test.ts`) |
+| ACT-5 | Corregido | 6ceb6ef, con la decisión del usuario del 2026-12-07 |
+| ACT-6 | Sin cambio | Orden activo y conectado a la URL; la superficie no tiene clave de orden en el contrato |
+| ACT-8, ACT-9 | Sin cambio | Gráficos por acción y superficie e indicadores de flujo |
+| ACT-10 | Sin cambio | La selección se limpia al cambiar página o filtro |
+| ACT-11 | Sin trabajo propio | Es el orden propuesto de implementación |
+
 ## Resultado de la implementación (2026-12-08)
 
 La fase queda **parcial**. El detalle por requisito está en `odd/tasks/aero-fase-4-pantallas-y-marca.md` (L25) y la firma manual por pantalla en `specs/017-aero-protocol-support/quickstart.md`.

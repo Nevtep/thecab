@@ -151,6 +151,7 @@ test("materializePoolRows applies same-pool rebalances as capital delta in histo
     reasonCodes: [],
   };
   const accounting = runChronologicalAccounting({
+    poolTokensByPoolId: new Map([[poolId, [token0, token1]]]),
     events: [
       {
         ...baseEvent,

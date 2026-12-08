@@ -64,6 +64,7 @@ test("runChronologicalAccounting emits derived same-pool rebalance without remov
   const token1 = "0x00000000000000000000000000000000000000bb";
   const poolId = "8453:0xpool";
   const output = runChronologicalAccounting({
+    poolTokensByPoolId: new Map([[poolId, [token0, token1]]]),
     events: [
       event({
         id: "withdraw-1",
