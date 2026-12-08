@@ -50,6 +50,7 @@ import type {
   OverviewResponse,
 } from "@/server/overview/overview.types";
 import { collectedByKind } from "@/server/rewards/rewardKinds";
+import { pendingAnalysisReasons } from "./analysis-pending";
 
 export const DEFAULT_OVERVIEW_RANGE: OverviewRange = "30d";
 
@@ -678,7 +679,8 @@ export function buildOverviewActivityFromEngineV2Rows(input: {
         eventType: row.action ?? "unclassified",
         classification,
         labelKey: getOverviewActivityLabelKey(classification),
-        detail: row.summary ?? row.selectedDetail?.actionSummary ?? null,
+        // Engine V2 uses the event type as its summary: the translated label already says it.
+        detail: [row.summary, row.selectedDetail?.actionSummary].find((text) => text && text !== row.action) ?? null,
         txHash: row.txHash ?? null,
         confidence: null,
         isUnclassified: classification === "other",
@@ -1203,7 +1205,7 @@ function buildOverviewActivityBlock(input: {
     ...input.response.activity,
     coverageStatus: input.historyFulfilled ? "recent" : "partial",
     coverageReasonCodes:
-      input.historyFulfilled ? ["analysisPending"] : ["providerPartial", "analysisPending"],
+      [...(input.historyFulfilled ? [] : ["providerPartial" as const]), ...pendingAnalysisReasons(input.response.analysis)],
     items: input.history.slice(0, 10).map((item: Record<string, unknown>, index) => ({
       id:
         asString(item.transaction_hash) ??
@@ -1309,7 +1311,7 @@ export async function getRecentOverviewActivity(input: OverviewRequest): Promise
   }
 
   if (!historyFulfilled) {
-    const coverageReasonCodes = buildProviderPartialReasonCodes(response.coverage.reasonCodes);
+    const coverageReasonCodes = buildProviderPartialReasonCodes(response);
     response.coverage = {
       ...response.coverage,
       status: "partial",
@@ -2429,12 +2431,13 @@ function buildCoverageReasonCodes(
     providerPartial: boolean;
     chartPartial: boolean;
     hasRecentActivity: boolean;
+    analysis: OverviewResponse["analysis"];
   },
 ): OverviewCoverageReasonCode[] {
   const hiddenRows = rows.filter((row) => row.assetRow.isHiddenByDefault);
   const visibleRows = rows.filter((row) => !row.assetRow.isHiddenByDefault);
   const visibleUnpricedRows = visibleRows.filter((row) => row.assetRow.valueUsd === null);
-  const reasonCodes: OverviewCoverageReasonCode[] = ["analysisPending"];
+  const reasonCodes: OverviewCoverageReasonCode[] = pendingAnalysisReasons(input.analysis);
 
   if (input.providerPartial) {
     reasonCodes.push("providerPartial");
@@ -2464,9 +2467,9 @@ function buildCoverageReasonCodes(
 }
 
 function buildProviderPartialReasonCodes(
-  existingReasonCodes: OverviewCoverageReasonCode[] | null | undefined,
+  response: OverviewResponse,
 ): OverviewCoverageReasonCode[] {
-  return Array.from(new Set([...(existingReasonCodes ?? []), "analysisPending", "providerPartial"]));
+  return Array.from(new Set([...(response.coverage.reasonCodes ?? []), ...pendingAnalysisReasons(response.analysis), "providerPartial" as const]));
 }
 
 function isProviderRequestFailed(error: unknown) {
@@ -2512,7 +2515,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
       endAt: now,
     }),
   ]);
-  const coverageReasonCodes = buildProviderPartialReasonCodes(response.coverage.reasonCodes);
+  const coverageReasonCodes = buildProviderPartialReasonCodes(response);
   const rewardValuesByBucket = buildRewardValueLookup({
     granularity: bucketConfig.granularity,
     rewardRows: realizedRewardRows,
@@ -2629,7 +2632,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
 
 async function getRecentOverviewCurrentStateFallback(input: OverviewRequest): Promise<OverviewResponse> {
   const response = await getRecentOverviewShell(input);
-  const coverageReasonCodes = buildProviderPartialReasonCodes(response.coverage.reasonCodes);
+  const coverageReasonCodes = buildProviderPartialReasonCodes(response);
 
   response.coverage = {
     ...response.coverage,
@@ -3274,6 +3277,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
         providerPartial,
         chartPartial,
         hasRecentActivity: analyzedActivityRows.length > 0 || (engineV2ActivityRows?.length ?? 0) > 0,
+        analysis: response.analysis,
       }),
       ...(protocolPositions.block.coverageReasonCodes ?? []),
     ]),

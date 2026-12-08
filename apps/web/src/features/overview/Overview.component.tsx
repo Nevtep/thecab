@@ -649,10 +649,7 @@ export function OverviewComponent({
                     iconName="rewards"
                     accentColor={portfolioEvolutionSeriesMeta.rewards.color}
                     series={portfolioEvolutionModel?.data.map((point) => point.cumulativeRewardValueUsd) ?? []}
-                    meta={[
-                      ...realizedRewardsKindParts,
-                      ...(portfolioEvolutionModel ? [t("portfolioEvolution.tooltip.eventCount", { count: portfolioEvolutionModel.footer.markerCount })] : []),
-                    ].join(" · ") || null}
+                    meta={realizedRewardsKindParts.join(" · ") || null}
                   />
                 ) : null}
               </>

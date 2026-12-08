@@ -350,3 +350,17 @@ test("resolveOverviewClaimRewardValueUsd values a day without a price with the p
   assert.equal(claim("2026-09-09T12:00:00.000Z"), 2);
   assert.equal(claim("2026-09-07T12:00:00.000Z") || null, null);
 });
+
+test("an internal event name is not shown as the activity detail", () => {
+  const response = { activity: { items: [] } } as unknown as Parameters<typeof buildOverviewActivityFromEngineV2Rows>[0]["response"];
+  buildOverviewActivityFromEngineV2Rows({
+    response,
+    rows: [{
+      activityId: "a", occurredAt: "2026-12-01T00:00:00.000Z", action: "manual_position_withdraw",
+      summary: "manual_position_withdraw", selectedDetail: { actionSummary: "manual_position_withdraw" },
+    }],
+  });
+
+  assert.equal(response.activity.items[0]!.detail, null);
+  assert.equal(response.activity.items[0]!.classification, "withdraw");
+});
