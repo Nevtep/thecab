@@ -1,6 +1,6 @@
 "use client";
 
-import { CabBadge, CabStack, CabText, cabColors } from "@/design-system";
+import { CabStack, CabText, cabColors } from "@/design-system";
 import { CoverageStatement } from "@/features/coverage/CoverageStatement.component";
 import type { GovernanceViewModel } from "@/features/governance/governance.types";
 

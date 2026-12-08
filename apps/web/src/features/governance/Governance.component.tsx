@@ -12,7 +12,7 @@ import { GovernanceRewardBreakdown } from "@/features/governance/components/Gove
 import { GovernanceRewardsTable } from "@/features/governance/components/GovernanceRewardsTable";
 import { SelectedGovernanceRail } from "@/features/governance/components/SelectedGovernanceRail";
 import type { GovernanceUrlState, GovernanceViewModel } from "@/features/governance/governance.types";
-import { formatDateTime, formatTokenAmount, formatUsd } from "@/i18n/formatters";
+import { formatDateTime, formatUsdValue, formatDecimalAmount } from "@/i18n/formatters";
 
 import { governanceKpiMeta, governanceKpiValue } from "@/features/governance/governance.kpis";
 import styles from "@/features/governance/GovernanceWorkspace.module.css";
@@ -29,22 +29,6 @@ type Props = {
   onClearAll: () => void;
   onOpenHref: (href: string) => void;
 };
-
-function parseNumeric(value: string | null | undefined) {
-  if (!value) return null;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function formatAmount(value: string | null | undefined, locale: string, unavailable: string, maximumFractionDigits = 4) {
-  const parsed = parseNumeric(value);
-  return parsed === null ? unavailable : formatTokenAmount(parsed, locale, { maximumFractionDigits });
-}
-
-function formatCurrency(value: string | null | undefined, locale: string, unavailable: string) {
-  const parsed = parseNumeric(value);
-  return parsed === null ? unavailable : formatUsd(parsed, locale);
-}
 
 function formatDate(value: string | null | undefined, locale: string, unavailable: string) {
   return value ? formatDateTime(value, locale) : unavailable;
@@ -158,8 +142,8 @@ export function GovernanceComponent(input: Props) {
       getEvent: (value: string) => t(`governance:events.${value}`, { defaultValue: value }),
       unavailable,
       formatDateTime: (value: string | null) => formatDate(value, i18n.language, unavailable),
-      formatAmount: (value: string | null) => formatAmount(value, i18n.language, unavailable, 2),
-      formatUsd: (value: string | null) => formatCurrency(value, i18n.language, unavailable),
+      formatAmount: (value: string | null) => formatDecimalAmount(value, i18n.language, unavailable, { maximumFractionDigits: 2 }),
+      formatUsd: (value: string | null) => formatUsdValue(value, i18n.language, unavailable),
       relay: t("governance:register.relay"),
       inRelay: t("governance:register.inRelay"),
       lastActivity: t("governance:register.lastActivity"),
@@ -277,7 +261,7 @@ export function GovernanceComponent(input: Props) {
                 getRewardState: (value) => t(`governance:timeline.rewardStates.${value}`, { defaultValue: value }),
                 getResetState: (value) => t(`governance:timeline.resetStates.${value}`, { defaultValue: value }),
                 unavailable,
-                formatUsd: (value) => formatCurrency(value, i18n.language, unavailable),
+                formatUsd: (value) => formatUsdValue(value, i18n.language, unavailable),
               }}
               onSelectEpoch={(epochId) => input.onStateChange({
                 ...input.urlState,
@@ -323,8 +307,8 @@ export function GovernanceComponent(input: Props) {
               getConfidence: (value) => t(`governance:confidence.${value}`, { defaultValue: value }),
               unavailable,
               formatDateTime: (value) => formatDate(value, i18n.language, unavailable),
-              formatAmount: (value) => formatAmount(value, i18n.language, unavailable, 6),
-              formatUsd: (value) => formatCurrency(value, i18n.language, unavailable),
+              formatAmount: (value) => formatDecimalAmount(value, i18n.language, unavailable, { maximumFractionDigits: 6 }),
+              formatUsd: (value) => formatUsdValue(value, i18n.language, unavailable),
             }}
             onStateChange={input.onStateChange}
           />
@@ -337,8 +321,8 @@ export function GovernanceComponent(input: Props) {
               empty: t("governance:breakdown.empty"),
               total: t("governance:breakdown.total"),
               getRewardType: (value) => t(`governance:rewards.${value}`, { defaultValue: value }),
-              formatUsd: (value) => formatCurrency(value, i18n.language, unavailable),
-              formatPercent: (value) => value ? `${formatAmount(value, i18n.language, unavailable, 1)}%` : unavailable,
+              formatUsd: (value) => formatUsdValue(value, i18n.language, unavailable),
+              formatPercent: (value) => value ? `${formatDecimalAmount(value, i18n.language, unavailable, { maximumFractionDigits: 1 })}%` : unavailable,
             }}
           />
         </CabStack>
@@ -383,7 +367,7 @@ export function GovernanceComponent(input: Props) {
             getConfidence: (value) => t(`governance:confidence.${value}`, { defaultValue: value }),
             getReason: (value) => t(value, { defaultValue: t(`coverage:reasons.${value}`, { defaultValue: value }) }),
             formatDateTime: (value) => formatDate(value, i18n.language, unavailable),
-            formatUsd: (value) => formatCurrency(value, i18n.language, unavailable),
+            formatUsd: (value) => formatUsdValue(value, i18n.language, unavailable),
           }}
           onOpenHref={input.onOpenHref}
         />

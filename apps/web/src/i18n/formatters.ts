@@ -162,9 +162,25 @@ export function formatCompactAxisNumber(value: number, locale: string): string {
   }).format(value);
 }
 
-/** Display form of a token quantity already scaled by its decimals. */
-export function formatDecimalAmount(value: string | number | null | undefined, locale: string, fallback: string): string {
-  if (value === null || value === undefined || value === "") return fallback;
+function finiteNumber(value: string | number | null | undefined) {
+  if (value === null || value === undefined || value === "") return null;
   const parsed = Number(value);
-  return Number.isFinite(parsed) ? formatTokenAmount(parsed, locale) : fallback;
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** Display form of a USD value as stored or computed; an unknown one is never shown as zero. */
+export function formatUsdValue(value: string | number | null | undefined, locale: string, fallback: string): string {
+  const parsed = finiteNumber(value);
+  return parsed === null ? fallback : formatUsd(parsed, locale);
+}
+
+/** Display form of a token quantity already scaled by its decimals. */
+export function formatDecimalAmount(
+  value: string | number | null | undefined,
+  locale: string,
+  fallback: string,
+  options: TokenFormatOptions = {},
+): string {
+  const parsed = finiteNumber(value);
+  return parsed === null ? fallback : formatTokenAmount(parsed, locale, options);
 }
