@@ -918,6 +918,8 @@ function buildPoolHistoryPoints(input: {
 
   for (const strategy of input.accounting.strategies) {
     if (strategy.poolId !== input.poolId) continue;
+    // Shares received by transfer bring the capital they were costed at.
+    const { arrivals } = strategyShareCost(strategy, input.context);
     for (const event of strategy.lifecycle) {
       if (event.eventId && rebalancedPrimitiveEventIds.has(event.eventId)) {
         continue;
@@ -926,6 +928,7 @@ function buildPoolHistoryPoints(input: {
       const valueUsd = toNumber(event.valueUsd);
       const bucket = upsertBucket(event.occurredAt);
       bucket.activityCount += 1;
+      bucket.strategyDeltaUsd += (event.eventId ? arrivals.get(event.eventId) : undefined) ?? 0;
       if (flow === 1) {
         bucket.capitalInUsd += valueUsd;
         bucket.strategyDeltaUsd += valueUsd;

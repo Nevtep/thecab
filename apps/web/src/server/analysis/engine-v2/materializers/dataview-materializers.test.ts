@@ -1835,3 +1835,10 @@ test("shares transferred in a pool with two deposits leave the pool without a re
   assert.notEqual(priced([]).annualizedReturnPct, null);
   assert.equal(priced([lpTransfer("in", 5)]).annualizedReturnPct, null);
 });
+
+test("the pool history counts the capital of transferred strategy shares at their arrival value", () => {
+  const pool = strategyOnlyPool({ closeDay: 11, arrival: true });
+  const points = (pool.history as { points: Array<{ deployedValueUsd: number }> }).points;
+
+  assert.deepEqual(points.map((point) => point.deployedValueUsd), [1000, 0]);
+});
