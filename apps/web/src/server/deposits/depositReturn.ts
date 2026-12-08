@@ -21,6 +21,8 @@ const deltasOf = (lifecycle: DepositReturnLifecycle, types: Set<string>, directi
 export function holdValueUsd(lifecycle: DepositReturnLifecycle, priceOf: (tokenAddress: string) => number | null): number | null {
   // A transfer or migration brought quantities that its lifecycle does not list.
   if (lifecycle.some((event) => event.eventType === "transfer_in")) return null;
+  // Every addition of capital must say what it added, or the comparison is short.
+  if (lifecycle.some((event) => CAPITAL_IN.has(event.eventType) && deltasOf([event], CAPITAL_IN, "out").length === 0)) return null;
   const deposited = deltasOf(lifecycle, CAPITAL_IN, "out");
   if (deposited.length === 0) return null;
   let total = 0;

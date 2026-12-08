@@ -43,3 +43,11 @@ test("quantities carried by a transfer or migration leave the split unknown", ()
   ];
   assert.equal(holdValueUsd(lifecycle, () => 2), null);
 });
+
+test("capital added without evidence of its quantities leaves the split unknown", () => {
+  const lifecycle = [
+    { eventType: "mint_position", signedTokenDeltas: [{ tokenAddress: "0xa", direction: "out", amountFormatted: "1" }] },
+    { eventType: "increase_liquidity", signedTokenDeltas: [] },
+  ];
+  assert.equal(holdValueUsd(lifecycle, () => 2), null);
+});

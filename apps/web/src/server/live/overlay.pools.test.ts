@@ -175,3 +175,9 @@ test("reconciliation does not pass on a partly read wallet or an unbooked strate
   assert.match(compareLivePositions([], result({ strategies: [strategy(100)] }), []).join(), /not in the books/);
   assert.match(compareLivePositions([], result({}), exposures).join(), /not held/);
 });
+
+test("reconciliation does not pass when basic positions could not be read", () => {
+  for (const code of ["basic_position_discovery_unavailable", "basic_position_read_incomplete"]) {
+    assert.match(compareLivePositions([], result({ reasonCodes: [code] }), []).join(), /partly read/);
+  }
+});

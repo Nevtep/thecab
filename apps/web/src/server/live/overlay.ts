@@ -334,7 +334,8 @@ export function compareLivePositions<T extends PoolRow & { poolId: string }>(
   exposures: PersistedExposure[],
 ) {
   if (!result || result.status === "unavailable") return ["live positions could not be read"];
-  const failures = result.snapshot.reasonCodes.filter((code) => POSITION_DISCOVERY_FAILURE.test(code) || code.startsWith("strategy_"));
+  const failures = result.snapshot.reasonCodes.filter((code) => POSITION_DISCOVERY_FAILURE.test(code)
+    || code.startsWith("strategy_") || code.startsWith("basic_position"));
   if (failures.length > 0) return [`live positions were only partly read: ${failures.join(", ")}`];
   const heldWrappers = new Set((result.snapshot.strategies ?? []).map((strategy) => strategy.wrapperAddress.toLowerCase()));
   const active = exposures.filter((exposure) => exposure.status === "active");
