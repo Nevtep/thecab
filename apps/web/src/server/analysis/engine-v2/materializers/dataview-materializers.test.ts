@@ -1741,3 +1741,24 @@ test("pool average and seven-day minimum count only the days with capital in the
   const overlapping = poolOf(exposure("a", 1, 11), exposure("b", 6, 11));
   assert.equal(overlapping.averageCapitalUsd, 1500);
 });
+
+test("a closed strategy stops holding capital at its exit, even after a loss and a later claim", () => {
+  const event = (eventType: string, day: number, valueUsd: string | null) => ({ eventId: eventType, eventType, txHash: eventType, occurredAt: new Date(Date.UTC(2026, 0, day)), valueUsd });
+  const [row] = materializePoolRows({
+    events: [{ chainId: 8453, walletAddress }],
+    pools: [{ poolId: "8453:0xpool", rewardValueUsd: "20", coverageStatus: "full", reasonCodes: [] }],
+    strategies: [{
+      strategyExposureId: "s", strategyId: "s", wrapperAddress: null, poolId: "8453:0xpool",
+      currentSharesRaw: "0", sharesReceivedRaw: "5", sharesRedeemedRaw: "5",
+      depositedValueUsd: "1000", withdrawnValueUsd: "900",
+      lifecycle: [event("strategy_deposit", 1, "1000"), event("strategy_withdraw", 2, "900"), event("strategy_reward_claim", 11, "20")],
+      coverageStatus: "full", confidence: "high", reasonCodes: [],
+    }],
+    rewards: [], deposits: [], residualInventory: [], rebalances: [],
+  } as unknown as Parameters<typeof materializePoolRows>[0], buildContext());
+  const pool = row!.rowJson as Record<string, unknown>;
+
+  assert.equal(pool.averageCapitalUsd, 1000);
+  assert.equal(pool.totalReturnPct, 2);
+  assert.equal(pool.annualizedReturnPct, null);
+});

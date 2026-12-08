@@ -655,6 +655,20 @@ function positionCapitalDays(
   return days;
 }
 
+/**
+ * A closed exposure holds nothing after its last capital movement: an exit below cost
+ * leaves a book remainder, and later reward claims move no capital.
+ */
+function lastCapitalMovementAt(position: CapitalPosition) {
+  const times = position.lifecycle
+    .filter((event) => {
+      const effect = eventEffect(event.eventType);
+      return effect === "capital_in" || effect === "capital_out" || event.basisDeltaUsd !== undefined || SHARE_TRANSFERS.has(event.eventType);
+    })
+    .map((event) => event.occurredAt.getTime());
+  return times.length > 0 ? new Date(Math.max(...times)) : null;
+}
+
 /** Days covered by at least one interval: gaps do not count and overlaps count once. */
 function coveredDays(intervals: Array<[number, number]>) {
   let total = 0;
@@ -699,7 +713,7 @@ function poolCapitalDays(
     ...deposits.map((deposit) => positionCapitalDays(deposit, deposit.closedAt ?? now, undefined, funded)),
     ...strategies.map((strategy) => positionCapitalDays(
       strategy,
-      isActiveStrategyExposure(strategy) ? now : strategy.lifecycle.at(-1)?.occurredAt ?? now,
+      isActiveStrategyExposure(strategy) ? now : lastCapitalMovementAt(strategy) ?? now,
       strategyShareCost(strategy, context).arrivals,
       funded,
     )),
