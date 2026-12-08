@@ -393,8 +393,9 @@ export function accountManualDeposits(input: {
   // An open position stands at the capital still in it; its first add alone would hide later ones.
   for (const deposit of deposits.values()) {
     const netCapitalUsd = Number(deposit.capitalInUsd) - Number(deposit.capitalOutUsd);
-    if (deposit.status === "open" && netCapitalUsd > 0) {
-      deposit.currentOrCloseValueUsd = String(netCapitalUsd);
+    // Once the withdrawals cover the capital none is left in it; a withdrawal is never its value.
+    if (deposit.status === "open" && (netCapitalUsd > 0 || Number(deposit.capitalOutUsd) > 0)) {
+      deposit.currentOrCloseValueUsd = String(Math.max(netCapitalUsd, 0));
     }
   }
 

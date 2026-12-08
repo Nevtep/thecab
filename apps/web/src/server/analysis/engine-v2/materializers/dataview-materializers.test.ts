@@ -1531,3 +1531,24 @@ test("materializePoolRows gives no return for a pool without full coverage", () 
   assert.equal(pool.annualizedReturnPct, null);
   assert.equal(pool.capitalDaysUsd, null);
 });
+
+test("a pool with one open and five closed deposits is worth the open one only", () => {
+  const base = { chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "deposit", coverageStatus: "full", confidence: "high", reasonCodes: [] };
+  const event = (depositId: string, eventType: string, day: string, valueUsd: string) => ({
+    ...base, id: `${depositId}-${day}`, eventType, occurredAt: new Date(`${day}T00:00:00.000Z`), txHash: `0x${depositId}${day}`, sequenceIndex: 0,
+    metadataJson: { depositId, tokenId: depositId, poolId: "8453:0xpool", valueUsd },
+  });
+  const accounting = runChronologicalAccounting({
+    events: [
+      ...["1", "2", "3", "4", "5"].flatMap((id) => [
+        event(id, "manual_position_created", "2026-01-01", "1000"),
+        event(id, "manual_position_withdraw", "2026-01-02", "1100"),
+      ]),
+      event("6", "manual_position_created", "2026-01-03", "700"),
+    ],
+  });
+
+  const [row] = materializePoolRows(accounting, buildContext());
+
+  assert.equal((row?.rowJson as { currentAttributedValueUsd?: number }).currentAttributedValueUsd, 700);
+});
