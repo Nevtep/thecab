@@ -1,7 +1,7 @@
 "use client";
 
-import { CabBadge, CabCard, CabStack, CabText } from "@/design-system";
-import { getStrategyCoverageTone } from "@/features/strategies/strategies.mappers";
+import { CabCard, CabStack, CabText } from "@/design-system";
+import { CoverageStatement } from "@/features/coverage/CoverageStatement.component";
 import type { StrategyDetailView } from "@/features/strategies/strategies.types";
 
 import styles from "@/features/strategies/StrategiesWorkspace.module.css";
@@ -13,7 +13,6 @@ type StrategyCoverageNoteProps = {
 };
 
 export function StrategyCoverageNote({ label, note, translate }: StrategyCoverageNoteProps) {
-  const tone = getStrategyCoverageTone(note.status);
   const noteClass = note.status === "full"
     ? styles.coverageNote
     : note.status === "unknown"
@@ -26,21 +25,14 @@ export function StrategyCoverageNote({ label, note, translate }: StrategyCoverag
         <CabStack gap="$2">
           <CabStack row gap="$2" alignItems="center" flexWrap="wrap">
             <CabText variant="label">{label}</CabText>
-            <CabBadge tone={tone} size="sm">
-              {translate(`coverage:level.${note.status}`)}
-            </CabBadge>
           </CabStack>
+          <CoverageStatement
+            state={note.status}
+            levelLabel={translate(`coverage:level.${note.status}`)}
+            reasons={note.reasonCodes.map((reason) => translate(`coverage:reasons.${reason}`, { defaultValue: reason }))}
+          />
           <CabText variant="heading">{translate(note.titleKey)}</CabText>
           <CabText variant="caption">{translate(note.bodyKey)}</CabText>
-          {note.reasonCodes.length > 0 ? (
-            <div className={styles.reasonList}>
-              {note.reasonCodes.map((reason) => (
-                <CabBadge key={reason} tone={tone === "success" ? "info" : tone} size="sm">
-                  {translate(`coverage:reasons.${reason}`, { defaultValue: reason })}
-                </CabBadge>
-              ))}
-            </div>
-          ) : null}
         </CabStack>
       </div>
     </CabCard>

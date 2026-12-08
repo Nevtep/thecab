@@ -16,6 +16,7 @@ import {
   CabText,
 } from "@/design-system";
 import { cabColors } from "@/design-system/tokens";
+import { coverageStatement } from "@/features/coverage/coverageStatement";
 import { PoolExposureBar } from "@/features/pools/components/PoolExposureBar";
 import { PoolHistoryChart } from "@/features/pools/components/PoolHistoryChart";
 import { PoolIdleBalances } from "@/features/pools/components/PoolIdleBalances";
@@ -144,7 +145,9 @@ export function PoolDetailComponent(input: PoolDetailComponentProps) {
             {rangeStatusLabel ? <CabBadge tone={header.isInRange ? "success" : "warning"} size="sm">{rangeStatusLabel}</CabBadge> : null}
           </div>
           {detailReasonLabels.length > 0 ? (
-            <CabText variant="caption" color={cabColors.text.secondary}>{detailReasonLabels.join(" • ")}</CabText>
+            <CabText variant="caption" color={cabColors.text.secondary}>
+              {coverageStatement(header.coverageStatus, t(getPoolsCoverageLabelKey(header.coverageStatus)), detailReasonLabels).text}
+            </CabText>
           ) : null}
           {header.strategyLabels.length > 0 ? (
             <CabText variant="caption" color={cabColors.text.secondary}>

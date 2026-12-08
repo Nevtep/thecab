@@ -30,6 +30,7 @@ import {
 import { formatDateTime, formatDecimalAmount, formatPercent, formatRelativeTime, formatUsd } from "@/i18n/formatters";
 import { getExplorerBaseUrl } from "@/chains/chains";
 
+import { coverageStatement } from "@/features/coverage/coverageStatement";
 import {
   formatWalletAddressLabel,
   getOverviewAnalysisAction,
@@ -122,7 +123,7 @@ function buildCoverageMessage(
 ) {
   const reasonLabels = getOverviewCoverageReasonLabelKeys(reasonCodes).map((labelKey) => translate(labelKey));
 
-  return [translate(`coverage:status.${status}`), ...reasonLabels].join(" · ");
+  return coverageStatement(status, translate(`coverage:status.${status}`), reasonLabels).text;
 }
 
 function buildSourceSubtitle(
