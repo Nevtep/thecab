@@ -14,6 +14,7 @@ import { SelectedGovernanceRail } from "@/features/governance/components/Selecte
 import type { GovernanceUrlState, GovernanceViewModel } from "@/features/governance/governance.types";
 import { formatDateTime, formatUsdValue, formatDecimalAmount, formatPercentPoints } from "@/i18n/formatters";
 
+import { shownLockId } from "@/features/governance/governance.lockRegister";
 import { governanceKpiIds, governanceKpiMeta, governanceKpiValue } from "@/features/governance/governance.kpis";
 import styles from "@/features/governance/GovernanceWorkspace.module.css";
 
@@ -104,9 +105,7 @@ export function GovernanceComponent(input: Props) {
     );
   }
 
-  const shownLockId = input.urlState.selectedKind === "lock"
-    ? input.urlState.selectedGovernanceId
-    : input.viewModel.locks.primaryLockId;
+  const selectedLockId = shownLockId(input.urlState, input.viewModel.locks.primaryLockId);
   const lockLabels = {
       title: t("governance:panels.lock"),
       empty: t("governance:lock.empty"),
@@ -222,7 +221,7 @@ export function GovernanceComponent(input: Props) {
         <CabStack className={styles.leftArea}>
           <GovernanceLockPanel
               locks={input.viewModel.locks}
-              selectedLockId={shownLockId}
+              selectedLockId={selectedLockId}
               labels={lockLabels}
               onSelectLock={(lockId) => input.onStateChange({
                 ...input.urlState,
@@ -233,7 +232,7 @@ export function GovernanceComponent(input: Props) {
               })}
           />
 
-          <GovernanceSelectedLockHeader locks={input.viewModel.locks} selectedLockId={shownLockId} labels={lockLabels} />
+          <GovernanceSelectedLockHeader locks={input.viewModel.locks} selectedLockId={selectedLockId} labels={lockLabels} />
 
           {input.urlState.lock && input.viewModel.epochTimeline.scopedToLock === false ? (
             <CabText variant="caption">{t("governance:register.epochsNotScoped")}</CabText>
@@ -242,7 +241,7 @@ export function GovernanceComponent(input: Props) {
           <div className={styles.panelGrid}>
             <GovernanceLockLifecycle
               locks={input.viewModel.locks}
-              selectedLockId={shownLockId}
+              selectedLockId={selectedLockId}
               labels={lockLabels}
             />
             <GovernanceEpochTimeline

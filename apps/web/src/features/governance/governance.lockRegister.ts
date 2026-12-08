@@ -17,3 +17,12 @@ const MATCHES: Record<LockRegisterFilter, (lock: FilterableLock) => boolean> = {
 export function filterLockRegister<T extends FilterableLock>(locks: T[], filter: LockRegisterFilter): T[] {
   return locks.filter(MATCHES[filter]);
 }
+
+/** The lock the page is about: the one that filters it, else a selected lock, else the primary. */
+export function shownLockId(
+  state: { lock?: string | null; selectedKind?: string | null; selectedGovernanceId?: string | null },
+  primaryLockId: string | null,
+) {
+  if (state.lock) return state.lock;
+  return state.selectedKind === "lock" ? state.selectedGovernanceId ?? null : primaryLockId;
+}

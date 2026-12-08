@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { filterLockRegister } from "@/features/governance/governance.lockRegister";
+import { filterLockRegister, shownLockId } from "@/features/governance/governance.lockRegister";
 
 const row = (id: string, status: string, lockKind: string, coverageState = "full") => ({ id, status, lockKind, coverageState, managedTokenId: null });
 const rows = [
@@ -21,4 +21,10 @@ test("register filters pick locks by status, kind and coverage", () => {
   assert.deepEqual(ids("managed"), ["c"]);
   assert.deepEqual(ids("direct"), ["a", "b"]);
   assert.deepEqual(ids("partial"), ["d"]);
+});
+
+test("the lock filter keeps its lock on screen while a reward or epoch is selected", () => {
+  assert.equal(shownLockId({ lock: "b", selectedKind: "reward", selectedGovernanceId: "r1" }, "a"), "b");
+  assert.equal(shownLockId({ lock: null, selectedKind: "lock", selectedGovernanceId: "c" }, "a"), "c");
+  assert.equal(shownLockId({ lock: null, selectedKind: "epoch", selectedGovernanceId: "170" }, "a"), "a");
 });

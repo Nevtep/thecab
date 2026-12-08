@@ -170,7 +170,7 @@ export function buildStrategiesListResponse(input: {
     },
     strategies: input.rows,
     totalStrategyCount: kpiRows.length,
-    selectedStrategy: selected,
+    selectedStrategy: selected ? withStrategyMoney(selected) : null,
   };
 }
 
@@ -219,6 +219,18 @@ function buildCoverageNote(strategy: Pick<StrategyDetailView, "coverageStatus" |
   };
 }
 
+/** The money shape every response with a strategy's history carries. */
+function withStrategyMoney(strategy: StrategyDetailView): StrategyDetailView {
+  return {
+    ...strategy,
+    rewards: strategy.rewards.map((reward) => ({
+      ...reward,
+      money: toMoneyValue({ amountRaw: reward.amountRaw, amount: reward.amountFormatted, usd: reward.amountUsd }),
+    })),
+    lifecycle: strategy.lifecycle.map((event) => ({ ...event, tokenDeltas: event.tokenDeltas?.map(withDeltaMoney) })),
+  };
+}
+
 export function buildStrategyDetailResponse(input: {
   walletAddress: string;
   chainId: number;
@@ -233,12 +245,7 @@ export function buildStrategyDetailResponse(input: {
       endDayUtc: historyDays.at(-1) ?? null,
     },
     strategy: {
-      ...input.strategy,
-      rewards: input.strategy.rewards.map((reward) => ({
-        ...reward,
-        money: toMoneyValue({ amountRaw: reward.amountRaw, amount: reward.amountFormatted, usd: reward.amountUsd }),
-      })),
-      lifecycle: input.strategy.lifecycle.map((event) => ({ ...event, tokenDeltas: event.tokenDeltas?.map(withDeltaMoney) })),
+      ...withStrategyMoney(input.strategy),
       coverageNote: buildCoverageNote(input.strategy),
     },
   };
