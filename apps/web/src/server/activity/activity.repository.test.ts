@@ -198,7 +198,7 @@ test("normalizeEngineV2ActivityRow keeps deterministic Engine V2 taxonomy out of
 
 test("wallet-level operations are on the wallet surface, unmapped calls stay unknown", () => {
   const surface = (action: string, family: string) =>
-    normalizeEngineV2ActivityRow({ action, surface: family, chainId: 8453, txHash: "0x1", activityId: `${family}:${action}` }).surface;
+    normalizeEngineV2ActivityRow({ action, surface: family, chainId: 8453, txHash: "0x1", activityId: `${family}:${action}` } as never).surface;
 
   assert.equal(surface("swap", "swap"), "wallet");
   assert.equal(surface("approval_router", "approval"), "wallet");
