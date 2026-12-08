@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 
 import {
   ASSET_TRUST_CLASSIFIER_VERSION,
@@ -14,11 +14,11 @@ import {
   performanceSnapshots,
   poolMetricsSnapshots,
   portfolioSnapshots,
-  pricePoints,
   protocolContracts,
   strategies,
   strategyExposures,
 } from "@/server/db/schema";
+import { readPrices } from "@/server/prices/price-store";
 import {
   readOverviewRealizedRewardEvents,
   readOverviewUnresolvedRewardCoverage,
@@ -518,7 +518,7 @@ export async function computeSnapshots(input: {
     return true;
   });
 
-  // Load latest price per idle token from price_points.
+  // Load the latest stored price per idle token.
   const idleTokenAddresses = idleTokenList.map((token) => token.tokenAddress.toLowerCase());
 
   // Build map of current balance per idle token (in token-units, not raw).
@@ -683,21 +683,11 @@ export async function computeSnapshots(input: {
 
   const priceRows = relevantTokenAddresses.size === 0
     ? []
-    : await db
-      .select({
-        tokenAddress: pricePoints.tokenAddress,
-        priceUsd: pricePoints.priceUsd,
-        pricedAt: pricePoints.pricedAt,
-      })
-      .from(pricePoints)
-      .where(
-        and(
-          eq(pricePoints.chainId, input.chainId),
-          inArray(pricePoints.tokenAddress, Array.from(relevantTokenAddresses)),
-          lte(pricePoints.pricedAt, input.capturedAt),
-        ),
-      )
-      .orderBy(asc(pricePoints.tokenAddress), asc(pricePoints.pricedAt));
+    : await readPrices({
+      chainId: input.chainId,
+      tokenAddresses: Array.from(relevantTokenAddresses),
+      endAt: input.capturedAt,
+    });
 
   const { latestPriceByToken, priceSeriesByToken } = buildDailyPriceSeriesByToken({
     dayRows,
@@ -705,7 +695,7 @@ export async function computeSnapshots(input: {
     capturedAt: input.capturedAt,
   });
 
-  // Fallback to usdPrice from Moralis snapshot if no price_points entry.
+  // Fallback to usdPrice from Moralis snapshot if no stored price.
   for (const token of idleTokenList) {
     const addr = token.tokenAddress.toLowerCase();
     if (latestPriceByToken.has(addr)) continue;

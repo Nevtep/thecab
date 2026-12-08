@@ -1906,7 +1906,6 @@ async function hydrateHistoricalPriceLookup(input: {
     tokenAddresses: normalizedAddresses,
     startAt: new Date(startTime),
     endAt: new Date(endTime),
-    resolution: cacheResolution,
   });
   const cachedRowsByAddress = new Map<string, typeof cachedPriceRows>();
 
@@ -1961,7 +1960,10 @@ async function hydrateHistoricalPriceLookup(input: {
       if (latestHistoricalPoint) {
         input.latestHistoricalPriceLookup.set(address, latestHistoricalPoint);
       }
+    }
 
+    // Isolated prices of another resolution do not replace the series for this range.
+    if ((cachedRowsByAddress.get(address) ?? []).some((row) => row.resolution === cacheResolution)) {
       continue;
     }
 
@@ -3361,7 +3363,6 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
         tokenAddresses: claimRewardPricingAddresses,
         startAt: rangeStartAt,
         endAt: now,
-        resolution: bucketConfig.granularity === "hour" ? "hourly" : "daily",
       })
     : [];
   const rewardPriceState = buildOverviewRewardPriceState({

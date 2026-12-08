@@ -17,7 +17,7 @@ Branch: `aero/fase-3-contabilidad-correcta` (PR → `aero-migration`, never `mai
 - S11 (acceptance) RED→GREEN per confirmed bug; the four invariants pass or fail with a documented reason; differences against the baseline explained by bug ID; independent verifier (needs the user's authorization to spawn it).
 
 ## Tasks
-- [ ] T0 One price table — S0 — inline — step 1 (inventory) done, see L2; step 2 waits for the read rule (L3)
+- [ ] T0 One price table — S0 — inline — partial: code and migrations done (L6); pending: migrate, value comparison, request-path price fetch
 - [ ] T1 Verify B-4 and B-9 — S1
 - [ ] T2 Current value of pools and strategies — S2
 - [ ] T3 Event effect table — S3
@@ -35,3 +35,7 @@ Branch: `aero/fase-3-contabilidad-correcta` (PR → `aero-migration`, never `mai
 - L2 (2026-12-07, evidence): reference trace from app routes, Trigger tasks and scripts. Live writers of `price_points`: `upsertOverviewPricePoint`, `backfillWalletDailyPrices`, `hydrateHistoricalPoolPrices`. Live readers: `overview.repository.ts` (including the SQL in `readOverviewRealizedRewardEvents`), `backfill-wallet-daily-prices.ts`, `deposit-read-models.ts`, `pool-read-models.ts`, `priced-tokens.repository.ts`. No caller: `classifyRunLedgerEvents` (`enginePersistence.ts`). Only a manual script: `computeSnapshots` (`rebuild-analysis-snapshots.ts`). Request path `GET /api/wallet/overview/chart` → `getRecentOverview` → `hydrateCurrentPriceLookup` calls the price provider and writes `price_points`, against AGENTS.md "Explorers and prices stay out of request paths."
 - L3 (2026-12-07): pending user decision: the read rule over the single table. Copied rows do not collide (`daily` and `spot` stay distinct from `historical`), so precedence is a read-time rule. Proposed: the resolved price closest in time to the valued moment, whatever its resolution.
 - L4 (2026-12-07, carried from `aero-overview-pools-fixes.md`): strategy return is inflated because shares received by transfer carry no cost (the whole withdrawal shows as return). Added to the phase pending list.
+- L5 (2026-12-07, user, verbatim): "si usá tu propuesta" (read rule of L3).
+- L6 (2026-12-07, evidence): one store (`server/prices/price-store.ts`), rule in `closest-price.ts` (RED then GREEN). Migrations 0018 (confidence column, working unique index, dedupe, copy) and 0019 (drop `price_points`), rehearsed on a throwaway Postgres 16: 5582 rows copied, 1404 → 420 engine rows (984 exact duplicates), 49 tokens. Dead `classifyRunLedgerEvents`, `persistResolvedRewardEvents` removed. Behavior change: a daily point values the day at its close (next midnight price). 1048 tests, tsc, i18n clean; lint at base. Not run: the migrations on the dev database, a Trigger worker, the screens. Deviation: `deposit-read-models.ts` keeps one price per day. Open: the chart request still fetches prices from the provider.
+- Risk: item 1 (migration that deletes duplicate rows and drops a table).
+

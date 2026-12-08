@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { getAlchemyNetwork } from "@/server/chains";
 import { getRedisClient } from "@/server/cache/redis";
 import { getEnv } from "@/server/env";
-import { readPreviouslyPricedTokens } from "@/server/providers/priced-tokens.repository";
+import { readPricedTokenAddresses } from "@/server/prices/price-store";
 import {
   insertProviderCachedResponse,
   readProviderCachedResponse,
@@ -181,7 +181,7 @@ async function readCurrentPriceTokenNotFoundFlags(chainId: number, addresses: st
   );
 
   // A token that had a price before is not "not found": that answer was a provider hiccup.
-  const priced = await readPreviouslyPricedTokens(
+  const priced = await readPricedTokenAddresses(
     chainId,
     results.filter(([, isNotFound]) => isNotFound).map(([address]) => address),
   );
@@ -396,7 +396,7 @@ export async function getCurrentTokenPricesByAddress(
     const unpriced = parsedItems
       .filter((item) => !hasCurrentPrices(item))
       .map((item) => item.address.toLowerCase());
-    const pricedBefore = await readPreviouslyPricedTokens(chainId, unpriced);
+    const pricedBefore = await readPricedTokenAddresses(chainId, unpriced);
 
     await Promise.all(
       unpriced

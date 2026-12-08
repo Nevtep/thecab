@@ -30,12 +30,13 @@ import {
   engineV2ClassifiedTransactions,
   engineV2DomainEventLinks,
   engineV2DomainEvents,
-  engineV2PricePoints,
   engineV2ProtocolStateSnapshots,
   engineV2ReadModelRows,
   engineV2TokenMetadata,
   protocolContracts,
 } from "@/server/db/schema";
+import { closestPrice } from "@/server/prices/closest-price";
+import { readPrices } from "@/server/prices/price-store";
 import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
 import { taskInfo, taskWarn } from "@/server/trigger/tasks/task-logging";
 
@@ -538,21 +539,6 @@ function buildPricePointsByToken(rows: EngineV2PersistedPricePoint[]) {
   return byToken;
 }
 
-function findNearestHistoricalPrice(input: {
-  occurredAt: Date;
-  rows: Array<{ pricedAt: Date; priceUsd: number }>;
-}) {
-  let best: { pricedAt: Date; priceUsd: number } | null = null;
-  let bestDelta = Number.POSITIVE_INFINITY;
-  for (const row of input.rows) {
-    const delta = Math.abs(row.pricedAt.getTime() - input.occurredAt.getTime());
-    if (delta > HISTORICAL_PRICE_MATCH_WINDOW_MS || delta >= bestDelta) continue;
-    best = row;
-    bestDelta = delta;
-  }
-  return best;
-}
-
 /**
  * Price of a token at the time of an event. The new AERO has no provider price
  * in its first hours: once the wallet has migrated (one to one, proved on-chain)
@@ -564,10 +550,11 @@ function priceAtEvent(input: {
   migratedAt: Date | null;
   pricePointsByToken: Map<string, Array<{ pricedAt: Date; priceUsd: number }>>;
 }) {
-  const priceOf = (tokenAddress: string) => findNearestHistoricalPrice({
-    occurredAt: input.occurredAt,
-    rows: input.pricePointsByToken.get(tokenAddress) ?? [],
-  });
+  const priceOf = (tokenAddress: string) => closestPrice(
+    input.pricePointsByToken.get(tokenAddress) ?? [],
+    input.occurredAt,
+    HISTORICAL_PRICE_MATCH_WINDOW_MS,
+  );
   const own = priceOf(input.tokenAddress);
   if (own || input.tokenAddress !== NEW_AERO_ADDRESS) return own;
   return input.migratedAt && input.occurredAt >= input.migratedAt ? priceOf(LEGACY_AERO_ADDRESS) : null;
@@ -857,18 +844,12 @@ async function loadAccountingInputFromDb(input: { chainId: number; walletAddress
       eq(engineV2TokenMetadata.chainId, input.chainId),
       inArray(engineV2TokenMetadata.tokenAddress, tokenAddresses),
     )),
-    db.select({
-      tokenAddress: engineV2PricePoints.tokenAddress,
-      pricedAt: engineV2PricePoints.pricedAt,
-      priceUsd: engineV2PricePoints.priceUsd,
-    }).from(engineV2PricePoints).where(and(
-      eq(engineV2PricePoints.chainId, input.chainId),
-      eq(engineV2PricePoints.resolution, "historical"),
-      eq(engineV2PricePoints.status, "resolved"),
-      inArray(engineV2PricePoints.tokenAddress, tokenAddresses.includes(NEW_AERO_ADDRESS)
+    readPrices({
+      chainId: input.chainId,
+      tokenAddresses: tokenAddresses.includes(NEW_AERO_ADDRESS)
         ? [...tokenAddresses, LEGACY_AERO_ADDRESS]
-        : tokenAddresses),
-    )),
+        : tokenAddresses,
+    }),
   ]);
 
   return hydrateAccountingInputWithPersistedPrices({

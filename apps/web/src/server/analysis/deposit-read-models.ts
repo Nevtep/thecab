@@ -20,7 +20,7 @@
  * is enforced trivially here because we compute totalReturn as the sum.
  */
 
-import { and, asc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 import {
   AMBIGUOUS_TOKEN_ID_REASON,
@@ -38,13 +38,13 @@ import {
   inferredActions,
   ledgerEvents,
   pools,
-  pricePoints,
   protocolContracts,
   poolTimelineEvents,
   rewardEvents,
   strategies,
   strategyExposures,
 } from "@/server/db/schema";
+import { readPrices } from "@/server/prices/price-store";
 
 export type MaterializeDepositReadModelsInput = {
   runId: string;
@@ -1891,21 +1891,12 @@ export async function materializeDepositReadModels(
 
   const pricePointRows =
     priceTokenAddresses.size > 0 && earliestMintOccurredAt && latestMintOccurredAtExclusive
-      ? await db
-        .select({
-          tokenAddress: pricePoints.tokenAddress,
-          pricedAt: pricePoints.pricedAt,
-          priceUsd: pricePoints.priceUsd,
-        })
-        .from(pricePoints)
-        .where(
-          and(
-            eq(pricePoints.chainId, input.chainId),
-            inArray(pricePoints.tokenAddress, Array.from(priceTokenAddresses)),
-            gte(pricePoints.pricedAt, earliestMintOccurredAt),
-            lt(pricePoints.pricedAt, latestMintOccurredAtExclusive),
-          ),
-        )
+      ? await readPrices({
+        chainId: input.chainId,
+        tokenAddresses: Array.from(priceTokenAddresses),
+        startAt: earliestMintOccurredAt,
+        endAt: new Date(latestMintOccurredAtExclusive.getTime() - 1),
+      })
       : [];
 
   const priceByTokenDay = hydrateHistoricalPriceLookup({
@@ -2362,21 +2353,12 @@ export async function materializeDepositReadModels(
 
   const extendedPricePointRows =
     priceTokenAddresses.size > 0 && earliestPriceOccurredAt && latestPriceOccurredAtExclusive
-      ? await db
-        .select({
-          tokenAddress: pricePoints.tokenAddress,
-          pricedAt: pricePoints.pricedAt,
-          priceUsd: pricePoints.priceUsd,
-        })
-        .from(pricePoints)
-        .where(
-          and(
-            eq(pricePoints.chainId, input.chainId),
-            inArray(pricePoints.tokenAddress, Array.from(priceTokenAddresses)),
-            gte(pricePoints.pricedAt, earliestPriceOccurredAt),
-            lt(pricePoints.pricedAt, latestPriceOccurredAtExclusive),
-          ),
-        )
+      ? await readPrices({
+        chainId: input.chainId,
+        tokenAddresses: Array.from(priceTokenAddresses),
+        startAt: earliestPriceOccurredAt,
+        endAt: new Date(latestPriceOccurredAtExclusive.getTime() - 1),
+      })
       : [];
 
   hydrateHistoricalPriceLookup({

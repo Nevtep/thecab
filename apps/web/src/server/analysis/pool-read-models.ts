@@ -13,11 +13,12 @@ import {
   pools,
   poolTimelineEvents,
   poolWalletSummaries,
-  pricePoints,
   rewardEvents,
   strategies,
   strategyExposures,
 } from "@/server/db/schema";
+import { closestToLatestEarlier } from "@/server/prices/closest-price";
+import { readPrices, storePrice } from "@/server/prices/price-store";
 
 type MaterializePoolReadModelsInput = {
   runId: string;
@@ -518,9 +519,6 @@ function buildDayPriceSeries(input: {
   const priceByTokenAndDay = new Map<string, Map<string, number>>();
   for (const [tokenAddress, rows] of rowsByToken.entries()) {
     const daySeries = new Map<string, number>();
-    let latestKnownPrice: number | null = null;
-    let rowIndex = 0;
-
     if (rows.length > 0) {
       earliestPriceDayByToken.set(tokenAddress, dayUtcFromDate(rows[0].pricedAt));
     }
@@ -530,13 +528,9 @@ function buildDayPriceSeries(input: {
         ? input.capturedAt
         : new Date(`${day}T23:59:59.999Z`);
 
-      while (rowIndex < rows.length && rows[rowIndex].pricedAt.getTime() <= boundary.getTime()) {
-        latestKnownPrice = rows[rowIndex].priceUsd;
-        rowIndex += 1;
-      }
-
-      if (latestKnownPrice !== null) {
-        daySeries.set(day, latestKnownPrice);
+      const price = closestToLatestEarlier(rows, boundary);
+      if (price) {
+        daySeries.set(day, price.priceUsd);
       }
     }
 
@@ -560,7 +554,6 @@ async function hydrateHistoricalPoolPrices(input: {
     return;
   }
 
-  const db = getDb();
   const startTime = new Date(`${input.startDayUtc}T00:00:00.000Z`).toISOString();
   const endTime = input.capturedAt.toISOString();
 
@@ -578,34 +571,14 @@ async function hydrateHistoricalPoolPrices(input: {
         continue;
       }
 
-      await db.insert(pricePoints).values({
+      await storePrice({
         chainId: input.chainId,
         tokenAddress,
         pricedAt: new Date(pricePoint.timestamp),
-        source: "alchemy",
+        priceUsd: String(priceUsd),
         resolution: "daily",
         confidence: "high",
-        priceUsd: String(priceUsd),
-        metadataJson: {
-          provider: "alchemy",
-          range: "pool_materialization",
-        },
-      }).onConflictDoUpdate({
-        target: [
-          pricePoints.chainId,
-          pricePoints.tokenAddress,
-          pricePoints.pricedAt,
-          pricePoints.source,
-          pricePoints.resolution,
-        ],
-        set: {
-          confidence: "high",
-          priceUsd: String(priceUsd),
-          metadataJson: {
-            provider: "alchemy",
-            range: "pool_materialization",
-          },
-        },
+        metadataJson: { provider: "alchemy", range: "pool_materialization" },
       });
     }
   }
@@ -1929,11 +1902,7 @@ export async function materializePoolReadModels(input: MaterializePoolReadModels
       capturedAt: input.capturedAt,
     });
 
-    const priceRows = await db.select({
-      tokenAddress: pricePoints.tokenAddress,
-      priceUsd: pricePoints.priceUsd,
-      pricedAt: pricePoints.pricedAt,
-    }).from(pricePoints).where(and(eq(pricePoints.chainId, input.chainId), inArray(pricePoints.tokenAddress, Array.from(relevantTokenAddresses)), lte(pricePoints.pricedAt, input.capturedAt))).orderBy(asc(pricePoints.tokenAddress), asc(pricePoints.pricedAt));
+    const priceRows = await readPrices({ chainId: input.chainId, tokenAddresses: Array.from(relevantTokenAddresses), endAt: input.capturedAt });
 
     const { latestPriceByToken, earliestPriceDayByToken, priceByTokenAndDay } = buildDayPriceSeries({
       days,

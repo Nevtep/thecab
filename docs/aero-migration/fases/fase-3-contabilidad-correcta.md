@@ -30,6 +30,10 @@ Relevado (2026-12-07, por referencias desde rutas, tareas de Trigger y scripts):
 - Incumplimiento a corregir acá: `GET /api/wallet/overview/chart` consulta el proveedor de precios y escribe `price_points` durante el request, y `AGENTS.md` deja los precios fuera de los requests.
 - Al copiar los datos no hay choques: `daily` y `spot` son resoluciones distintas de `historical`. La precedencia es una regla de lectura.
 
+**Regla de lectura** (aprobada 2026-12-07): se usa el precio válido más cercano en el tiempo al momento que se valúa, sin importar su resolución. Donde un lector arrastra el último precio anterior, uno posterior gana solo si está más cerca, y antes del primer precio no hay valor.
+
+**Estado (2026-12-07)**: código y migraciones `0018` y `0019` listos; ensayados en un Postgres descartable con una copia de las dos tablas (5582 filas copiadas, 984 repetidas eliminadas). Falta: correr las migraciones, comparar valores antes y después, y sacar la consulta al proveedor del request del gráfico. El lookup por día de `deposit-read-models.ts` sigue usando un precio por día (el primero), no el más cercano al evento.
+
 Orden:
 1. Confirmar qué lectores y escritores de `price_points` siguen en uso. El código del motor v1 que ya no corre se borra en vez de migrarse.
 2. Adaptar `engine_v2_price_points`: resoluciones `daily` y `spot`, qué se hace con `confidence` (no existe en v2 y Overview la lee) y un índice único que no duplique filas con `block_number` nulo.

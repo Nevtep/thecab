@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 
 import { readEngineV2SurfaceRows } from "@/server/analysis/engine-v2/materializers";
 import { getDb } from "@/server/db/client";
@@ -11,7 +11,6 @@ import {
   ledgerEvents,
   performanceSnapshots,
   portfolioSnapshots,
-  pricePoints,
   protocolContracts,
   pools,
   rawProviderRecords,
@@ -21,6 +20,8 @@ import {
   canonicalTransactions,
   engineV2TokenMetadata,
 } from "@/server/db/schema";
+import { closestToLatestEarlier } from "@/server/prices/closest-price";
+import { readPrices, storePrice, type PriceResolution } from "@/server/prices/price-store";
 import type { DepositDetailView } from "@/server/deposits/deposits.types";
 import type { OverviewRequest } from "@/server/overview/overview.types";
 import type { StrategyDetailView } from "@/server/strategies/strategies.types";
@@ -182,21 +183,15 @@ function buildDailyPriceSeriesByToken(input: {
     }
 
     const daySeries = new Map<string, number>();
-    let lastSeenPrice: number | null = null;
-    let cursor = 0;
 
     for (const dayUtc of input.dayRows) {
       const boundary = dayUtc === input.dayRows[input.dayRows.length - 1]
         ? input.capturedAt
         : endOfDayUtc(dayUtc);
 
-      while (cursor < rows.length && rows[cursor].pricedAt.getTime() <= boundary.getTime()) {
-        lastSeenPrice = rows[cursor].priceUsd;
-        cursor += 1;
-      }
-
-      if (lastSeenPrice !== null) {
-        daySeries.set(dayUtc, lastSeenPrice);
+      const price = closestToLatestEarlier(rows, boundary);
+      if (price) {
+        daySeries.set(dayUtc, price.priceUsd);
       }
     }
 
@@ -431,21 +426,7 @@ async function readOverviewIdleSnapshotsFromCurrentTokens(input: ScopedWalletInp
     return [] as MergedAnalyzedPerformanceSnapshotRow[];
   }
 
-  const priceRows = await db
-    .select({
-      tokenAddress: pricePoints.tokenAddress,
-      priceUsd: pricePoints.priceUsd,
-      pricedAt: pricePoints.pricedAt,
-    })
-    .from(pricePoints)
-    .where(
-      and(
-        eq(pricePoints.chainId, input.chainId),
-        inArray(pricePoints.tokenAddress, relevantTokenAddresses),
-        lte(pricePoints.pricedAt, input.endAt),
-      ),
-    )
-    .orderBy(asc(pricePoints.tokenAddress), asc(pricePoints.pricedAt));
+  const priceRows = await readPrices({ chainId: input.chainId, tokenAddresses: relevantTokenAddresses, endAt: input.endAt });
 
   const { latestPriceByToken, priceSeriesByToken } = buildDailyPriceSeriesByToken({
     dayRows,
@@ -962,118 +943,38 @@ export async function upsertOverviewPricePoint(
     tokenAddress: string;
     pricedAt: Date;
     priceUsd: string;
-    source?: string;
-    resolution?: string;
-    confidence?: string;
+    resolution?: PriceResolution;
     metadataJson?: Record<string, unknown>;
   },
 ) {
-  const db = getDb();
-  const [row] = await db
-    .insert(pricePoints)
-    .values({
-      chainId: input.chainId,
-      tokenAddress: input.tokenAddress.toLowerCase(),
-      pricedAt: input.pricedAt,
-      source: input.source ?? "alchemy",
-      resolution: input.resolution ?? "spot",
-      confidence: input.confidence ?? "high",
-      priceUsd: input.priceUsd,
-      metadataJson: input.metadataJson ?? {},
-    })
-    .onConflictDoUpdate({
-      target: [
-        pricePoints.chainId,
-        pricePoints.tokenAddress,
-        pricePoints.pricedAt,
-        pricePoints.source,
-        pricePoints.resolution,
-      ],
-      set: {
-        confidence: input.confidence ?? "high",
-        priceUsd: input.priceUsd,
-        metadataJson: input.metadataJson ?? {},
-      },
-    })
-    .returning();
-
-  return row;
+  await storePrice({
+    chainId: input.chainId,
+    tokenAddress: input.tokenAddress,
+    pricedAt: input.pricedAt,
+    priceUsd: input.priceUsd,
+    resolution: input.resolution ?? "spot",
+    confidence: "high",
+    metadataJson: input.metadataJson,
+  });
 }
 
 export async function readLatestOverviewPricePoints(input: {
   chainId: number;
   tokenAddresses: string[];
 }) {
-  if (input.tokenAddresses.length === 0) {
-    return [];
-  }
-
-  const db = getDb();
-  const normalizedAddresses = Array.from(new Set(input.tokenAddresses.map((address) => address.toLowerCase())));
-  const rows = await db
-    .select({
-      tokenAddress: pricePoints.tokenAddress,
-      priceUsd: pricePoints.priceUsd,
-      pricedAt: pricePoints.pricedAt,
-      confidence: pricePoints.confidence,
-    })
-    .from(pricePoints)
-    .where(
-      and(
-        eq(pricePoints.chainId, input.chainId),
-        inArray(pricePoints.tokenAddress, normalizedAddresses),
-      ),
-    )
-    .orderBy(desc(pricePoints.pricedAt));
-
-  const latestRows = new Map<string, (typeof rows)[number]>();
-  for (const row of rows) {
-    if (!latestRows.has(row.tokenAddress)) {
-      latestRows.set(row.tokenAddress, row);
-    }
-  }
-
-  return Array.from(latestRows.values());
+  const rows = await readPrices(input);
+  // Rows are oldest first, so the last one per token is the latest.
+  return [...new Map(rows.map((row) => [row.tokenAddress, row])).values()];
 }
 
+/** Prices of any resolution in the range, newest first. */
 export async function readOverviewPricePointsInRange(input: {
   chainId: number;
   tokenAddresses: string[];
   startAt: Date;
   endAt: Date;
-  resolution: string;
 }) {
-  if (input.tokenAddresses.length === 0) {
-    return [];
-  }
-
-  const db = getDb();
-  const normalizedAddresses = Array.from(new Set(input.tokenAddresses.map((address) => address.toLowerCase())));
-  const resolutionAliases =
-    input.resolution === "1d" || input.resolution === "daily"
-      ? ["1d", "daily"]
-      : input.resolution === "1h" || input.resolution === "hourly"
-        ? ["1h", "hourly"]
-        : [input.resolution];
-
-  return db
-    .select({
-      tokenAddress: pricePoints.tokenAddress,
-      pricedAt: pricePoints.pricedAt,
-      priceUsd: pricePoints.priceUsd,
-      confidence: pricePoints.confidence,
-    })
-    .from(pricePoints)
-    .where(
-      and(
-        eq(pricePoints.chainId, input.chainId),
-        inArray(pricePoints.tokenAddress, normalizedAddresses),
-        gte(pricePoints.pricedAt, input.startAt),
-        lte(pricePoints.pricedAt, input.endAt),
-        inArray(pricePoints.resolution, resolutionAliases),
-      ),
-    )
-    .orderBy(desc(pricePoints.pricedAt));
+  return (await readPrices(input)).reverse();
 }
 
 export async function getLatestOverviewCoverageReport(input: ScopedWalletInput, scope = "overview") {
@@ -1192,23 +1093,11 @@ export async function readOverviewAnalyzedPortfolioSnapshots(input: ScopedWallet
     }
   }
 
-  const priceRows = relevantTokenAddresses.size === 0
-    ? []
-    : await db
-      .select({
-        tokenAddress: pricePoints.tokenAddress,
-        priceUsd: pricePoints.priceUsd,
-        pricedAt: pricePoints.pricedAt,
-      })
-      .from(pricePoints)
-      .where(
-        and(
-          eq(pricePoints.chainId, input.chainId),
-          inArray(pricePoints.tokenAddress, Array.from(relevantTokenAddresses)),
-          lte(pricePoints.pricedAt, input.endAt),
-        ),
-      )
-      .orderBy(desc(pricePoints.pricedAt));
+  const priceRows = (await readPrices({
+    chainId: input.chainId,
+    tokenAddresses: Array.from(relevantTokenAddresses),
+    endAt: input.endAt,
+  })).reverse();
 
   const engineV2Snapshots = buildOverviewDeployedSnapshotsFromEngineV2({
     depositRows: depositRows ?? [],
@@ -1405,13 +1294,30 @@ export async function readOverviewRealizedRewardEvents(input: ScopedWalletInput 
       from ledger_events le
       join asset_movements am on am.ledger_event_id = le.id
       left join lateral (
-        select pp.price_usd
-        from price_points pp
-        where pp.chain_id = re.chain_id
+        select coalesce(later.price_usd, earlier.price_usd) as price_usd
+        from (
+          select pp.price_usd, pp.priced_at
+          from engine_v2_price_points pp
+          where pp.chain_id = re.chain_id
           and pp.token_address = am.token_address
-          and pp.priced_at <= re.occurred_at
-        order by pp.priced_at desc
-        limit 1
+          and pp.status = 'resolved'
+          and pp.price_usd is not null
+            and pp.priced_at <= re.occurred_at
+          order by pp.priced_at desc
+          limit 1
+        ) earlier
+        left join lateral (
+          select pp.price_usd
+          from engine_v2_price_points pp
+          where pp.chain_id = re.chain_id
+          and pp.token_address = am.token_address
+          and pp.status = 'resolved'
+          and pp.price_usd is not null
+            and pp.priced_at > re.occurred_at
+            and pp.priced_at - re.occurred_at < re.occurred_at - earlier.priced_at
+          order by pp.priced_at asc
+          limit 1
+        ) later on true
       ) priced_movement on true
       where le.chain_id = re.chain_id
         and le.tx_hash = re.tx_hash
@@ -1419,13 +1325,30 @@ export async function readOverviewRealizedRewardEvents(input: ScopedWalletInput 
         and am.direction_in = true
     ) bm on true
     left join lateral (
-      select pp.price_usd
-      from price_points pp
-      where pp.chain_id = re.chain_id
-        and pp.token_address = coalesce(re.token_address, bm.token_address)
-        and pp.priced_at <= re.occurred_at
-      order by pp.priced_at desc
-      limit 1
+      select coalesce(later.price_usd, earlier.price_usd) as price_usd
+        from (
+          select pp.price_usd, pp.priced_at
+          from engine_v2_price_points pp
+          where pp.chain_id = re.chain_id
+          and pp.token_address = coalesce(re.token_address, bm.token_address)
+          and pp.status = 'resolved'
+          and pp.price_usd is not null
+            and pp.priced_at <= re.occurred_at
+          order by pp.priced_at desc
+          limit 1
+        ) earlier
+        left join lateral (
+          select pp.price_usd
+          from engine_v2_price_points pp
+          where pp.chain_id = re.chain_id
+          and pp.token_address = coalesce(re.token_address, bm.token_address)
+          and pp.status = 'resolved'
+          and pp.price_usd is not null
+            and pp.priced_at > re.occurred_at
+            and pp.priced_at - re.occurred_at < re.occurred_at - earlier.priced_at
+          order by pp.priced_at asc
+          limit 1
+        ) later on true
     ) pp on true
     where re.wallet_address = ${input.walletAddress.toLowerCase()}
       and re.chain_id = ${input.chainId}

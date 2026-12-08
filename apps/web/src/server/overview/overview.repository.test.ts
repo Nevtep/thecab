@@ -209,7 +209,8 @@ test("buildOverviewDeployedSnapshotsFromEngineV2 can reverse-walk from current b
   });
 
   assert.equal(rows.at(-1)?.deployedValueUsd, "105");
-  assert.equal(rows.at(0)?.deployedValueUsd, "200");
+  // The close of the 19th is 12 hours from the next price and 10 days from the earlier one.
+  assert.equal(rows.at(0)?.deployedValueUsd, "210");
 });
 
 test("shouldPreserveAnalyzedPortfolioSnapshot keeps analysis snapshots from recent overwrite", () => {
