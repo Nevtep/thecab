@@ -61,9 +61,18 @@ export async function backfillWalletDailyPrices(input: { chainId: number; wallet
   });
   if (tokenAddresses.length === 0) return { storedCount: 0, failedTokenAddresses: [] };
 
-  return backfillDailyPrices({
+  return backfillTokenDailyPrices({
+    chainId: input.chainId,
     tokenAddresses,
     startDayUtc: moved.map((row) => row.firstDay).sort()[0]!,
+  });
+}
+
+/** Asks the provider only the days not stored yet, and stores what it answers. */
+export async function backfillTokenDailyPrices(input: { chainId: number; tokenAddresses: string[]; startDayUtc: string }) {
+  return backfillDailyPrices({
+    tokenAddresses: input.tokenAddresses,
+    startDayUtc: input.startDayUtc,
     // Today has no closing price yet.
     endDayUtc: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
     readPricedDays: async (addresses) => {

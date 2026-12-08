@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
 
-import { getHistoricalTokenPricesByAddress } from "@/server/providers/alchemy";
+import { backfillTokenDailyPrices } from "@/server/analysis/backfill-wallet-daily-prices";
 import { getDb } from "@/server/db/client";
 import {
   assetMovements,
@@ -18,7 +18,7 @@ import {
   strategyExposures,
 } from "@/server/db/schema";
 import { closestToLatestEarlier } from "@/server/prices/closest-price";
-import { readPrices, storePrice } from "@/server/prices/price-store";
+import { readPrices } from "@/server/prices/price-store";
 
 type MaterializePoolReadModelsInput = {
   runId: string;
@@ -542,46 +542,6 @@ function buildDayPriceSeries(input: {
     earliestPriceDayByToken,
     priceByTokenAndDay,
   };
-}
-
-async function hydrateHistoricalPoolPrices(input: {
-  chainId: number;
-  tokenAddresses: string[];
-  startDayUtc: string;
-  capturedAt: Date;
-}) {
-  if (input.tokenAddresses.length === 0) {
-    return;
-  }
-
-  const startTime = new Date(`${input.startDayUtc}T00:00:00.000Z`).toISOString();
-  const endTime = input.capturedAt.toISOString();
-
-  for (const tokenAddress of input.tokenAddresses) {
-    const historicalPrices = await getHistoricalTokenPricesByAddress(input.chainId, {
-      address: tokenAddress,
-      startTime,
-      endTime,
-      interval: "1d",
-    }).catch(() => null);
-
-    for (const pricePoint of historicalPrices?.data ?? []) {
-      const priceUsd = Number(pricePoint.value);
-      if (!Number.isFinite(priceUsd)) {
-        continue;
-      }
-
-      await storePrice({
-        chainId: input.chainId,
-        tokenAddress,
-        pricedAt: new Date(pricePoint.timestamp),
-        priceUsd: String(priceUsd),
-        resolution: "daily",
-        confidence: "high",
-        metadataJson: { provider: "alchemy", range: "pool_materialization" },
-      });
-    }
-  }
 }
 
 function resolveTokenPrice(input: {
@@ -1895,11 +1855,10 @@ export async function materializePoolReadModels(input: MaterializePoolReadModels
   }
 
   if (relevantTokenAddresses.size > 0) {
-    await hydrateHistoricalPoolPrices({
+    await backfillTokenDailyPrices({
       chainId: input.chainId,
       tokenAddresses: Array.from(relevantTokenAddresses),
       startDayUtc: input.startDayUtc,
-      capturedAt: input.capturedAt,
     });
 
     const priceRows = await readPrices({ chainId: input.chainId, tokenAddresses: Array.from(relevantTokenAddresses), endAt: input.capturedAt });
