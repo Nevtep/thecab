@@ -316,3 +316,24 @@ test("taking a lock out of a managed lock reports what came back", () => {
   assert.equal(result?.metadataJson?.managedTokenId, "7");
   assert.equal(result?.metadataJson?.lockTotalAmountRaw, "310");
 });
+
+test("a bribe claim lists only what its distributors paid the wallet", () => {
+  const claimAbi = [{ type: "function", name: "claimBribes", stateMutability: "nonpayable", inputs: [{ name: "_bribes", type: "address[]" }, { name: "_tokens", type: "address[][]" }, { name: "_tokenId", type: "uint256" }], outputs: [] }] as const;
+  const bribe = "0x0000000000000000000000000000000000000005";
+  const token = "0x0000000000000000000000000000000000000006";
+  const paid = (from: string, amount: string) => ({
+    address: token,
+    decoded_event: { label: "Transfer", params: [{ name: "from", value: from }, { name: "to", value: walletAddress }, { name: "amount", value: amount }] },
+  });
+  const result = classifyGovernanceTransaction({
+    walletAddress,
+    registry: new Map([[voter, { ...voterEntry(), abi: claimAbi }]]),
+    tx: {
+      hash: "0x5", from_address: walletAddress, to_address: voter, receipt_status: "1",
+      input: encodeFunctionData({ abi: claimAbi, functionName: "claimBribes", args: [[bribe], [[token]], 9n] }),
+      logs: [paid(bribe, "81"), paid("0x0000000000000000000000000000000000000099", "500"), paid(bribe, "25")],
+    },
+  });
+
+  assert.deepEqual(result?.metadataJson?.rewardItems, [{ tokenAddress: token, amountRaw: "81" }, { tokenAddress: token, amountRaw: "25" }]);
+});

@@ -159,7 +159,18 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
   // What each lock holds, as far as its own events say.
   const heldByLock = new Map<string, bigint>();
 
-  for (const event of input.events) {
+  // One transfer can move several lock NFTs: each one has its own history.
+  const perLock = input.events.flatMap((event) => {
+    if (!event.eventType.endsWith("_by_transfer")) return [event];
+    const movements = asRecord(event.evidenceJson).movements;
+    const locksMoved = (Array.isArray(movements) ? movements.map(asRecord) : [])
+      .filter((movement) => lookupProtocolContract(event.chainId, asString(movement.tokenAddress))?.role === "voting_escrow");
+    return locksMoved.length > 1
+      ? locksMoved.map((movement) => ({ ...event, evidenceJson: { ...asRecord(event.evidenceJson), movements: [movement] } }))
+      : [event];
+  });
+
+  for (const event of perLock) {
     const transferred = transferredLock(event);
     if (!transferred && !isGovernanceEvent(event)) continue;
     const metadata: Record<string, unknown> = { ...asRecord(event.metadataJson), ...transferred };

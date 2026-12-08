@@ -94,3 +94,13 @@ test("a merge closes the merged lock and a lock increase keeps its quantity", ()
   assert.equal(result.locks.find((lock) => lock.tokenId === "4")?.status, "withdrawn");
   assert.deepEqual(result.events.map((event) => event.amountRaw), ["300", "20", "300"]);
 });
+
+test("receiving two locks in one transfer starts both histories", () => {
+  const movement = (tokenId: string) => ({ assetType: "erc721", direction: "in", tokenAddress: VE_AERO, tokenId, amountRaw: "1" });
+  const result = accountGovernance({
+    events: [govEvent({ eventType: "nft_received_by_transfer", eventFamily: "activity", metadataJson: {}, evidenceJson: { movements: [movement("4"), movement("9")] } })],
+  });
+
+  assert.deepEqual(result.locks.map((lock) => lock.tokenId), ["4", "9"]);
+  assert.equal(result.events.length, 2);
+});

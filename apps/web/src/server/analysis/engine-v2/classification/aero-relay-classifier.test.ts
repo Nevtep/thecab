@@ -207,3 +207,12 @@ test("a Relay reward claimed for another holder is not this wallet's reward", ()
   const events = classify(buildTx({ ...directCall, logs: [rewardClaimed(THIRD_PARTY)] }));
   assert.ok(!events.some((event) => event.eventType === "governance_relay_reward_claim"));
 });
+
+test("a Relay reward paid to another address is not collected by this wallet", () => {
+  const [claim] = classify(buildTx({ ...directCall, logs: [relayEvent("RewardClaimed", { holder: WALLET, token: TOKEN_A, to: THIRD_PARTY, amount: 101n })] }));
+
+  assert.equal(claim!.coverageStatus, "unresolved");
+  assert.equal(claim!.metadataJson!.amountRaw, undefined);
+  assert.equal(claim!.metadataJson!.tokenAddress, undefined);
+  assert.equal(claim!.metadataJson!.redirectedAmountRaw, "101");
+});

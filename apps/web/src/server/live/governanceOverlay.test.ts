@@ -52,3 +52,11 @@ test("a history the live list does not name stays listed, without a current amou
   assert.equal(out.locks.rows[1]!.veAeroExposure, null);
   assert.equal(out.locks.rows[1]!.lifecycle.length, 1);
 });
+
+test("figures from the last good read are not shown as fully covered", () => {
+  const stale = { ...(result([lock()]) as unknown as object), status: "stale" } as never;
+  const out = applyLiveGovernance(response(), stale);
+
+  assert.equal(out.summary.lockedAero.coverageState, "partial");
+  assert.equal(out.locks.primaryLock?.coverageState, "partial");
+});

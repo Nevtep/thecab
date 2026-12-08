@@ -589,11 +589,10 @@ test("a governance claim paying several transfers produces one reward per transf
   const rewards = accountRewards({
     events: [rewardEvent({
       eventType: "governance_bribe_claim",
-      metadataJson: { rewardId: "0xclaim:governance_bribe_claim", rewardType: "governance_bribe", tokenAddress: "0xusdc", amountRaw: "81" },
-      evidenceJson: { movements: [
-        { assetType: "erc20", direction: "in", tokenAddress: "0xusdc", amountRaw: "81", valueUsdAtEvent: "0.0001" },
-        { assetType: "erc20", direction: "in", tokenAddress: "0xweth", amountRaw: "25", valueUsdAtEvent: "40" },
-        { assetType: "erc20", direction: "in", tokenAddress: "0xusdc", amountRaw: "56416491", valueUsdAtEvent: "56.41" },
+      metadataJson: { rewardId: "0xclaim:governance_bribe_claim", rewardType: "governance_bribe", tokenAddress: "0xusdc", amountRaw: "81", rewardItems: [
+        { tokenAddress: "0xusdc", amountRaw: "81", valueUsdAtEvent: "0.0001" },
+        { tokenAddress: "0xweth", amountRaw: "25", valueUsdAtEvent: "40" },
+        { tokenAddress: "0xusdc", amountRaw: "56416491", valueUsdAtEvent: "56.41" },
       ] },
     })],
   });

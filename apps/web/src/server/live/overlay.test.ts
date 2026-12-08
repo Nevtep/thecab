@@ -110,3 +110,12 @@ test("an open deposit's return is its value change plus what it already collecte
   assert.equal(out.totalReturnPct, -0.15);
   assert.equal(out.estimatedAnnualizedReturnPct, -0.15 * 5);
 });
+
+test("a live return is annualized over the time up to the live read", () => {
+  const [out] = applyLiveDepositValues([row({
+    openedAt: "2026-11-25T10:00:00.000Z", capitalEnteredUsd: 1000, capitalWithdrawnUsd: 0, totalRewardsUsd: 10, realizedPnlUsd: 0,
+    averageCapitalUsd: 1000, investedDays: 1, lifecycle: [],
+  })], result([live(1000)]));
+
+  assert.ok(Math.abs(out!.estimatedAnnualizedReturnPct! - (10 * 365) / (1000 * 11)) < 1e-9);
+});

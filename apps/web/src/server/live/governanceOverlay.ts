@@ -45,9 +45,10 @@ export function applyLiveGovernance(response: GovernanceResponse, result: LiveSn
     return { ...response, summary: { ...response.summary, lockedAero: flagged(response.summary.lockedAero), veAeroExposure: flagged(response.summary.veAeroExposure) } };
   }
 
-  const reason = result!.status === "stale" ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON;
+  const stale = result!.status === "stale";
+  const reason = stale ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON;
   const state = (value: string | null, valueUsd?: string | null): GovernanceValueState => ({
-    value, valueUsd, coverageState: value === null || valueUsd === null ? "partial" : "full", confidence: "high", reasonCodes: [reason],
+    value, valueUsd, coverageState: stale || value === null || valueUsd === null ? "partial" : "full", confidence: "high", reasonCodes: [reason],
   });
   const amountOf = (lock: LiveLock) => formatUnits(BigInt(lock.lockedAmountRaw!), AERO_DECIMALS);
   const usdOf = (lock: LiveLock) => {
@@ -76,7 +77,7 @@ export function applyLiveGovernance(response: GovernanceResponse, result: LiveSn
       lockedAeroAmount: amountOf(lock),
       lockedAeroValueUsd: usd === null ? null : String(usd),
       veAeroExposure: lock.votingPowerRaw === null ? null : formatUnits(BigInt(lock.votingPowerRaw), AERO_DECIMALS),
-      coverageState: usd === null || lock.votingPowerRaw === null ? "partial" : "full",
+      coverageState: stale || usd === null || lock.votingPowerRaw === null ? "partial" : "full",
       confidence: "high",
       reasonCodes: [...new Set([reason, ...lock.reasonCodes])],
       lifecycle: persisted?.lifecycle ?? [],
@@ -90,7 +91,7 @@ export function applyLiveGovernance(response: GovernanceResponse, result: LiveSn
       ...response.summary,
       lockedAero: state(amount, valueUsd),
       veAeroExposure: state(power),
-      lockExpiry: { expiresAt, remainingDays: expiresAt ? Math.ceil((Date.parse(expiresAt) - Date.now()) / 86_400_000) : null, coverageState: "full", confidence: "high", reasonCodes: [reason] },
+      lockExpiry: { expiresAt, remainingDays: expiresAt ? Math.ceil((Date.parse(expiresAt) - Date.now()) / 86_400_000) : null, coverageState: stale ? "partial" : "full", confidence: "high", reasonCodes: [reason] },
     },
     locks: {
       // The current locks are the ones read live. Past locks, and histories the chain

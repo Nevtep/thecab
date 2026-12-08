@@ -41,9 +41,25 @@ function soleEscrowLog(tx: MoralisDecodedTransaction, escrow: string, label: str
   return new Map((logs[0]!.decoded_event!.params ?? []).map((param) => [param.name ?? "", String(param.value)]));
 }
 
+/** What the claimed distributors transferred to the wallet; other receipts of the transaction are not rewards. */
+function claimedItems(tx: MoralisDecodedTransaction, walletAddress: string, distributors: string[]) {
+  const from = new Set(distributors);
+  const wallet = normalizeAddress(walletAddress);
+  return (tx.logs ?? []).flatMap((log) => {
+    if (log.decoded_event?.label !== "Transfer") return [];
+    const params = new Map((log.decoded_event.params ?? []).map((param) => [param.name ?? "", String(param.value)]));
+    const amountRaw = params.get("amount") ?? params.get("value");
+    const tokenAddress = normalizeAddress(log.address);
+    return tokenAddress && amountRaw && normalizeAddress(params.get("to")) === wallet && from.has(normalizeAddress(params.get("from")) ?? "")
+      ? [{ tokenAddress, amountRaw }]
+      : [];
+  });
+}
+
 function governanceClassificationFromCall(input: {
   call: EngineV2DecodedCall;
   tx: MoralisDecodedTransaction;
+  walletAddress: string;
 }): EngineV2Classification | null {
   const functionName = input.call.functionName;
   const entry = input.call.entry;
@@ -143,6 +159,7 @@ function governanceClassificationFromCall(input: {
   if (functionName === "claimBribes" || functionName === "claimFees") {
     const distributorAddresses = Array.from(new Set(input.call.args.flatMap((arg) => flattenAddresses(arg))));
     const distributorAddress = distributorAddresses[0] ?? null;
+    const rewardItems = claimedItems(input.tx, input.walletAddress, distributorAddresses);
     return {
       eventType: functionName === "claimBribes" ? "governance_bribe_claim" : "governance_fee_claim",
       eventFamily: "governance",
@@ -157,6 +174,7 @@ function governanceClassificationFromCall(input: {
         distributorAddress,
         distributorAddresses,
         sourceContract: distributorAddress,
+        ...(rewardItems.length > 0 ? { rewardItems } : {}),
       },
     };
   }
@@ -263,7 +281,7 @@ export function classifyGovernanceTransaction(input: {
     registry: input.registry,
   });
   const nativeClassification = decodedCalls
-    .map((call) => governanceClassificationFromCall({ call, tx: input.tx }))
+    .map((call) => governanceClassificationFromCall({ call, tx: input.tx, walletAddress: input.walletAddress }))
     .find((classification): classification is EngineV2Classification => Boolean(classification));
   if (nativeClassification) {
     return nativeClassification;

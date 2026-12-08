@@ -150,9 +150,10 @@ export function relayDrafts(input: RelayInput): { drafts: Draft[]; sharesUnident
           governanceEventId: `${input.tx.hash.toLowerCase()}:governance_relay_reward_claim:${log.order}`,
           rewardId: `${input.tx.hash.toLowerCase()}:governance_relay_reward_claim:${log.order}`,
           rewardType: "relay_reward",
-          rewardItems: received ? [{ tokenAddress, amountRaw }] : [],
-          tokenAddress,
-          amountRaw,
+          // A payout sent elsewhere is kept as evidence only, so nothing books it as collected.
+          ...(received
+            ? { rewardItems: [{ tokenAddress, amountRaw }], tokenAddress, amountRaw }
+            : { redirectedTokenAddress: tokenAddress, redirectedAmountRaw: amountRaw }),
         },
       });
     }
