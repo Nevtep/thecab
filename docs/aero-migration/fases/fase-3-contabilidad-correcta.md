@@ -120,18 +120,8 @@ El historial se arma desde las transacciones del lock, no con fotos diarias: cre
 - **Hecho**: tabla única de precios (T0); tabla cerrada de efectos y unstake como custodia (T3, B-4 confirmado); B-9 resuelto desde la Fase 1; retorno de depósitos con variación de valor; retorno por recompensas de pools ponderado por capital y solo con cobertura completa; valor en vivo de pools básicos y de locks, también en la serie de Overview; sumas exactas en `accounting/`; comando `npm run accounting:reconcile -- <wallet>`.
 - **Recompensas realizadas de Overview** (decisión del usuario): incluyen las comisiones de trading cobradas de posiciones, igual que Rewards, y las de governance, con el desglose en la tarjeta. Los cobros sin dueño resuelto o excluidos quedan fuera de ese total.
 - **Requiere volver a correr el análisis**: los read models guardados son anteriores a estos cambios.
-- **Pendiente**:
-  - [ ] F3-T6: clasificar liquidación y reasignación y aplicar el orden de reparto de la spec §2.7 (hoy el swap conserva la atribución al pool sea cual sea el token recibido; los tokens del par no llegan al accounting).
-  - [ ] F3-T4: mostrar pendientes en Rewards y Depósitos.
-  - [ ] F3-T5: retorno total e IL a nivel pool.
-  - [ ] F3-T7: votos por epoch, tarjetas de epoch, base del retorno estimado y atribución.
-  - [ ] F3-T8: sumas exactas también en los agregados de `materializers/`.
-  - [ ] Depósitos manuales abiertos que la wallet ya no posee y consumo de residuales hasta el bloque del snapshot.
-  - [ ] Comparación contra la línea base y verificador independiente.
-  - [ ] Revisar: el clasificador marca el `withdraw(tokenId)` de gauges CL como `basic_amm` con el token AERO como pool.
-  - [ ] Governance: mostrar la antigüedad de los datos cuando son de la última lectura buena (hoy solo quedan marcados como parciales).
-  - [ ] F3-T9: comparar los pools con las posiciones en vivo de Overview y controlar también eventos de caja, swaps y gobernanza.
-  - [ ] Decisión del usuario: la serie histórica de Overview arrastra hacia atrás la cantidad bloqueada de hoy; la spec §10.20 excluye los locks hasta tener su historial.
+- **Cierre parcial** (decisión del usuario, 2026-12-08): la fase se cierra sin cumplir todos sus criterios. Los pendientes pasan a la [Fase 4](fase-4-pantallas-y-marca.md#pendientes-heredados-de-la-fase-3) y no se dan por cumplidos.
+- **Verificador independiente** (2026-12-08): corrió sobre 638f979, encontró cuatro bloqueantes en los retornos y se corrigieron en 0685f19.
 
 ## Costo estimado de shares transferidas (decisión del usuario, 2026-12-08)
 Las shares de una estrategia que llegaron por transferencia toman como costo lo que contenían el día de llegada, al precio de ese día. Las cifras que dependen de esa estimación se marcan con ≈. Si una llegada no tiene precio, o salieron shares por transferencia, el retorno queda no disponible. Desde el 2026-12-08 el retorno por pool también usa esta estimación y se marca con ≈.
@@ -155,5 +145,5 @@ Corregido en código, con tests. Revisado en pantalla por el usuario el 2026-12-
 - El APR es por pool: recompensas y comisiones sobre el capital promedio ponderado por tiempo, contando solo los días con capital en la pool, con un mínimo de 7 de esos días. No incluye la variación de precio.
 - Una pool cerrada se describe por su capital promedio, no con valor 0.
 - Una pool que solo tiene estrategias, con entrada y salida valuadas, muestra un APR estimado (≈).
-- Pendiente: cuatro pools cerradas mezclan depósitos con transacciones marcadas `needs_resolution` y siguen sin APR.
+- Cuatro pools cerradas mezclan depósitos con transacciones marcadas `needs_resolution` y siguen sin APR (heredado a la Fase 4).
 

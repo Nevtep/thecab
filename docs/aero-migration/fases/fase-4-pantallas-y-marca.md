@@ -55,3 +55,23 @@ Orden: Overview → Pools → Deposits → Strategies → Rewards → Governance
 - [ ] Actividad: la leyenda de la distribución se superpone y el gráfico queda cortado; se muestran claves internas (`excluded_unrecognized_asset_transfer`).
 - [ ] Estados sin traducir (`CLOSED`, `ACTIVE`).
 
+## Pendientes heredados de la Fase 3
+
+La Fase 3 se cerró como parcial el 2026-12-08. Se resuelven antes de la Fase 5.
+
+- [ ] F3-T6: clasificar liquidación y reasignación y aplicar el orden de reparto de la spec §2.7 (hoy el swap conserva la atribución al pool sea cual sea el token recibido; los tokens del par no llegan al accounting).
+- [ ] F3-T4: mostrar pendientes en Rewards y Depósitos.
+- [ ] F3-T5: retorno total e IL a nivel pool.
+- [ ] F3-T7: votos por epoch, tarjetas de epoch, base del retorno estimado y atribución.
+- [ ] F3-T8: sumas exactas también en los agregados de `materializers/`.
+- [ ] Depósitos manuales abiertos que la wallet ya no posee y consumo de residuales hasta el bloque del snapshot.
+- [ ] Comparación contra la línea base.
+- [ ] Revisar: el clasificador marca el `withdraw(tokenId)` de gauges CL como `basic_amm` con el token AERO como pool.
+- [ ] Governance: mostrar la antigüedad de los datos cuando son de la última lectura buena (hoy solo quedan marcados como parciales).
+- [ ] F3-T9: comparar los pools con las posiciones en vivo de Overview y controlar también eventos de caja, swaps y gobernanza.
+- [ ] Decisión del usuario: la serie histórica de Overview arrastra hacia atrás la cantidad bloqueada de hoy; la spec §10.20 excluye los locks hasta tener su historial.
+- [ ] F3-T7: las tarjetas de epoch no muestran los pools votados; en Governance se ven claves sin traducir y veAERO y vencimiento "No disponible".
+- [ ] Cuatro pools cerradas (WETH/cbBTC 100, WETH/USDC 100, USDC/cbBTC 100, USDC/AERO) sin APR porque mezclan depósitos con transacciones `needs_resolution`. Mostrar un estimado requiere decisión del usuario.
+- [ ] Retornos por pool (notas del verificador): una pool cerrada con residual muestra el capital promedio y no el residual; la columna Valor ordena las cerradas por valor actual; "Tiempo invertido" cuenta todo el período y no solo los días con capital; la tarjeta de resultado total omite sin aviso los depósitos sin porcentaje.
+- [ ] Un depósito abierto sin valor en vivo sigue mostrando en dólares un resultado que solo contiene recompensas.
+- [ ] El detalle de pool muestra valores de eventos de rebalanceo difíciles de interpretar y la serie de rendimiento parece omitir capital de estrategias (observado en capturas, sin diagnosticar).
