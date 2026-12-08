@@ -10,7 +10,7 @@ export type ReconcileInput = {
     totalRewardsUsd: number; capitalEnteredUsd: number; capitalWithdrawnUsd: number; totalReturnUsd: number;
   }>;
   strategies: Array<{ strategyExposureId: string; primaryPoolId: string | null; status: string; currentEstimatedValueUsd: number | null; totalRewardsUsd: number }>;
-  events: Array<{ id?: string | null; eventType: string; eventFamily?: string }>;
+  events: Array<{ id?: string | null; eventType: string; eventFamily?: string; metadataJson?: unknown }>;
   /** Event ids of each position's lifecycle, one list per position. */
   positionEventIds: string[][];
   rewardEventIds: string[];
@@ -85,6 +85,12 @@ export function reconcileAccounting(input: ReconcileInput) {
   for (const id of input.governanceEventIds) history.set(id, (history.get(id) ?? 0) + 1);
   const governanceEvents = input.events.flatMap((event) => {
     if (!event.id || event.eventFamily !== "governance") return [];
+    // A Relay pays its holder, not a lock: only a payout the wallet received is booked, as a reward.
+    if (event.eventType === "governance_relay_reward_claim") {
+      const received = Boolean((event.metadataJson as { rewardItems?: unknown } | null | undefined)?.rewardItems);
+      const booked = input.rewardEventIds.filter((id) => id === event.id).length;
+      return !received || booked === 1 ? [] : [`${event.id} (${event.eventType}): ${booked} times in the rewards`];
+    }
     const count = history.get(event.id) ?? 0;
     // One transfer can move several locks, each with its own history entry.
     return count === 1 || (count > 1 && event.eventType.endsWith("_by_transfer"))

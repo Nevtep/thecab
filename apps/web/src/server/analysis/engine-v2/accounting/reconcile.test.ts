@@ -57,3 +57,13 @@ test("lock history events come from the persisted lock lifecycles, copies aside"
 
   assert.deepEqual(ids, ["g", "h"]);
 });
+
+test("a Relay payout names no lock: it is checked in the rewards instead", () => {
+  const claim = { id: "r", eventType: "governance_relay_reward_claim", eventFamily: "governance", metadataJson: { rewardItems: [{}] } };
+  const redirected = { id: "x", eventType: "governance_relay_reward_claim", eventFamily: "governance", metadataJson: {} };
+  const check = (rewardEventIds: string[]) =>
+    reconcileAccounting({ ...consistent, events: [...consistent.events, claim, redirected], rewardEventIds })[5]!.failures;
+
+  assert.deepEqual(check(["r"]), []);
+  assert.deepEqual(check([]), ["r (governance_relay_reward_claim): 0 times in the rewards"]);
+});
