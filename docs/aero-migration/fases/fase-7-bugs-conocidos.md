@@ -19,8 +19,23 @@
 - A definir al implementar: el efecto sobre el capital aportado de un movimiento sin clasificar.
 - Complemento: conciliar los saldos reconstruidos con los saldos on-chain y mostrar las diferencias, sin inventar su origen.
 
+### F7-T4 CRÍTICO: dos tablas de precios sin un dueño único
+Deuda técnica: unos procesos leen de una tabla, otros de la otra, y la escritura está repartida. Un token puede tener precio para un proceso y no para otro.
+
+| Tabla | Escriben | Leen |
+|---|---|---|
+| `price_points` | `analysis/backfill-wallet-daily-prices.ts`, `analysis/pool-read-models.ts`, `overview/overview.repository.ts` | `backfill-wallet-daily-prices.ts`, `computeSnapshots.ts`, `enginePersistence.ts`, `deposit-read-models.ts`, `pool-read-models.ts`, `overview.repository.ts`, `providers/priced-tokens.repository.ts` |
+| `engine_v2_price_points` | `trigger/tasks/engine-v2-enrichment.task.ts` | `engine-v2-enrichment.task.ts`, `engine-v2-materialization.task.ts`, `providers/priced-tokens.repository.ts` |
+
+- Rutas relativas a `apps/web/src/server/`. Relevadas en el commit `552299c`.
+- En la base de desarrollo (2026-12-07): 5582 filas y 35 tokens en `price_points`; 1404 filas y 27 tokens en `engine_v2_price_points`; 14 tokens tienen precio solo en la segunda.
+- `providers/priced-tokens.repository.ts` lee las dos como paliativo.
+- Objetivo: una sola fuente de verdad, con un dueño claro de la escritura y todos los lectores migrados. Definir qué pasa con los datos existentes.
+- A auditar junto con esto (observado, sin relevar): las tablas del motor v1 conviven con las de v2, y `persistProtocolPositions` (`enginePersistence.ts`) no tiene quién lo llame desde `04fee0a`.
+
 ## Criterios de salida
 - [ ] El pool básico de la wallet de referencia aparece en Overview con su valor.
 - [ ] Los locks se ven en su sección y no como posiciones.
 - [ ] Un swap hecho fuera de Aero mueve los saldos de ambos tokens.
 - [ ] Los saldos reconstruidos coinciden con los on-chain en las wallets de referencia, o la diferencia queda visible.
+- [ ] Los precios se escriben y se leen en una sola tabla, y el paliativo de lectura doble ya no existe.
