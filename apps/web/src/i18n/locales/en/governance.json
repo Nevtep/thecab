@@ -11,7 +11,9 @@
     "coverage": "Coverage",
     "lastRead": "read {{time}}",
     "locks": "Active locks",
-    "locksMeta": "{{managed}} in Relay · {{past}} past"
+    "locksMeta": "{{managed}} in Relay · {{past}} past",
+    "unpricedBribesExcluded_one": "{{count}} unpriced bribe not counted",
+    "unpricedBribesExcluded_other": "{{count}} unpriced bribes not counted"
   },
   "actions": {
     "refresh": "Refresh"
@@ -76,7 +78,9 @@
       "managed_or_relay": "Managed or relay lock",
       "protocol_grant": "Protocol-grant lock",
       "unknown": "Unknown lock"
-    }
+    },
+    "delegated": "Delegated",
+    "perpetual": "Perpetual"
   },
   "register": {
     "relay": "Managed / Relay",

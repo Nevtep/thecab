@@ -90,6 +90,8 @@ export function applyLiveGovernance(response: GovernanceResponse, result: LiveSn
       createdAt,
       expiresAt: expiryOf(lock),
       managedTokenId: persisted?.managedTokenId ?? null,
+      delegated: Boolean(lock.relay),
+      permanent: lock.isPermanent === true,
       lockedAeroAmount: amountOf(lock),
       lockedAeroValueUsd: usd === null ? null : String(usd),
       veAeroExposure: lock.votingPowerRaw === null ? null : formatUnits(BigInt(lock.votingPowerRaw), AERO_DECIMALS),
@@ -106,8 +108,8 @@ export function applyLiveGovernance(response: GovernanceResponse, result: LiveSn
     summary: {
       ...response.summary,
       lockedAero: state(amount, valueUsd),
-      veAeroExposure: state(power),
-      lockExpiry: { expiresAt, remainingDays: expiresAt ? Math.ceil((Date.parse(expiresAt) - Date.now()) / 86_400_000) : null, coverageState: stale ? "partial" : "full", confidence: "high", reasonCodes: [reason] },
+      veAeroExposure: { ...state(power), delegated: locks.length > 0 && locks.every((lock) => lock.relay) },
+      lockExpiry: { permanent: locks.length > 0 && locks.every((lock) => lock.isPermanent === true), expiresAt, remainingDays: expiresAt ? Math.ceil((Date.parse(expiresAt) - Date.now()) / 86_400_000) : null, coverageState: stale ? "partial" : "full", confidence: "high", reasonCodes: [reason] },
     },
     locks: {
       // The current locks are the ones read live. Past locks, and histories the chain

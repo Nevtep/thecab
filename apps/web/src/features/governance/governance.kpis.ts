@@ -32,6 +32,7 @@ export function governanceKpiValue(viewModel: GovernanceViewModel, id: Governanc
     return summary.locks ? formatTokenAmount(summary.locks.active, locale, { maximumFractionDigits: 0 }) : unavailable;
   }
   if (id === "lockExpiry") {
+    if (summary.lockExpiry.permanent) return t("governance:lock.perpetual");
     const days = summary.lockExpiry.remainingDays;
     return days === null ? unavailable : formatTokenAmount(days, locale, { maximumFractionDigits: 0 });
   }
@@ -44,7 +45,9 @@ export function governanceKpiValue(viewModel: GovernanceViewModel, id: Governanc
     return value === null ? unavailable : formatPercentPoints(value, locale);
   }
   if (id === "lockedAero") return quantity(summary.lockedAero.value, options);
-  if (id === "veAeroExposure") return quantity(summary.veAeroExposure.value, options);
+  if (id === "veAeroExposure") {
+    return summary.veAeroExposure.delegated ? t("governance:lock.delegated") : quantity(summary.veAeroExposure.value, options);
+  }
   return unavailable;
 }
 
@@ -64,11 +67,13 @@ export function governanceKpiMeta(viewModel: GovernanceViewModel, id: Governance
   if (id === "lockExpiry") return summary.lockExpiry.expiresAt ? formatDateTime(summary.lockExpiry.expiresAt, locale) : null;
   if (id === "coverage") return t(`governance:confidence.${summary.overallCoverage.confidence}`);
   if (id === "estimatedGovernanceReturn") {
-    const { reasonCodes, periodPct, periodDays } = summary.estimatedGovernanceReturn;
+    const { reasonCodes, periodPct, periodDays, excludedUnpricedBribes } = summary.estimatedGovernanceReturn;
     if (reasonCodes[0]) return t(`coverage:reasons.${reasonCodes[0]}`);
-    return periodPct == null || !periodDays
-      ? null
-      : t("governance:kpis.returnPeriod", { value: formatPercentPoints(periodPct, locale), days: periodDays });
+    if (periodPct == null || !periodDays) return null;
+    const period = t("governance:kpis.returnPeriod", { value: formatPercentPoints(periodPct, locale), days: periodDays });
+    return excludedUnpricedBribes
+      ? `${period} · ${t("governance:kpis.unpricedBribesExcluded", { count: excludedUnpricedBribes })}`
+      : period;
   }
   return null;
 }

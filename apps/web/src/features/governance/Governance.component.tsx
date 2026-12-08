@@ -121,6 +121,8 @@ export function GovernanceComponent(input: Props) {
       lockId: t("governance:lock.lockId"),
       platform: t("governance:lock.platform"),
       managedTokenId: t("governance:lock.managedTokenId"),
+      delegated: t("governance:lock.delegated"),
+      perpetual: t("governance:lock.perpetual"),
       createdAt: t("governance:lock.createdAt"),
       expiresAt: t("governance:lock.expiresAt"),
       lockedAero: t("governance:lock.lockedAero"),

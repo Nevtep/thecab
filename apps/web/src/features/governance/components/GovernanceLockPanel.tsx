@@ -36,6 +36,8 @@ type Props = {
     lockId: string;
     platform: string;
     managedTokenId: string;
+    delegated: string;
+    perpetual: string;
     createdAt: string;
     expiresAt: string;
     lockedAero: string;
@@ -122,6 +124,10 @@ export function GovernanceLockLifecycle({ locks, selectedLockId, labels }: Omit<
 
 type LockRow = Props["locks"]["rows"][number];
 
+const veAeroOf = (lock: LockRow, labels: Props["labels"]) => lock.delegated ? labels.delegated : labels.formatAmount(lock.veAeroExposure);
+
+const expiryOf = (lock: LockRow, labels: Props["labels"]) => lock.permanent ? labels.perpetual : labels.formatDateTime(lock.expiresAt);
+
 function relayState(lock: LockRow, labels: Props["labels"]) {
   if (lock.managedTokenId) return `#${lock.managedTokenId}`;
   return lock.relayAddresses?.length ? labels.inRelay : "—";
@@ -162,8 +168,8 @@ export function GovernanceLockPanel({ locks, selectedLockId, labels, onSelectLoc
         />
       ),
     },
-    { id: "veAero", header: labels.veAero, meta: { numeric: true }, cell: ({ row }) => <DataTableValueCell primary={labels.formatAmount(row.original.veAeroExposure)} /> },
-    { id: "expiresAt", header: labels.expiresAt, cell: ({ row }) => <CabText variant="caption">{labels.formatDateTime(row.original.expiresAt)}</CabText> },
+    { id: "veAero", header: labels.veAero, meta: { numeric: true }, cell: ({ row }) => <DataTableValueCell primary={veAeroOf(row.original, labels)} /> },
+    { id: "expiresAt", header: labels.expiresAt, cell: ({ row }) => <CabText variant="caption">{expiryOf(row.original, labels)}</CabText> },
     { id: "lastActivity", header: labels.lastActivity, cell: ({ row }) => <CabText variant="caption">{labels.formatDateTime(row.original.lastActivityAt ?? null)}</CabText> },
     {
       id: "rewards",
@@ -215,11 +221,11 @@ export function GovernanceSelectedLockHeader({ locks, selectedLockId, labels }: 
   const days = lock.remainingDays;
   const items = [
     { key: "lockedAero", label: labels.lockedAero, value: `${labels.formatAmount(lock.lockedAeroAmount)} (${labels.formatUsd(lock.lockedAeroValueUsd)})`, valueVariant: "mono" as const },
-    { key: "veAero", label: labels.veAero, value: labels.formatAmount(lock.veAeroExposure), valueVariant: "mono" as const },
+    { key: "veAero", label: labels.veAero, value: veAeroOf(lock, labels), valueVariant: "mono" as const },
     {
       key: "expiresAt",
       label: labels.expiresAt,
-      value: [labels.formatDateTime(lock.expiresAt), typeof days === "number" ? labels.remaining(days) : null].filter(Boolean).join(" · "),
+      value: [expiryOf(lock, labels), typeof days === "number" ? labels.remaining(days) : null].filter(Boolean).join(" · "),
       valueVariant: "mono" as const,
     },
     { key: "rewards", label: labels.rewardsClaimed, value: `${rewardsOf(lock, labels)} · ${labels.claims(lock.rewardsClaimedCount ?? 0)}`, valueVariant: "mono" as const },

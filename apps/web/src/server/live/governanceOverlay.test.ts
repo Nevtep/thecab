@@ -83,3 +83,11 @@ test("live lock figures carry when they were read", () => {
 
   assert.equal(out.summary.lockedAero.asOf, "2026-12-08T01:00:00.000Z");
 });
+
+test("a Relay stake is marked delegated and, when its managed lock is permanent, perpetual", () => {
+  const out = applyLiveGovernance(response(), result([lock({ votingPowerRaw: null })]));
+
+  assert.deepEqual([out.locks.rows[0].delegated, out.locks.rows[0].permanent], [true, true]);
+  assert.equal(out.summary.veAeroExposure.delegated, true);
+  assert.equal(out.summary.lockExpiry.permanent, true);
+});

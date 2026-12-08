@@ -2,6 +2,8 @@
  * Governance return = liquid rewards (fees, bribes, Relay; never the rebase, which
  * is relocked) over the average value of the locked AERO in the days it was locked.
  * Anything the average needs and lacks makes it unavailable instead of estimated.
+ * The one exception, decided by the user (2026-12-08): a bribe without a price is left
+ * out and counted, so the screen can say so.
  */
 export const MISSING_GOVERNANCE_CAPITAL_REASON = "missingGovernanceCapitalBasis";
 export const MISSING_GOVERNANCE_REWARD_PRICE_REASON = "missingPrice";
@@ -24,16 +26,21 @@ export function governanceReturn(input: {
   tokens: LockTokenHistory[];
   now: Date;
 }) {
-  const unavailable = (reason: string) => ({ annualizedPct: null, periodPct: null, days: null, reasonCodes: [reason] });
+  const unavailable = (reason: string) => ({ annualizedPct: null, periodPct: null, days: null, excludedUnpricedBribes: 0, reasonCodes: [reason] });
   const tokens = input.tokens.filter((token) => token.lockedNow !== 0 || token.changes.length > 0);
   if (tokens.length === 0 || tokens.some((token) => token.lockedNow === null || !token.heldFrom)) {
     return unavailable(MISSING_GOVERNANCE_CAPITAL_REASON);
   }
 
   let rewardsUsd = 0;
+  let excludedUnpricedBribes = 0;
   for (const reward of input.rewards) {
     if (!reward.affectsTotals || !LIQUID_REWARD_TYPES.has(reward.rewardType)) continue;
-    if (reward.valueUsdAtClaim === null) return unavailable(MISSING_GOVERNANCE_REWARD_PRICE_REASON);
+    if (reward.valueUsdAtClaim === null) {
+      if (reward.rewardType !== "bribe") return unavailable(MISSING_GOVERNANCE_REWARD_PRICE_REASON);
+      excludedUnpricedBribes += 1;
+      continue;
+    }
     rewardsUsd += Number(reward.valueUsdAtClaim);
   }
 
@@ -64,5 +71,5 @@ export function governanceReturn(input: {
   if (days === 0 || valueSum <= 0) return unavailable(MISSING_GOVERNANCE_CAPITAL_REASON);
 
   const periodPct = (rewardsUsd / (valueSum / days)) * 100;
-  return { annualizedPct: (periodPct * 365) / days, periodPct, days, reasonCodes: [] as string[] };
+  return { annualizedPct: (periodPct * 365) / days, periodPct, days, excludedUnpricedBribes, reasonCodes: [] as string[] };
 }
