@@ -145,5 +145,5 @@ Corregido en código, con tests. Revisado en pantalla por el usuario el 2026-12-
 - El APR es por pool: recompensas y comisiones sobre el capital promedio ponderado por tiempo, contando solo los días con capital en la pool, con un mínimo de 7 de esos días. No incluye la variación de precio.
 - Una pool cerrada se describe por su capital promedio, no con valor 0.
 - Una pool cerrada cuyo único hueco (propio o de un depósito) es evidencia sin resolver muestra un APR estimado (≈) si cada posición registra su capital entrando y saliendo con valor (decisión del usuario: "Sí, mostralo estimado"). Si una posición se movió antes de registrar una entrada, no hay estimado.
-- USDC/AERO sigue sin APR: tiene LP en stake antes de cualquier entrada registrada (heredado a la Fase 4).
+- Los LP de un pool básico que llegan por transferencia toman como costo lo que contenían ese día, leído del pool en el bloque de llegada (decisión del usuario, 2026-12-08: "Sí, estimalo"). El APR se marca con ≈. Solo se asignan si el pool tuvo un único depósito; si salieron LP por transferencia o una llegada no tiene valor, no hay retorno.
 - El `Collect` del contrato de posiciones puede declarar una unidad más de lo que el pool transfiere (redondeo). Se acepta esa diferencia y se asienta lo recibido; antes el cobro quedaba sin posición (tx `0xbd84f9c8…`, posición 63488).

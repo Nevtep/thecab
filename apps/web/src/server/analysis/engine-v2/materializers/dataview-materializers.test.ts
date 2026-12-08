@@ -1767,18 +1767,19 @@ function closedDepositPool(
   lifecycle: Array<[string, number, string | null]>,
   reasonCodes = ["missing_explicit_evidence"],
   pool: { coverageStatus: string; poolReasonCodes: string[] } = { coverageStatus: "partial", poolReasonCodes: reasonCodes },
+  extra: { depositId?: string; events?: unknown[]; shareValues?: Map<string, string> } = {},
 ) {
   const [row] = materializePoolRows({
-    events: [{ chainId: 8453, walletAddress }],
+    events: [{ chainId: 8453, walletAddress }, ...extra.events ?? []],
     pools: [{ poolId: "8453:0xpool", rewardValueUsd: "10", coverageStatus: pool.coverageStatus, reasonCodes: pool.poolReasonCodes }],
     deposits: [{
-      depositId: "d", tokenId: "1", poolId: "8453:0xpool", status: "closed", coverageStatus: "partial", reasonCodes,
+      depositId: extra.depositId ?? "d", tokenId: "1", poolId: "8453:0xpool", status: "closed", coverageStatus: "partial", reasonCodes,
       openedValueUsd: "1000", capitalInUsd: "1000", capitalOutUsd: "1000", currentOrCloseValueUsd: "1000",
       openedAt: new Date(Date.UTC(2026, 0, 1)), closedAt: new Date(Date.UTC(2026, 0, 11)),
       lifecycle: lifecycle.map(([eventType, day, valueUsd]) => ({ eventId: `${eventType}${day}`, eventType, txHash: `${eventType}${day}`, occurredAt: new Date(Date.UTC(2026, 0, day)), valueUsd })),
     }],
     strategies: [], rewards: [], residualInventory: [], rebalances: [],
-  } as unknown as Parameters<typeof materializePoolRows>[0], buildContext());
+  } as unknown as Parameters<typeof materializePoolRows>[0], { ...buildContext(), shareArrivalValueUsdByKey: extra.shareValues });
   return row!.rowJson as { annualizedReturnPct: number | null; coverageReasonCodes: string[] };
 }
 
@@ -1801,4 +1802,25 @@ test("a fully covered closed pool with one unresolved deposit is estimated too",
 
   const other = closedDepositPool(lifecycle, ["position_token_unresolved"], { coverageStatus: "full", poolReasonCodes: [] });
   assert.equal(other.annualizedReturnPct, null);
+});
+
+const lpTransfer = (direction: "in" | "out", day: number) => ({
+  id: `lp-${direction}`, chainId: 8453, walletAddress, eventType: `cash_${direction}_token_transfer`,
+  txHash: `lp-${direction}`, occurredAt: new Date(Date.UTC(2026, 0, day)),
+  evidenceJson: { movements: [{ assetType: "erc20", direction, tokenAddress: "0xpool", amountRaw: "5" }] },
+});
+const basicLifecycle: Array<[string, number, string | null]> = [["manual_gauge_stake", 1, null], ["manual_position_withdraw", 11, "1000"]];
+const basicPool = (events: unknown[], shareValues?: Map<string, string>) => closedDepositPool(
+  basicLifecycle, undefined, undefined, { depositId: "8453:basic_amm:0xpool", events, shareValues },
+);
+
+test("pool shares received by transfer count at their arrival value, as an estimate", () => {
+  const pool = basicPool([lpTransfer("in", 1)], new Map([["lp-in:0xpool", "1000"]]));
+  assert.equal(Math.round(pool.annualizedReturnPct! * 10), 365);
+  assert.deepEqual(pool.coverageReasonCodes, ["missing_explicit_evidence", "pool_return_estimated"]);
+});
+
+test("pool shares moved by transfer without a value leave the pool without a return", () => {
+  assert.equal(basicPool([lpTransfer("in", 1)]).annualizedReturnPct, null);
+  assert.equal(basicPool([lpTransfer("in", 1), lpTransfer("out", 5)], new Map([["lp-in:0xpool", "1000"]])).annualizedReturnPct, null);
 });

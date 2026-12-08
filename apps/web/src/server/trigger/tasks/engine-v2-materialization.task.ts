@@ -4,7 +4,7 @@ import { decodeFunctionResult, encodeFunctionData, parseAbi } from "viem";
 
 import { strategyExitEmissions } from "@/server/analysis/engine-v2/accounting/reward-accounting";
 import { backfillWalletDailyPrices } from "@/server/analysis/backfill-wallet-daily-prices";
-import { resolveTransferredShareContents, shareContentsKey } from "@/server/analysis/resolve-transferred-share-contents";
+import { resolveTransferredPoolShareContents, resolveTransferredShareContents, shareContentsKey } from "@/server/analysis/resolve-transferred-share-contents";
 import { finalizeAnalysisRun, updateAnalysisRunProgress, type AnalysisRunCoverage } from "@/server/analysis/analysis-run.repository";
 import { strategyStateSnapshot } from "@/server/analysis/engine-v2/enrichment";
 import { materializeDepositReadModels } from "@/server/analysis/deposit-read-models";
@@ -229,14 +229,8 @@ async function ethCall(input: {
   });
 }
 
-async function resolveWalletShareContents(
-  payload: { chainId: number; walletAddress: string },
-  accounting: ReturnType<typeof runChronologicalAccounting>,
-) {
-  return resolveTransferredShareContents({
-    events: accounting.events,
-    strategies: accounting.strategies,
-    readBlockNumbers: async (txHashes) => {
+function walletBlockNumberReader(payload: { chainId: number; walletAddress: string }) {
+  return async (txHashes: string[]) => {
       const rows = await getDb()
         .select({ txHash: canonicalTransactions.txHash, blockNumber: canonicalTransactions.blockNumber })
         .from(canonicalTransactions)
@@ -246,7 +240,51 @@ async function resolveWalletShareContents(
           inArray(canonicalTransactions.txHash, txHashes),
         ));
       return new Map(rows.map((row) => [row.txHash, BigInt(row.blockNumber)]));
+  };
+}
+
+async function resolveWalletPoolShareContents(
+  payload: { chainId: number; walletAddress: string },
+  accounting: ReturnType<typeof runChronologicalAccounting>,
+) {
+  const abi = parseAbi([
+    "function token0() view returns (address)",
+    "function token1() view returns (address)",
+    "function getReserves() view returns (uint256, uint256, uint256)",
+    "function totalSupply() view returns (uint256)",
+  ]);
+  return resolveTransferredPoolShareContents({
+    events: accounting.events,
+    deposits: accounting.deposits,
+    readBlockNumbers: walletBlockNumberReader(payload),
+    readContents: async ({ poolAddress, sharesRaw, blockNumber }) => {
+      const read = async (functionName: "token0" | "token1" | "getReserves" | "totalSupply") => decodeFunctionResult({
+        abi,
+        functionName,
+        data: await alchemyRpc<`0x${string}`>(
+          "eth_call",
+          [{ to: poolAddress, data: encodeFunctionData({ abi, functionName }) }, `0x${blockNumber.toString(16)}`],
+          { chainId: payload.chainId },
+        ),
+      });
+      const [token0, token1, reserves, supply] = await Promise.all([read("token0"), read("token1"), read("getReserves"), read("totalSupply")]);
+      const [reserve0, reserve1] = reserves as readonly [bigint, bigint, bigint];
+      return [
+        { tokenAddress: String(token0).toLowerCase(), amountRaw: (reserve0 * BigInt(sharesRaw) / (supply as bigint)).toString() },
+        { tokenAddress: String(token1).toLowerCase(), amountRaw: (reserve1 * BigInt(sharesRaw) / (supply as bigint)).toString() },
+      ];
     },
+  });
+}
+
+async function resolveWalletShareContents(
+  payload: { chainId: number; walletAddress: string },
+  accounting: ReturnType<typeof runChronologicalAccounting>,
+) {
+  return resolveTransferredShareContents({
+    events: accounting.events,
+    strategies: accounting.strategies,
+    readBlockNumbers: walletBlockNumberReader(payload),
     readContents: async ({ wrapperAddress, sharesRaw, blockNumber }) => {
       const call = { chainId: payload.chainId, address: wrapperAddress, blockNumber };
       const [token0, token1, amounts] = await Promise.all([
@@ -299,13 +337,26 @@ async function buildMaterializationContext(
     context.shareContentsByEventId = await resolveShareContents?.(payload, accounting);
     // Injected resolvers run without a database.
     if (!deps.resolveShareContents && context.shareContentsByEventId) {
-      context.shareArrivalValueUsdByKey = await loadShareArrivalValuesUsd(payload.chainId, accounting, context.shareContentsByEventId);
+      context.shareArrivalValueUsdByKey = await loadShareArrivalValuesUsd(payload.chainId, strategyShareArrivedAt(accounting), context.shareContentsByEventId);
     }
   } catch (error) {
     // The history of those shares stays unknown; the run itself does not fail.
     taskWarn("engine-v2-materialization", "transferred share contents unavailable", {
       error: error instanceof Error ? error.message : String(error),
     });
+  }
+  // Injected dependencies run without a chain.
+  if (!deps.persistRows && !deps.loadMaterializationContext) {
+    try {
+      const { contents, arrivedAtByKey } = await resolveWalletPoolShareContents(payload, accounting);
+      const values = await loadShareArrivalValuesUsd(payload.chainId, arrivedAtByKey, contents);
+      context.shareArrivalValueUsdByKey = new Map([...context.shareArrivalValueUsdByKey ?? [], ...values]);
+    } catch (error) {
+      // Unvalued transfers leave their pool without a return; the run itself does not fail.
+      taskWarn("engine-v2-materialization", "transferred pool share contents unavailable", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
   return context;
 }
@@ -653,16 +704,19 @@ export function shareArrivalValuesUsd(input: {
   }));
 }
 
-async function loadShareArrivalValuesUsd(
-  chainId: number,
-  accounting: ReturnType<typeof runChronologicalAccounting>,
-  contents: Map<string, Array<{ tokenAddress: string; amountRaw: string }>>,
-) {
-  const arrivedAtByKey = new Map(accounting.strategies.flatMap((strategy) => strategy.lifecycle.flatMap((event) => (
+function strategyShareArrivedAt(accounting: ReturnType<typeof runChronologicalAccounting>) {
+  return new Map(accounting.strategies.flatMap((strategy) => strategy.lifecycle.flatMap((event) => (
     event.eventType === "strategy_share_transfer_in" && event.eventId
       ? [[shareContentsKey(event.eventId, strategy.wrapperAddress?.toLowerCase() ?? "", event.eventType), event.occurredAt] as const]
       : []
   ))));
+}
+
+async function loadShareArrivalValuesUsd(
+  chainId: number,
+  arrivedAtByKey: Map<string, Date>,
+  contents: Map<string, Array<{ tokenAddress: string; amountRaw: string }>>,
+) {
   const tokenAddresses = [...new Set([...contents.values()].flat().map((quantity) => quantity.tokenAddress.toLowerCase()))];
   if (arrivedAtByKey.size === 0 || tokenAddresses.length === 0) return new Map<string, string>();
   const [tokenMetadataRows, pricePointRows] = await Promise.all([

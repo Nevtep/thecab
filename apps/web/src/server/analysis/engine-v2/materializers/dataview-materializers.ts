@@ -4,7 +4,7 @@ import { formatUnits } from "viem";
 import { eventEffect } from "@/server/analysis/engine-v2/accounting/event-effects";
 import { depositDecomposition, exitPrices, holdValueUsd } from "@/server/deposits/depositReturn";
 import type { EngineV2AccountingOutput } from "@/server/analysis/engine-v2/accounting";
-import { shareContentsKey } from "@/server/analysis/resolve-transferred-share-contents";
+import { poolShareTransfers, shareContentsKey } from "@/server/analysis/resolve-transferred-share-contents";
 import { matchLockByEscrow, votingEscrowFromLockKey } from "@/server/analysis/engine-v2/accounting/governance-lock-identity";
 import { deriveGovernanceLockKind, resolvePrimaryGovernanceLockPanel, selectPrimaryGovernanceLockId } from "@/server/governance/governance-locks";
 import type { GovernanceLockPanel } from "@/server/governance/governance.types";
@@ -716,6 +716,33 @@ function persistedDepositValueUsd(deposit: EngineV2AccountingOutput["deposits"][
   return deposit.reasonCodes.includes(CURRENT_VALUE_UNKNOWN_REASON) || deposit.reasonCodes.includes("transferred_to_external_wallet")
     ? null
     : deposit.currentOrCloseValueUsd ?? deposit.openedValueUsd;
+}
+
+/**
+ * Pool shares that arrived by plain transfer take as cost what they held that day (user
+ * rule, an estimate). Shares that left by transfer, or an unpriced arrival, leave it unknown.
+ */
+function withTransferredPoolShares(
+  deposits: EngineV2AccountingOutput["deposits"],
+  accounting: EngineV2AccountingOutput,
+  context: EngineV2MaterializationContext,
+) {
+  const transfers = poolShareTransfers(accounting);
+  let unknown = false;
+  let estimated = false;
+  const adjusted = deposits.map((deposit) => {
+    const arrivals = transfers.filter((transfer) => transfer.depositId === deposit.depositId).flatMap((transfer) => {
+      const value = transfer.direction === "in" ? context.shareArrivalValueUsdByKey?.get(transfer.key) : undefined;
+      if (value === undefined) {
+        unknown = true;
+        return [];
+      }
+      estimated = true;
+      return [{ eventId: transfer.eventId, eventType: "pool_share_transfer_in", txHash: transfer.txHash, occurredAt: transfer.occurredAt, valueUsd: null, basisDeltaUsd: value, coverageStatus: "full", reasonCodes: [] }];
+    });
+    return arrivals.length > 0 ? { ...deposit, lifecycle: [...arrivals, ...deposit.lifecycle] } : deposit;
+  });
+  return { deposits: adjusted, unknown, estimated: estimated && !unknown };
 }
 
 function poolCapitalDays(
@@ -1661,8 +1688,13 @@ export function materializePoolRows(
         const firstActivityAt = activityDates[0] ?? null;
         const lastActivityAt = activityDates.at(-1) ?? null;
         const investedDays = investedDaysBetween(firstActivityAt, hasCurrentExposure ? new Date() : lastActivityAt ?? null);
-        const poolCapital = poolCapitalDays(
+        const transferredShares = withTransferredPoolShares(
           accounting.deposits.filter((deposit) => deposit.poolId === pool.poolId),
+          accounting,
+          context,
+        );
+        const poolCapital = transferredShares.unknown ? null : poolCapitalDays(
+          transferredShares.deposits,
           poolStrategies,
           new Date(),
           context,
@@ -1676,7 +1708,7 @@ export function materializePoolRows(
         const hasCapitalBasis = pool.coverageStatus === "full" && depositsEvidenced && capitalDays !== null && capitalDays > 0;
         // User rule: a closed pool whose only gap, its own or a deposit's, is unresolved evidence is estimated, when
         // every position shows its capital coming in and going out with a value.
-        const poolDeposits = accounting.deposits.filter((deposit) => deposit.poolId === pool.poolId);
+        const poolDeposits = transferredShares.deposits;
         const onlyUnresolved = (codes: string[]) => codes.every((code) =>
           code === "missing_explicit_evidence" || code === SHARE_COST_ESTIMATED_REASON);
         const estimatedReturn = !hasCapitalBasis
@@ -1689,7 +1721,8 @@ export function materializePoolRows(
         const averageCapitalUsd = capitalDays !== null && capitalDays > 0 && fundedDays > 0 ? capitalDays / fundedDays : null;
         // Transferred shares are costed by estimate, whatever the pool coverage says.
         const markedEstimated = estimatedReturn
-          || (hasCapitalBasis && poolStrategies.some((strategy) => strategyShareCost(strategy, context).estimated));
+          || (hasCapitalBasis && (transferredShares.estimated
+            || poolStrategies.some((strategy) => strategyShareCost(strategy, context).estimated)));
         const annualizable = fundedDays >= MINIMUM_ANNUALIZED_DAYS && (hasCapitalBasis || estimatedReturn);
         // Plan F3: return over the time-weighted average capital of the period.
         const totalReturnPct = (hasCapitalBasis || estimatedReturn) && averageCapitalUsd
