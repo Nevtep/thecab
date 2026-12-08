@@ -34,9 +34,9 @@ Branch: `aero/fase-3-contabilidad-correcta` (PR → `aero-migration`, never `mai
 - [ ] T10 Pending items — S10 — partial (1b5d2ad)
 - [ ] T11 Audit, PR, review cycles — S11
 - [ ] T12 Lock event history — S13 — inline — implemented, pending re-analysis of real wallets
-- [ ] T13 Strategy exit rewards and Rewards return — S14 R1, R2 — pending user go-ahead
-- [ ] T14 One lock, one history on Governance — S14 G1, G2, G3, G4 — pending user go-ahead
-- [ ] T15 Strategy timeline and idempotent accounting tables — S14 E1, H1 — pending user go-ahead
+- [x] T13 Strategy exit rewards and Rewards return — S14 R1, R2 — inline — 1ed1074, 564edf0
+- [ ] T14 One lock, one history on Governance — S14 G1, G2, G3 done (3df7a89); G4 voted pools open under F3-T7 — inline
+- [x] T15 Strategy timeline and idempotent accounting tables — S14 E1, H1 — inline — 025cdfe, 1befe7b
 
 ## Log
 - L1 (2026-12-07, user, verbatim): "Convertí la metodologia de desarrollo que venimos usando para cada fase en un skill que aplique la metodologia que venis usando [...] Luego ejecutalo para continuar la fase 3". Method steps given: "tomar el plan de la fase y tareas y hacer odd", "completar todas las tareas de la fase y auditar los requerimientos especificados contra el código desarrollado", "pushear la rama y abrir el pr", "realizar hasta 5 ciclos de revision con copilot [...]". Skill committed in 1c9bdb4. PR #4 merged before branching (9982905).
@@ -85,3 +85,4 @@ L38 Copilot cycle 5 (last; on 0c4cc49): five new findings, all valid. Fixed: eve
 - L39 (2026-12-08, user decision): "si la pantalla de rewards ya las tiene en cuenta la de overview deberia hacer lo mismo si". Overview realized rewards (total, range total and card breakdown) now include trading fees from positions. Governance stays out of that total (unchanged, not asked).
 - L40 (2026-12-08, user decision): "Sí, sumalas" (governance rewards in Overview). Overview realized rewards now count manual, strategy and governance rewards; unresolved and excluded claims stay out. Supersedes the governance note in L39.
 - L41 (2026-12-08, user review with screenshots): "Esa pantalla de estrategias es la que más revisaría cómo están mostrando los datos, y habría que revisar en la base cómo se están calculando" ... "las que peor muestran información es la de gobernanza" ... "te dejo toda esta data para que te fijes todavía qué correcciones faltan en los cálculos y tendrían que entrar dentro de fase 3". Rewards, pools and deposits looked coherent to the user; the overlapping tx hash is left to phase 4. Checked as correct: Overview 30d drop matches price moves (ETH, cbBTC about -35%, AERO about -48%); Activity capital in/out match the stored cash flows; strategy reward APR 0.32% matches its formula; pool APR unavailable on WETH/cbBTC 10 comes from one partial deposit; the two AERO slices are two different tokens.
+- L42 (2026-12-08, user go-ahead): "Sí, arrancá". Fixed T13, T14 (except G4: vote events carry no pool; needs Voted log decoding, F3-T7) and T15. 1124 unit tests pass; tsc clean; i18n parity passes; lint 3 errors/17 warnings (base 3/18). Not run: re-analysis of real wallets, manual UI pass, baseline comparison, independent verifier. Next: user re-runs the analysis and reviews the screens.

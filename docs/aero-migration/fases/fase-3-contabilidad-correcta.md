@@ -133,12 +133,15 @@ El historial se arma desde las transacciones del lock, no con fotos diarias: cre
   - [ ] F3-T9: comparar los pools con las posiciones en vivo de Overview y controlar también eventos de caja, swaps y gobernanza.
   - [ ] Decisión del usuario: la serie histórica de Overview arrastra hacia atrás la cantidad bloqueada de hoy; la spec §10.20 excluye los locks hasta tener su historial.
 
-## Revisión en pantalla del 2026-12-08 (diagnosticado, sin corregir)
-- [ ] El AERO que paga un retiro de estrategia Mellow no se registra como recompensa: 5 retiros, 8.894,79 AERO (unos USD 8.018).
-- [ ] El retorno estimado de Rewards sale "No disponible": toma el rango de fechas de filas sin ordenar.
-- [ ] Un mismo lock aparece como tres: el origen migrado (110971), su sucesor (10137) y el stake en el Relay (20366), con el historial copiado.
-- [ ] La tarjeta del lock muestra solo los primeros 4 eventos del historial.
-- [ ] El total de recompensas de Governance (102,32) deja fuera el rebase que Rewards y Overview sí suman (165,30).
+## Revisión en pantalla del 2026-12-08
+
+Corregido en código, con tests. Falta volver a correr el análisis y revisar las pantallas.
+
+- [x] El AERO que paga un retiro de estrategia Mellow no se registra como recompensa: 5 retiros, 8.894,79 AERO (unos USD 8.018).
+- [x] El retorno estimado de Rewards sale "No disponible": toma el rango de fechas de filas sin ordenar.
+- [x] Un mismo lock aparece como tres: el origen migrado (110971), su sucesor (10137) y el stake en el Relay (20366), con el historial copiado.
+- [x] La tarjeta del lock muestra solo los primeros 4 eventos del historial.
+- [x] El total de recompensas de Governance (102,32) deja fuera el rebase que Rewards y Overview sí suman (165,30).
 - [ ] Las tarjetas de epoch no muestran los pools votados (F3-T7).
-- [ ] La línea de vida de una estrategia repite cada cobro, sin formatear cantidades, y compara retiros contra depósitos aunque las participaciones iniciales no tengan costo.
-- [ ] `engine_v2_cash_flows` y `engine_v2_accounting_lots` suman una copia completa en cada análisis (ninguna pantalla las lee).
+- [x] La línea de vida de una estrategia repite cada cobro, sin formatear cantidades, y compara retiros contra depósitos aunque las participaciones iniciales no tengan costo.
+- [x] `engine_v2_cash_flows` y `engine_v2_accounting_lots` suman una copia completa en cada análisis (ninguna pantalla las lee).
