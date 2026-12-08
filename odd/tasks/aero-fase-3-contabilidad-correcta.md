@@ -17,7 +17,7 @@ Branch: `aero/fase-3-contabilidad-correcta` (PR → `aero-migration`, never `mai
 - S11 (acceptance) RED→GREEN per confirmed bug; the four invariants pass or fail with a documented reason; differences against the baseline explained by bug ID; independent verifier (needs the user's authorization to spawn it).
 
 ## Tasks
-- [ ] T0 One price table — S0 — inline — partial: code and migrations done (L6); pending: migrate, value comparison, request-path price fetch
+- [ ] T0 One price table — S0 — inline — partial: done, migrated and tested locally (L10); pending: request-path price fetch, deposit one-price-per-day
 - [ ] T1 Verify B-4 and B-9 — S1
 - [ ] T2 Current value of pools and strategies — S2
 - [ ] T3 Event effect table — S3
@@ -41,3 +41,5 @@ Branch: `aero/fase-3-contabilidad-correcta` (PR → `aero-migration`, never `mai
 - L7 (2026-12-07, user, verbatim): "Sí, lanzalo" (independent verifier). Result on 430c671: one blocker (the chart spread an isolated price of another resolution over the whole range) and four notes. Fixed with a RED test: the cached chart series now needs prices of the range's resolution; `computeSnapshots` series follows the read rule; same-instant ties ordered by resolution; stale comment. Left as noted: 0018 `ON CONFLICT DO NOTHING` could drop rows only with data no writer produces; specs 008/010/016 data models still name `price_points`. Verifier confirmed on a copy of the dev prices that no `price_points` row is lost or altered.
 - L8 (2026-12-07, user): "detuve el server local, aplicaria todas las mgraciones sobre la base local y pasaria a esta rama y testearia todo local, avisame cuando quieras que haga la prueba."
 - L9 (2026-12-07, verification): recheck on cf5ec64 confirms the blocker fixed (real Postgres, provider mocked). Remaining pre-existing advisory: `fillMissingBucketPrices` still backfills days before the first stored price of a series. Verifier scratch removed. Waiting for the user's local test (migrate, analysis, screens).
+- L10 (2026-12-07, user, verbatim): "creo que está bien, no se de dondete estas confundendo los rangos temporales el grafico de evolucion muesrtra 30 dias, 90 dias, y full" / "me parece que los numeros estan correctos". The chart ranges are 30d, 90d and full history; my 24h/7d request was wrong. Evidence: migrations applied to the dev DB; incremental run complete; read models compared with the pre-migration dump: same row counts, same 1187 transactions, same valued-field counts, sums differ by under 0.01%. Observed, pre-existing: net portfolio card includes governance locks, chart does not.
+
