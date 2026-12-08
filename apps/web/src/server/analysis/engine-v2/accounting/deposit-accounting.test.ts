@@ -36,8 +36,8 @@ test("accountManualDeposits projects lifecycle only with explicit tokenId identi
     links,
     events: [
       depositEvent({ id: "deposit-event" }),
-      depositEvent({ id: "collect-event", eventType: "manual_collect_fees", sequenceIndex: 1, metadataJson: { tokenId: "123", valueUsd: "7" } }),
-      depositEvent({ id: "close-event", eventType: "manual_close", sequenceIndex: 2, metadataJson: { tokenId: "123", valueUsd: "80" } }),
+      depositEvent({ id: "collect-event", eventType: "manual_position_fee_claim", sequenceIndex: 1, metadataJson: { tokenId: "123", valueUsd: "7" } }),
+      depositEvent({ id: "close-event", eventType: "manual_position_withdraw", sequenceIndex: 2, metadataJson: { tokenId: "123", valueUsd: "80" } }),
       depositEvent({ id: "missing-token", metadataJson: { valueUsd: "999" } }),
     ],
   });
@@ -248,7 +248,7 @@ test("accountManualDeposits leaves an unknown position manager unresolved when t
       positionEvent("aero-open", aeroPositionManager, { sequenceIndex: 1 }),
       positionEvent("close", gaugeAddress, {
         sequenceIndex: 2,
-        eventType: "manual_close",
+        eventType: "manual_position_withdraw",
         metadataJson: { tokenId: "123", valueUsd: "80" },
       }),
     ],

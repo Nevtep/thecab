@@ -1,4 +1,5 @@
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
+import { eventEffect } from "./event-effects";
 import { AMBIGUOUS_TOKEN_ID_REASON, eventPositionManager, isAeroEvent, parseNftDepositId } from "./deposit-identity";
 import {
   MIGRATION_SOURCE_HISTORY_MISSING_REASON, migratedFromEntityId, ownLinks, weakerConfidence, weakerCoverage,
@@ -330,50 +331,49 @@ export function accountManualDeposits(input: {
       basicSharesByBaseId.set(identity.depositId, held === null || !shares ? null : held + BigInt(shares));
     }
 
-    if (event.eventType.includes("open") || event.eventType.includes("created") || event.eventType.includes("mint") || event.eventType.includes("deposit") || event.eventType.includes("increase") || event.eventType.includes("stake")) {
-      if (event.eventType.includes("increase") && emptiedDeposits.delete(depositId)) {
+    const effect = eventEffect(event.eventType);
+    if (effect === "capital_in" || effect === "custody_change") {
+      if (event.eventType === "manual_position_increase" && emptiedDeposits.delete(depositId)) {
         existing.status = "open";
         existing.closedAt = null;
       }
       existing.status = existing.status === "closed" ? "closed" : "open";
       existing.openedAt ??= event.occurredAt;
-      if (!(aeroBasic && BASIC_CUSTODY_EVENTS.has(event.eventType))) {
+      if (effect === "capital_in") {
         existing.openedValueUsd ??= valueUsd;
         existing.capitalInUsd = addDecimal(existing.capitalInUsd, valueUsd);
       }
     }
-    if (event.eventType.includes("decrease") || event.eventType.includes("withdraw") || event.eventType.includes("close")) {
+    if (effect === "capital_out") {
       existing.capitalOutUsd = addDecimal(existing.capitalOutUsd, valueUsd);
       existing.currentOrCloseValueUsd = valueUsd ?? existing.currentOrCloseValueUsd;
-      if (event.eventType.includes("close") || event.eventType.includes("withdraw")) {
-        // Set for Aero positions only; other withdrawals close as before.
-        let closure = asString(metadata.positionClosure);
-        if (aeroBasic && identity.depositId) {
-          const removal = basicClosure(held, shares);
-          basicSharesByBaseId.set(identity.depositId, removal.held);
-          closure = removal.closure;
-        }
-        if (closure === "remaining") {
-          existing.status = "open";
-        } else if (closure === "unknown") {
-          existing.status = "unknown";
-          if (existing.coverageStatus === "full") existing.coverageStatus = "partial";
-          existing.reasonCodes = [...new Set([...existing.reasonCodes, REMAINING_LIQUIDITY_UNKNOWN_REASON])];
-        } else {
-          existing.status = "closed";
-          existing.closedAt = event.occurredAt;
-          if (closure === "emptied") emptiedDeposits.add(depositId);
-        }
+      // Set for Aero positions only; other withdrawals close as before.
+      let closure = asString(metadata.positionClosure);
+      if (aeroBasic && identity.depositId) {
+        const removal = basicClosure(held, shares);
+        basicSharesByBaseId.set(identity.depositId, removal.held);
+        closure = removal.closure;
+      }
+      if (closure === "remaining") {
+        existing.status = "open";
+      } else if (closure === "unknown") {
+        existing.status = "unknown";
+        if (existing.coverageStatus === "full") existing.coverageStatus = "partial";
+        existing.reasonCodes = [...new Set([...existing.reasonCodes, REMAINING_LIQUIDITY_UNKNOWN_REASON])];
+      } else {
+        existing.status = "closed";
+        existing.closedAt = event.occurredAt;
+        if (closure === "emptied") emptiedDeposits.add(depositId);
       }
     }
-    if (event.eventType.includes("collect") || event.eventType.includes("reward") || event.eventType.includes("claim")) {
+    if (effect === "fee_income" || effect === "reward_income") {
       existing.rewardsUsd = addDecimal(existing.rewardsUsd, valueUsd);
     }
     existing.lifecycle.push(lifecycleEntry(event, valueUsd));
     deposits.set(depositId, existing);
 
     // An Aero basic episode lasts until its shares are known to be gone.
-    if (basicAmm && identity.depositId && (event.eventType.includes("close") || event.eventType.includes("withdraw"))
+    if (basicAmm && identity.depositId && effect === "capital_out"
       && (!aeroBasic || existing.status === "closed")) {
       activeBasicDepositByBaseId.delete(identity.depositId);
     }

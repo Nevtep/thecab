@@ -968,7 +968,7 @@ test("materializeAllDataViewRows keeps closed manual deposits in pool detail pos
         id: "deposit-close",
         chainId: 8453,
         walletAddress,
-        eventType: "manual_position_close",
+        eventType: "manual_position_withdraw",
         eventFamily: "deposit",
         occurredAt: new Date("2026-01-02T00:00:00.000Z"),
         txHash: "0xdeposit-close",
