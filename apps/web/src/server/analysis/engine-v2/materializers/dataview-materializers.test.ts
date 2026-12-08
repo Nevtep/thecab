@@ -1910,3 +1910,22 @@ test("a later vote or reset without allocation evidence never revives an older b
   assert.equal(ballot(first, vote("governance_vote", 2)), 0);
   assert.equal(ballot(vote("governance_reset", 2), first), 0);
 });
+
+test("pool evidence comes only from each lock's latest vote", () => {
+  const event = (eventType: string, day: number, lockTokenId: string, extra: object = {}) => ({
+    eventType,
+    occurredAt: new Date(Date.UTC(2026, 0, day)),
+    metadataJson: { votingEscrowAddress: "0xve", lockTokenId, ...extra },
+  });
+  const voted = { votedPools: [{ poolAddress: "0xaaa", weightPercent: "100" }] };
+  const ballot = (...events: Array<ReturnType<typeof event>>) =>
+    latestVotedPools(events, 8453, buildContext()).map((pool) => [pool.poolId, pool.weightPercent]);
+
+  // A second lock whose allocation is unknown makes the epoch shares unknown.
+  assert.deepEqual(ballot(event("governance_vote", 1, "1", voted), event("governance_vote", 2, "2")), [["8453:0xaaa", null]]);
+  // Fee claims and replaced votes are not allocation evidence.
+  assert.deepEqual(ballot(event("governance_fee_claim", 1, "1", { poolId: "8453:0xbbb" })), []);
+  assert.deepEqual(ballot(event("governance_vote", 1, "1", { poolId: "8453:0xbbb" }), event("governance_reset", 2, "1")), []);
+  // A vote recorded with a single pool id keeps it.
+  assert.deepEqual(ballot(event("governance_vote", 1, "1", { poolId: "8453:0xbbb" })), [["8453:0xbbb", null]]);
+});

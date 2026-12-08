@@ -69,3 +69,21 @@ test("snapshot decimals survive a failed token lookup", async () => {
 
   assert.deepEqual(walletPending(live, context.metadata)!.items.map((item) => item.amount), [1, 2.5]);
 });
+
+test("emissions covered by a gauge total are not counted twice", () => {
+  const live = result([position("1"), position("2", { pendingEmissionsRaw: null })], {
+    gaugeEmissions: [{ gauge: "0xgauge", rewardToken: AERO, amountRaw: "3000000000000000000", tokenIds: ["1", "2"] }],
+  });
+
+  assert.deepEqual(walletPending(live, metadata)!.items.filter((item) => item.kind === "emissions").map((item) => item.amount), [3]);
+  assert.deepEqual(
+    depositPending(live, "8453:0xnpm:1", metadata)!.items.filter((item) => item.kind === "emissions").map((item) => [item.amount, item.shared]),
+    [[1, false]],
+  );
+});
+
+test("a tiny pending amount is not reported as zero", () => {
+  const pending = walletPending(result([position("1", { pendingEmissionsRaw: "1000000000", pendingFees: null })]), metadata)!;
+
+  assert.equal(pending.items[0]?.amount, 1e-9);
+});

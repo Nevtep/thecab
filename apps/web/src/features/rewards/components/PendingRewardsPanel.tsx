@@ -3,7 +3,8 @@
 import { useTranslation } from "react-i18next";
 
 import { CabDataPanel, CabKeyValueList, CabText } from "@/design-system";
-import { formatDecimalAmount, formatDateTime } from "@/i18n/formatters";
+import { formatPendingAmount } from "@/features/rewards/rewardsKpi";
+import { formatDateTime } from "@/i18n/formatters";
 import type { PendingRewards } from "@/server/live/pending";
 
 type Props = { pending: PendingRewards | null | undefined; locale: string };
@@ -26,7 +27,7 @@ export function PendingRewardsPanel({ pending, locale }: Props) {
               items={pending.items.map((item) => ({
                 key: `${item.kind}:${item.tokenAddress}:${item.shared}`,
                 label: t(`rewards:pending.kind.${item.kind}`) + (item.shared ? ` (${t("rewards:pending.shared")})` : ""),
-                value: `${formatDecimalAmount(item.amount, locale, "—")} ${item.tokenSymbol ?? `${item.tokenAddress.slice(0, 6)}…${item.tokenAddress.slice(-4)}`}`,
+                value: `${formatPendingAmount(item.amount, locale, "—")} ${item.tokenSymbol ?? `${item.tokenAddress.slice(0, 6)}…${item.tokenAddress.slice(-4)}`}`,
                 valueVariant: "mono" as const,
               }))}
             />

@@ -118,13 +118,15 @@ test("pending emissions and fees reach the rows and a shared gauge total is mark
   const result = await run({
     status: "ok", source: "live", ageSeconds: 0,
     snapshot: snapshot({
-      positions: [staked("1", { pendingEmissionsRaw: (10n ** 18n).toString() }), staked("2"), staked("3"), position("4", { pendingFees: { amount0: (10n ** 18n).toString(), amount1: "100000000" } })] as never,
+      positions: [staked("1", { pendingEmissionsRaw: (10n ** 18n).toString() }), staked("2"), staked("3", { pendingEmissionsRaw: (2n * 10n ** 18n).toString() }), position("4", { pendingFees: { amount0: (10n ** 18n).toString(), amount1: "100000000" } })] as never,
       gaugeEmissions: [{ chainId: 8453, protocolVersion: "aero", gauge: GAUGE, rewardToken: WETH, amountRaw: (5n * 10n ** 18n).toString(), tokenIds: ["2", "3"] }],
     }),
   });
   const rewards = (id: string) => result.block.rows.find((r) => r.tokenId === id)?.pendingRewards?.map((r) => [r.kind, r.scope, r.amount]);
   assert.deepEqual(rewards("1"), [["emissions", "position", 1]]);
   assert.deepEqual(rewards("2"), [["emissions", "gauge", 5]]);
+  // Its own amount was read, so the gauge total that includes it is not listed again.
+  assert.deepEqual(rewards("3"), [["emissions", "position", 2]]);
   assert.deepEqual(rewards("4"), [["fees", "position", 1], ["fees", "position", 1]]);
 });
 

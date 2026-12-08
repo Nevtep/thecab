@@ -1,8 +1,9 @@
+import { formatUnits } from "viem";
+
 import { getAlchemyTokenMetadata } from "@/server/providers/alchemy/getTokenMetadata";
 import { listProtocolContracts } from "@/server/protocols/registry";
 
 import type { LiveSnapshot, LiveSnapshotResult } from "./snapshot";
-import { toDecimalNumber } from "./valuation";
 
 export type PendingTokenMetadata = Map<string, { symbol: string | null; decimals: number | null }>;
 
@@ -72,7 +73,8 @@ function amounts(raw: Raw[], metadata: PendingTokenMetadata): PendingAmount[] {
       kind: entry.kind,
       tokenAddress: entry.token,
       tokenSymbol: info?.symbol ?? null,
-      amount: info?.decimals == null ? null : toDecimalNumber(entry.total, info.decimals),
+      // Full precision: a tiny positive balance must not become zero.
+      amount: info?.decimals == null ? null : Number(formatUnits(entry.total, info.decimals)),
       shared: entry.shared,
     };
   });
@@ -89,8 +91,11 @@ export function walletPending(result: LiveSnapshotResult | null, metadata: Pendi
   const { snapshot, stale } = live;
   const open = snapshot.positions.filter((position) => !position.closed);
   const basic = snapshot.basicPositions ?? [];
+  // A gauge total already includes every position it lists, even those read on their own.
+  const covered = (position: Position) => (snapshot.gaugeEmissions ?? []).some((item) =>
+    item.rewardToken && item.gauge === position.gauge && item.tokenIds.includes(position.tokenId));
   const raw: Raw[] = [
-    ...open.flatMap(positionRaw),
+    ...open.flatMap((position) => positionRaw(covered(position) ? { ...position, pendingEmissionsRaw: null } : position)),
     ...(snapshot.gaugeEmissions ?? []).flatMap((item) => item.rewardToken
       ? [{ kind: "emissions" as const, token: item.rewardToken, amountRaw: item.amountRaw }] : []),
     ...basic.flatMap((position) => basicRaw(position, aeroAddress)),
@@ -113,7 +118,10 @@ export function depositPending(result: LiveSnapshotResult | null, depositId: str
   const position = snapshot.positions.find((item) => !item.closed
     && `${item.chainId}:${item.positionManager}:${item.tokenId}`.toLowerCase() === key);
   if (position) {
-    const shared = snapshot.gaugeEmissions?.find((item) => item.gauge === position.gauge && item.tokenIds.includes(position.tokenId));
+    // The gauge total is only shown when this position's own amount could not be read.
+    const shared = position.pendingEmissionsRaw === null
+      ? snapshot.gaugeEmissions?.find((item) => item.gauge === position.gauge && item.tokenIds.includes(position.tokenId))
+      : undefined;
     return done(
       [
         ...positionRaw(position),

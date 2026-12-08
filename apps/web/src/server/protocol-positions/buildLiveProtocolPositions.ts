@@ -128,7 +128,10 @@ export function buildLiveProtocolPositions(input: {
     if (position.rewardToken && position.pendingEmissionsRaw !== null) {
       pendingRewards.push(pending("emissions", position.rewardToken, position.pendingEmissionsRaw));
     }
-    const shared = snapshot.gaugeEmissions?.find((item) => item.gauge === position.gauge && item.tokenIds.includes(position.tokenId));
+    // The gauge total includes this position, so it only stands in for an unread own amount.
+    const shared = position.pendingEmissionsRaw === null
+      ? snapshot.gaugeEmissions?.find((item) => item.gauge === position.gauge && item.tokenIds.includes(position.tokenId))
+      : undefined;
     if (shared?.rewardToken) pendingRewards.push(pending("emissions", shared.rewardToken, shared.amountRaw, shared.tokenIds.length));
     if (position.pendingFees) {
       pendingRewards.push(pending("fees", position.token0, position.pendingFees.amount0), pending("fees", position.token1, position.pendingFees.amount1));

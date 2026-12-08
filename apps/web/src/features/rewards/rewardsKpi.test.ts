@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildKpiSeries, formatKpiContextValue } from "@/features/rewards/rewardsKpi";
+import { buildKpiSeries, formatPendingAmount, formatKpiContextValue } from "@/features/rewards/rewardsKpi";
 import type { RewardsKpi, RewardsOverTimeBucket } from "@/features/rewards/rewards.types";
 
 const bucket = {
@@ -17,4 +17,10 @@ test("the reward APR card has no sparkline of one-day annualized spikes", () => 
 test("a share of the total is shown as a percentage", () => {
   assert.equal(formatKpiContextValue("rewards:kpis.ofTotal", "98.5"), " 98.5%");
   assert.equal(formatKpiContextValue("rewards:kpis.allHistory", undefined), "");
+});
+
+test("a pending amount below the display precision reads as a lower bound", () => {
+  assert.equal(formatPendingAmount(1e-9, "en", "—"), "<0.000001");
+  assert.equal(formatPendingAmount(1.5, "en", "—"), "1.5");
+  assert.equal(formatPendingAmount(null, "en", "—"), "—");
 });

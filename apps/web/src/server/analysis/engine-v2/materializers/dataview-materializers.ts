@@ -449,7 +449,7 @@ export function latestVotedPools(
   chainId: number,
   context: EngineV2MaterializationContext,
 ) {
-  const byLock = new Map<string, Array<{ poolAddress: string; weightPercent: string | null }>>();
+  const byLock = new Map<string, Array<{ poolId: string; label: string | null; weightPercent: string | null }>>();
   for (const event of [...events].sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime())) {
     if (event.eventType !== "governance_vote" && event.eventType !== "governance_reset") continue;
     const metadata = asRecord(event.metadataJson);
@@ -457,18 +457,28 @@ export function latestVotedPools(
     byLock.set(`${asString(metadata.votingEscrowAddress)}:${asString(metadata.lockTokenId)}`, pools.flatMap((item) => {
       const record = asRecord(item);
       const poolAddress = asString(record.poolAddress);
-      return poolAddress ? [{ poolAddress, weightPercent: asString(record.weightPercent) }] : [];
+      if (!poolAddress) return [];
+      const poolId = `${chainId}:${poolAddress.toLowerCase()}`;
+      return [{ poolId, label: resolvedPoolLabel(poolId, context) ?? shortId(poolAddress, "Pool"), weightPercent: asString(record.weightPercent) }];
     }));
+    // A vote recorded with one pool id and no decoded ballot.
+    const poolId = asString(metadata.poolId);
+    const key = `${asString(metadata.votingEscrowAddress)}:${asString(metadata.lockTokenId)}`;
+    if (event.eventType === "governance_vote" && poolId && byLock.get(key)?.length === 0) {
+      byLock.set(key, [{
+        poolId,
+        label: asString(metadata.poolLabel) ?? resolvedPoolLabel(poolId, context) ?? shortId(poolId, "Pool"),
+        weightPercent: asString(metadata.weightPercent) ?? asString(metadata.weight),
+      }]);
+    }
   }
-  const ballots = [...byLock.values()].filter((ballot) => ballot.length > 0);
-  return [...new Map(ballots.flat().map((vote) => {
-    const poolId = `${chainId}:${vote.poolAddress.toLowerCase()}`;
-    return [poolId, {
-      poolId,
-      label: resolvedPoolLabel(poolId, context) ?? shortId(vote.poolAddress, "Pool") ?? poolId,
-      weightPercent: ballots.length === 1 ? vote.weightPercent : null,
-    }];
-  })).values()];
+  // A lock with an unknown ballot still voted, so shares only hold when it is the only lock.
+  const onlyLock = byLock.size === 1;
+  return [...new Map([...byLock.values()].flat().map((vote) => [vote.poolId, {
+    poolId: vote.poolId,
+    label: vote.label ?? vote.poolId,
+    weightPercent: onlyLock ? vote.weightPercent : null,
+  }])).values()];
 }
 
 function getGovernanceLockContext(input: {
@@ -2239,22 +2249,7 @@ export function materializeGovernanceRows(
         reward.sourceDomainEventId ? governanceEpochByEventId.get(reward.sourceDomainEventId)?.epochId === epoch.epochId : false
       );
     });
-    const ballot = latestVotedPools(epochSourceEvents, chainId, context);
-    const votedPools = ballot.length > 0 ? ballot : Array.from(new Map(
-      epochSourceEvents
-        .map((event) => {
-          const metadata = asRecord(event.metadataJson);
-          const poolId = asString(metadata.poolId);
-          return poolId
-            ? [poolId, {
-                poolId,
-                label: asString(metadata.poolLabel) ?? resolvedPoolLabel(poolId, context) ?? shortId(poolId, "Pool") ?? poolId,
-                weightPercent: asString(metadata.weightPercent) ?? asString(metadata.weight),
-              }]
-            : null;
-        })
-        .filter((entry): entry is [string, { poolId: string; label: string; weightPercent: string | null }] => Boolean(entry)),
-    ).values());
+    const votedPools = latestVotedPools(epochSourceEvents, chainId, context);
     const explicitEpochStartAt = epochSourceEvents
       .map((event) => asString(asRecord(event.metadataJson).epochStartAt) ?? asString(asRecord(event.metadataJson).epochStart))
       .find((value): value is string => Boolean(value)) ?? null;

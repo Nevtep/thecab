@@ -1,3 +1,4 @@
+import { formatTokenAmount } from "@/i18n/formatters";
 import type { RewardsKpi, RewardsOverTimeBucket } from "@/features/rewards/rewards.types";
 
 /** The reward APR card has no series: each daily bucket annualizes one day and reads as a return spike. */
@@ -14,4 +15,14 @@ export function buildKpiSeries(kpi: RewardsKpi, buckets: RewardsOverTimeBucket[]
 export function formatKpiContextValue(labelKey: string, value: string | number | null | undefined) {
   if (value === undefined || value === null) return "";
   return labelKey === "rewards:kpis.ofTotal" ? ` ${value}%` : ` ${value}`;
+}
+
+/** Smallest amount the six displayed decimals can show. */
+const SMALLEST_SHOWN = 0.000001;
+
+export function formatPendingAmount(amount: number | null, locale: string, unavailable: string) {
+  if (amount === null) return unavailable;
+  return amount > 0 && amount < SMALLEST_SHOWN
+    ? `<${formatTokenAmount(SMALLEST_SHOWN, locale)}`
+    : formatTokenAmount(amount, locale);
 }
