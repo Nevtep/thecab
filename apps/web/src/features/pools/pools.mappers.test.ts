@@ -1,3 +1,4 @@
+import { hasNoPools } from "./pools.mappers";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -344,4 +345,10 @@ test("a closed pool that still holds residual shows that value, not its average 
   response.items[0] = { ...response.items[0]!, status: "closed", currentAttributedValueUsd: 40, averageCapitalUsd: 2_500 };
 
   assert.equal(mapPoolsListResponseToViewModel(response, "en-US").items[0]!.formattedAverageCapitalUsd, null);
+});
+
+test("a filter without matches is not an empty Pools screen", () => {
+  assert.equal(hasNoPools({ summary: { poolCount: 3 } }), false);
+  assert.equal(hasNoPools({ summary: { poolCount: 0 } }), true);
+  assert.equal(hasNoPools(undefined), true);
 });

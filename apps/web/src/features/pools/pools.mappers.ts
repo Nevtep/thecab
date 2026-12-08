@@ -357,3 +357,8 @@ export function mapPoolDetailResponseToViewModel(response: PoolDetailResponse, l
     },
   };
 }
+
+/** Empty means the wallet has no pools; filters without matches keep the screen and its controls. */
+export function hasNoPools(response: { summary: { poolCount: number } } | null | undefined) {
+  return !response || response.summary.poolCount === 0;
+}

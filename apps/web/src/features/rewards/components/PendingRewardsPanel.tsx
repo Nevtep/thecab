@@ -3,7 +3,7 @@
 import { useTranslation } from "react-i18next";
 
 import { CabDataPanel, CabKeyValueList, CabText } from "@/design-system";
-import { formatPendingAmount } from "@/features/rewards/rewardsKpi";
+import { formatPendingAmount, tokenOptionLabel } from "@/features/rewards/rewardsKpi";
 import { formatDateTime } from "@/i18n/formatters";
 import type { PendingRewards } from "@/server/live/pending";
 
@@ -14,6 +14,11 @@ export function PendingRewardsPanel({ pending, locale }: Props) {
   const { t } = useTranslation(["rewards"]);
   // Absent means the response has no live read to show (closed position or locked screen).
   if (pending === undefined) return null;
+
+  const named = (pending?.items ?? []).map((item) => ({ tokenAddress: item.tokenAddress, symbol: item.tokenSymbol }));
+  const tokenName = (item: { tokenAddress: string; tokenSymbol: string | null }) => item.tokenSymbol
+    ? tokenOptionLabel({ tokenAddress: item.tokenAddress, symbol: item.tokenSymbol }, named)
+    : `${item.tokenAddress.slice(0, 6)}…${item.tokenAddress.slice(-4)}`;
 
   const note = (key: string) => <CabText variant="caption" color="$secondary">{t(`rewards:pending.${key}`)}</CabText>;
 
@@ -27,7 +32,7 @@ export function PendingRewardsPanel({ pending, locale }: Props) {
               items={pending.items.map((item) => ({
                 key: `${item.kind}:${item.tokenAddress}:${item.shared}`,
                 label: t(`rewards:pending.kind.${item.kind}`) + (item.shared ? ` (${t("rewards:pending.shared")})` : ""),
-                value: `${formatPendingAmount(item.amount, locale, "—")} ${item.tokenSymbol ?? `${item.tokenAddress.slice(0, 6)}…${item.tokenAddress.slice(-4)}`}`,
+                value: `${formatPendingAmount(item.amount, locale, "—")} ${tokenName(item)}`,
                 valueVariant: "mono" as const,
               }))}
             />

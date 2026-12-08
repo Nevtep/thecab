@@ -34,3 +34,9 @@ test("two tokens with one symbol stay apart in the token filter", () => {
 
   assert.deepEqual(tokens.map((token) => tokenOptionLabel(token, tokens)), ["AERO (0x1111…1111)", "AERO (0x2222…2222)", "USDC"]);
 });
+
+test("one token listed twice keeps its plain symbol", () => {
+  const token = { tokenAddress: "0x1111111111111111111111111111111111111111", symbol: "AERO" };
+
+  assert.equal(tokenOptionLabel(token, [token, token]), "AERO");
+});
