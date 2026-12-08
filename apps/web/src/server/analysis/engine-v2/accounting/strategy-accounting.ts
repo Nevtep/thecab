@@ -12,7 +12,6 @@ export type EngineV2StrategyProjection = {
   sharesRedeemedRaw: string;
   depositedValueUsd: string;
   withdrawnValueUsd: string;
-  rewardsUsd: string;
   lifecycle: Array<{ eventId: string | null; eventType: string; txHash: string; occurredAt: Date; valueUsd: string | null }>;
   coverageStatus: string;
   confidence: string;
@@ -126,7 +125,6 @@ export function accountStrategies(input: { events: EngineV2DomainEventLike[]; li
       sharesRedeemedRaw: "0",
       depositedValueUsd: "0",
       withdrawnValueUsd: "0",
-      rewardsUsd: "0",
       lifecycle: [],
       coverageStatus: event.coverageStatus === "full" ? "share_level" : event.coverageStatus,
       confidence: event.confidence,
@@ -147,8 +145,6 @@ export function accountStrategies(input: { events: EngineV2DomainEventLike[]; li
       existing.withdrawnValueUsd = addDecimal(existing.withdrawnValueUsd, valueUsd);
       existing.sharesRedeemedRaw = addBigInt(existing.sharesRedeemedRaw, sharesRaw);
       existing.currentSharesRaw = addBigInt(existing.currentSharesRaw, sharesRaw, -1);
-    } else if (effect === "reward_income") {
-      existing.rewardsUsd = addDecimal(existing.rewardsUsd, valueUsd);
     }
     existing.lifecycle.push({
       eventId: event.id ?? null,

@@ -265,7 +265,6 @@ test("hydrateAccountingInputWithPersistedPrices carries historical pricing into 
   assert.equal(accounting.events[2]?.metadataJson?.amountUsd, "10");
   assert.equal(accounting.deposits[0]?.openedValueUsd, "2600");
   assert.equal(accounting.strategies[0]?.depositedValueUsd, "1250");
-  assert.equal(accounting.strategies[0]?.rewardsUsd, "10");
   assert.equal(accounting.rewards[0]?.amountUsd, "10");
   assert.equal(
     (accounting.events[1]?.evidenceJson as { movements?: Array<{ direction?: string; valueUsdAtEvent?: string | null }> })?.movements?.find((movement) => movement.direction === "out")?.valueUsdAtEvent,

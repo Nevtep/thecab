@@ -411,7 +411,6 @@ test("materializeStrategyRows uses close value for closed strategies and annuali
       sharesRedeemedRaw: "100",
       depositedValueUsd: "1000",
       withdrawnValueUsd: "900",
-      rewardsUsd: "120",
       lifecycle: [
         {
           eventId: "strategy-open",
@@ -459,6 +458,7 @@ test("materializeStrategyRows uses close value for closed strategies and annuali
   const strategy = row?.rowJson as Record<string, unknown>;
 
   assert.equal(strategy.status, "closed");
+  assert.equal(strategy.totalRewardsUsd, 120);
   assert.equal(strategy.currentEstimatedValueUsd, 900);
   assert.equal(strategy.closeValueUsd, 900);
   assert.equal(strategy.displayValueUsd, 900);
@@ -1501,7 +1501,7 @@ test("a strategy whose shares arrived by transfer shows no return: their cost is
     strategies: [{
       strategyExposureId: "s", strategyId: "s", wrapperAddress: null, poolId: null,
       currentSharesRaw: "0", sharesReceivedRaw: "5", sharesRedeemedRaw: "5",
-      depositedValueUsd: "0", withdrawnValueUsd: "14464", rewardsUsd: "0",
+      depositedValueUsd: "0", withdrawnValueUsd: "14464",
       lifecycle: [event("strategy_share_transfer_in", 1, null), event("strategy_withdraw", 2, "14464")],
       coverageStatus: "partial", confidence: "high", reasonCodes: [],
     }],

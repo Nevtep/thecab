@@ -42,7 +42,6 @@ test("accountStrategies tracks share-level lifecycle and rewards without manual 
   assert.equal(rows[0]?.strategyExposureId, "exposure-1");
   assert.equal(rows[0]?.poolId, "pool-1");
   assert.equal(rows[0]?.currentSharesRaw, "6");
-  assert.equal(rows[0]?.rewardsUsd, "11");
   assert.equal(rows[0]?.coverageStatus, "share_level");
 });
 

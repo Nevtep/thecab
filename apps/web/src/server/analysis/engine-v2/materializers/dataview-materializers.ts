@@ -1321,7 +1321,8 @@ export function materializeStrategyRows(
           .sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime());
         const depositedValueUsd = toNumber(strategy.depositedValueUsd);
         const withdrawnValueUsd = toNumber(strategy.withdrawnValueUsd);
-        const totalRewardsUsd = toNumber(strategy.rewardsUsd);
+        // The reward ledger is the only source: an exit pays emissions without a claim event.
+        const totalRewardsUsd = strategyRewards.reduce((sum, reward) => sum + (reward.affectsTotals ? toNumber(reward.amountUsd) : 0), 0);
         const strategyIsActive = isActiveStrategyExposure(strategy);
         const closeValueUsd = strategyIsActive ? null : withdrawnValueUsd;
         // A closed exposure's value already is what was withdrawn.
