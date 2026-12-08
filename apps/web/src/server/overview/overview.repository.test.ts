@@ -408,3 +408,24 @@ test("a basic pool read live replaces its entry quantities on the last day", () 
   // Last day: live 3 stands for the first pool; the unread pool keeps its 5.
   assert.deepEqual(rows.map((row) => Number(row.deployedValueUsd)), [700, 800]);
 });
+
+test("strategy shares sent by transfer take what they held out of the deployed history", () => {
+  const usdc = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+  const held = (amountFormatted: string) => [{ tokenAddress: usdc, amountFormatted }];
+  const rows = buildOverviewDeployedSnapshotsFromEngineV2({
+    depositRows: [],
+    strategyRows: [{
+      wrapperAddress: "0xwrapper",
+      status: "active",
+      lifecycle: [
+        { eventType: "strategy_baseline_transfer_in", occurredAt: "2026-06-10T12:00:00.000Z", tokenDeltas: [], heldTokenDeltas: held("100") },
+        { eventType: "strategy_share_redeem", occurredAt: "2026-06-11T12:00:00.000Z", tokenDeltas: [{ tokenAddress: "0xwrapper", direction: "out", amountFormatted: "1" }], heldTokenDeltas: held("40") },
+      ],
+    }] as never,
+    priceRows: [{ tokenAddress: usdc, priceUsd: "1", pricedAt: new Date("2026-06-09T00:00:00.000Z") }],
+    startAt: new Date("2026-06-10T00:00:00.000Z"),
+    endAt: new Date("2026-06-11T23:59:59.999Z"),
+  });
+
+  assert.deepEqual(rows.map((row) => Number(row.deployedValueUsd)), [100, 60]);
+});

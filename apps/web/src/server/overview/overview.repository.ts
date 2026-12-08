@@ -529,6 +529,11 @@ function asArrival(held: Array<{ tokenAddress: string | null; amountFormatted: s
   return (held ?? []).map((delta) => ({ ...delta, direction: "out" }));
 }
 
+// "in" to the wallet is out of the position.
+function asDeparture(held: Array<{ tokenAddress: string | null; amountFormatted: string | null }>) {
+  return held.map((delta) => ({ ...delta, direction: "in" }));
+}
+
 export function buildOverviewDeployedSnapshotsFromEngineV2(input: {
   depositRows: OverviewDepositHistoryRow[];
   strategyRows: OverviewStrategyHistoryRow[];
@@ -610,9 +615,13 @@ export function buildOverviewDeployedSnapshotsFromEngineV2(input: {
       row.lifecycle,
       STRATEGY_PRINCIPAL_EVENTS,
       lastExit ? lastExit.slice(0, 10) : null,
-      (index) => HELD_ON_ARRIVAL_EVENTS.has(row.lifecycle[index].eventType)
-        ? asArrival(row.lifecycle[index].heldTokenDeltas)
-        : row.lifecycle[index].tokenDeltas,
+      (index) => {
+        const event = row.lifecycle[index];
+        if (HELD_ON_ARRIVAL_EVENTS.has(event.eventType)) return asArrival(event.heldTokenDeltas);
+        // Only a plain transfer out carries held quantities on a redemption.
+        if (event.eventType === "strategy_share_redeem" && event.heldTokenDeltas) return asDeparture(event.heldTokenDeltas);
+        return event.tokenDeltas;
+      },
       (tokenAddress) => tokenAddress !== wrapperAddress,
     );
   }

@@ -1,4 +1,5 @@
 import type { EngineV2AccountingOutput } from "@/server/analysis/engine-v2/accounting";
+import { shareContentsKey } from "@/server/analysis/resolve-transferred-share-contents";
 import { matchLockByEscrow, votingEscrowFromLockKey } from "@/server/analysis/engine-v2/accounting/governance-lock-identity";
 import { deriveGovernanceLockKind, resolvePrimaryGovernanceLockPanel, selectPrimaryGovernanceLockId } from "@/server/governance/governance-locks";
 import type { GovernanceLockPanel } from "@/server/governance/governance.types";
@@ -1350,8 +1351,8 @@ export function materializeStrategyRows(
           sourceEventsById,
           context,
         }),
-        ...(event.eventType === "strategy_share_transfer_in"
-          ? heldTokenDeltas(context.shareContentsByEventId?.get(`${event.eventId}:${strategy.wrapperAddress?.toLowerCase()}`), context)
+        ...(event.eventId && (event.eventType === "strategy_share_transfer_in" || event.eventType === "strategy_share_redeem_transfer")
+          ? heldTokenDeltas(context.shareContentsByEventId?.get(shareContentsKey(event.eventId, strategy.wrapperAddress?.toLowerCase() ?? "", event.eventType)), context)
           : {}),
         priceSource: event.valueUsd ? "alchemyHistorical" : "unavailable",
         confidence: confidence(strategy.confidence),

@@ -67,6 +67,7 @@ function applyShareTransfers(events: EngineV2DomainEventLike[], strategies: Map<
     const movements = asRecord(event.evidenceJson).movements;
     if (!Array.isArray(movements)) continue;
     const applied = new Set<string>();
+    const listed = new Set<string>();
     for (const entry of movements) {
       const movement = asRecord(entry);
       const strategy = byWrapper.get(asString(movement.tokenAddress)?.toLowerCase() ?? "");
@@ -83,6 +84,10 @@ function applyShareTransfers(events: EngineV2DomainEventLike[], strategies: Map<
         strategy.currentSharesRaw = addBigInt(strategy.currentSharesRaw, sharesRaw, -1);
       }
       strategy.coverageStatus = "partial";
+      applied.add(key);
+      // One entry per direction: its quantities are resolved for all the movements of the event.
+      if (listed.has(`${key}:${direction}`)) continue;
+      listed.add(`${key}:${direction}`);
       strategy.lifecycle.push({
         eventId: event.id ?? null,
         eventType: direction === "in" ? "strategy_share_transfer_in" : "strategy_share_redeem_transfer",
@@ -90,7 +95,6 @@ function applyShareTransfers(events: EngineV2DomainEventLike[], strategies: Map<
         occurredAt: event.occurredAt,
         valueUsd: null,
       });
-      applied.add(key);
     }
     // Sibling events of one transaction repeat its movements.
     for (const key of applied) counted.add(key);

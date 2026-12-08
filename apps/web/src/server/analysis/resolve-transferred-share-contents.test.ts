@@ -52,3 +52,23 @@ test("leaves the shares unknown when the block or the contract read is not avail
   assert.equal(noBlock.size, 0);
   assert.equal(failedRead.size, 0);
 });
+
+test("reads what the sent shares held, apart from what the same event received", async () => {
+  const contents = await resolveTransferredShareContents({
+    events: [{ id: "moved", evidenceJson: { movements: [movement(WRAPPER, "in", "20"), movement(WRAPPER, "out", "4"), movement(WRAPPER, "out", "1")] } }],
+    strategies: [{
+      wrapperAddress: WRAPPER,
+      lifecycle: [
+        { eventId: "moved", eventType: "strategy_share_transfer_in", txHash: "0xa" },
+        { eventId: "moved", eventType: "strategy_share_redeem_transfer", txHash: "0xa" },
+      ],
+    }],
+    readBlockNumbers: async () => new Map([["0xa", 100n]]),
+    readContents: async ({ sharesRaw }) => [{ tokenAddress: OTHER, amountRaw: sharesRaw }],
+  });
+
+  assert.deepEqual([...contents], [
+    [`moved:${WRAPPER}`, [{ tokenAddress: OTHER, amountRaw: "20" }]],
+    [`moved:${WRAPPER}:out`, [{ tokenAddress: OTHER, amountRaw: "5" }]],
+  ]);
+});
