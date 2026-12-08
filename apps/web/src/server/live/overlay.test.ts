@@ -73,3 +73,28 @@ test("without a live read open rows are flagged and closed rows are untouched", 
   assert.deepEqual(open.coverageReasonCodes, ["live_value_unavailable"]);
   assert.equal(same, closed);
 });
+
+const BASIC_POOL = "0x00000000000000000000000000000000000000b1";
+const basicSnapshot = (reasonCodes: string[] = []) =>
+  ({
+    status: "ok",
+    snapshot: {
+      chainId: 8453,
+      positions: [],
+      capturedAt: CAPTURED,
+      reasonCodes,
+      basicPositions: [{ pool: BASIC_POOL, token0: "0xa", token1: "0xb", amount0Raw: "2000000", amount1Raw: "3000000" }],
+      tokenInfo: { "0xa": { decimals: 6, price: { usd: 10 } }, "0xb": { decimals: 6, price: { usd: 1 } } },
+    },
+  }) as never;
+
+test("an open basic deposit takes its live value from the wallet's pool shares, in any episode", () => {
+  const [first, second] = applyLiveDepositValues(
+    [row({ depositId: `8453:basic_amm:${BASIC_POOL}`, tokenId: null }), row({ depositId: `8453:basic_amm:${BASIC_POOL}:2`, tokenId: null })],
+    basicSnapshot(),
+  );
+  assert.equal(first.currentValueUsd, 23);
+  assert.equal(second.currentValueUsd, 23);
+  assert.equal(first.status, "open_active");
+  assert.equal(first.currentValueAsOf, CAPTURED);
+});
