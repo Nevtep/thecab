@@ -425,6 +425,19 @@ function sortRewards(rows: GovernanceRewardRow[], input: GovernanceRequest) {
   });
 }
 
+/** Epochs as the selected lock saw them. Stored epochs without that detail stay whole. */
+export function scopeEpochsToLock(epochs: GovernanceEpochSummary[], lock: string | null | undefined) {
+  const scopedToLock = Boolean(lock) && epochs.some((epoch) => epoch.byLock);
+  return {
+    scopedToLock,
+    epochs: epochs.flatMap(({ byLock, ...epoch }) => {
+      if (!scopedToLock) return [epoch];
+      const slice = byLock?.[lock!];
+      return slice ? [{ ...epoch, ...slice }] : [];
+    }),
+  };
+}
+
 export function filterGovernanceRewards(rows: GovernanceRewardRow[], input: GovernanceRequest) {
   return rows.filter((row) => {
     if (!isInsideDatePreset(row.claimedAt, input)) return false;

@@ -73,6 +73,12 @@ export type GovernanceLockPanel = {
   lifecycle: GovernanceLockLifecycleItem[];
   /** Relays this lock was deposited into: its history continues in that Relay stake. */
   relayAddresses?: string[];
+  /** Latest lifecycle event or claim evidenced for this lock. */
+  lastActivityAt?: string | null;
+  rewardsClaimedCount?: number;
+  /** Null without claims, or when any claim of the lock has no value. */
+  rewardsClaimedUsd?: string | null;
+  remainingDays?: number | null;
 };
 
 export type GovernanceLockLifecycleItem = {
@@ -103,7 +109,14 @@ export type GovernanceEpochSummary = {
   rebasesUsd: string | null;
   coverageState: GovernanceCoverageState;
   confidence: GovernanceConfidence;
+  /** What each lock did in this epoch; absent in analyses stored before it existed. */
+  byLock?: Record<string, GovernanceEpochLockSlice>;
 };
+
+export type GovernanceEpochLockSlice = Pick<
+  GovernanceEpochSummary,
+  "votedPools" | "voteMode" | "resetState" | "rewardState" | "feesUsd" | "bribesUsd" | "rebasesUsd" | "coverageState" | "confidence"
+>;
 
 export type GovernanceRewardRow = {
   governanceRewardId: string;
@@ -195,6 +208,8 @@ export type GovernanceResponse = {
   };
   epochTimeline: {
     epochs: GovernanceEpochSummary[];
+    /** False when the selected lock cannot be told apart in the stored epochs. */
+    scopedToLock?: boolean;
   };
   rewardBreakdown: {
     totalValueUsd: string | null;

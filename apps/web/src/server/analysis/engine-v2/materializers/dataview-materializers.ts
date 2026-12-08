@@ -486,6 +486,13 @@ export function latestVotedPools(
   }])).values()];
 }
 
+/** Lock an event names with its escrow and token id; null when it names none. */
+function governanceLockExposureId(chainId: number, metadata: Record<string, unknown>) {
+  const escrow = asString(metadata.votingEscrowAddress);
+  const tokenId = asString(metadata.lockTokenId);
+  return escrow && tokenId ? `${chainId}:${escrow.toLowerCase()}:${tokenId}` : null;
+}
+
 function getGovernanceLockContext(input: {
   context: EngineV2MaterializationContext;
   lockKey?: string | null;
@@ -2250,9 +2257,7 @@ export function materializeGovernanceRows(
             governanceEventId: reward.sourceDomainEventId ?? null,
             txHash: reward.txHash,
             claimedAt: reward.occurredAt.toISOString(),
-            lockExposureId: asString(sourceMetadata.votingEscrowAddress) && asString(sourceMetadata.lockTokenId)
-              ? `${chainId}:${asString(sourceMetadata.votingEscrowAddress)!.toLowerCase()}:${asString(sourceMetadata.lockTokenId)}`
-              : null,
+            lockExposureId: governanceLockExposureId(chainId, sourceMetadata),
             rewardType,
             token: {
               address: reward.tokenAddress,
@@ -2314,20 +2319,51 @@ export function materializeGovernanceRows(
         reward.sourceDomainEventId ? governanceEpochByEventId.get(reward.sourceDomainEventId)?.epochId === epoch.epochId : false
       );
     });
-    const votedPools = latestVotedPools(epochSourceEvents, chainId, context);
+    const summarize = (events: typeof epochSourceEvents, rewards: typeof epochRewards) => {
+      const hasManualVote = events.some((event) => event.eventType.includes("vote") || event.eventType.includes("poke"));
+      const hasRelayVote = events.some((event) => event.eventType.includes("relay") || event.eventType.includes("deposit_managed"));
+      const usdOf = (type: string) => sumStringNumbers(rewards.filter((reward) => normalizeGovernanceRewardType(reward.rewardType) === type).map((reward) => reward.amountUsd));
+      return {
+        votedPools: latestVotedPools(events, chainId, context),
+        voteMode: hasManualVote && hasRelayVote ? "mixed" : hasRelayVote ? "relay" : hasManualVote ? "manual" : "unknown",
+        resetState: events.some((event) => event.eventType.includes("reset")) ? "reset" : "not_reset",
+        rewardState: rewards.length === 0
+          ? "none"
+          : rewards.some((reward) => governanceCoverageStatus(reward.coverageStatus) !== "full") ? "partial" : "claimed",
+        feesUsd: usdOf("fee"),
+        bribesUsd: usdOf("bribe"),
+        rebasesUsd: usdOf("rebase"),
+        coverageState: worstGovernanceCoverage([
+          governanceCoverageStatus(epoch.coverageStatus),
+          ...events.map((event) => governanceCoverageStatus(event.coverageStatus)),
+          ...rewards.map((reward) => governanceCoverageStatus(reward.coverageStatus)),
+        ]),
+        confidence: worstGovernanceConfidence([
+          governanceConfidence(epoch.confidence),
+          ...events.map((event) => governanceConfidence(event.confidence)),
+          ...rewards.map((reward) => governanceConfidence(reward.confidence)),
+        ]),
+      };
+    };
+    const lockOf = (metadataJson: unknown) => governanceLockExposureId(chainId, asRecord(metadataJson));
+    const lockOfReward = (reward: typeof epochRewards[number]) => (
+      lockOf(reward.sourceDomainEventId ? sourceEventsById.get(reward.sourceDomainEventId)?.metadataJson : null)
+    );
+    const lockIds = new Set([
+      ...epochSourceEvents.map((event) => lockOf(event.metadataJson)),
+      ...epochRewards.map(lockOfReward),
+    ].filter((id): id is string => id !== null));
+    const byLock = Object.fromEntries([...lockIds].map((id) => [id, summarize(
+      epochSourceEvents.filter((event) => lockOf(event.metadataJson) === id),
+      epochRewards.filter((reward) => lockOfReward(reward) === id),
+    )]));
+    const summary = summarize(epochSourceEvents, epochRewards);
     const explicitEpochStartAt = epochSourceEvents
       .map((event) => asString(asRecord(event.metadataJson).epochStartAt) ?? asString(asRecord(event.metadataJson).epochStart))
       .find((value): value is string => Boolean(value)) ?? null;
     const explicitEpochEndAt = epochSourceEvents
       .map((event) => asString(asRecord(event.metadataJson).epochEndAt) ?? asString(asRecord(event.metadataJson).epochEnd))
       .find((value): value is string => Boolean(value)) ?? null;
-    const hasManualVote = epochSourceEvents.some((event) => event.eventType.includes("vote") || event.eventType.includes("poke"));
-    const hasRelayVote = epochSourceEvents.some((event) => event.eventType.includes("relay") || event.eventType.includes("deposit_managed"));
-    const rewardState = epochRewards.length === 0
-      ? "none"
-      : epochRewards.some((reward) => governanceCoverageStatus(reward.coverageStatus) !== "full")
-        ? "partial"
-        : "claimed";
 
     return row({
       chainId,
@@ -2335,16 +2371,8 @@ export function materializeGovernanceRows(
       surface: "governance",
       rowKey: `epoch:${epoch.epochId}`,
       sourceDomainEventId: epoch.events[0] ?? null,
-      coverageStatus: worstGovernanceCoverage([
-        governanceCoverageStatus(epoch.coverageStatus),
-        ...epochSourceEvents.map((event) => governanceCoverageStatus(event.coverageStatus)),
-        ...epochRewards.map((reward) => governanceCoverageStatus(reward.coverageStatus)),
-      ]),
-      confidence: worstGovernanceConfidence([
-        governanceConfidence(epoch.confidence),
-        ...epochSourceEvents.map((event) => governanceConfidence(event.confidence)),
-        ...epochRewards.map((reward) => governanceConfidence(reward.confidence)),
-      ]),
+      coverageStatus: summary.coverageState,
+      confidence: summary.confidence,
       rowJson: {
         kind: "epoch",
         epoch: {
@@ -2352,23 +2380,8 @@ export function materializeGovernanceRows(
           epochLabel: governanceEpochLabel(epoch.epochId),
           epochStartAt: explicitEpochStartAt ?? toIso(epoch.epochStartAt ?? epochSourceEvents[0]?.occurredAt ?? null),
           epochEndAt: explicitEpochEndAt ?? toIso(epoch.epochEndAt ?? epochSourceEvents.at(-1)?.occurredAt ?? null),
-          votedPools,
-          voteMode: hasManualVote && hasRelayVote ? "mixed" : hasRelayVote ? "relay" : hasManualVote ? "manual" : "unknown",
-          resetState: epochSourceEvents.some((event) => event.eventType.includes("reset")) ? "reset" : "not_reset",
-          rewardState,
-          feesUsd: sumStringNumbers(epochRewards.filter((reward) => normalizeGovernanceRewardType(reward.rewardType) === "fee").map((reward) => reward.amountUsd)),
-          bribesUsd: sumStringNumbers(epochRewards.filter((reward) => normalizeGovernanceRewardType(reward.rewardType) === "bribe").map((reward) => reward.amountUsd)),
-          rebasesUsd: sumStringNumbers(epochRewards.filter((reward) => normalizeGovernanceRewardType(reward.rewardType) === "rebase").map((reward) => reward.amountUsd)),
-          coverageState: worstGovernanceCoverage([
-            governanceCoverageStatus(epoch.coverageStatus),
-            ...epochSourceEvents.map((event) => governanceCoverageStatus(event.coverageStatus)),
-            ...epochRewards.map((reward) => governanceCoverageStatus(reward.coverageStatus)),
-          ]),
-          confidence: worstGovernanceConfidence([
-            governanceConfidence(epoch.confidence),
-            ...epochSourceEvents.map((event) => governanceConfidence(event.confidence)),
-            ...epochRewards.map((reward) => governanceConfidence(reward.confidence)),
-          ]),
+          ...summary,
+          byLock,
         },
       },
       evidenceJson: {

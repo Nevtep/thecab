@@ -1,4 +1,4 @@
-import { filterGovernanceRewards } from "@/server/governance/governance.repository";
+import { filterGovernanceRewards, scopeEpochsToLock } from "@/server/governance/governance.repository";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -480,4 +480,60 @@ test("selecting a lock keeps only the rewards evidenced for it", () => {
 
   assert.deepEqual(filterGovernanceRewards(rows, request({ lock: key })).map((row) => row.governanceRewardId), ["a"]);
   assert.equal(filterGovernanceRewards(rows, request({ lock: null })).length, 3);
+});
+
+test("the lock register reports last activity and claimed rewards from the evidence of each lock", () => {
+  const key = "8453:0xescrow:7";
+  const panel: GovernanceLockPanel = {
+    ...lockPanel,
+    lockExposureId: key,
+    lifecycle: [
+      { eventId: "a", eventType: "lock_created", occurredAt: "2026-01-01T00:00:00.000Z", amountDelta: null, durationDeltaDays: null, coverageState: "full", confidence: "high" },
+      { eventId: "b", eventType: "vote_cast", occurredAt: "2026-03-01T00:00:00.000Z", amountDelta: null, durationDeltaDays: null, coverageState: "full", confidence: "high" },
+    ],
+  };
+  const rewards = [
+    reward({ governanceRewardId: "a", lockExposureId: key, valueUsdAtClaim: "0.1", claimedAt: "2026-04-01T00:00:00.000Z" }),
+    reward({ governanceRewardId: "b", lockExposureId: key, valueUsdAtClaim: "0.2" , claimedAt: "2026-02-01T00:00:00.000Z" }),
+    reward({ governanceRewardId: "c", lockExposureId: null, valueUsdAtClaim: "9" }),
+  ];
+
+  const response = buildReadyGovernanceResponse({
+    request: request(),
+    repository: repository({ lockPanels: [panel, { ...lockPanel, lockExposureId: "8453:0xescrow:8", lifecycle: [] }], allRewardRows: rewards }),
+    analysis: { status: "ready", runId: null, completedAt: null, isStale: false },
+  });
+
+  assert.deepEqual(
+    response.locks.rows.map((row) => [row.lastActivityAt, row.rewardsClaimedCount, row.rewardsClaimedUsd]),
+    [["2026-04-01T00:00:00.000Z", 2, "0.3"], [null, 0, null]],
+  );
+});
+
+test("a claim without a value leaves the lock total unavailable instead of partial", () => {
+  const key = "8453:0xescrow:7";
+  const response = buildReadyGovernanceResponse({
+    request: request(),
+    repository: repository({
+      lockPanels: [{ ...lockPanel, lockExposureId: key }],
+      allRewardRows: [reward({ lockExposureId: key }), reward({ governanceRewardId: "b", lockExposureId: key, valueUsdAtClaim: null })],
+    }),
+    analysis: { status: "ready", runId: null, completedAt: null, isStale: false },
+  });
+
+  assert.equal(response.locks.rows[0]?.rewardsClaimedCount, 2);
+  assert.equal(response.locks.rows[0]?.rewardsClaimedUsd, null);
+});
+
+test("selecting a lock shows its own epochs", () => {
+  const key = "8453:0xescrow:7";
+  const slice = { votedPools: [], voteMode: "manual" as const, resetState: "not_reset" as const, rewardState: "none" as const, feesUsd: null, bribesUsd: null, rebasesUsd: null, coverageState: "full" as const, confidence: "high" as const };
+  const epochs: GovernanceEpochSummary[] = [
+    { ...epoch170, epochId: "1", byLock: { [key]: slice } },
+    { ...epoch170, epochId: "2", byLock: { "8453:0xescrow:8": slice } },
+  ];
+
+  assert.deepEqual(scopeEpochsToLock(epochs, key).epochs.map((epoch) => [epoch.epochId, epoch.voteMode, "byLock" in epoch]), [["1", "manual", false]]);
+  assert.deepEqual(scopeEpochsToLock(epochs, null).epochs.map((epoch) => epoch.epochId), ["1", "2"]);
+  assert.equal(scopeEpochsToLock([epoch170], key).scopedToLock, false);
 });

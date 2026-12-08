@@ -7,7 +7,7 @@ import { GovernanceEmptyState } from "@/features/governance/components/Governanc
 import { GovernanceEpochTimeline } from "@/features/governance/components/GovernanceEpochTimeline";
 import { GovernanceFiltersBar } from "@/features/governance/components/GovernanceFiltersBar";
 import { GovernanceKpiStrip } from "@/features/governance/components/GovernanceKpiStrip";
-import { GovernanceLockLifecycle, GovernanceLockPanel } from "@/features/governance/components/GovernanceLockPanel";
+import { GovernanceLockLifecycle, GovernanceLockPanel, GovernanceSelectedLockHeader } from "@/features/governance/components/GovernanceLockPanel";
 import { GovernanceRewardBreakdown } from "@/features/governance/components/GovernanceRewardBreakdown";
 import { GovernanceRewardsTable } from "@/features/governance/components/GovernanceRewardsTable";
 import { SelectedGovernanceRail } from "@/features/governance/components/SelectedGovernanceRail";
@@ -160,6 +160,15 @@ export function GovernanceComponent(input: Props) {
       formatDateTime: (value: string | null) => formatDate(value, i18n.language, unavailable),
       formatAmount: (value: string | null) => formatAmount(value, i18n.language, unavailable, 2),
       formatUsd: (value: string | null) => formatCurrency(value, i18n.language, unavailable),
+      relay: t("governance:register.relay"),
+      inRelay: t("governance:register.inRelay"),
+      lastActivity: t("governance:register.lastActivity"),
+      rewardsClaimed: t("governance:register.rewardsClaimed"),
+      claims: (count: number) => t("governance:register.claims", { count }),
+      remaining: (days: number) => t("governance:register.remainingDays", { count: days }),
+      selected: t("governance:register.selected"),
+      noMatches: t("governance:register.noMatches"),
+      getFilter: (value: string) => t(`governance:register.filters.${value}`),
   };
   const selectedDetailIsLoading = Boolean(
     input.isRefreshing &&
@@ -225,8 +234,7 @@ export function GovernanceComponent(input: Props) {
 
       <CabBox className={styles.dataView}>
         <CabStack className={styles.leftArea}>
-          <div className={styles.panelGrid}>
-            <GovernanceLockPanel
+          <GovernanceLockPanel
               locks={input.viewModel.locks}
               selectedLockId={shownLockId}
               labels={lockLabels}
@@ -237,6 +245,19 @@ export function GovernanceComponent(input: Props) {
                 lock: lockId,
                 page: 1,
               })}
+          />
+
+          <GovernanceSelectedLockHeader locks={input.viewModel.locks} selectedLockId={shownLockId} labels={lockLabels} />
+
+          {input.urlState.lock && input.viewModel.epochTimeline.scopedToLock === false ? (
+            <CabText variant="caption">{t("governance:register.epochsNotScoped")}</CabText>
+          ) : null}
+
+          <div className={styles.panelGrid}>
+            <GovernanceLockLifecycle
+              locks={input.viewModel.locks}
+              selectedLockId={shownLockId}
+              labels={lockLabels}
             />
             <GovernanceEpochTimeline
               epochs={input.viewModel.epochTimeline.epochs}
@@ -265,12 +286,6 @@ export function GovernanceComponent(input: Props) {
               })}
             />
           </div>
-
-          <GovernanceLockLifecycle
-            locks={input.viewModel.locks}
-            selectedLockId={shownLockId}
-            labels={lockLabels}
-          />
 
           {input.urlState.lock ? (
             <CabStack row alignItems="center" justifyContent="space-between" gap="$3">

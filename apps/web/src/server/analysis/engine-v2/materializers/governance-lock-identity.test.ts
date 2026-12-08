@@ -91,3 +91,20 @@ test("a token id stored under two escrows is not resolvable by token id alone", 
   assert.equal(context.governanceLockByTokenId.get("5"), null);
   assert.equal(context.governanceLockByLockKey.get(`8453:${SAERO}:5`)?.votingEscrowAddress, SAERO);
 });
+
+test("an epoch keeps what each lock did apart", async () => {
+  lockRows = [];
+  const { runChronologicalAccounting } = await import("@/server/analysis/engine-v2/accounting");
+  const { materializeGovernanceRows } = await import("./dataview-materializers");
+  const { loadMaterializationContext } = await import("./load-materialization-context");
+  const accounting = runChronologicalAccounting({ events: [event("a", LEGACY), { ...event("b", SAERO), eventType: "governance_reset" }] });
+  const context = await loadMaterializationContext({ chainId: 8453, accounting });
+  const epochs = materializeGovernanceRows(accounting, context)
+    .map((row) => row.rowJson as { kind: string; epoch: { byLock: Record<string, { resetState: string }> } })
+    .filter((row) => row.kind === "epoch");
+
+  assert.deepEqual(
+    epochs.flatMap((row) => Object.entries(row.epoch.byLock).map(([key, slice]) => [key, slice.resetState])).sort(),
+    [[`8453:${SAERO}:5`, "reset"], [`8453:${LEGACY}:5`, "not_reset"]],
+  );
+});

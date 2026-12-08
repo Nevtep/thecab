@@ -63,6 +63,28 @@
     "rewardsOfLock": "Recompensas del lock #{{lock}}",
     "showAllRewards": "Ver todos los locks"
   },
+  "register": {
+    "relay": "Gestionado / Relay",
+    "inRelay": "En Relay",
+    "lastActivity": "Última actividad",
+    "rewardsClaimed": "Recompensas cobradas",
+    "claims_one": "{{count}} cobro",
+    "claims_other": "{{count}} cobros",
+    "remainingDays_one": "Falta {{count}} día",
+    "remainingDays_other": "Faltan {{count}} días",
+    "selected": "Lock seleccionado",
+    "noMatches": "Ningún lock coincide con este filtro.",
+    "epochsNotScoped": "Los epochs muestran todos los locks. Ejecuta un nuevo análisis para verlos por lock.",
+    "filters": {
+      "all": "Todos",
+      "active": "Activos",
+      "expired": "Vencidos",
+      "withdrawn": "Retirados",
+      "managed": "Relay / gestionados",
+      "direct": "Directos",
+      "partial": "Parciales / desconocidos"
+    }
+  },
   "timeline": {
     "empty": "Todavía no se materializaron resúmenes de voto por epoch.",
     "votedPools": "Pools votados",

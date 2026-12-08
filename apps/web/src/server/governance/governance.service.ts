@@ -1,4 +1,4 @@
-import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
+import { sumUsd, sumDecimals } from "@/server/analysis/engine-v2/accounting/money";
 import { governanceReturn } from "@/server/governance/governanceReturn";
 import { lockQuantityHistory, lockTokenAddress } from "@/server/overview/lockSeries";
 import { buildDailyPriceSeriesByToken } from "@/server/overview/overview.repository";
@@ -8,13 +8,7 @@ import { getLiveSnapshot } from "@/server/live/snapshot";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import { getExplorerTxUrl } from "@/server/chains";
-import {
-  findGovernanceDataView,
-  readGovernanceAnalysisContext,
-  type GovernanceRepositoryEventRow,
-  type GovernanceRepositoryResult,
-  type GovernanceSelectedDetailTarget,
-} from "@/server/governance/governance.repository";
+import { findGovernanceDataView, readGovernanceAnalysisContext, type GovernanceRepositoryEventRow, type GovernanceRepositoryResult, type GovernanceSelectedDetailTarget, scopeEpochsToLock } from "@/server/governance/governance.repository";
 import { governanceLockIdentity, resolvePrimaryGovernanceLockPanel } from "@/server/governance/governance-locks";
 import type {
   GovernanceAnalysisState,
@@ -651,6 +645,20 @@ export function buildLockedGovernanceResponse(input: GovernanceRequest, analysis
   };
 }
 
+/** What the register shows per lock, from the claims and events that name it. */
+function withRegisterFacts(panel: GovernanceLockPanel, rewards: GovernanceRewardRow[]): GovernanceLockPanel {
+  const claims = rewards.filter((reward) => panel.lockExposureId !== null && reward.lockExposureId === panel.lockExposureId);
+  const valued = claims.flatMap((reward) => reward.valueUsdAtClaim === null ? [] : [reward.valueUsdAtClaim]);
+  const activity = [...panel.lifecycle.map((item) => item.occurredAt), ...claims.flatMap((reward) => reward.claimedAt ? [reward.claimedAt] : [])].sort();
+  return {
+    ...panel,
+    lastActivityAt: activity.at(-1) ?? null,
+    rewardsClaimedCount: claims.length,
+    rewardsClaimedUsd: claims.length > 0 && valued.length === claims.length ? sumDecimals(valued) : null,
+    remainingDays: remainingDays(panel.expiresAt),
+  };
+}
+
 export function buildReadyGovernanceResponse(input: {
   request: GovernanceRequest;
   repository: GovernanceRepositoryResult;
@@ -666,6 +674,7 @@ export function buildReadyGovernanceResponse(input: {
     input.repository.allRewardRows.length > 0 ||
     input.repository.events.length > 0,
   );
+  const lockPanels = input.repository.lockPanels.map((panel) => withRegisterFacts(panel, input.repository.allRewardRows));
   return {
     screenKind: hasGovernanceData ? "ready" : "empty",
     walletAddress: input.request.walletAddress,
@@ -677,13 +686,11 @@ export function buildReadyGovernanceResponse(input: {
     },
     summary: buildSummary(input.repository),
     locks: {
-      rows: input.repository.lockPanels,
+      rows: lockPanels,
       primaryLockId: input.repository.primaryLockId,
-      primaryLock,
+      primaryLock: primaryLock ? withRegisterFacts(primaryLock, input.repository.allRewardRows) : primaryLock,
     },
-    epochTimeline: {
-      epochs: input.repository.epochs,
-    },
+    epochTimeline: scopeEpochsToLock(input.repository.epochs, input.request.lock),
     rewardBreakdown: buildRewardBreakdown(input.repository.allRewardRows),
     rewards: {
       rows: input.repository.rewardRows,
