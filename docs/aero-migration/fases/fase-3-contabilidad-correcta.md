@@ -24,6 +24,12 @@ Deuda técnica: unos procesos leen de una tabla, otros de la otra, y la escritur
 
 **Regla**: no puede haber dos tablas de precios. Una sola tabla (`engine_v2_price_points`), un solo camino de escritura y todos los procesos leyendo de ahí.
 
+Relevado (2026-12-07, por referencias desde rutas, tareas de Trigger y scripts):
+- Escriben `price_points` y siguen en uso: `upsertOverviewPricePoint`, `backfillWalletDailyPrices`, `hydrateHistoricalPoolPrices`.
+- Sin quién lo llame: `classifyRunLedgerEvents` (`enginePersistence.ts`). Solo desde un script manual: `computeSnapshots`.
+- Incumplimiento a corregir acá: `GET /api/wallet/overview/chart` consulta el proveedor de precios y escribe `price_points` durante el request, y `AGENTS.md` deja los precios fuera de los requests.
+- Al copiar los datos no hay choques: `daily` y `spot` son resoluciones distintas de `historical`. La precedencia es una regla de lectura.
+
 Orden:
 1. Confirmar qué lectores y escritores de `price_points` siguen en uso. El código del motor v1 que ya no corre se borra en vez de migrarse.
 2. Adaptar `engine_v2_price_points`: resoluciones `daily` y `spot`, qué se hace con `confidence` (no existe en v2 y Overview la lee) y un índice único que no duplique filas con `block_number` nulo.
@@ -100,3 +106,4 @@ Orden:
 - [ ] Shares de estrategia transferidos entre wallets: la wallet de origen sigue con la exposición "activa" y la de destino queda con shares **negativos** y también "activa" (evidencia 2026-12-07: `0x0eCD…0954` y `0xB4cD…7a10`, 4 wrappers Mellow con montos idénticos de signo opuesto y saldo on-chain 0 en ambas; suman ~USD 94k que no existen en esas wallets).
 - [ ] Revisar depósitos manuales que figuran abiertos y la wallet ya no posee (pool `0x70acdf…` en `0x0eCD…0954`).
 - [ ] Conciliar el consumo del inventario residual hasta el bloque del snapshot; mientras tanto, un pool con residual no muestra valor actual en vivo (Fase 1 lo deja persistido y fechado).
+- [ ] El retorno de una estrategia se infla cuando los shares llegaron por transferencia: no tienen costo y todo el retiro figura como retorno.

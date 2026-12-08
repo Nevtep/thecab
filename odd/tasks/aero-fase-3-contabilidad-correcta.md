@@ -1,0 +1,37 @@
+# Aero migration — Phase 3: correct accounting
+Objective: fix the existing accounting in place so results are correct and reconcile across screens. Plan: `docs/aero-migration/fases/fase-3-contabilidad-correcta.md`, `01-informe-calculos-the-cab-vs-cryptorange.md` (B-1…B-16), `specs/017-aero-protocol-support/spec.md`, product spec §2.7–§2.8.
+Branch: `aero/fase-3-contabilidad-correcta` (PR → `aero-migration`, never `main`). Delivery: feature-branch-chain (D12). Method: `.claude/skills/aero-phase-delivery/SKILL.md`. Checks: its `references/checks.md`.
+
+## Specs
+- S0 (F3-T0, critical, first) "no puede haber dos tablas de precios. Una sola tabla (`engine_v2_price_points`), un solo camino de escritura y todos los procesos leyendo de ahí." `price_points` is dropped by a migration; no double read remains. Eight-step order in the phase doc.
+- S1 (F3-T1) "cada hipótesis queda como \"confirmado\" (con test RED) o \"descartado\" (con evidencia)." Hypotheses B-4 and B-9.
+- S2 (F3-T2, B-1…B-3) "`currentValueUsd = Σ depósitos abiertos (LiveSnapshot) + Σ estrategias activas (snapshot, por shares) + Σ residuales abiertos`." "Depósito abierto: valor actual del snapshot, nunca el último retiro."
+- S3 (F3-T3, if B-4 confirmed) Closed table `eventType → efecto`; "Stake/unstake = cambio de custodia"; "cerrado solo si `liquidity_after == 0`".
+- S4 (F3-T4, B-6, REW-6) Collected fees, collected emissions and governance separated from pending; "Cero explícito (hay evidencia de que no hubo) vs. `unresolved`."
+- S5 (F3-T5, B-11…B-14) `investedDays`, time-weighted average capital, APR `unavailable` with reason when coverage is not `full`; IL and price effect with a closing identity test.
+- S6 (F3-T6, B-8, OVR-2) Residuals and rebalancing exactly as product spec §2.7–§2.8: "este plan no agrega condiciones". No time windows.
+- S7 (F3-T7, GOV-2, 3, 5, 6, 7) Lock amount and veAERO from the snapshot, votes per epoch, real units, evidenced attribution.
+- S8 (F3-T8, B-5) "Sumas monetarias sin `Number` sobre strings".
+- S9 (F3-T9) `accounting:reconcile <wallet>` command and test with the four invariants of the phase doc.
+- S10 (Pendientes 2026-12-07) Moving a stake to Autopilot is not a withdrawal; transferred strategy shares leave no exposure in the source and no negative shares in the destination; review manual deposits shown open that the wallet no longer owns; reconcile residual inventory up to the snapshot block.
+- S11 (acceptance) RED→GREEN per confirmed bug; the four invariants pass or fail with a documented reason; differences against the baseline explained by bug ID; independent verifier (needs the user's authorization to spawn it).
+
+## Tasks
+- [ ] T0 One price table — S0 — inline — step 1 (inventory) done, see L2; step 2 waits for the read rule (L3)
+- [ ] T1 Verify B-4 and B-9 — S1
+- [ ] T2 Current value of pools and strategies — S2
+- [ ] T3 Event effect table — S3
+- [ ] T4 Rewards and pending — S4
+- [ ] T5 Derived metrics — S5
+- [ ] T6 Residuals and rebalancing — S6
+- [ ] T7 Governance — S7
+- [ ] T8 Decimal arithmetic — S8
+- [ ] T9 Reconciliation — S9
+- [ ] T10 Pending items — S10
+- [ ] T11 Audit, PR, review cycles — S11
+
+## Log
+- L1 (2026-12-07, user, verbatim): "Convertí la metodologia de desarrollo que venimos usando para cada fase en un skill que aplique la metodologia que venis usando [...] Luego ejecutalo para continuar la fase 3". Method steps given: "tomar el plan de la fase y tareas y hacer odd", "completar todas las tareas de la fase y auditar los requerimientos especificados contra el código desarrollado", "pushear la rama y abrir el pr", "realizar hasta 5 ciclos de revision con copilot [...]". Skill committed in 1c9bdb4. PR #4 merged before branching (9982905).
+- L2 (2026-12-07, evidence): reference trace from app routes, Trigger tasks and scripts. Live writers of `price_points`: `upsertOverviewPricePoint`, `backfillWalletDailyPrices`, `hydrateHistoricalPoolPrices`. Live readers: `overview.repository.ts` (including the SQL in `readOverviewRealizedRewardEvents`), `backfill-wallet-daily-prices.ts`, `deposit-read-models.ts`, `pool-read-models.ts`, `priced-tokens.repository.ts`. No caller: `classifyRunLedgerEvents` (`enginePersistence.ts`). Only a manual script: `computeSnapshots` (`rebuild-analysis-snapshots.ts`). Request path `GET /api/wallet/overview/chart` → `getRecentOverview` → `hydrateCurrentPriceLookup` calls the price provider and writes `price_points`, against AGENTS.md "Explorers and prices stay out of request paths."
+- L3 (2026-12-07): pending user decision: the read rule over the single table. Copied rows do not collide (`daily` and `spot` stay distinct from `historical`), so precedence is a read-time rule. Proposed: the resolved price closest in time to the valued moment, whatever its resolution.
+- L4 (2026-12-07, carried from `aero-overview-pools-fixes.md`): strategy return is inflated because shares received by transfer carry no cost (the whole withdrawal shows as return). Added to the phase pending list.
