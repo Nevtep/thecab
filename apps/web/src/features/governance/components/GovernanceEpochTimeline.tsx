@@ -24,6 +24,7 @@ type Props = {
     getResetState: (value: string) => string;
     unavailable: string;
     formatUsd: (value: string | null) => string;
+    formatPercent: (value: string) => string;
   };
   onSelectEpoch: (epochId: string) => void;
 };
@@ -67,7 +68,9 @@ export function GovernanceEpochTimeline({ epochs, selectedEpochId, labels, onSel
                     <CabText variant="caption" color={cabColors.text.secondary}>{labels.votedPools}</CabText>
                     <CabText variant="body" fontSize={12}>
                       {epoch.votedPools.length > 0
-                        ? epoch.votedPools.slice(0, 3).map((pool) => pool.label).join(" · ")
+                        ? epoch.votedPools.slice(0, 3).map((pool) => (
+                            pool.weightPercent ? `${pool.label} ${labels.formatPercent(pool.weightPercent)}` : pool.label
+                          )).join(" · ")
                         : labels.unavailable}
                     </CabText>
                   </CabStack>

@@ -9,7 +9,9 @@
     "governanceRewards": "Rewards de gobernanza",
     "estimatedReturn": "Retorno de gobernanza estimado",
     "coverage": "Cobertura",
-    "lastRead": "leído el {{time}}"
+    "lastRead": "leído el {{time}}",
+    "locks": "Locks activos",
+    "locksMeta": "{{managed}} en Relay · {{past}} anteriores"
   },
   "actions": {
     "refresh": "Actualizar"
@@ -61,7 +63,10 @@
       "unknown": "Desconocido"
     },
     "rewardsOfLock": "Recompensas del lock #{{lock}}",
-    "showAllRewards": "Ver todos los locks"
+    "showAllRewards": "Ver todos los locks",
+    "amountDelta": "AERO {{value}}",
+    "durationDelta_one": "{{count}} día agregado",
+    "durationDelta_other": "{{count}} días agregados"
   },
   "register": {
     "relay": "Gestionado / Relay",

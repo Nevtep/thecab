@@ -49,6 +49,8 @@ type Props = {
     getCoverage: (value: string) => string;
     getConfidence: (value: string) => string;
     getEvent: (value: string) => string;
+    amountDelta: (value: string) => string;
+    durationDelta: (days: number) => string;
     unavailable: string;
     formatDateTime: (value: string | null) => string;
     formatAmount: (value: string | null) => string;
@@ -94,8 +96,17 @@ export function GovernanceLockLifecycle({ locks, selectedLockId, labels }: Omit<
                 <CabStack gap="$1" minWidth={0}>
                   <CabText variant="label" fontSize={12}>{labels.getEvent(item.eventType)}</CabText>
                   <CabText variant="caption" fontSize={11} color={cabColors.text.secondary}>
-                    {labels.formatDateTime(item.occurredAt)}
+                    {[
+                      labels.formatDateTime(item.occurredAt),
+                      item.amountDelta && Number(item.amountDelta) !== 0 ? labels.amountDelta(labels.formatAmount(item.amountDelta)) : null,
+                      item.durationDeltaDays && /created|extended|relocked/.test(item.eventType) ? labels.durationDelta(item.durationDeltaDays) : null,
+                    ].filter(Boolean).join(" · ")}
                   </CabText>
+                  {item.txHash ? (
+                    <CabText variant="mono" fontSize={11} color={cabColors.text.muted}>
+                      {item.txHash.slice(0, 10)}…{item.txHash.slice(-6)}
+                    </CabText>
+                  ) : null}
                 </CabStack>
                 <CabBadge tone={toneForCoverage(item.coverageState)} size="sm">
                   {labels.getCoverage(item.coverageState)}

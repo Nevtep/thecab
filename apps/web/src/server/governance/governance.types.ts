@@ -50,6 +50,8 @@ export type GovernanceSummary = {
   };
   governanceRewardsClaimedUsd: GovernanceValueState;
   estimatedGovernanceReturn: GovernanceValueState;
+  /** Locks in the register; absent before the register is read. */
+  locks?: { active: number; managed: number; past: number };
   overallCoverage: {
     coverageState: GovernanceCoverageState;
     confidence: GovernanceConfidence;
@@ -88,6 +90,7 @@ export type GovernanceLockLifecycleItem = {
   occurredAt: string;
   amountDelta: string | null;
   durationDeltaDays: number | null;
+  txHash?: string | null;
   coverageState: GovernanceCoverageState;
   confidence: GovernanceConfidence;
 };

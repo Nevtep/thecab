@@ -3,6 +3,13 @@ import { formatDateTime, formatPercentPoints, formatTokenAmount, formatUsd } fro
 
 export type GovernanceKpiId = keyof GovernanceViewModel["summary"] | "coverage";
 
+/** One lock shows its expiry; several show how many there are. */
+export function governanceKpiIds(viewModel: GovernanceViewModel): GovernanceKpiId[] {
+  const counts = viewModel.summary.locks;
+  const several = counts ? counts.active + counts.past > 1 : false;
+  return ["lockedAero", "veAeroExposure", several ? "locks" : "lockExpiry", "governanceRewardsClaimedUsd", "estimatedGovernanceReturn", "coverage"];
+}
+
 type Options = { locale: string; unavailable: string; t: (key: string, options?: Record<string, unknown>) => string };
 
 function numeric(value: string | null | undefined) {
@@ -21,6 +28,9 @@ export function governanceKpiValue(viewModel: GovernanceViewModel, id: Governanc
   const { locale, unavailable, t } = options;
   const summary = viewModel.summary;
   if (id === "coverage") return t(`coverage:level.${summary.overallCoverage.coverageState}`);
+  if (id === "locks") {
+    return summary.locks ? formatTokenAmount(summary.locks.active, locale, { maximumFractionDigits: 0 }) : unavailable;
+  }
   if (id === "lockExpiry") {
     const days = summary.lockExpiry.remainingDays;
     return days === null ? unavailable : formatTokenAmount(days, locale, { maximumFractionDigits: 0 });
@@ -47,6 +57,9 @@ export function governanceKpiMeta(viewModel: GovernanceViewModel, id: Governance
     return reasonCodes.includes("live_value_stale") && asOf
       ? `${value} · ${t("governance:kpis.lastRead", { time: formatDateTime(asOf, locale) })}`
       : value;
+  }
+  if (id === "locks") {
+    return summary.locks ? t("governance:kpis.locksMeta", { managed: summary.locks.managed, past: summary.locks.past }) : null;
   }
   if (id === "lockExpiry") return summary.lockExpiry.expiresAt ? formatDateTime(summary.lockExpiry.expiresAt, locale) : null;
   if (id === "coverage") return t(`governance:confidence.${summary.overallCoverage.confidence}`);

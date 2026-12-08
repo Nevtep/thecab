@@ -151,6 +151,11 @@ function buildSummary(repository: GovernanceRepositoryResult): GovernanceSummary
     rows: repository.lockPanels,
     primaryLockId: repository.primaryLockId,
   });
+  // Expired locks still hold their AERO until withdrawn.
+  const holding = repository.lockPanels.filter((row) => row.status !== "withdrawn");
+  const totalOf = (field: "lockedAeroAmount" | "lockedAeroValueUsd" | "veAeroExposure") => (
+    holding.length === 0 || holding.some((row) => row[field] === null) ? null : sumDecimals(holding.map((row) => row[field]!))
+  );
   const rewardsUsd = sumUsd(repository.allRewardRows
     .filter((row) => row.affectsTotals).map((row) => (asNumber(row.valueUsdAtClaim) ?? 0)));
   const summary = repository.metricSnapshot?.summary ?? {};
@@ -172,8 +177,8 @@ function buildSummary(repository: GovernanceRepositoryResult): GovernanceSummary
   return {
     lockedAero: lockPanel
       ? valueState({
-          value: lockPanel.lockedAeroAmount,
-          valueUsd: lockPanel.lockedAeroValueUsd,
+          value: totalOf("lockedAeroAmount"),
+          valueUsd: totalOf("lockedAeroValueUsd"),
           coverageState: lockPanel.coverageState,
           confidence: lockPanel.confidence,
           reasonCodes: lockPanel.reasonCodes,
@@ -181,7 +186,7 @@ function buildSummary(repository: GovernanceRepositoryResult): GovernanceSummary
       : emptyValue(["governanceLockUnavailable"]),
     veAeroExposure: lockPanel
       ? valueState({
-          value: lockPanel.veAeroExposure,
+          value: totalOf("veAeroExposure"),
           coverageState: lockPanel.coverageState,
           confidence: lockPanel.confidence,
           reasonCodes: lockPanel.reasonCodes,
@@ -660,6 +665,26 @@ function withRegisterFacts(panel: GovernanceLockPanel, rewards: GovernanceReward
   };
 }
 
+/** Applied again after the live read, which replaces the lock rows. */
+export function withLockRegister(response: GovernanceResponse, rewards: GovernanceRewardRow[]): GovernanceResponse {
+  const rows = response.locks.rows.map((panel) => withRegisterFacts(panel, rewards));
+  const primary = response.locks.primaryLock;
+  return {
+    ...response,
+    locks: { ...response.locks, rows, primaryLock: primary ? withRegisterFacts(primary, rewards) : primary },
+    summary: response.summary ? { ...response.summary, locks: countLocks(rows) } : response.summary,
+  };
+}
+
+function countLocks(rows: GovernanceLockPanel[]) {
+  const past = rows.filter((row) => row.status === "withdrawn" || row.status === "expired").length;
+  return {
+    active: rows.filter((row) => row.status === "active").length,
+    managed: rows.filter((row) => row.managedTokenId !== null || row.lockKind === "managed_or_relay" || row.lockKind === "deposited_managed").length,
+    past,
+  };
+}
+
 export function buildReadyGovernanceResponse(input: {
   request: GovernanceRequest;
   repository: GovernanceRepositoryResult;
@@ -685,14 +710,15 @@ export function buildReadyGovernanceResponse(input: {
       ...input.request,
       activeChips: createGovernanceActiveChips(input.request),
     },
-    summary: buildSummary(input.repository),
+    summary: { ...buildSummary(input.repository), locks: countLocks(input.repository.lockPanels) },
     locks: {
       rows: lockPanels,
       primaryLockId: input.repository.primaryLockId,
       primaryLock: primaryLock ? withRegisterFacts(primaryLock, input.repository.allRewardRows) : primaryLock,
     },
     epochTimeline: scopeEpochsToLock(input.repository.epochs, input.request.lock),
-    rewardBreakdown: buildRewardBreakdown(input.repository.allRewardRows),
+    rewardBreakdown: buildRewardBreakdown(input.repository.allRewardRows
+      .filter((row) => !input.request.lock || row.lockExposureId === input.request.lock)),
     rewards: {
       rows: input.repository.rewardRows.map((row) => ({ ...row, money: toMoneyValue({ amount: row.amount, usd: row.valueUsdAtClaim }) })),
       pagination: {
@@ -732,7 +758,8 @@ export async function getGovernanceDataView(input: GovernanceRequest): Promise<G
 
   const repository = await findGovernanceDataView(input);
   const accounted = buildReadyGovernanceResponse({ request: input, repository, analysis: { ...analysis, status: readable, isStale: readable === "stale" } });
-  const live = withLiveLockDetail(applyLiveGovernance(accounted, await getLiveSnapshot(input).catch(() => null)), input);
+  const read = applyLiveGovernance(accounted, await getLiveSnapshot(input).catch(() => null));
+  const live = withLiveLockDetail(withLockRegister(read, repository.allRewardRows), input);
   return withGovernanceReturn(live, repository, input).catch(() => live);
 }
 

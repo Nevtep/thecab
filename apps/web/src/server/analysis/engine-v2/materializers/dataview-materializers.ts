@@ -473,7 +473,7 @@ export function latestVotedPools(
       byLock.set(key, [{
         poolId,
         label: asString(metadata.poolLabel) ?? resolvedPoolLabel(poolId, context) ?? shortId(poolId, "Pool"),
-        weightPercent: asString(metadata.weightPercent) ?? asString(metadata.weight),
+        weightPercent: asString(metadata.weightPercent),
       }]);
     }
   }
@@ -2141,13 +2141,15 @@ export function materializeGovernanceRows(
           eventId: event.eventId ?? `${lock.lockKey}:${event.txHash}`,
           eventType: normalizeGovernanceEventType(event.eventType),
           occurredAt: event.occurredAt.toISOString(),
+          txHash: event.txHash,
           // Claims are paid in other tokens: only amounts of AERO are a change of the lock.
           amountDelta: /claim|bribe|fee/.test(event.eventType) && !event.eventType.includes("rebase")
             ? null
             : aeroUnits(event.amountRaw),
           durationDeltaDays: governanceDurationDeltaDays({
             currentLockEnd: event.lockEnd,
-            previousLockEnd: index > 0 ? lifecycleEvents[index - 1]?.lockEnd ?? null : null,
+            // Votes and claims between two lock changes carry no end date.
+            previousLockEnd: lifecycleEvents.slice(0, index).findLast((earlier) => earlier.lockEnd)?.lockEnd ?? null,
             occurredAt: event.occurredAt,
           }),
           coverageState: governanceCoverageStatus(event.coverageStatus),

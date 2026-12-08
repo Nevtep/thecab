@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { governanceKpiMeta, governanceKpiValue } from "@/features/governance/governance.kpis";
+import { governanceKpiIds, governanceKpiMeta, governanceKpiValue } from "@/features/governance/governance.kpis";
 
 const viewModel = {
   summary: {
@@ -24,4 +24,12 @@ test("a large locked amount drops its decimals so it fits the card", () => {
 
 test("figures from the last good read say how old they are", () => {
   assert.match(governanceKpiMeta(viewModel, "lockedAero", options)!, /t\(governance:kpis\.lastRead\)/);
+});
+
+test("several locks replace the single expiry card with their count", () => {
+  const counts = { summary: { locks: { active: 2, managed: 1, past: 3 } } } as never;
+  assert.equal(governanceKpiValue(counts, "locks", options), "2");
+  assert.equal(governanceKpiMeta(counts, "locks", options), "t(governance:kpis.locksMeta)");
+  assert.deepEqual(governanceKpiIds(counts).slice(2, 3), ["locks"]);
+  assert.deepEqual(governanceKpiIds({ summary: { locks: { active: 1, managed: 0, past: 0 } } } as never).slice(2, 3), ["lockExpiry"]);
 });

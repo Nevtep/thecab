@@ -9,7 +9,9 @@
     "governanceRewards": "Governance rewards",
     "estimatedReturn": "Estimated governance return",
     "coverage": "Coverage",
-    "lastRead": "read {{time}}"
+    "lastRead": "read {{time}}",
+    "locks": "Active locks",
+    "locksMeta": "{{managed}} in Relay · {{past}} past"
   },
   "actions": {
     "refresh": "Refresh"
@@ -61,7 +63,10 @@
       "unknown": "Unknown"
     },
     "rewardsOfLock": "Rewards of lock #{{lock}}",
-    "showAllRewards": "Show all locks"
+    "showAllRewards": "Show all locks",
+    "amountDelta": "AERO {{value}}",
+    "durationDelta_one": "{{count}} day added",
+    "durationDelta_other": "{{count}} days added"
   },
   "register": {
     "relay": "Managed / Relay",

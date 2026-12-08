@@ -12,9 +12,9 @@ import { GovernanceRewardBreakdown } from "@/features/governance/components/Gove
 import { GovernanceRewardsTable } from "@/features/governance/components/GovernanceRewardsTable";
 import { SelectedGovernanceRail } from "@/features/governance/components/SelectedGovernanceRail";
 import type { GovernanceUrlState, GovernanceViewModel } from "@/features/governance/governance.types";
-import { formatDateTime, formatUsdValue, formatDecimalAmount } from "@/i18n/formatters";
+import { formatDateTime, formatUsdValue, formatDecimalAmount, formatPercentPoints } from "@/i18n/formatters";
 
-import { governanceKpiMeta, governanceKpiValue } from "@/features/governance/governance.kpis";
+import { governanceKpiIds, governanceKpiMeta, governanceKpiValue } from "@/features/governance/governance.kpis";
 import styles from "@/features/governance/GovernanceWorkspace.module.css";
 
 type Props = {
@@ -140,6 +140,8 @@ export function GovernanceComponent(input: Props) {
       getCoverage: (value: string) => t(`coverage:level.${value}`, { defaultValue: value }),
       getConfidence: (value: string) => t(`governance:confidence.${value}`, { defaultValue: value }),
       getEvent: (value: string) => t(`governance:events.${value}`, { defaultValue: value }),
+      amountDelta: (value: string) => t("governance:lock.amountDelta", { value }),
+      durationDelta: (days: number) => t("governance:lock.durationDelta", { count: days }),
       unavailable,
       formatDateTime: (value: string | null) => formatDate(value, i18n.language, unavailable),
       formatAmount: (value: string | null) => formatDecimalAmount(value, i18n.language, unavailable, { maximumFractionDigits: 2 }),
@@ -174,7 +176,7 @@ export function GovernanceComponent(input: Props) {
       />
 
       <GovernanceKpiStrip
-        summary={input.viewModel.summary}
+        ids={governanceKpiIds(input.viewModel)}
         labels={{
           getLabel: (key) => t(key),
           formatValue: (id) => governanceKpiValue(input.viewModel!, id, { locale: i18n.language, unavailable, t }),
@@ -262,6 +264,7 @@ export function GovernanceComponent(input: Props) {
                 getResetState: (value) => t(`governance:timeline.resetStates.${value}`, { defaultValue: value }),
                 unavailable,
                 formatUsd: (value) => formatUsdValue(value, i18n.language, unavailable),
+                formatPercent: (value) => formatPercentPoints(Number(value), i18n.language),
               }}
               onSelectEpoch={(epochId) => input.onStateChange({
                 ...input.urlState,

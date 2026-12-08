@@ -188,7 +188,8 @@ function mapLifecycleItem(value: Record<string, unknown>): GovernanceLockLifecyc
     eventId,
     eventType: normalizeEventType(eventType),
     occurredAt,
-    amountDelta: asString(value.amountDelta) ?? asString(value.amountDeltaRaw),
+    amountDelta: asString(value.amountDelta),
+    txHash: asString(value.txHash),
     durationDeltaDays: typeof value.durationDeltaDays === "number" ? value.durationDeltaDays : null,
     coverageState: normalizeCoverage(asString(value.coverageState) ?? asString(value.coverageStatus)),
     confidence: normalizeConfidence(asString(value.confidence)),
@@ -238,7 +239,7 @@ function mapEpoch(row: typeof governanceEpochSummaries.$inferSelect): Governance
       return {
         poolId,
         label: asString(pool.label) ?? shortId(poolId, "Pool"),
-        weightPercent: asString(pool.weightPercent) ?? asString(pool.weight),
+        weightPercent: asString(pool.weightPercent),
       };
     }),
     voteMode: row.voteMode === "manual" || row.voteMode === "relay" || row.voteMode === "mixed" ? row.voteMode : "unknown",
