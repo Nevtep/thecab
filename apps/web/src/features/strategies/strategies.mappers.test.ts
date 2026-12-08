@@ -199,10 +199,11 @@ test("a figure that rests on an estimated cost is marked as approximate", () => 
 test("the estimated APR takes its tone from its own sign, not from the result", () => {
   const view = mapStrategiesListResponseToViewModel({
     kpis: { currentStrategyValueUsd: 0, activeStrategyCount: 0, totalClaimedRewardsUsd: 0, totalReturnUsd: -10, protocolCoveragePct: null },
-    strategies: [{ strategyExposureId: "s", totalReturnUsd: -10, estimatedAnnualizedReturnPct: 0.27, coverageReasonCodes: [] }],
+    strategies: [{ strategyExposureId: "s", totalReturnUsd: -10, totalReturnPct: -0.02, estimatedAnnualizedReturnPct: 0.27, coverageReasonCodes: [] }],
     selectedStrategy: null,
   } as unknown as StrategiesListResponse);
 
   assert.equal(view.items[0]!.totalReturnSign, "negative");
-  assert.equal(view.items[0]!.aprSign, "positive");
+  assert.equal(view.items[0]!.returnPctSign, "negative");
+  assert.match(view.items[0]!.formattedReturnPct, /2/);
 });

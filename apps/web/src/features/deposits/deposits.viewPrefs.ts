@@ -16,7 +16,7 @@ export type DepositsTableColumnKey =
   | "realizedPnl"
   | "unrealizedPnl"
   | "totalReturn"
-  | "estApr"
+  | "returnPct"
   | "coverage"
   | "confidence";
 
@@ -45,7 +45,7 @@ const KNOWN_COLUMN_KEYS: DepositsTableColumnKey[] = [
   "realizedPnl",
   "unrealizedPnl",
   "totalReturn",
-  "estApr",
+  "returnPct",
   "coverage",
   "confidence",
 ];

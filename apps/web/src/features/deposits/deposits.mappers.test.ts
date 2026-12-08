@@ -26,7 +26,7 @@ test("mapDepositsListResponseToViewModel derives total-return sign", () => {
       closedCount: 1,
       currentValueUsd: 1200,
       totalRewardsUsd: 100,
-      weightedAnnualizedReturnPct: 0.12,
+      totalReturnUsd: 120,
       capitalDeployedPctOfManual: 0.8,
       hasAutomatedExposure: false,
       coverageStatus: "partial",

@@ -1,15 +1,15 @@
 export const DEPOSITS_ANALYSIS_STATUS_VALUES = ["ready", "stale"] as const;
 export const DEPOSITS_STATUS_FILTER_VALUES = ["all", "open_active", "open_out_of_range", "closed"] as const;
 export const DEPOSITS_RETURN_SIGN_FILTER_VALUES = ["all", "positive", "negative"] as const;
-export const DEPOSITS_SORT_FIELD_VALUES = ["openedAt", "currentValue", "totalReturn", "totalRewards", "estApr"] as const;
+export const DEPOSITS_SORT_FIELD_VALUES = ["openedAt", "currentValue", "totalReturn", "totalRewards", "returnPct"] as const;
 export const DEPOSITS_SORT_DIRECTION_VALUES = ["asc", "desc"] as const;
 export const DEPOSITS_NAMED_SORT_VALUES = [
   "opened_desc",
   "opened_asc",
   "return_desc",
   "return_asc",
-  "apr_desc",
-  "apr_asc",
+  "returnpct_desc",
+  "returnpct_asc",
 ] as const;
 export const DEPOSIT_POOL_KIND_VALUES = ["cl", "basic_stable", "basic_volatile", "unknown"] as const;
 export const DEPOSIT_SUMMARY_STATUS_VALUES = ["open_active", "open_out_of_range", "closed"] as const;
@@ -88,10 +88,10 @@ export function parseNamedDepositsSort(value: string | null | undefined): {
       return { sort: "totalReturn", direction: "desc" };
     case "return_asc":
       return { sort: "totalReturn", direction: "asc" };
-    case "apr_desc":
-      return { sort: "estApr", direction: "desc" };
-    case "apr_asc":
-      return { sort: "estApr", direction: "asc" };
+    case "returnpct_desc":
+      return { sort: "returnPct", direction: "desc" };
+    case "returnpct_asc":
+      return { sort: "returnPct", direction: "asc" };
     default:
       return null;
   }
@@ -107,8 +107,8 @@ export function toNamedDepositsSort(
   if (sort === "totalReturn") {
     return direction === "asc" ? "return_asc" : "return_desc";
   }
-  if (sort === "estApr") {
-    return direction === "asc" ? "apr_asc" : "apr_desc";
+  if (sort === "returnPct") {
+    return direction === "asc" ? "returnpct_asc" : "returnpct_desc";
   }
   return null;
 }

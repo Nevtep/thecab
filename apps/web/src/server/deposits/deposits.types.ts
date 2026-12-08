@@ -99,7 +99,7 @@ export type DepositsListSummary = {
   closedCount: number;
   currentValueUsd: number;
   totalRewardsUsd: number;
-  weightedAnnualizedReturnPct: number | null;
+  totalReturnUsd: number | null;
   capitalDeployedPctOfManual: number | null;
   hasAutomatedExposure: boolean;
   coverageStatus: DepositCoverageStatus;

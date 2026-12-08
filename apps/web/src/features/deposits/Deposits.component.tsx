@@ -153,7 +153,7 @@ export function DepositsComponent(input: DepositsComponentProps) {
     realizedPnl: t("deposits:list.columns.realizedPnl"),
     unrealizedPnl: t("deposits:list.columns.unrealizedPnl"),
     totalReturn: t("deposits:list.columns.totalReturn"),
-    estApr: t("deposits:list.columns.estApr"),
+    returnPct: t("deposits:list.columns.returnPct"),
     coverage: t("deposits:list.columns.coverage"),
     confidence: t("deposits:list.columns.confidence"),
   };
@@ -179,7 +179,7 @@ export function DepositsComponent(input: DepositsComponentProps) {
               totalDepositsValue,
               currentValue: t("deposits:list.kpis.currentValue"),
               totalRewards: t("deposits:list.kpis.totalRewards"),
-              weightedAnnualizedReturn: t("deposits:list.kpis.weightedAnnualizedReturn"),
+              totalReturn: t("deposits:list.kpis.totalReturn"),
               openPositions: t("deposits:list.kpis.openPositions"),
             }}
           />

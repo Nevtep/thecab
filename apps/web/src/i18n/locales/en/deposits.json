@@ -23,7 +23,7 @@
       "totalDepositsValue": "{{count}} positions",
       "currentValue": "Latest valuation",
       "totalRewards": "Total rewards",
-      "weightedAnnualizedReturn": "Weighted est. annualized",
+      "totalReturn": "Total result",
       "openPositions": "Open positions",
       "capitalDeployedHint": "Share of manual capital still deployed."
     },
@@ -74,7 +74,7 @@
       "realizedPnl": "Realized PnL",
       "unrealizedPnl": "Unrealized PnL",
       "totalReturn": "Total return",
-      "estApr": "Est. APR",
+      "returnPct": "Return %",
       "coverage": "Coverage",
       "confidence": "Confidence",
       "performance": "Performance"
@@ -136,7 +136,6 @@
     },
     "secondary": {
       "title": "Secondary stats",
-      "estApr": "Est. APR",
       "totalRewards": "Total rewards",
       "realizedPnl": "Realized PnL",
       "unrealizedPnl": "Unrealized PnL",
@@ -183,7 +182,7 @@
     "decomposition": {
       "title": "Performance decomposition",
       "totalReturn": "Total return",
-      "estAnnualizedReturn": "Est. annualized return",
+      "returnPct": "Return on capital",
       "attribution": {
         "title": "Return attribution"
       },
