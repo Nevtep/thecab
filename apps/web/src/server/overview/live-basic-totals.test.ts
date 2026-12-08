@@ -27,7 +27,6 @@ test("live basic positions count in the totals and stay out of the chart inputs"
   assert.equal(split.deployedValueUsd, 140);
   assert.equal(split.chartDeployedValueUsd, 100);
   assert.equal(split.basicValueUsd, 40);
-  assert.deepEqual(split.chartDeployedTokenBalances, [{ tokenAddress: USDC, amount: 100 }]);
   assert.equal(split.chartRows.length, 1);
 });
 
@@ -61,4 +60,20 @@ test("the snapshot cards add the basic value that the persisted series leaves ou
     deployedValueUsd: null,
     idleValueUsd: null,
   });
+});
+
+test("the last chart day takes the live amounts of the basic pools that were fully read", () => {
+  const withPool = (amount: number | null, pool: string) => ({
+    ...(row(0, true) as object),
+    primaryTokenAmount: amount,
+    secondaryTokenAddress: USDC,
+    secondaryTokenSymbol: "USDC",
+    secondaryTokenAmount: amount,
+    metadata: { isFullRange: true, poolAddress: pool },
+  }) as never;
+
+  const split = splitOverviewDeployedValues(8453, [row(100, false), withPool(20, "0xaa"), withPool(null, "0xbb")], prices);
+
+  assert.deepEqual(split.lastDayTokenBalances, [{ tokenAddress: USDC, amount: 140 }]);
+  assert.deepEqual(split.liveBasicPoolAddresses, ["0xaa"]);
 });

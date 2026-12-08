@@ -218,7 +218,7 @@ function resolveTokenPriceForDay(input: {
 }
 
 type OverviewDepositHistoryRow = Pick<DepositDetailView, "token0Address" | "token1Address" | "lifecycle">
-  & Partial<Pick<DepositDetailView, "status" | "closedAt" | "tokenId">>;
+  & Partial<Pick<DepositDetailView, "status" | "closedAt" | "tokenId" | "poolId">>;
 type OverviewStrategyHistoryRow = Pick<StrategyDetailView, "wrapperAddress" | "lifecycle">
   & Partial<Pick<StrategyDetailView, "status">>;
 
@@ -536,6 +536,8 @@ export function buildOverviewDeployedSnapshotsFromEngineV2(input: {
   startAt: Date;
   endAt: Date;
   currentTokenBalances?: CurrentOverviewDeployedTokenInput[];
+  /** Basic pools whose live amounts are already part of `currentTokenBalances`. */
+  liveBasicPoolAddresses?: string[];
 }) {
   const positions: PositionHistory[] = [];
   const relevantTokenAddresses = new Set<string>();
@@ -616,9 +618,13 @@ export function buildOverviewDeployedSnapshotsFromEngineV2(input: {
   }
 
   const events = positions.flatMap((position) => position.events);
-  // The live reader covers position NFTs only. Deposits are pushed first and in order, so
-  // basic pool positions (no token id) keep their entry quantities on the last day.
-  const basicPositions = positions.filter((_, index) => index < input.depositRows.length && input.depositRows[index].tokenId === null);
+  // Deposits are pushed first and in order. A basic pool position (no token id) the live
+  // balances do not cover keeps its entry quantities on the last day.
+  const liveBasicPools = new Set(input.liveBasicPoolAddresses ?? []);
+  const unreadBasicPositions = positions.filter((_, index) => {
+    const row = index < input.depositRows.length ? input.depositRows[index] : null;
+    return row?.tokenId === null && !liveBasicPools.has(row.poolId?.split(":").at(-1)?.toLowerCase() ?? "");
+  });
 
   if (events.length === 0) {
     return [] as MergedAnalyzedPerformanceSnapshotRow[];
@@ -639,7 +645,7 @@ export function buildOverviewDeployedSnapshotsFromEngineV2(input: {
     // The last day is what the wallet holds now; earlier days are rebuilt forward.
     let balancesByToken: Map<string, number>;
     if (dayUtc === endDayUtc && currentBalances.length > 0) {
-      balancesByToken = heldByOpenPositions(basicPositions, dayUtc);
+      balancesByToken = heldByOpenPositions(unreadBasicPositions, dayUtc);
       for (const balance of currentBalances) {
         const tokenAddress = balance.tokenAddress.toLowerCase();
         balancesByToken.set(tokenAddress, (balancesByToken.get(tokenAddress) ?? 0) + balance.amount);
@@ -1138,6 +1144,7 @@ export async function readOverviewAnalyzedPortfolioSnapshots(input: ScopedWallet
   endAt: Date;
   currentIdleTokens?: CurrentOverviewIdleTokenInput[];
   currentDeployedTokenBalances?: CurrentOverviewDeployedTokenInput[];
+  liveBasicPoolAddresses?: string[];
 }) {
   const db = getDb();
 
@@ -1201,6 +1208,7 @@ export async function readOverviewAnalyzedPortfolioSnapshots(input: ScopedWallet
     startAt: input.startAt,
     endAt: input.endAt,
     currentTokenBalances: input.currentDeployedTokenBalances,
+    liveBasicPoolAddresses: input.liveBasicPoolAddresses,
   });
 
   const idleSnapshots = input.currentIdleTokens

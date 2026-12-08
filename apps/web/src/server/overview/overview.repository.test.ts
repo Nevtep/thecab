@@ -377,3 +377,34 @@ test("the last day keeps the basic positions the live balances do not cover", ()
   // Day one: both at entry quantities. Last day: live 4 plus the basic 2.
   assert.deepEqual(rows.map((row) => Number(row.deployedValueUsd)), [700, 600]);
 });
+
+test("a basic pool read live replaces its entry quantities on the last day", () => {
+  const token = "0x4200000000000000000000000000000000000006";
+  const readLive = "0x00000000000000000000000000000000000000b1";
+  const notRead = "0x00000000000000000000000000000000000000b2";
+  const deposit = (pool: string, amountFormatted: string) => ({
+    tokenId: null,
+    poolId: `8453:${pool}`,
+    status: "open_active" as const,
+    token0Address: token,
+    token1Address: null,
+    lifecycle: [{
+      eventType: "mint_position",
+      occurredAt: "2026-01-01T12:00:00.000Z",
+      signedTokenDeltas: [{ tokenAddress: token, direction: "out", amountFormatted }],
+    }],
+  });
+
+  const rows = buildOverviewDeployedSnapshotsFromEngineV2({
+    depositRows: [deposit(readLive, "2"), deposit(notRead, "5")] as never,
+    strategyRows: [],
+    priceRows: [{ tokenAddress: token, priceUsd: "100", pricedAt: new Date("2026-01-01T00:00:00.000Z") }],
+    startAt: new Date("2026-01-01T00:00:00.000Z"),
+    endAt: new Date("2026-01-02T00:00:00.000Z"),
+    currentTokenBalances: [{ tokenAddress: token, amount: 3 }] as never,
+    liveBasicPoolAddresses: [readLive],
+  });
+
+  // Last day: live 3 stands for the first pool; the unread pool keeps its 5.
+  assert.deepEqual(rows.map((row) => Number(row.deployedValueUsd)), [700, 800]);
+});

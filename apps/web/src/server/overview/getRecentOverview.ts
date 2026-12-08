@@ -2228,8 +2228,8 @@ function sumCurrentDeployedTokenBalancesUsd(
 }
 
 /**
- * Live basic pool positions count in the cards and the distribution, but not in
- * the evolution chart: analyzed history already values them from held quantities.
+ * Live basic pool positions count in the cards, the distribution and the last
+ * analyzed chart day. Estimated and persisted series leave them out.
  */
 export function splitOverviewDeployedValues(
   chainId: number,
@@ -2243,10 +2243,14 @@ export function splitOverviewDeployedValues(
   const basicRows = rows.filter((row) => row.metadata.isFullRange);
   const basicValueUsd = basicRows.length > 0 ? valueOf(basicRows) : null;
   const chartDeployedValueUsd = valueOf(chartRows);
+  const readBasicRows = basicRows.filter(
+    (row) => typeof row.primaryTokenAmount === "number" && typeof row.secondaryTokenAmount === "number",
+  );
 
   return {
+    lastDayTokenBalances: buildCurrentDeployedTokenBalances(chainId, [...chartRows, ...readBasicRows]),
+    liveBasicPoolAddresses: readBasicRows.flatMap((row) => row.metadata.poolAddress ?? []),
     chartRows,
-    chartDeployedTokenBalances: buildCurrentDeployedTokenBalances(chainId, chartRows),
     chartDeployedValueUsd,
     basicValueUsd,
     deployedValueUsd: sumNullableUsd([chartDeployedValueUsd, basicValueUsd]),
@@ -3251,7 +3255,8 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
 
   const {
     chartRows,
-    chartDeployedTokenBalances,
+    lastDayTokenBalances,
+    liveBasicPoolAddresses,
     chartDeployedValueUsd,
     basicValueUsd,
     deployedValueUsd,
@@ -3287,7 +3292,8 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       startAt: rangeStartAt,
       endAt: now,
       currentIdleTokens: visibleIdleTokens,
-      currentDeployedTokenBalances: chartDeployedTokenBalances,
+      currentDeployedTokenBalances: lastDayTokenBalances,
+      liveBasicPoolAddresses,
     })
     : [];
   const analyzedSnapshotRows = revalueAnalyzedSnapshotRows({
@@ -3297,7 +3303,8 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     granularity: bucketConfig.granularity,
     historicalPriceLookup,
     latestHistoricalPriceLookup,
-    currentPriceLookup: priceLookup,
+    // Same current prices as the cards, so the last day matches them.
+    currentPriceLookup: cardPriceLookup,
   });
 
   const snapshotValuesByBucket = buildSnapshotValueLookup({
