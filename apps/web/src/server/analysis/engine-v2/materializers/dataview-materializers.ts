@@ -1170,8 +1170,9 @@ export function materializeDepositRows(
         const capitalWithdrawnUsd = toNumber(deposit.capitalOutUsd);
         const investedDays = investedDaysBetween(deposit.openedAt ?? null, deposit.closedAt ?? new Date());
         // Value change needs every capital movement of the position to be evidenced and priced.
+        const costIncomplete = depositMigrationChain(accounting, deposit).some((item) => hasUnvaluedCapital(item));
         const evidenced = deposit.coverageStatus === "full" && capitalEnteredUsd > 0 && !deposit.migratedToDepositId
-          && depositMigrationChain(accounting, deposit).every((item) => !hasUnvaluedCapital(item));
+          && !costIncomplete;
         // The successor inherits the opening date, so the capital-days of its sources come with it.
         const chainDays = evidenced
           ? depositMigrationChain(accounting, deposit).map((item) => positionCapitalDays(item, item.closedAt ?? new Date()))
@@ -1241,9 +1242,10 @@ export function materializeDepositRows(
       isInRange: rangeMetadata.isInRange,
       rangeLowerPrice: rangeMetadata.rangeLowerPrice,
       rangeUpperPrice: rangeMetadata.rangeUpperPrice,
-      coverageStatus: coverageStatus(deposit.coverageStatus),
+      // Stored on the row so a live value never rebuilds a return on an unknown cost.
+      coverageStatus: coverageStatus(costIncomplete && deposit.coverageStatus === "full" ? "partial" : deposit.coverageStatus),
       confidence: confidence(deposit.confidence),
-      coverageReasonCodes: deposit.reasonCodes,
+      coverageReasonCodes: costIncomplete ? [...new Set([...deposit.reasonCodes, "position_cost_incomplete"])] : deposit.reasonCodes,
       coveredStartDayUtc: deposit.openedAt?.toISOString().slice(0, 10) ?? null,
       coveredEndDayUtc: (deposit.closedAt ?? deposit.lifecycle.at(-1)?.occurredAt)?.toISOString().slice(0, 10) ?? null,
       tickLower: rangeMetadata.tickLower,

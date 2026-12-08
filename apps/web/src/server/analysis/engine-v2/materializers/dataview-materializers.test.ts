@@ -1592,5 +1592,7 @@ test("an unpriced capital movement leaves no deposit return and no pool return",
   const pool = materializePoolRows(accounting, buildContext())[0]?.rowJson as { annualizedReturnPct?: number | null };
 
   assert.equal(deposit.totalReturnPct, null);
+  // Flagged on the row, so the live overlay does not rebuild the return.
+  assert.equal((deposit as { coverageStatus?: string }).coverageStatus, "partial");
   assert.equal(pool.annualizedReturnPct, null);
 });

@@ -35,3 +35,11 @@ test("a deposited leg with an unknown quantity leaves the split unknown", () => 
   ] }];
   assert.equal(holdValueUsd(lifecycle, () => 2), null);
 });
+
+test("quantities carried by a transfer or migration leave the split unknown", () => {
+  const lifecycle = [
+    { eventType: "transfer_in" },
+    { eventType: "increase_liquidity", signedTokenDeltas: [{ tokenAddress: "0xa", direction: "out", amountFormatted: "1" }] },
+  ];
+  assert.equal(holdValueUsd(lifecycle, () => 2), null);
+});

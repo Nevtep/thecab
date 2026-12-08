@@ -1,17 +1,16 @@
 type PoolReturnRow = {
-  totalRewardsUsd: number;
   capitalDaysUsd?: number | null;
   annualizedReturnPct: number | null;
 };
 
-/** Annualized reward return of several pools: all rewards over all capital-days. */
+/** Annualized reward return of several pools: each pool's own return weighted by its capital-days. */
 export function weightedPoolReturnPct(rows: PoolReturnRow[]) {
-  let rewardsUsd = 0;
+  let weighted = 0;
   let capitalDaysUsd = 0;
   for (const row of rows) {
     if (row.annualizedReturnPct === null || !row.capitalDaysUsd) continue;
-    rewardsUsd += row.totalRewardsUsd;
+    weighted += row.annualizedReturnPct * row.capitalDaysUsd;
     capitalDaysUsd += row.capitalDaysUsd;
   }
-  return capitalDaysUsd > 0 ? (rewardsUsd / capitalDaysUsd) * 365 * 100 : null;
+  return capitalDaysUsd > 0 ? weighted / capitalDaysUsd : null;
 }
