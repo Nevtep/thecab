@@ -44,6 +44,14 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 - S8.20 (inherited) "Depósitos: revisar la etiqueta de comisión (0,01 % en CL50 y 0 % en CL10) y el texto que dice Aerodrome."
 - S8.21 (inherited) "Clasificación: `engine-v2-classification.task.ts` borra eventos y vínculos y después inserta sin transacción (anterior a la Fase 3; un reintento los restaura)."
 
+- S9 (user 2026-12-08, idle balances) "cuando haces el swap en sí, no pasa nada, estás cambiando un token por otro" / "El rebalanceo se da cuando volvés a depositar." / "Son simplemente reasignaciones de saldos que tiene que contar." / "cada pool mantiene su idle value. El orden de reparto sería en el orden que entraron esos saldos a la cuenta." This replaces the product spec §2.7/§2.8 waterfall; the product spec is updated.
+- S10 (user 2026-12-08, decision A) "A es una liquidacion como dice la spec": a swap into a token outside the pool pair leaves the pool.
+- S11 (user 2026-12-08, returns) "no quiero mezclar las recompensas con la variación de valor como retorno" / "que se muestre por separado. Estas cripto de este pool perdieron tanto, pero te pagó estas recompensas".
+- S12 (user 2026-12-08, amounts) "hay que pasar a big number. Tenés que mostrar los números bien." Token decimals always applied.
+- S13 (user 2026-12-08, platform) "hay que identificar cuáles son de aerodrome y cuáles son de aero. Pues cuando tienen el mismo nombre, ahora hay que identificar también la plataforma".
+- S14 (user 2026-12-08, decision B) "B ok tu propuesta": governance return = liquid fees, bribes and relay rewards (no rebase) over the average value of the locked AERO in the period.
+- S15 (user 2026-12-08, decision C) "toca e l design system" / "hay varios errores de assets de token quiza hay que mejorarlo en gral": token icon URLs use the checksum address. This is the only allowed change in `design-system/` (amends S0).
+
 ## Tasks
 - [ ] T1 Overview — S4.OVR, S8 (rewards card count, pending-analysis notice, event names) — inline — done except OVR-2, which waits for T10 residuals (L3)
 - [ ] T2 Pools — S4.POOL, S8 pool return notes — inline — done except POOL-10 (waits for T10) and the rebalance event values (L4)
@@ -56,6 +64,13 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 - [x] T9 Aero copy — S5 — inline (L10, partial)
 - [ ] T10 Inherited accounting and classification — S8 (F3-T6, F3-T5, F3-T8, F3-T9, stale deposits, CL gauge withdraw, transaction, baseline) — inline
 - [ ] T11 Audit, PR, review cycles — S6 — inline
+- [ ] T12 Token icons — S15, REW-2 — inline
+- [ ] T13 Idle balances — S9, S10, S8.1, OVR-2, POOL-10, residuals up to the snapshot block — inline
+- [ ] T14 Separate returns and pool IL — S11, S8.3 — inline
+- [ ] T15 Governance return and platform labels — S14, S13, S5, GOV-7 — inline
+- [ ] T16 Exact sums and reconciliation — S12, S8.5, S8.10 — inline
+- [ ] T17 Pool strategy series, rebalance values, deposits no longer owned — S8.15, S8.6 — inline
+- [ ] T18 Money contract, coverage component, lock-centered governance — S1, S3, GOV-1 — inline
 
 ## Open user decisions
 - U1 Overview history of the lock quantity (S8): walk back from the live quantity, or add the lock only where history exists.
@@ -85,3 +100,4 @@ Branch: `aero/fase-4-pantallas-y-marca` from e0149b8 (PR → `aero-migration`, n
 - L15 (2026-12-08) Copilot cycle 2: 5 findings, all valid, fixed with RED then GREEN. Vote pools come only from each lock's latest vote and shares only with a single lock; a gauge total no longer adds to or repeats a position's own emissions (same fix in the Overview rows); tiny pending amounts keep precision and read "<0.000001". Checks: tsc, 1193/1193 unit, i18n, lint at base.
 - L16 (2026-12-08) Copilot cycle 3: no open issues; its summary named history status, activity labels and same-symbol reward tokens. Extra audit: two event names had no en/es text (`governance_lock_increase`, `governance_relay_exit`) and the token filter listed same-symbol tokens identically; both fixed with RED then GREEN. History status: no defect found. Checks: tsc, 1194/1194 unit, i18n, lint at base.
 - L17 (2026-12-08) Copilot cycle 4: no open issues; its summary named same-symbol rewards and Pools losing totals and filters when nothing matches. Both confirmed: the Pools empty state (older than this phase) now depends on the wallet's pool count, and the pending panel tells same-symbol tokens apart. Reward event rows still show the symbol only. Checks: tsc, 1196/1196 unit, i18n, lint at base.
+- L18 (2026-12-08, user, verbatim): "si, metelo en la pr 6 todo lo que hablamos para cerrar fase 4". U1 is stale (the lock series already uses lock events); U2 closed by S15; U3 closed by S14.
