@@ -133,6 +133,9 @@ El historial se arma desde las transacciones del lock, no con fotos diarias: cre
   - [ ] F3-T9: comparar los pools con las posiciones en vivo de Overview y controlar también eventos de caja, swaps y gobernanza.
   - [ ] Decisión del usuario: la serie histórica de Overview arrastra hacia atrás la cantidad bloqueada de hoy; la spec §10.20 excluye los locks hasta tener su historial.
 
+## Costo estimado de shares transferidas (decisión del usuario, 2026-12-08)
+Las shares de una estrategia que llegaron por transferencia toman como costo lo que contenían el día de llegada, al precio de ese día. Las cifras que dependen de esa estimación se marcan con ≈. Si una llegada no tiene precio, o salieron shares por transferencia, el retorno queda no disponible. El retorno por pool no usa esta estimación.
+
 ## Revisión en pantalla del 2026-12-08
 
 Corregido en código, con tests. Falta volver a correr el análisis y revisar las pantallas.
