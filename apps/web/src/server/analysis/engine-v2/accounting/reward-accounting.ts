@@ -322,6 +322,19 @@ function unstakeEmissions(event: EngineV2DomainEventLike, claimedTxHashes: Set<s
   ));
 }
 
+/**
+ * Leaving a strategy also pays its pending emissions. A pool holds two tokens, so AERO
+ * is certainly not principal only when two other tokens came back in the same exit.
+ */
+export function strategyExitEmissions(event: Pick<EngineV2DomainEventLike, "eventType" | "evidenceJson">) {
+  if (event.eventType !== "strategy_withdraw") return [];
+  const inbound = movementRecords(asRecord(event.evidenceJson).movements)
+    .filter((movement) => movement.assetType === "erc20" && movement.direction === "in");
+  const isAero = (movement: Record<string, unknown>) => AERO_TOKENS.has(asString(movement.tokenAddress)?.toLowerCase() ?? "");
+  const otherTokens = new Set(inbound.filter((movement) => !isAero(movement)).map((movement) => asString(movement.tokenAddress)?.toLowerCase()));
+  return otherTokens.size >= 2 ? inbound.filter(isAero) : [];
+}
+
 export function accountRewards(input: {
   events: EngineV2DomainEventLike[];
   links?: EngineV2EntityLinkLike[];
@@ -345,14 +358,19 @@ export function accountRewards(input: {
   const rewards: EngineV2RewardProjection[] = [];
   const claimedTxHashes = new Set(input.events.filter((event) => event.eventType === "manual_gauge_reward_claim").map((event) => event.txHash));
 
+  const strategyClaimedTxHashes = new Set(input.events.filter((event) => event.eventType === "strategy_reward_claim").map((event) => event.txHash));
+
   for (const event of input.events) {
     const emissions = unstakeEmissions(event, claimedTxHashes);
-    if (!isRewardEvent(event) && emissions.length === 0) continue;
+    const exitEmissions = strategyClaimedTxHashes.has(event.txHash) ? [] : strategyExitEmissions(event);
+    if (!isRewardEvent(event) && emissions.length === 0 && exitEmissions.length === 0) continue;
     // The identity of an unstake is the position it was booked into, not what it names.
     const unstakedDepositId = emissions.length > 0 && event.id ? depositIdByEventId.get(event.id) ?? null : null;
     const metadata = emissions.length > 0
       ? { rewardItems: emissions, toAddress: asRecord(event.metadataJson).toAddress, depositId: unstakedDepositId, poolId: depositsById.get(unstakedDepositId ?? "")?.poolId }
-      : asRecord(event.metadataJson);
+      : exitEmissions.length > 0
+        ? { ...asRecord(event.metadataJson), rewardItems: exitEmissions, rewardType: "strategy_reward", sourceContract: asRecord(event.metadataJson).wrapperAddress }
+        : asRecord(event.metadataJson);
     const evidence = asRecord(event.evidenceJson);
     const eventLinks = emissions.length > 0 ? [] : linksForEvent(links, event);
     const depositLink = eventLinks.find((link) => link.entityType === "deposit");

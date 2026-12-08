@@ -480,3 +480,20 @@ test("event movements are valued with the WETH price for native ETH and with the
   const movements = (hydrated.events[0]!.evidenceJson as { movements: Array<{ valueUsdAtEvent?: string }> }).movements;
   assert.deepEqual(movements.map((movement) => Number(movement.valueUsdAtEvent)), [200, 3]);
 });
+
+test("a strategy exit does not count its emissions as withdrawn capital", () => {
+  const occurredAt = new Date("2026-10-15T00:00:00.000Z");
+  const weth = "0x4200000000000000000000000000000000000006";
+  const inbound = (tokenAddress: string) => ({ assetType: "erc20", direction: "in", tokenAddress, amountRaw: "10" });
+  const hydrated = hydrateAccountingInputWithPersistedPrices({
+    accountingInput: { events: [{
+      id: "exit", chainId: 8453, walletAddress: payload.walletAddress, eventType: "strategy_withdraw", eventFamily: "strategy",
+      occurredAt, txHash: "0xexit", sequenceIndex: 0, coverageStatus: "full", confidence: "high", reasonCodes: [],
+      metadataJson: {}, evidenceJson: { movements: [inbound(weth), inbound(USDC), inbound(AERO_LEGACY)] },
+    }], links: [] },
+    tokenMetadataRows: [weth, USDC, AERO_LEGACY].map((tokenAddress) => ({ tokenAddress, decimals: 0 })) as never,
+    pricePointRows: [[weth, "3"], [USDC, "1"], [AERO_LEGACY, "7"]].map(([tokenAddress, priceUsd]) => ({ tokenAddress, priceUsd, pricedAt: occurredAt })) as never,
+  });
+
+  assert.equal(Number((hydrated.events[0]!.metadataJson as Record<string, unknown>).valueUsdAtEvent), 40);
+});

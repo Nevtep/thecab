@@ -602,3 +602,37 @@ test("a governance claim paying several transfers produces one reward per transf
   ]);
   assert.equal(new Set(rewards.map((reward) => reward.rewardId)).size, 3);
 });
+
+test("accountRewards books the emissions a strategy exit pays, unless AERO may be pool principal", () => {
+  const aero = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+  const weth = "0x4200000000000000000000000000000000000006";
+  const usdc = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+  const inbound = (tokenAddress: string, valueUsdAtEvent: string) => (
+    { assetType: "erc20", direction: "in", movementKind: "transfer", tokenAddress, amountRaw: "1000", valueUsdAtEvent }
+  );
+  const withdraw = (id: string, movements: unknown[]) => rewardEvent({
+    id,
+    txHash: `0x${id}`,
+    eventType: "strategy_withdraw",
+    eventFamily: "strategy",
+    metadataJson: { strategyExposureId: "8453:0xwrapper", primaryPoolId: "pool-1", poolId: "pool-1", wrapperAddress: "0xwrapper" },
+    evidenceJson: { movements },
+  });
+
+  const rows = accountRewards({
+    events: [
+      withdraw("pair-exit", [inbound(weth, "100"), inbound(usdc, "200"), inbound(aero, "37")]),
+      // One non-AERO leg: the pool could hold AERO, so the AERO may be principal.
+      withdraw("ambiguous-exit", [inbound(usdc, "200"), inbound(aero, "900")]),
+    ],
+  });
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]!.ownerStatus, "strategy");
+  assert.equal(rows[0]!.linkedEntityId, "8453:0xwrapper");
+  assert.equal(rows[0]!.rewardType, "strategy_reward");
+  assert.equal(rows[0]!.poolId, "pool-1");
+  assert.equal(rows[0]!.amountUsd, "37");
+  assert.equal(rows[0]!.tokenAddress, aero);
+  assert.equal(rows[0]!.affectsTotals, true);
+});

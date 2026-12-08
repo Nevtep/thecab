@@ -2,6 +2,7 @@ import { task, tasks } from "@trigger.dev/sdk/v3";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { decodeFunctionResult, encodeFunctionData, parseAbi } from "viem";
 
+import { strategyExitEmissions } from "@/server/analysis/engine-v2/accounting/reward-accounting";
 import { backfillWalletDailyPrices } from "@/server/analysis/backfill-wallet-daily-prices";
 import { resolveTransferredShareContents } from "@/server/analysis/resolve-transferred-share-contents";
 import { finalizeAnalysisRun, updateAnalysisRunProgress, type AnalysisRunCoverage } from "@/server/analysis/analysis-run.repository";
@@ -632,9 +633,11 @@ export function hydrateAccountingInputWithPersistedPrices(input: {
         return valueUsdAtEvent ? { ...movement, valueUsdAtEvent } : movement;
       });
 
+      // Emissions paid on a strategy exit are a reward, not withdrawn capital.
+      const exitRewards = new Set<unknown>(strategyExitEmissions({ eventType: event.eventType, evidenceJson: { movements: hydratedMovements } }));
       const movementValuesByDirection = hydratedMovements.reduce<Record<string, Array<string | null>>>((acc, movement) => {
         const direction = asString(movement.direction);
-        if (direction === "in" || direction === "out") {
+        if ((direction === "in" || direction === "out") && !exitRewards.has(movement)) {
           acc[direction] ??= [];
           acc[direction].push(asString(movement.valueUsdAtEvent));
         }
