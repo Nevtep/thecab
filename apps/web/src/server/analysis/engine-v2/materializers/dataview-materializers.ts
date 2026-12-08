@@ -886,20 +886,6 @@ function resolveRewardPoolContext(input: {
   };
 }
 
-function classifyManualCapitalFlow(eventType: string) {
-  if (eventType.includes("collect") || eventType.includes("reward") || eventType.includes("claim")) return null;
-  if (eventType.includes("decrease") || eventType.includes("withdraw") || eventType.includes("close") || eventType.includes("burn")) return -1;
-  if (eventType.includes("open") || eventType.includes("created") || eventType.includes("mint") || eventType.includes("deposit") || eventType.includes("increase") || eventType.includes("stake") || eventType.includes("transfer_in")) return 1;
-  return null;
-}
-
-function classifyStrategyCapitalFlow(eventType: string) {
-  if (eventType.includes("reward") || eventType.includes("claim") || eventType.includes("fee_dilution") || eventType.includes("rebalance")) return null;
-  if (eventType.includes("withdraw") || eventType.includes("unstake") || eventType.includes("redeem") || eventType.includes("close")) return -1;
-  if (eventType.includes("deposit") || eventType.includes("stake") || eventType.includes("share_receive") || eventType.includes("transfer_in")) return 1;
-  return null;
-}
-
 function openHoldLifecycle(
   deposit: EngineV2AccountingOutput["deposits"][number],
   sourceEventsById: Parameters<typeof buildDepositLifecycleTokenDeltas>[0]["sourceEventsById"],
@@ -947,8 +933,8 @@ function buildPoolHistoryPoints(input: {
     dayUtc: string;
     capitalInUsd: number;
     capitalOutUsd: number;
-    manualDeltaUsd: number;
-    strategyDeltaUsd: number;
+    positionDeltas: Map<string, number>;
+    endedPositions: string[];
     rewardValueUsd: number;
     activityCount: number;
     residualDeltaUsd: number;
@@ -961,8 +947,8 @@ function buildPoolHistoryPoints(input: {
       dayUtc,
       capitalInUsd: 0,
       capitalOutUsd: 0,
-      manualDeltaUsd: 0,
-      strategyDeltaUsd: 0,
+      positionDeltas: new Map<string, number>(),
+      endedPositions: [],
       rewardValueUsd: 0,
       activityCount: 0,
       residualDeltaUsd: 0,
@@ -983,46 +969,60 @@ function buildPoolHistoryPoints(input: {
       .filter((eventId): eventId is string => typeof eventId === "string" && eventId.length > 0),
   );
 
-  for (const deposit of input.accounting.deposits) {
-    if (deposit.poolId !== input.poolId) continue;
-    for (const event of deposit.lifecycle) {
+  // Capital is followed per position, so one exit never takes another position's capital.
+  const manualKeys = new Set<string>();
+  const strategyKeys = new Set<string>();
+  const move = (occurredAt: Date, key: string, delta: number) => {
+    const deltas = upsertBucket(occurredAt).positionDeltas;
+    deltas.set(key, addUsd(deltas.get(key) ?? 0, delta));
+  };
+  const record = (
+    position: CapitalPosition,
+    key: string,
+    arrivals: Map<string, number>,
+    endedAt: Date | null,
+  ) => {
+    for (const event of position.lifecycle) {
       // A rebalance's own legs move value but are not capital in or out of the pool.
       const rebalanced = Boolean(event.eventId && rebalancedPrimitiveEventIds.has(event.eventId));
-      const flow = classifyManualCapitalFlow(event.eventType);
+      const effect = eventEffect(event.eventType);
       const valueUsd = toNumber(event.valueUsd);
       const bucket = upsertBucket(event.occurredAt);
       if (!rebalanced) bucket.activityCount += 1;
       // A migration moves the basis between pools without being capital in or out.
-      bucket.manualDeltaUsd = addUsd(bucket.manualDeltaUsd, toNumber(event.basisDeltaUsd));
-      if (flow === 1) {
+      move(event.occurredAt, key, addUsd(
+        toNumber(event.basisDeltaUsd),
+        (event.eventId ? arrivals.get(event.eventId) : undefined) ?? 0,
+      ));
+      if (effect === "capital_in") {
         if (!rebalanced) bucket.capitalInUsd = addUsd(bucket.capitalInUsd, valueUsd);
-        bucket.manualDeltaUsd = addUsd(bucket.manualDeltaUsd, valueUsd);
-      } else if (flow === -1) {
+        move(event.occurredAt, key, valueUsd);
+      } else if (effect === "capital_out") {
         if (!rebalanced) bucket.capitalOutUsd = addUsd(bucket.capitalOutUsd, valueUsd);
-        bucket.manualDeltaUsd = addUsd(bucket.manualDeltaUsd, -valueUsd);
+        move(event.occurredAt, key, -valueUsd);
       }
     }
+    if (endedAt) upsertBucket(endedAt).endedPositions.push(key);
+  };
+
+  for (const deposit of input.accounting.deposits) {
+    if (deposit.poolId !== input.poolId) continue;
+    const key = `deposit:${deposit.depositId}`;
+    manualKeys.add(key);
+    record(deposit, key, new Map(), deposit.closedAt ?? null);
   }
 
   for (const strategy of input.accounting.strategies) {
     if (strategy.poolId !== input.poolId) continue;
+    const key = `strategy:${strategy.strategyExposureId}`;
+    strategyKeys.add(key);
     // Shares received by transfer bring the capital they were costed at.
-    const { arrivals } = strategyShareCost(strategy, input.context);
-    for (const event of strategy.lifecycle) {
-      const rebalanced = Boolean(event.eventId && rebalancedPrimitiveEventIds.has(event.eventId));
-      const flow = classifyStrategyCapitalFlow(event.eventType);
-      const valueUsd = toNumber(event.valueUsd);
-      const bucket = upsertBucket(event.occurredAt);
-      if (!rebalanced) bucket.activityCount += 1;
-      bucket.strategyDeltaUsd = addUsd(bucket.strategyDeltaUsd, (event.eventId ? arrivals.get(event.eventId) : undefined) ?? 0);
-      if (flow === 1) {
-        if (!rebalanced) bucket.capitalInUsd = addUsd(bucket.capitalInUsd, valueUsd);
-        bucket.strategyDeltaUsd = addUsd(bucket.strategyDeltaUsd, valueUsd);
-      } else if (flow === -1) {
-        if (!rebalanced) bucket.capitalOutUsd = addUsd(bucket.capitalOutUsd, valueUsd);
-        bucket.strategyDeltaUsd = addUsd(bucket.strategyDeltaUsd, -valueUsd);
-      }
-    }
+    record(
+      strategy,
+      key,
+      strategyShareCost(strategy, input.context).arrivals,
+      isActiveStrategyExposure(strategy) ? null : lastCapitalMovementAt(strategy),
+    );
   }
 
   for (const reward of input.accounting.rewards) {
@@ -1055,14 +1055,19 @@ function buildPoolHistoryPoints(input: {
   const days = [...buckets.keys()].sort((left, right) => left.localeCompare(right));
   let runningResidualValueUsd = 0;
   let residualValueMissing = false;
-  let runningManualValueUsd = 0;
-  let runningStrategyValueUsd = 0;
+  const capitalByPosition = new Map<string, number>();
+  const capitalOf = (keys: Set<string>) => addUsd(...[...keys].map((key) => capitalByPosition.get(key) ?? 0));
   let cumulativeRewardsUsd = 0;
 
   return days.map((dayUtc) => {
     const bucket = buckets.get(dayUtc)!;
-    runningManualValueUsd = Math.max(0, addUsd(runningManualValueUsd, bucket.manualDeltaUsd));
-    runningStrategyValueUsd = Math.max(0, addUsd(runningStrategyValueUsd, bucket.strategyDeltaUsd));
+    for (const [key, delta] of bucket.positionDeltas) {
+      capitalByPosition.set(key, Math.max(0, addUsd(capitalByPosition.get(key) ?? 0, delta)));
+    }
+    // A closed position holds nothing, whatever its exit was worth.
+    for (const key of bucket.endedPositions) capitalByPosition.set(key, 0);
+    const runningManualValueUsd = capitalOf(manualKeys);
+    const runningStrategyValueUsd = capitalOf(strategyKeys);
     cumulativeRewardsUsd = addUsd(cumulativeRewardsUsd, bucket.rewardValueUsd);
     const deployedValueUsd = addUsd(runningManualValueUsd, runningStrategyValueUsd);
     // Idle balance of the pool, at the value of the events that moved it.
@@ -1190,7 +1195,7 @@ function buildPoolTimelineItems(input: {
       occurredAt: rebalance.occurredAt.toISOString(),
       confidence: confidence(rebalance.confidence),
       coverageStatus: coverageStatus(rebalance.coverageStatus),
-      attributedValueUsd: toNullableNumber(rebalance.capitalDeltaUsd),
+      attributedValueUsd: toNullableNumber(rebalance.redeployedCapitalUsd),
       relatedDepositId: null,
       relatedStrategyId: null,
       metadataJson: {

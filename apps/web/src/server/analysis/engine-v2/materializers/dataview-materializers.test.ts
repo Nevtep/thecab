@@ -1931,3 +1931,25 @@ test("pool evidence comes only from each lock's latest vote", () => {
   // A vote recorded with a single pool id keeps it.
   assert.deepEqual(ballot(event("governance_vote", 1, "1", { poolId: "8453:0xbbb" })), [["8453:0xbbb", null]]);
 });
+
+test("one position's profitable exit does not eat another position's capital in the pool history", () => {
+  const event = (id: string, eventType: string, day: number, valueUsd: string | null) =>
+    ({ eventId: id, eventType, txHash: id, occurredAt: new Date(Date.UTC(2026, 0, day)), valueUsd });
+  const strategy = (strategyExposureId: string, lifecycle: unknown[], currentSharesRaw: string) => ({
+    strategyExposureId, strategyId: strategyExposureId, wrapperAddress: null, poolId: "8453:0xpool",
+    currentSharesRaw, sharesReceivedRaw: "5", sharesRedeemedRaw: currentSharesRaw === "0" ? "5" : "0",
+    depositedValueUsd: "100", withdrawnValueUsd: "0", lifecycle, coverageStatus: "full", confidence: "high", reasonCodes: [],
+  });
+  const [row] = materializePoolRows({
+    events: [{ chainId: 8453, walletAddress }],
+    pools: [{ poolId: "8453:0xpool", rewardValueUsd: "0", coverageStatus: "full", reasonCodes: [] }],
+    strategies: [
+      strategy("gain", [event("a", "strategy_deposit", 1, "100"), event("b", "strategy_withdraw", 2, "150")], "0"),
+      strategy("kept", [event("c", "strategy_deposit", 1, "100")], "5"),
+    ],
+    rewards: [], deposits: [], residualInventory: [], rebalances: [],
+  } as unknown as Parameters<typeof materializePoolRows>[0], buildContext());
+  const points = (row!.rowJson as { history: { points: Array<{ strategyValueUsd: number }> } }).history.points;
+
+  assert.deepEqual(points.map((point) => point.strategyValueUsd), [200, 100]);
+});

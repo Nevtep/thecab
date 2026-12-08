@@ -275,3 +275,29 @@ test("a deposit spends its own pool's idle balance before older balances", () =>
   assert.deepEqual(openByPool(result), [[OTHER_POOL, PAIR_A, "50", "50"]]);
   assert.deepEqual(result.rebalances.map((item) => item.poolId), [POOL]);
 });
+
+test("a rebalance adds every token leg and counts only the part that was redeployed", () => {
+  const token0 = "0x00000000000000000000000000000000000000aa";
+  const token1 = "0x00000000000000000000000000000000000000bb";
+  const poolId = "8453:0xpool";
+  const leg = (direction: "in" | "out", tokenAddress: string, amount: string) => ({ direction, tokenAddress, amountRaw: amount, amountUsd: amount });
+  const output = runChronologicalAccounting({
+    events: [
+      event({
+        id: "withdraw-1", eventType: "manual_position_withdraw", eventFamily: "deposit", txHash: "0xw",
+        evidenceJson: { movements: [leg("in", token0, "100"), leg("in", token1, "50")] }, metadataJson: { poolId },
+      }),
+      event({
+        id: "deposit-1", eventType: "manual_position_created", eventFamily: "deposit", txHash: "0xd", sequenceIndex: 1,
+        occurredAt: new Date("2026-01-01T00:02:00.000Z"),
+        evidenceJson: { movements: [leg("out", token0, "40"), leg("out", token1, "50")] }, metadataJson: { poolId },
+      }),
+    ],
+  });
+
+  const [rebalance] = output.rebalances;
+  assert.deepEqual(
+    [rebalance?.withdrawnCapitalUsd, rebalance?.redeployedCapitalUsd, rebalance?.capitalDeltaUsd],
+    ["90", "90", "0"],
+  );
+});

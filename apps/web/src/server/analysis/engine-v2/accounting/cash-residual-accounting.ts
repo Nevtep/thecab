@@ -2,7 +2,7 @@ import { lookupProtocolContract } from "@/server/protocols/registry";
 
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
 import { eventEffect } from "./event-effects";
-import { subtractDecimal } from "./money";
+import { addDecimal, subtractDecimal } from "./money";
 import { MIGRATION_EVENT_TYPES, MIGRATION_SOURCE_HISTORY_MISSING_REASON } from "./migration-links";
 
 export type EngineV2CashFlowProjection = {
@@ -317,7 +317,9 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       tokenAddress: inputLot.movement.tokenAddress.toLowerCase(),
       originalAmount: inputLot.inheritedOriginalAmount ?? amount,
       openAmount: amount,
-      originalValueUsdAtEvent: inputLot.inheritedOriginalValueUsdAtEvent ?? inputLot.movement.valueUsdAtEvent,
+      originalValueUsdAtEvent: inputLot.inheritedOriginalValueUsdAtEvent === undefined
+        ? inputLot.movement.valueUsdAtEvent
+        : inputLot.inheritedOriginalValueUsdAtEvent,
       openValueUsdAtEvent: inputLot.movement.valueUsdAtEvent,
       lotAmount: amount,
       arrival: arrivals++,
@@ -388,12 +390,20 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     movements: ReturnType<typeof movementEntries>,
     spent: Array<{ movement: ReturnType<typeof movementEntries>[number]; consumed: Consumption[] }>,
   ) => {
-    const sources = new Map<string, { lot: ResidualLotState; amount: bigint }>();
+    const sources = new Map<string, { lot: ResidualLotState; amount: bigint; originValueUsd: string | null }>();
     for (const { consumed } of spent) {
       for (const entry of consumed) {
         if (!entry.lot?.poolId || !entry.lot.sourceWithdrawalId) continue;
         const current = sources.get(entry.lot.poolId);
-        sources.set(entry.lot.poolId, { lot: current?.lot ?? entry.lot, amount: (current?.amount ?? 0n) + entry.amount });
+        // Withdrawal value of the part this swap spent, unknown once any part is unpriced.
+        const spentValue = shareOfUsd(entry.lot.originalValueUsdAtEvent, entry.amount, entry.lot.lotAmount);
+        sources.set(entry.lot.poolId, {
+          lot: current?.lot ?? entry.lot,
+          amount: (current?.amount ?? 0n) + entry.amount,
+          originValueUsd: spentValue === null || (current && current.originValueUsd === null)
+            ? null
+            : addDecimal(current?.originValueUsd ?? "0", spentValue),
+        });
       }
     }
 
@@ -423,7 +433,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
           inheritedSwapEventIds: source.lot.consumedBySwapEventIds,
           inheritedReasonCodes: [...source.lot.reasonCodes],
           inheritedOriginalAmount: source.lot.originalAmount,
-          inheritedOriginalValueUsdAtEvent: source.lot.originalValueUsdAtEvent,
+          inheritedOriginalValueUsdAtEvent: source.originValueUsd,
         });
         if (!lot) continue;
         balanceBackedLots.add(lot);
@@ -635,17 +645,23 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
           }
           const rebalanceId = `rebalance:${entry.lot.sourceWithdrawalId}:${event.id}`;
           const current = rebalances.get(rebalanceId);
-          const redeployedCapitalUsd = entry.valueUsdAtEvent ?? current?.redeployedCapitalUsd ?? null;
+          // Every token leg adds up; only the part redeployed counts on both sides.
+          const plus = (total: string | null | undefined, value: string | null) =>
+            total === null || value === null ? null : addDecimal(total ?? "0", value);
+          const withdrawnCapitalUsd = plus(current?.withdrawnCapitalUsd,
+            shareOfUsd(entry.lot.originalValueUsdAtEvent, entry.amount, entry.lot.lotAmount));
+          const redeployedCapitalUsd = plus(current?.redeployedCapitalUsd,
+            shareOfUsd(entry.valueUsdAtEvent, entry.amount, parseAmount(movement.amountRaw)));
           rebalances.set(rebalanceId, {
             rebalanceId,
             poolId,
             sourceWithdrawalId: entry.lot.sourceWithdrawalId,
             withdrawalEventId: entry.lot.sourceEventId,
-            swapEventIds: entry.lot.consumedBySwapEventIds,
+            swapEventIds: [...new Set([...(current?.swapEventIds ?? []), ...entry.lot.consumedBySwapEventIds])],
             depositEventId: event.id,
-            withdrawnCapitalUsd: entry.lot.originalValueUsdAtEvent,
+            withdrawnCapitalUsd,
             redeployedCapitalUsd,
-            capitalDeltaUsd: subtractStringNumbers(entry.lot.originalValueUsdAtEvent, redeployedCapitalUsd),
+            capitalDeltaUsd: subtractStringNumbers(withdrawnCapitalUsd, redeployedCapitalUsd),
             occurredAt: event.occurredAt,
             txHash: event.txHash,
             coverageStatus: event.coverageStatus === "full" && entry.lot.coverageStatus === "full" ? "full" : "partial",
