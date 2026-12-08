@@ -20,6 +20,7 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - S15 Overview positions, distribution and totals include Aero basic pool positions with their live value. User, verbatim: "hacé ahora lo de agregar los basic pools al overview, pero andá poco a poco y verificando con tests la integridad de lo que ya arreglamos, no tenes que modificar nada de lo que ya funciona, no deberia modificar el grafico de evolucion, sino las posiciones y la distribucion que deberian a empezar a incluir los basic con un valor live, y entiendo que los totales sumarian al basic tambien". Brought forward from F7-T1.
 - S16 A basic position's range is shown as 0 to infinity. User, verbatim: "el rango es 0 a infinito (con el simbolo como muestra Aero)".
 - S17 The evolution chart does not change.
+- S18 The capital distribution shows the deployed categories, not only idle assets (user, verbatim: "la distribucion de capital está mostrando solo los activos idle").
 
 ## Tasks
 - [x] T1 S2 strategy shares and status (inline): RED 2026-12-07 shares received "0" expected "30"; GREEN
@@ -33,9 +34,10 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - [x] T9 S11 transferred shares (inline); RED then GREEN for history and materializer, resolver tests written with its code; commit 485d506
 - [x] T10 S13 basic pool valuation (inline): RED 3 tests then GREEN
 - [x] T11 S14 last chart day (inline): test written with the code, no RED
-- [ ] T12 S15 live basic position reader (inline)
-- [ ] T13 S15 S17 Overview positions, distribution and totals; chart unchanged (inline)
-- [ ] T14 S16 full-range label (inline)
+- [x] T12 S15 live basic position reader (inline), b7c5579
+- [x] T13 S15 S17 Overview positions, distribution and totals; chart unchanged (inline), c8a6354
+- [x] T14 S16 full-range label (inline), c8a6354
+- [x] T15 S18 a previously priced token is never negative-cached (inline), b167790
 
 ## Log
 - L1 2026-12-07 Request in S7. Diagnosis from read-only queries of the local development database.
@@ -46,3 +48,6 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - L6 (2026-12-07): T8/T9 done. Checks: 1008 unit tests pass, tsc clean, i18n parity passed, lint 3 errors/18 warnings (same as base). Not verified against a real analysis run. Next: push, update PR #4, user purges and re-analyzes.
 - L7 (2026-12-07): after purge and re-analysis the user reported chart and pools fixed; read-only checks found S13 and S14. D9 does not cover the hours with no new-AERO price, so the user decided S13. Checks: 1012 unit tests, tsc, i18n pass; lint at base.
 - L8 (2026-12-07): request in S15-S17. Probe of pool 0xf634... and gauge 0xd424...: reserves times LP share gives 36,597 AERO and 11,354 USDC, matching the Aero app. Candidate pools come from the wallet analysed basic deposits and the catalog gauge.
+- L9 (2026-12-07): S18 report with a screenshot. Read-only trace: Alchemy priced WETH, USDC, cbBTC and AERO at 22:05:05 and answered no price at 22:05:27; the 24 h not-found flag left live rows without value. Flags of tokens with stored prices are now ignored, so no database change is needed.
+- L10 (2026-12-07): user, verbatim: "además yo dije no tocar el grafico porque asumí que se construye del historico y no del vivo (de hecho sin haber hecho analisis el grafico historico ni aparece, es importante que distingas que elementos se componen con datos vivos y cuales con historicos." Traced: cards, distribution and positions are live; the chart is shown only with analysis, but its last day takes live balances plus held basic quantities (S14); card sparklines share the chart series. Open decision: use live basic amounts on that last day.
+- L11 (2026-12-07): checks 1022 unit tests, tsc, i18n pass; lint at base. Not verified in the UI against the real wallet.
