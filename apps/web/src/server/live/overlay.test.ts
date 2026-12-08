@@ -2,7 +2,7 @@ import { knownValueChangeUsd } from "@/server/deposits/depositReturn";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { applyLiveDepositValues, applyLiveStrategyValues } from "./overlay";
+import { applyLiveDepositValues, applyLivePoolValues, applyLiveStrategyValues } from "./overlay";
 
 const PM = "0x00000000000000000000000000000000000000f1";
 const OTHER_PM = "0x00000000000000000000000000000000000000f2";
@@ -140,4 +140,24 @@ test("a live strategy value moves its return with it", () => {
 
   assert.equal(row!.totalReturnUsd, -300);
   assert.equal(row!.totalReturnPct, -0.3);
+});
+
+test("one live read gives a position the same value in Deposits and in Pools", () => {
+  const pool = "0x00000000000000000000000000000000000000a1";
+  const read = result([
+    live(130, { pool, valuation: { principalUsd: 130 } }),
+    live(70, { tokenId: "2", pool, valuation: { principalUsd: 70 } }),
+  ]);
+  (read as { snapshot: { reasonCodes: string[] } }).snapshot.reasonCodes = [];
+  const rows = [row(), row({ depositId: `8453:${PM}:2`, tokenId: "2" })];
+
+  const deposits = applyLiveDepositValues(rows, read);
+  const [poolRow] = applyLivePoolValues([{
+    poolAddress: pool, currentManualValueUsd: 1, currentStrategyValueUsd: 0, currentResidualValueUsd: 55,
+    currentAttributedValueUsd: 1, coverageStatus: "full", coverageReasonCodes: [], status: "active", isInRange: true,
+    positions: { manualDeposits: rows.map((entry) => ({ depositId: entry.depositId, status: entry.status, valueUsd: 1 })), automatedStrategies: [] },
+  } as never], read, []) as unknown as Array<{ currentAttributedValueUsd: number; positions: { manualDeposits: Array<{ valueUsd: number }> } }>;
+
+  assert.deepEqual(poolRow.positions.manualDeposits.map((entry) => entry.valueUsd), deposits.map((entry) => entry.currentValueUsd));
+  assert.equal(poolRow.currentAttributedValueUsd, 200);
 });

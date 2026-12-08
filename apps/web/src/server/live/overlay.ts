@@ -239,9 +239,8 @@ function openImpermanentLossUsd(deposits: PoolDepositEntry[], live: Map<string, 
 
 /**
  * Pool current value = open deposits and strategies read live. Positions join a pool by its address.
- * A segment that cannot be read completely keeps its persisted value. A pool with residual inventory
- * keeps every persisted value: the residual may already be inside a live position, and adding both
- * would count it twice. Range and status do not depend on pricing, so they update on their own.
+ * A segment that cannot be read completely keeps its persisted value. Idle balance is never added:
+ * it may already be inside a live position. Range and status do not depend on pricing, so they update on their own.
  */
 export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSnapshotResult | null, exposures: PersistedExposure[]): T[] {
   const snapshot = result && result.status !== "unavailable" ? result.snapshot : null;
