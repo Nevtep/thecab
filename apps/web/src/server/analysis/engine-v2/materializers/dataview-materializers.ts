@@ -439,6 +439,37 @@ function resolvedPoolLabel(poolId: string | null | undefined, context: EngineV2M
   return label === UNRESOLVED_POOL_LABEL ? null : label;
 }
 
+/**
+ * Pools of each lock's latest vote in an epoch (a new vote replaces the lock's allocation).
+ * Shares are per lock, so they are dropped when several locks voted.
+ */
+function latestVotedPools(
+  events: Array<{ metadataJson?: unknown }>,
+  chainId: number,
+  context: EngineV2MaterializationContext,
+) {
+  const byLock = new Map<string, Array<{ poolAddress: string; weightPercent: string | null }>>();
+  for (const event of events) {
+    const metadata = asRecord(event.metadataJson);
+    const pools = Array.isArray(metadata.votedPools) ? metadata.votedPools : [];
+    if (pools.length === 0) continue;
+    byLock.set(`${asString(metadata.votingEscrowAddress)}:${asString(metadata.lockTokenId)}`, pools.flatMap((item) => {
+      const record = asRecord(item);
+      const poolAddress = asString(record.poolAddress);
+      return poolAddress ? [{ poolAddress, weightPercent: asString(record.weightPercent) }] : [];
+    }));
+  }
+  const ballots = [...byLock.values()];
+  return [...new Map(ballots.flat().map((vote) => {
+    const poolId = `${chainId}:${vote.poolAddress.toLowerCase()}`;
+    return [poolId, {
+      poolId,
+      label: resolvedPoolLabel(poolId, context) ?? shortId(vote.poolAddress, "Pool") ?? poolId,
+      weightPercent: ballots.length === 1 ? vote.weightPercent : null,
+    }];
+  })).values()];
+}
+
 function getGovernanceLockContext(input: {
   context: EngineV2MaterializationContext;
   lockKey?: string | null;
@@ -2210,7 +2241,8 @@ export function materializeGovernanceRows(
         reward.sourceDomainEventId ? governanceEpochByEventId.get(reward.sourceDomainEventId)?.epochId === epoch.epochId : false
       );
     });
-    const votedPools = Array.from(new Map(
+    const ballot = latestVotedPools(epochSourceEvents, chainId, context);
+    const votedPools = ballot.length > 0 ? ballot : Array.from(new Map(
       epochSourceEvents
         .map((event) => {
           const metadata = asRecord(event.metadataJson);

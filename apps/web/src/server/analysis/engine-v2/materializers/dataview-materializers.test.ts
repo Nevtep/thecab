@@ -1302,6 +1302,37 @@ test("materializeAllDataViewRows preserves observed governance epoch buckets wit
   });
 });
 
+test("a governance epoch card lists the pools of the lock's latest vote", () => {
+  const votingEscrowAddress = "0x00000000000000000000000000000000000000aa";
+  const lockKey = `8453:${votingEscrowAddress}:110971`;
+  const poolA = "0x00000000000000000000000000000000000000a1";
+  const poolB = "0x00000000000000000000000000000000000000b2";
+  const vote = (id: string, minute: number, poolAddress: string) => ({
+    id,
+    chainId: 8453,
+    walletAddress,
+    eventType: "governance_vote",
+    eventFamily: "governance",
+    occurredAt: new Date(`2026-05-29T21:0${minute}:00.000Z`),
+    txHash: `0x${id}`,
+    sequenceIndex: minute,
+    coverageStatus: "full" as const,
+    confidence: "high" as const,
+    reasonCodes: [],
+    metadataJson: { lockTokenId: "110971", tokenId: "110971", votingEscrowAddress, votedPools: [{ poolAddress, weightPercent: "100" }] },
+  });
+  const accounting = runChronologicalAccounting({
+    events: [vote("first-vote", 1, poolA), vote("second-vote", 2, poolB)],
+    links: ["first-vote", "second-vote"].map((domainEventId) => ({ domainEventId, entityType: "governance_lock", entityId: lockKey })),
+  });
+
+  const epochRow = materializeAllDataViewRows(accounting, buildContext())
+    .find((row) => row.surface === "governance" && (row.rowJson as Record<string, unknown>)?.kind === "epoch");
+  const epoch = (epochRow?.rowJson as { epoch: { votedPools: Array<{ poolId: string; weightPercent: string | null }> } }).epoch;
+
+  assert.deepEqual(epoch.votedPools.map((pool) => [pool.poolId, pool.weightPercent]), [[`8453:${poolB}`, "100"]]);
+});
+
 test("materializeAllDataViewRows uses the primary direct lock in governance summary metrics when multiple locks exist", () => {
   const votingEscrowAddress = "0x00000000000000000000000000000000000000aa";
   const accounting = runChronologicalAccounting({
