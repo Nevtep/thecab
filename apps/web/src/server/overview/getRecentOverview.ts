@@ -959,7 +959,6 @@ export function buildOverviewChartEvents(input: {
             ? resolveOverviewClaimRewardValueUsd({
                 chainId: input.chainId,
                 occurredAt: row.occurredAt,
-                granularity,
                 movements: row.movements,
                 priceState: input.rewardPriceState,
               })

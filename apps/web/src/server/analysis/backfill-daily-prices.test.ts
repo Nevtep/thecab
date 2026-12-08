@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { backfillDailyPrices, priceUnknownTokens } from "@/server/analysis/backfill-daily-prices";
+import { backfillDailyPrices, priceUnknownTokens, tokensToBackfill } from "@/server/analysis/backfill-daily-prices";
 
 test("backfillDailyPrices requests only the missing span and stores only the missing days", async () => {
   const requests: Array<{ address: string; startTime: string; endTime: string }> = [];
@@ -110,4 +110,14 @@ test("backfillDailyPrices records the days the provider has no price for", async
     "0xbbb:2026-07-02:request_failed",
     "0xbbb:2026-07-03:request_failed",
   ]);
+});
+
+test("tokensToBackfill asks the history of every held token until the provider answers it has none", () => {
+  const result = tokensToBackfill({
+    heldTokenAddresses: ["0xAAA", "0xbbb", "0xccc"],
+    pricedTokenAddresses: ["0xaaa"],
+    answeredWithoutPriceAddresses: ["0xccc", "0xaaa"],
+  });
+
+  assert.deepEqual(result, ["0xaaa", "0xbbb"]);
 });

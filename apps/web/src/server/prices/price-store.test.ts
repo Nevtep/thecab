@@ -51,3 +51,18 @@ test("a resolved price wins over a nearer recorded miss", async () => {
   nearby = [row(1, "unavailable", null)];
   assert.equal((await findStoredPriceNear(input))?.id, "1");
 });
+
+test("the new AERO takes the legacy AERO price until it has one of its own", async () => {
+  const { withLegacyAeroHistory } = await import("./price-store");
+  const legacy = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+  const next = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
+  const row = (tokenAddress: string, day: number, priceUsd: string) =>
+    ({ tokenAddress, pricedAt: new Date(`2026-10-${day}T00:00:00Z`), priceUsd });
+
+  const rows = withLegacyAeroHistory([row(next, 23, "0.78"), row(legacy, 22, "0.81"), row(legacy, 24, "0.73")], [next]);
+
+  assert.deepEqual(rows.map((r) => [r.tokenAddress, r.pricedAt.getUTCDate(), r.priceUsd]), [
+    [next, 22, "0.81"],
+    [next, 23, "0.78"],
+  ]);
+});

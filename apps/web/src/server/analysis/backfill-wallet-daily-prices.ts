@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 
-import { backfillDailyPrices, priceUnknownTokens } from "@/server/analysis/backfill-daily-prices";
+import { backfillDailyPrices, priceUnknownTokens, tokensToBackfill } from "@/server/analysis/backfill-daily-prices";
 import { getDb } from "@/server/db/client";
 import {
   canonicalAssetMovements,
@@ -12,7 +12,7 @@ import { getCurrentTokenPricesByAddress, getHistoricalTokenPricesByAddress } fro
 // Native ETH movements are valued with the WETH price.
 const BASE_WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
 
-/** Daily prices from the wallet's first movement for every token it moved that the provider can price. */
+/** Daily prices from the wallet's first movement for every token it held. */
 export async function backfillWalletDailyPrices(input: { chainId: number; walletAddress: string }) {
   const db = getDb();
   const walletAddress = input.walletAddress.toLowerCase();
@@ -38,7 +38,7 @@ export async function backfillWalletDailyPrices(input: { chainId: number; wallet
   });
   if (movedAddresses.length === 0) return { storedCount: 0, failedTokenAddresses: [] };
 
-  const tokenAddresses = await priceUnknownTokens({
+  const pricedTokenAddresses = await priceUnknownTokens({
     tokenAddresses: movedAddresses,
     readPricedTokenAddresses: (addresses) => readPricedTokenAddresses(input.chainId, addresses),
     fetchCurrentPrices: async (addresses) =>
@@ -53,6 +53,12 @@ export async function backfillWalletDailyPrices(input: { chainId: number; wallet
       });
     },
   });
+  const tokenAddresses = tokensToBackfill({
+    heldTokenAddresses: movedAddresses,
+    pricedTokenAddresses,
+    answeredWithoutPriceAddresses: (await readDaysWithoutProviderPrice(input.chainId, movedAddresses))
+      .map((row) => row.tokenAddress),
+  });
   if (tokenAddresses.length === 0) return { storedCount: 0, failedTokenAddresses: [] };
 
   return backfillDailyPrices({
@@ -63,7 +69,7 @@ export async function backfillWalletDailyPrices(input: { chainId: number; wallet
     readPricedDays: async (addresses) => {
       // Days already settled: priced, or known to have no price at the provider.
       const rows = [
-        ...await readPrices({ chainId: input.chainId, tokenAddresses: addresses, resolutions: ["daily"] }),
+        ...await readPrices({ chainId: input.chainId, tokenAddresses: addresses, resolutions: ["daily"], storedOnly: true }),
         ...await readDaysWithoutProviderPrice(input.chainId, addresses),
       ];
       const days = new Map<string, Set<string>>();

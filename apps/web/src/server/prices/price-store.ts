@@ -18,17 +18,39 @@ export type StoredPrice = {
   status: string;
 };
 
+const LEGACY_AERO_ADDRESS = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+const NEW_AERO_ADDRESS = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
+
+/**
+ * AERO migrated one to one: before its first own price the new token is valued
+ * with the legacy AERO price. Rows are returned oldest first per token, only for
+ * the requested ones.
+ */
+export function withLegacyAeroHistory<T extends { tokenAddress: string; pricedAt: Date }>(rows: T[], requested: string[]) {
+  const own = rows.filter((row) => row.tokenAddress === NEW_AERO_ADDRESS);
+  const firstOwn = Math.min(...own.map((row) => row.pricedAt.getTime()));
+  const standIns = rows
+    .filter((row) => row.tokenAddress === LEGACY_AERO_ADDRESS && row.pricedAt.getTime() < firstOwn)
+    .map((row) => ({ ...row, tokenAddress: NEW_AERO_ADDRESS }));
+  const wanted = new Set(requested);
+  return [...rows.filter((row) => wanted.has(row.tokenAddress)), ...(wanted.has(NEW_AERO_ADDRESS) ? standIns : [])]
+    .sort((left, right) => left.tokenAddress.localeCompare(right.tokenAddress) || left.pricedAt.getTime() - right.pricedAt.getTime());
+}
+
 const normalize = (addresses: string[]) => [...new Set(addresses.map((address) => address.toLowerCase()))];
 
-/** Resolved prices of these tokens, oldest first. */
+/** Resolved prices of these tokens, oldest first. `storedOnly` skips the AERO stand-in. */
 export async function readPrices(input: {
   chainId: number;
   tokenAddresses: string[];
   startAt?: Date;
   endAt?: Date;
   resolutions?: PriceResolution[];
+  storedOnly?: boolean;
 }): Promise<StoredPrice[]> {
   if (input.tokenAddresses.length === 0) return [];
+  const requested = normalize(input.tokenAddresses);
+  const standIn = !input.storedOnly && requested.includes(NEW_AERO_ADDRESS);
 
   const rows = await getDb()
     .select({
@@ -43,18 +65,21 @@ export async function readPrices(input: {
     .from(engineV2PricePoints)
     .where(and(
       eq(engineV2PricePoints.chainId, input.chainId),
-      inArray(engineV2PricePoints.tokenAddress, normalize(input.tokenAddresses)),
+      inArray(engineV2PricePoints.tokenAddress, standIn ? [...new Set([...requested, LEGACY_AERO_ADDRESS])] : requested),
       eq(engineV2PricePoints.status, "resolved"),
       isNotNull(engineV2PricePoints.priceUsd),
       isNotNull(engineV2PricePoints.pricedAt),
-      input.startAt ? gte(engineV2PricePoints.pricedAt, input.startAt) : undefined,
+      // The first own AERO price may lie before the requested start.
+      input.startAt && !standIn ? gte(engineV2PricePoints.pricedAt, input.startAt) : undefined,
       input.endAt ? lte(engineV2PricePoints.pricedAt, input.endAt) : undefined,
       input.resolutions ? inArray(engineV2PricePoints.resolution, input.resolutions) : undefined,
     ))
     // Resolution breaks ties between prices of the same instant.
     .orderBy(asc(engineV2PricePoints.tokenAddress), asc(engineV2PricePoints.pricedAt), asc(engineV2PricePoints.resolution));
 
-  return rows as StoredPrice[];
+  if (!standIn) return rows as StoredPrice[];
+  return withLegacyAeroHistory(rows as StoredPrice[], requested)
+    .filter((row) => !input.startAt || row.pricedAt >= input.startAt);
 }
 
 /** Daily history the provider answered it does not have. */

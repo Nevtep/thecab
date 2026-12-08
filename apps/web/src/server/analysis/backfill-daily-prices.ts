@@ -49,6 +49,21 @@ export async function priceUnknownTokens(input: {
   return [...priced];
 }
 
+/**
+ * Every held token gets its history asked. One the provider already answered it
+ * cannot price is left out until it gets a current price.
+ */
+export function tokensToBackfill(input: {
+  heldTokenAddresses: string[];
+  pricedTokenAddresses: string[];
+  answeredWithoutPriceAddresses: string[];
+}) {
+  const priced = new Set(input.pricedTokenAddresses.map((address) => address.toLowerCase()));
+  const without = new Set(input.answeredWithoutPriceAddresses.map((address) => address.toLowerCase()));
+  return [...new Set(input.heldTokenAddresses.map((address) => address.toLowerCase()))]
+    .filter((address) => priced.has(address) || !without.has(address));
+}
+
 export async function backfillDailyPrices(input: {
   tokenAddresses: string[];
   startDayUtc: string;
