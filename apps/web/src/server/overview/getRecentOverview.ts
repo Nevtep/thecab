@@ -2228,8 +2228,8 @@ function sumCurrentDeployedTokenBalancesUsd(
 }
 
 /**
- * Live basic pool positions count in the cards, the distribution and the last
- * analyzed chart day. Estimated and persisted series leave them out.
+ * Live basic pool positions count in the cards, the distribution and the current
+ * chart point. The estimated series before it leaves them out.
  */
 export function splitOverviewDeployedValues(
   chainId: number,
@@ -2255,6 +2255,31 @@ export function splitOverviewDeployedValues(
     basicValueUsd,
     deployedValueUsd: sumNullableUsd([chartDeployedValueUsd, basicValueUsd]),
   };
+}
+
+/** A failed or missing position read must not be drawn as a drop. Locks are outside the series. */
+export function isOverviewLiveReadComplete(
+  block: Pick<OverviewResponse["protocolPositions"], "rows" | "coverageReasonCodes">,
+  providerPartial: boolean,
+) {
+  const codes: readonly string[] = block.coverageReasonCodes ?? [];
+  if (codes.includes("liveDiscoveryIncomplete") || codes.includes("liveStateUnavailable")) return false;
+  if (block.rows.length === 0) return !providerPartial;
+
+  return block.rows.every((row) => row.family === "governance_lock" || row.valueUsd !== null);
+}
+
+/** The current chart point is what the cards show; earlier points are history. */
+export function applyOverviewLivePoint(
+  points: OverviewChartPoint[],
+  currentBucketTimestamp: string,
+  live: { deployedValueUsd: number | null; idleValueUsd: number | null } | null,
+) {
+  if (!live) return points;
+
+  return points.map((point) => point.capturedAt === currentBucketTimestamp
+    ? { ...point, ...live, totalValueUsd: sumNullableUsd([live.idleValueUsd, live.deployedValueUsd]) }
+    : point);
 }
 
 /** Card values from a persisted snapshot, whose series columns leave basic positions out. */
@@ -3366,7 +3391,13 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     chartRows.length > 0,
     historicalProtocolValues.hasPartialHistory,
   );
-  chartSeries.points = applyOverviewRangeRewards(chartSeries.points, rangeRewards, bucketConfig.granularity);
+  chartSeries.points = applyOverviewLivePoint(
+    applyOverviewRangeRewards(chartSeries.points, rangeRewards, bucketConfig.granularity),
+    toBucketTimestamp(now.toISOString(), bucketConfig.granularity),
+    isOverviewLiveReadComplete(protocolPositions.block, protocolPositions.providerPartial)
+      ? { deployedValueUsd, idleValueUsd }
+      : null,
+  );
   const hasRewardMarkers = chartSeries.points.some((point) => (point.rewardValueUsd ?? 0) > 0);
 
   const firstChartValue = chartSeries.points.find((point) => point.totalValueUsd !== null)?.totalValueUsd ?? null;
