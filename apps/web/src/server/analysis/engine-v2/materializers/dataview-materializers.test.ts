@@ -1717,3 +1717,27 @@ test("a pool says which protocol its factory belongs to", () => {
   assert.equal(familyFor("0x00000000000000000000000000000000000000aa"), "unknown");
   assert.equal(familyFor(null), "unknown");
 });
+
+test("pool average and seven-day minimum count only the days with capital in the pool", () => {
+  const event = (eventType: string, day: number) => ({ eventId: `${eventType}${day}`, eventType, txHash: `${eventType}${day}`, occurredAt: new Date(Date.UTC(2026, 0, day)), valueUsd: "1000" });
+  const exposure = (id: string, from: number, to: number) => ({
+    strategyExposureId: id, strategyId: id, wrapperAddress: null, poolId: "8453:0xpool",
+    currentSharesRaw: "0", sharesReceivedRaw: "5", sharesRedeemedRaw: "5",
+    depositedValueUsd: "1000", withdrawnValueUsd: "1000",
+    lifecycle: [event("strategy_deposit", from), event("strategy_withdraw", to)],
+    coverageStatus: "full", confidence: "high", reasonCodes: [],
+  });
+  const poolOf = (...strategies: ReturnType<typeof exposure>[]) => materializePoolRows({
+    events: [{ chainId: 8453, walletAddress }],
+    pools: [{ poolId: "8453:0xpool", rewardValueUsd: "20", coverageStatus: "full", reasonCodes: [] }],
+    strategies, rewards: [], deposits: [], residualInventory: [], rebalances: [],
+  } as unknown as Parameters<typeof materializePoolRows>[0], buildContext())[0]!.rowJson as Record<string, unknown>;
+
+  const short = poolOf(exposure("a", 1, 2), exposure("b", 30, 31));
+  assert.equal(short.averageCapitalUsd, 1000);
+  assert.equal(short.totalReturnPct, 2);
+  assert.equal(short.annualizedReturnPct, null);
+
+  const overlapping = poolOf(exposure("a", 1, 11), exposure("b", 6, 11));
+  assert.equal(overlapping.averageCapitalUsd, 1500);
+});

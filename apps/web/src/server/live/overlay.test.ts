@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { applyLiveDepositValues } from "./overlay";
+import { applyLiveDepositValues, applyLiveStrategyValues } from "./overlay";
 
 const PM = "0x00000000000000000000000000000000000000f1";
 const OTHER_PM = "0x00000000000000000000000000000000000000f2";
@@ -118,4 +118,24 @@ test("a live return is annualized over the time up to the live read", () => {
   })], result([live(1000)]));
 
   assert.ok(Math.abs(out!.estimatedAnnualizedReturnPct! - (10 * 365) / (1000 * 11)) < 1e-9);
+});
+
+test("an open deposit without a live value shows no return percentage", () => {
+  const [row] = applyLiveDepositValues([{
+    depositId: "1", status: "open_active", totalReturnPct: 0.05, coverageStatus: "full", coverageReasonCodes: [], coveredEndDayUtc: "2026-01-01",
+  } as unknown as Parameters<typeof applyLiveDepositValues>[0][number]], null);
+
+  assert.equal(row!.totalReturnPct, null);
+});
+
+test("a live strategy value moves its return with it", () => {
+  const exposure = {
+    strategyExposureId: "s", wrapperAddress: "0xw", status: "active", coverageStatus: "full", coverageReasonCodes: [],
+    currentEstimatedValueUsd: 1000, depositedValueUsd: 1000, totalReturnUsd: 0, totalReturnPct: 0,
+  };
+  const result = { status: "fresh", snapshot: { capturedAt: "2026-01-02T00:00:00.000Z", strategies: [{ wrapperAddress: "0xw", valueUsd: 700 }] } };
+  const [row] = applyLiveStrategyValues([exposure], result as unknown as Parameters<typeof applyLiveStrategyValues>[1]);
+
+  assert.equal(row!.totalReturnUsd, -300);
+  assert.equal(row!.totalReturnPct, -0.3);
 });

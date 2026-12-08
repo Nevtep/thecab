@@ -623,12 +623,18 @@ function strategyShareCost(
  * Net capital multiplied by the days it stayed in one position, following every
  * addition and removal. Null when a capital movement has no value.
  */
-function positionCapitalDays(position: CapitalPosition, end: Date, arrivals: Map<string, number> = new Map()) {
+function positionCapitalDays(
+  position: CapitalPosition,
+  end: Date,
+  arrivals: Map<string, number> = new Map(),
+  funded: Array<[number, number]> = [],
+) {
   let capital = 0;
   let days = 0;
   let since: Date | null = null;
   const advance = (to: Date) => {
     if (since) days += capital * (Math.max(to.getTime() - since.getTime(), 0) / MILLISECONDS_PER_DAY);
+    if (since && capital > 0) funded.push([since.getTime(), to.getTime()]);
     since = to;
   };
   // Shares moved by plain transfer carry capital only where their arrival value is estimated.
@@ -647,6 +653,17 @@ function positionCapitalDays(position: CapitalPosition, end: Date, arrivals: Map
   if (!since) return null;
   advance(end);
   return days;
+}
+
+/** Days covered by at least one interval: gaps do not count and overlaps count once. */
+function coveredDays(intervals: Array<[number, number]>) {
+  let total = 0;
+  let coveredUntil = -Infinity;
+  for (const [from, to] of [...intervals].sort((left, right) => left[0] - right[0])) {
+    total += Math.max(to - Math.max(from, coveredUntil), 0);
+    coveredUntil = Math.max(coveredUntil, to);
+  }
+  return total / MILLISECONDS_PER_DAY;
 }
 
 /**
@@ -676,17 +693,19 @@ function poolCapitalDays(
   now: Date,
   context: EngineV2MaterializationContext,
 ) {
+  const funded: Array<[number, number]> = [];
   const positions = [
     // A migration source counts until the migration, its successor from there on.
-    ...deposits.map((deposit) => positionCapitalDays(deposit, deposit.closedAt ?? now)),
+    ...deposits.map((deposit) => positionCapitalDays(deposit, deposit.closedAt ?? now, undefined, funded)),
     ...strategies.map((strategy) => positionCapitalDays(
       strategy,
       isActiveStrategyExposure(strategy) ? now : strategy.lifecycle.at(-1)?.occurredAt ?? now,
       strategyShareCost(strategy, context).arrivals,
+      funded,
     )),
   ];
   if (positions.length === 0 || positions.some((days) => days === null)) return null;
-  return positions.reduce<number>((sum, days) => sum + (days ?? 0), 0);
+  return { capitalDays: positions.reduce<number>((sum, days) => sum + (days ?? 0), 0), fundedDays: coveredDays(funded) };
 }
 
 /** On-chain AERO quantities are integers of 18 decimals. */
@@ -1611,12 +1630,14 @@ export function materializePoolRows(
         const firstActivityAt = activityDates[0] ?? null;
         const lastActivityAt = activityDates.at(-1) ?? null;
         const investedDays = investedDaysBetween(firstActivityAt, hasCurrentExposure ? new Date() : lastActivityAt ?? null);
-        const capitalDays = poolCapitalDays(
+        const poolCapital = poolCapitalDays(
           accounting.deposits.filter((deposit) => deposit.poolId === pool.poolId),
           poolStrategies,
           new Date(),
           context,
         );
+        const capitalDays = poolCapital?.capitalDays ?? null;
+        const fundedDays = poolCapital?.fundedDays ?? 0;
         // A pool is only as evidenced as its deposits.
         const depositsEvidenced = accounting.deposits
           .filter((deposit) => deposit.poolId === pool.poolId && !deposit.migratedToDepositId)
@@ -1625,11 +1646,16 @@ export function materializePoolRows(
         // User rule: a strategy-only pool with a valued entry and exit is estimated despite its coverage.
         const estimatedReturn = !hasCapitalBasis
           && poolStrategies.length > 0
+          && activePoolStrategies.length === 0
+          && pool.reasonCodes.length > 0
           && !accounting.deposits.some((deposit) => deposit.poolId === pool.poolId)
           && pool.reasonCodes.every((code) => code === "missing_explicit_evidence")
           && capitalDays !== null && capitalDays > 0;
-        const averageCapitalUsd = capitalDays !== null && capitalDays > 0 && investedDays ? capitalDays / investedDays : null;
-        const annualizable = (investedDays ?? 0) >= MINIMUM_ANNUALIZED_DAYS && (hasCapitalBasis || estimatedReturn);
+        const averageCapitalUsd = capitalDays !== null && capitalDays > 0 && fundedDays > 0 ? capitalDays / fundedDays : null;
+        // Transferred shares are costed by estimate, whatever the pool coverage says.
+        const markedEstimated = estimatedReturn
+          || (hasCapitalBasis && poolStrategies.some((strategy) => strategyShareCost(strategy, context).estimated));
+        const annualizable = fundedDays >= MINIMUM_ANNUALIZED_DAYS && (hasCapitalBasis || estimatedReturn);
         // Plan F3: return over the time-weighted average capital of the period.
         const totalReturnPct = (hasCapitalBasis || estimatedReturn) && averageCapitalUsd
           ? (totalRewardsUsd / averageCapitalUsd) * 100
@@ -1669,7 +1695,7 @@ export function materializePoolRows(
       averageCapitalUsd,
       isInRange,
       coverageStatus: coverageStatus(pool.coverageStatus),
-      coverageReasonCodes: estimatedReturn ? [...pool.reasonCodes, POOL_RETURN_ESTIMATED_REASON] : pool.reasonCodes,
+      coverageReasonCodes: markedEstimated ? [...pool.reasonCodes, POOL_RETURN_ESTIMATED_REASON] : pool.reasonCodes,
       latestActivityAt: toIso(activityDates.at(-1) ?? null),
       strategyLabels: linkedStrategyLabels,
       metricsEstimated: true,

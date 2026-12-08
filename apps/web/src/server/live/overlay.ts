@@ -19,7 +19,8 @@ function withReason<T extends DepositSummaryView>(row: T, reason: string, partia
 
 /** The persisted value kept as a fallback, dated with the last day the analysis covers. */
 function persisted<T extends DepositSummaryView>(row: T): T {
-  return { ...withReason(row, LIVE_VALUE_UNAVAILABLE_REASON, true), currentValueAsOf: row.coveredEndDayUtc };
+  // Without a value today the analysed return holds rewards only, which is not a percentage gain or loss.
+  return { ...withReason(row, LIVE_VALUE_UNAVAILABLE_REASON, true), totalReturnPct: null, currentValueAsOf: row.coveredEndDayUtc };
 }
 
 type LiveDeposit = { pool: string | null; principalUsd: number | null; inRange: boolean | null };
@@ -155,8 +156,18 @@ function flag<T extends Reasoned>(row: T, reason: string, partial: boolean): T {
   };
 }
 
-/** Overlays the current value of active strategy exposures; accounting fields are untouched. */
-export function applyLiveStrategyValues<T extends PersistedExposure & Reasoned & {
+type StrategyReturn = { depositedValueUsd?: number | null; totalReturnUsd?: number | null; totalReturnPct?: number | null };
+
+/** The return moves by as much as the value did since the analysis; an unknown return stays unknown. */
+function liveStrategyReturn(row: StrategyReturn & { currentEstimatedValueUsd: number | null }, valueUsd: number) {
+  if (row.totalReturnUsd == null) return {};
+  if (row.currentEstimatedValueUsd === null) return { totalReturnUsd: null, totalReturnPct: null };
+  const totalReturnUsd = row.totalReturnUsd + valueUsd - row.currentEstimatedValueUsd;
+  return { totalReturnUsd, totalReturnPct: row.depositedValueUsd ? totalReturnUsd / row.depositedValueUsd : null };
+}
+
+/** Overlays the current value of active strategy exposures and the return that depends on it. */
+export function applyLiveStrategyValues<T extends PersistedExposure & Reasoned & StrategyReturn & {
   currentEstimatedValueUsd: number | null; displayValueUsd?: number | null; coveredEndDayUtc?: string | null; currentValueAsOf?: string | null;
 }>(
   rows: T[],
@@ -170,6 +181,7 @@ export function applyLiveStrategyValues<T extends PersistedExposure & Reasoned &
     if (!live) return { ...flag(row, LIVE_VALUE_UNAVAILABLE_REASON, true), currentValueAsOf: row.coveredEndDayUtc ?? null };
     return {
       ...flag(row, stale ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON, stale),
+      ...liveStrategyReturn(row, live.valueUsd),
       currentEstimatedValueUsd: live.valueUsd,
       displayValueUsd: live.valueUsd,
       currentValueAsOf: result && result.status !== "unavailable" ? result.snapshot.capturedAt : null,
