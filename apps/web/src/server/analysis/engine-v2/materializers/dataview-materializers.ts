@@ -1674,14 +1674,14 @@ export function materializePoolRows(
           .filter((deposit) => deposit.poolId === pool.poolId && !deposit.migratedToDepositId)
           .every((deposit) => deposit.coverageStatus === "full");
         const hasCapitalBasis = pool.coverageStatus === "full" && depositsEvidenced && capitalDays !== null && capitalDays > 0;
-        // User rule: a closed pool whose only gap is unresolved evidence is estimated, when
+        // User rule: a closed pool whose only gap, its own or a deposit's, is unresolved evidence is estimated, when
         // every position shows its capital coming in and going out with a value.
         const poolDeposits = accounting.deposits.filter((deposit) => deposit.poolId === pool.poolId);
         const onlyUnresolved = (codes: string[]) => codes.every((code) =>
           code === "missing_explicit_evidence" || code === SHARE_COST_ESTIMATED_REASON);
         const estimatedReturn = !hasCapitalBasis
           && !hasCurrentExposure
-          && pool.reasonCodes.length > 0
+          && [...pool.reasonCodes, ...poolDeposits.flatMap((deposit) => deposit.reasonCodes)].length > 0
           && onlyUnresolved(pool.reasonCodes)
           && poolDeposits.every((deposit) => onlyUnresolved(deposit.reasonCodes) && startsWithEntry(deposit))
           && poolStrategies.every((strategy) => startsWithEntry(strategy, strategyShareCost(strategy, context).arrivals))
