@@ -19,6 +19,10 @@ When implementing, debugging, reviewing, or planning behavior in this repository
 
 If code and spec disagree, treat the code as possible drift. Do not preserve drift as precedent unless the user explicitly approves changing the spec-backed behavior.
 
+## Phase Delivery
+
+To start, continue or close a phase of `docs/aero-migration/`, follow `.claude/skills/aero-phase-delivery/SKILL.md`.
+
 ## No Invented Heuristics
 
 Never invent heuristics that contradict user-given requirements, product specs, feature specs, protocol research, or official protocol semantics.
