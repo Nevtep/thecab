@@ -232,6 +232,8 @@ export type RewardsResponse = {
   walletAddress: string;
   chainId: number;
   analysis: RewardsAnalysisInfo;
+  /** Live claimable amounts; null when the chain could not be read. */
+  pending?: import("@/server/live/pending").PendingRewards | null;
   filters: RewardsFilterState;
   summary: RewardsSummary | null;
   kpis: RewardsKpi[];

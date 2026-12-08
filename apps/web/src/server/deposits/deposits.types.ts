@@ -212,5 +212,7 @@ export type DepositDetailResponse = {
   analysisStatus: DepositsAnalysisStatus;
   coveredRange: DepositsCoveredRange;
   deposit: DepositDetailView;
+  /** Live claimable amounts; null when the chain could not be read, absent for closed deposits. */
+  pending?: import("@/server/live/pending").PendingRewards | null;
   valueChart: DepositValueChartView;
 };

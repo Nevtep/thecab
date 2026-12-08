@@ -22,6 +22,7 @@ import { DepositPerformanceDecomposition } from "@/features/deposits/components/
 import { DepositRangeIndicator } from "@/features/deposits/components/DepositRangeIndicator";
 import { DepositStrategiesCrossLink } from "@/features/deposits/components/DepositStrategiesCrossLink";
 import { DepositValueChart } from "@/features/deposits/components/DepositValueChart";
+import { PendingRewardsPanel } from "@/features/rewards/components/PendingRewardsPanel";
 import { buildDepositRewardsHref } from "@/features/rewards/rewards.navigation";
 import type { DepositDetailResponse } from "@/features/deposits/deposits.types";
 import { mapDepositDetailResponseToViewModel } from "@/features/deposits/deposits.mappers";
@@ -42,7 +43,7 @@ function explorerUrl(chainId: number, tokenId: string | null) {
 }
 
 export function DepositDetailComponent(input: DepositDetailComponentProps) {
-  const { t } = useTranslation(["deposits"]);
+  const { t } = useTranslation(["deposits", "rewards"]);
   const label = (key: string, fallback: string) => t(key, { defaultValue: fallback }) ?? fallback;
 
   if (input.screenState === "loading") {
@@ -126,6 +127,8 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
           </CabStack>
         </CabStack>
       </CabCard>
+
+      <PendingRewardsPanel pending={input.response.pending} locale={input.locale} />
 
       <DepositCoveredRangeNote
         title={viewModel.coveredRange.title}

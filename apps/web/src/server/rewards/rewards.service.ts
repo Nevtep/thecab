@@ -1,3 +1,5 @@
+import { pendingContext, walletPending } from "@/server/live/pending";
+import { getLiveSnapshot } from "@/server/live/snapshot";
 import { collectedByKind } from "@/server/rewards/rewardKinds";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
@@ -496,12 +498,17 @@ export async function getRewardsDataView(input: RewardsRequest): Promise<Rewards
     });
   }
 
-  const repository = await findRewards(input);
-  return buildReadyResponse({
+  const [repository, liveSnapshot] = await Promise.all([
+    findRewards(input),
+    getLiveSnapshot({ chainId: input.chainId, walletAddress: input.walletAddress }).catch(() => null),
+  ]);
+  const { metadata, aeroAddress } = await pendingContext(liveSnapshot, input.chainId);
+  const response = buildReadyResponse({
     request: input,
     repository,
     analysisStatus: readable,
     runId: run?.id ?? null,
     completedAt: lastSuccessfulRunAt?.toISOString() ?? null,
   });
+  return { ...response, pending: walletPending(liveSnapshot, metadata, aeroAddress) };
 }

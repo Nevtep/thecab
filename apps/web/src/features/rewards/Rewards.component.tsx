@@ -8,6 +8,7 @@ import { RewardsFiltersBar } from "@/features/rewards/components/RewardsFiltersB
 import { RewardsKpiStrip } from "@/features/rewards/components/RewardsKpiStrip";
 import { RewardsOverTimePanel } from "@/features/rewards/components/RewardsOverTimePanel";
 import { RewardsPoolContributionBreakdown } from "@/features/rewards/components/RewardsPoolContributionBreakdown";
+import { PendingRewardsPanel } from "@/features/rewards/components/PendingRewardsPanel";
 import { RewardsSourceBreakdown } from "@/features/rewards/components/RewardsSourceBreakdown";
 import { RewardsTokenBreakdown } from "@/features/rewards/components/RewardsTokenBreakdown";
 import { SelectedRewardRail } from "@/features/rewards/components/SelectedRewardRail";
@@ -120,6 +121,7 @@ export function RewardsComponent(input: RewardsComponentProps) {
           formatUsd: (value) => formatCompactUsd(value, i18n.language),
         }}
       />
+      <PendingRewardsPanel pending={input.viewModel.pending} locale={i18n.language} />
       <RewardsFiltersBar
         state={input.urlState}
         viewModel={input.viewModel}

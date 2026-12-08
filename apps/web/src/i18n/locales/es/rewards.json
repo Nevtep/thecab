@@ -184,5 +184,19 @@
     "unresolved": "Sin resolver",
     "excluded": "Excluida",
     "unavailable": "No disponible"
+  },
+  "pending": {
+    "title": "Pendiente de cobro",
+    "unavailable": "No se pudieron leer los pendientes desde la cadena.",
+    "none": "No hay nada pendiente de cobro.",
+    "incomplete": "Algunas posiciones no se pudieron leer, así que estos montos están incompletos.",
+    "shared": "compartido por varias posiciones",
+    "asOf": "Leído de la cadena a las {{time}}",
+    "stale": "Última lectura correcta: {{time}}",
+    "kind": {
+      "emissions": "Emisiones",
+      "fees": "Comisiones de trading",
+      "relay": "Recompensas del relay"
+    }
   }
 }

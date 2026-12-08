@@ -1,5 +1,6 @@
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { getLiveSnapshot } from "@/server/live/snapshot";
+import { depositPending, pendingContext } from "@/server/live/pending";
 import { applyLiveDepositValues } from "@/server/live/overlay";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
@@ -422,5 +423,8 @@ export async function getDepositDetail(input: DepositDetailRequest): Promise<Dep
     analysisStatus: access.analysisStatus,
     deposit,
   });
-  return { ...response, deposit: applyLiveDepositValues([response.deposit], liveSnapshot)[0] };
+  const current = applyLiveDepositValues([response.deposit], liveSnapshot)[0];
+  if (current.status === "closed") return { ...response, deposit: current };
+  const { metadata, aeroAddress } = await pendingContext(liveSnapshot, input.chainId);
+  return { ...response, deposit: current, pending: depositPending(liveSnapshot, current.depositId, metadata, aeroAddress) };
 }

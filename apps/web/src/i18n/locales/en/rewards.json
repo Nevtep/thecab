@@ -184,5 +184,19 @@
     "unresolved": "Unresolved",
     "excluded": "Excluded",
     "unavailable": "Unavailable"
+  },
+  "pending": {
+    "title": "Pending to claim",
+    "unavailable": "Pending amounts could not be read from the chain.",
+    "none": "Nothing pending to claim.",
+    "incomplete": "Some positions could not be read, so these amounts are incomplete.",
+    "shared": "shared by several positions",
+    "asOf": "Read from the chain at {{time}}",
+    "stale": "Last successful read: {{time}}",
+    "kind": {
+      "emissions": "Emissions",
+      "fees": "Trading fees",
+      "relay": "Relay rewards"
+    }
   }
 }
