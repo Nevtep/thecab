@@ -70,9 +70,13 @@ Findings from the user's starting snapshot (screenshots of 2026-12-08, wallet `0
 - [ ] T4 Manual sign-off — S4 — the user signs; starting snapshot S8 to S16
 - [ ] T5 Independent verification — S5 — needs the user's permission for a verifier subagent
 - [ ] T6 Documentation — S6 — inline
-- [ ] T7 Snapshot defects — S8 to S15 — waits for the user's decision
+- [ ] T7 Snapshot defects — S8 to S15 — inline — partial (6e4259f, 7ee7b1e, 425fb21, b01ddf0, 2fff28f, a17a239); not checked on screen
 
 ## Log
 
 - L1 (user, 2026-12-08) "ya mergie el pr te dejo capturas del estasdo actual de la app como snapshot y quiero que pasemos a fase 5" and then "aca estan las capturas".
 - L2 (2026-12-08) PR #6 merged into `aero-migration` (fd81d45). Branch created. Bug IDs B-1 to B-18 scanned against test names: no test names found yet for B-12, B-16 and B-17 behaviour; to be confirmed in T1.
+- L3 (user, 2026-12-08) "Sí, arreglalos".
+- L4 (2026-12-08) Verdicts. S8 met (test). S9 met in code, not seen on screen. S10 met (test). S11 partial: the linked entity id `Gov-0xab...m:18` is still shown. S12 met for the strings listed. S13 partial: strategies badges, governance rail header and activity legend changed, not seen on screen; the Rewards chart axis (design-system chart) and the owner chip overlap are unchanged. S14: "0 claims" fixed (claims named the migrated lock #110971). veAERO is not read for a Relay stake by design of the live read (`locks.ts` sets it to null); the Relay lock has no expiry date. The estimated return stays unavailable because one bribe (0.0000038 of the token `propaganda`, 2026-10-15) has no price; excluding it needs the user's decision. S15: the figure is the share of reward events with full coverage (77 of 119); label changed. The 42 partial events are 22 bribes without a distributor-pool link, 19 legacy rows without explicit evidence and 1 unpriced bribe.
+- L5 (observed, not changed) The Activity donut slices are actions, but its legend lists surfaces and movements with the same colors.
+
