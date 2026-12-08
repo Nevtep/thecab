@@ -631,7 +631,7 @@ function hasUnvaluedCapital(position: CapitalPosition) {
 
 /** The entry value stands in only while nothing says it no longer applies. */
 function persistedDepositValueUsd(deposit: EngineV2AccountingOutput["deposits"][number]) {
-  return deposit.reasonCodes.includes(CURRENT_VALUE_UNKNOWN_REASON)
+  return deposit.reasonCodes.includes(CURRENT_VALUE_UNKNOWN_REASON) || deposit.reasonCodes.includes("transferred_to_external_wallet")
     ? null
     : deposit.currentOrCloseValueUsd ?? deposit.openedValueUsd;
 }
@@ -1041,6 +1041,7 @@ function worstGovernanceConfidence(values: string[]) {
 function normalizeGovernanceEventType(value: string) {
   if (value === "lock_migrated") return "lock_migrated";
   if (value === "nft_received_by_transfer") return "lock_received";
+  if (value === "nft_sent_by_transfer") return "lock_sent";
   if (value === "governance_lock_merge") return "lock_merged";
   if (value === "governance_managed_exit") return "relay_exited";
   if (value === "governance_relay_reward_claim") return "governance_reward";
@@ -1817,6 +1818,7 @@ export function materializeGovernanceRows(
             && !event.eventType.includes("poke")
             // An increase or a merge carries what was added, not what the lock holds.
             && !event.eventType.includes("increase")
+            && !event.eventType.includes("sent")
             && !event.eventType.includes("merge"))
           ?.amountRaw ?? null;
         const lockedAeroValueUsd = governanceExplicitValue(

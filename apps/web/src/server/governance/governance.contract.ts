@@ -8,6 +8,7 @@ export const GOVERNANCE_EVENT_TYPES = [
   "lock_migrated",
   "lock_merged",
   "lock_received",
+  "lock_sent",
   "vote_cast",
   "vote_reset",
   "relay_joined",

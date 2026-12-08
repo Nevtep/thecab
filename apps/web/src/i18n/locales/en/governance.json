@@ -103,6 +103,7 @@
     "lock_migrated": "Lock migrated",
     "lock_merged": "Locks merged",
     "lock_received": "Lock received",
+    "lock_sent": "Lock sent",
     "relay_joined": "Relay joined",
     "relay_exited": "Relay exited",
     "bribe_claim": "Bribe claim",

@@ -139,7 +139,8 @@ function depositIdentity(event: EngineV2DomainEventLike, links: EngineV2EntityLi
 }
 
 function isDepositEvent(event: EngineV2DomainEventLike) {
-  return event.eventFamily === "deposit" || event.eventType.startsWith("manual_");
+  return event.eventFamily === "deposit" || event.eventType.startsWith("manual_")
+    || (event.eventType === "nft_sent_by_transfer" && Boolean(asString(asRecord(event.metadataJson).positionManagerAddress)));
 }
 
 /** Position managers seen for each `chainId:tokenId`, collected up front so event order does not matter. */
@@ -325,6 +326,16 @@ export function accountManualDeposits(input: {
     const held = aeroBasic && identity.depositId ? basicSharesByBaseId.get(identity.depositId) ?? null : null;
     if (aeroBasic && identity.depositId && event.eventType === "manual_pool_deposit_router") {
       basicSharesByBaseId.set(identity.depositId, held === null || !shares ? null : held + BigInt(shares));
+    }
+
+    if (event.eventType === "nft_sent_by_transfer") {
+      // The position left the wallet: nothing was withdrawn, and no log says what it was worth.
+      existing.status = "closed";
+      existing.closedAt = event.occurredAt;
+      existing.currentOrCloseValueUsd = null;
+      existing.lifecycle.push(lifecycleEntry(event, null));
+      deposits.set(depositId, existing);
+      continue;
     }
 
     const effect = eventEffect(event.eventType);

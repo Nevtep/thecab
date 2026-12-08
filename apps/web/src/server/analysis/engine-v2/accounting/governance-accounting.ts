@@ -136,12 +136,13 @@ function isGovernanceEvent(event: EngineV2DomainEventLike) {
   return event.eventFamily === "governance" || event.eventType.startsWith("governance_") || event.eventType.includes("lock") || event.eventType.includes("vote");
 }
 
-/** A lock NFT that arrived by transfer starts that lock's history in this wallet. */
-function receivedLock(event: EngineV2DomainEventLike) {
-  if (event.eventType !== "nft_received_by_transfer") return null;
+/** A lock NFT arriving or leaving by transfer starts or ends that lock's history in this wallet. */
+function transferredLock(event: EngineV2DomainEventLike) {
+  const direction = event.eventType === "nft_received_by_transfer" ? "in" : event.eventType === "nft_sent_by_transfer" ? "out" : null;
+  if (!direction) return null;
   const movements = asRecord(event.evidenceJson).movements;
   const received = (Array.isArray(movements) ? movements.map(asRecord) : []).find((movement) => (
-    movement.direction === "in" && lookupProtocolContract(event.chainId, asString(movement.tokenAddress))?.role === "voting_escrow"
+    movement.direction === direction && lookupProtocolContract(event.chainId, asString(movement.tokenAddress))?.role === "voting_escrow"
   ));
   return received
     ? { votingEscrowAddress: asString(received.tokenAddress)!.toLowerCase(), lockTokenId: asString(received.tokenId) }
@@ -155,11 +156,13 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
   const managedLinks: EngineV2ManagedLockProjection[] = [];
   const epochs = new Map<string, EngineV2GovernanceEpochProjection>();
   const events: EngineV2GovernanceEventProjection[] = [];
+  // What each lock holds, as far as its own events say.
+  const heldByLock = new Map<string, bigint>();
 
   for (const event of input.events) {
-    const received = receivedLock(event);
-    if (!received && !isGovernanceEvent(event)) continue;
-    const metadata: Record<string, unknown> = { ...asRecord(event.metadataJson), ...received };
+    const transferred = transferredLock(event);
+    if (!transferred && !isGovernanceEvent(event)) continue;
+    const metadata: Record<string, unknown> = { ...asRecord(event.metadataJson), ...transferred };
     const evidence = asRecord(event.evidenceJson);
     const lockLink = linkForEvent(links, event, "governance_lock");
     const tokenId = asString(metadata.lockTokenId) ?? asString(metadata.tokenId) ?? asString(evidence.lockTokenId);
@@ -247,6 +250,22 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
       epochs.set(epochContext.epochId, current);
     }
 
+    let amountRaw = asString(metadata.lockAmountRaw) ?? asString(metadata.mergedAmountRaw)
+      ?? asString(metadata.amountRaw) ?? asString(evidence.amountRaw);
+    if (lockKey) {
+      const held = heldByLock.get(lockKey);
+      const total = asString(metadata.lockTotalAmountRaw) ?? (event.eventType === "lock_migrated" ? amountRaw : null)
+        ?? (event.eventType === "governance_lock_created" ? amountRaw : null);
+      if (total) heldByLock.set(lockKey, BigInt(total));
+      else if (held !== undefined && amountRaw && /increase|rebase/.test(event.eventType)) heldByLock.set(lockKey, held + BigInt(amountRaw));
+      if (event.eventType === "nft_sent_by_transfer") {
+        amountRaw = held === undefined ? null : held.toString();
+        heldByLock.delete(lockKey);
+        const sent = locks.get(lockKey);
+        if (sent) sent.status = "withdrawn";
+      }
+    }
+
     events.push({
       eventId: event.id ?? null,
       eventType: event.eventType,
@@ -254,8 +273,7 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
       votingEscrowAddress,
       txHash: event.txHash,
       occurredAt: event.occurredAt,
-      amountRaw: asString(metadata.lockAmountRaw) ?? asString(metadata.mergedAmountRaw)
-        ?? asString(metadata.amountRaw) ?? asString(evidence.amountRaw),
+      amountRaw,
       lockEnd: asDate(metadata.lockEnd) ?? asDate(evidence.lockEnd),
       coverageStatus: event.coverageStatus,
       confidence: event.confidence,

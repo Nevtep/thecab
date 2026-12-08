@@ -53,7 +53,7 @@ export function lockQuantityHistory(rows: GovernanceRow[], chainId: number) {
         }
         continue;
       }
-      const sign = ADDS.has(item.eventType) ? 1 : item.eventType === "lock_withdrawn" ? -1 : 0;
+      const sign = ADDS.has(item.eventType) ? 1 : item.eventType === "lock_withdrawn" || item.eventType === "lock_sent" ? -1 : 0;
       if (!sign) continue;
       // A successor repeats its predecessor's events: they happened with the legacy token.
       if (changes.has(item.eventId) && version !== "aerodrome") continue;

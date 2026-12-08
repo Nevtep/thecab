@@ -1,9 +1,10 @@
+import { toFunctionSelector } from "viem";
 import type { AbiRegistryEntry, Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization/canonical-movements";
 import { isCoreChainToken } from "@/chains/chains";
 import { resolveKnownProtocolAssetMatch } from "@/server/asset-trust/knownProtocolAssets";
 import { NO_AERO_BASIC_FACTS, type AeroBasicFacts } from "@/server/protocols/aero/catalog";
-import { lookupProtocolContract, resolveTransactionProtocolVersions, type ProtocolVersion } from "@/server/protocols/registry";
+import { listProtocolContracts, lookupProtocolContract, resolveTransactionProtocolVersions, type ProtocolVersion } from "@/server/protocols/registry";
 import { dedupeDecodedTransactions, sortDecodedTransactionsChronologically } from "@/server/analysis/engine-v2/collection";
 
 import { isPoolShareTokenCall, lookupAeroContract } from "./aero-basic-contracts";
@@ -196,6 +197,87 @@ function isZeroAmount(amountRaw: string | null | undefined) {
   }
 }
 
+const NFT_TRANSFER_SELECTORS = new Set([
+  "transferFrom(address,address,uint256)",
+  "safeTransferFrom(address,address,uint256)",
+  "safeTransferFrom(address,address,uint256,bytes)",
+].map((signature) => toFunctionSelector(`function ${signature}`)));
+
+/** The wallet itself sending a lock or position NFT to an address that is not a protocol contract. */
+function nftSentByTransfer(input: { tx: MoralisDecodedTransaction; walletAddress: string; chainId: number }): EngineV2Classification | null {
+  const contract = lookupProtocolContract(input.chainId, input.tx.to_address);
+  if (input.tx.receipt_status !== "1" || (contract?.role !== "voting_escrow" && contract?.role !== "position_manager")) return null;
+  if (!NFT_TRANSFER_SELECTORS.has((input.tx.input ?? "0x").slice(0, 10).toLowerCase() as `0x${string}`)) return null;
+  const wallet = input.walletAddress.toLowerCase();
+  const sent = extractCanonicalMovements({ walletAddress: wallet, transaction: input.tx })
+    .filter((movement) => movement.assetType === "erc721" && movement.direction === "out"
+      && movement.tokenAddress?.toLowerCase() === contract.address);
+  const [nft] = sent;
+  if (sent.length !== 1 || !nft?.tokenId || !nft.toAddress || lookupProtocolContract(input.chainId, nft.toAddress)) return null;
+  return {
+    eventType: "nft_sent_by_transfer",
+    eventFamily: "activity",
+    coverageStatus: "partial",
+    confidence: "high",
+    reasonCodes: ["transferred_to_external_wallet"],
+    evidence: { sourceClassifier: "nft-transfer", tokenId: nft.tokenId },
+    metadataJson: contract.role === "voting_escrow"
+      ? { votingEscrowAddress: contract.address, lockTokenId: nft.tokenId, tokenId: nft.tokenId, toAddress: nft.toAddress }
+      : { positionManagerAddress: contract.address, tokenId: nft.tokenId, depositId: `${input.chainId}:${contract.address}:${nft.tokenId}`, toAddress: nft.toAddress },
+    movements: [toEventMovement(nft)],
+  };
+}
+
+/** Params of a decoded log by name. */
+const logParams = (log: NonNullable<MoralisDecodedTransaction["logs"]>[number]) =>
+  new Map((log.decoded_event?.params ?? []).map((param) => [param.name ?? "", String(param.value)]));
+
+/**
+ * The rebase distributor logs one `Claimed` per lock, whatever call claimed it. A single
+ * rebase claim stays as classified; any other shape records each logged rebase.
+ */
+function withRebaseClaims(
+  tx: MoralisDecodedTransaction,
+  registry: Map<Address, AbiRegistryEntry>,
+  classified: EngineV2Classification[],
+): EngineV2Classification[] {
+  const claims = (tx.logs ?? []).flatMap((log) => {
+    const entry = registry.get(log.address?.toLowerCase() as Address);
+    if (entry?.expectedKind !== "governance-rebase" || log.decoded_event?.label !== "Claimed") return [];
+    const params = logParams(log);
+    const tokenId = params.get("tokenId");
+    const amountRaw = params.get("amount");
+    return tokenId && amountRaw && amountRaw !== "0" ? [{ tokenId, amountRaw, distributor: entry.address }] : [];
+  });
+  if (tx.receipt_status !== "1" || claims.length === 0) return classified;
+  if (claims.length === 1 && classified.some((item) => item.eventType === "governance_rebase_claim")) return classified;
+  const escrow = listProtocolContracts({ chainId: 8453, role: "voting_escrow", protocolVersion: "aerodrome" })[0]?.address;
+  const token = listProtocolContracts({ chainId: 8453, role: "aero_token", protocolVersion: "aerodrome" })[0]?.address;
+  const rebases = claims.map((claim, index): EngineV2Classification => ({
+    eventType: "governance_rebase_claim",
+    eventFamily: "governance",
+    coverageStatus: "full",
+    confidence: "high",
+    reasonCodes: [],
+    evidence: { sourceClassifier: "rebase-distributor-log", tokenId: claim.tokenId },
+    metadataJson: {
+      tokenId: claim.tokenId,
+      lockTokenId: claim.tokenId,
+      votingEscrowAddress: escrow,
+      claimContract: claim.distributor,
+      rewardType: "rebase",
+      rewardId: `${tx.hash.toLowerCase()}:governance_rebase_claim:${index}`,
+      tokenAddress: token,
+      amountRaw: claim.amountRaw,
+    },
+    movements: [],
+  }));
+  // A call to the distributor is nothing but the claim: it has no other event to keep.
+  const claimOnly = registry.get(tx.to_address?.toLowerCase() as Address)?.expectedKind === "governance-rebase";
+  const others = claimOnly ? [] : classified.filter((item) => item.eventType !== "governance_rebase_claim");
+  return [...others, ...rebases];
+}
+
 /** Registry evidence, plus the pools and gauges of the Aero catalog, which are Aero's. */
 function protocolVersionsOf(chainId: number, tx: MoralisDecodedTransaction, facts: AeroBasicFacts): ProtocolVersion[] {
   const versions = resolveTransactionProtocolVersions(chainId, tx);
@@ -277,7 +359,7 @@ export function classifyTransactionsChronologically(input: {
     registry,
     gauges: basicFacts.catalog.gauges,
   });
-  const classify = (tx: MoralisDecodedTransaction): EngineV2Classification[] => {
+  const classifyCall = (tx: MoralisDecodedTransaction): EngineV2Classification[] => {
     if (isThirdPartyTransaction(tx, input.walletAddress)) {
       return [classifyThirdPartyTransaction({ tx, walletAddress: input.walletAddress, chainId: input.chainId, registry })];
     }
@@ -291,6 +373,11 @@ export function classifyTransactionsChronologically(input: {
       classifyBaseTransaction({ tx, walletAddress: input.walletAddress, registry, chainId: input.chainId }),
       { tx, walletAddress: input.walletAddress, chainId: input.chainId, basicFacts },
     )];
+  };
+  const classify = (tx: MoralisDecodedTransaction): EngineV2Classification[] => {
+    if (isThirdPartyTransaction(tx, input.walletAddress)) return classifyCall(tx);
+    const sent = nftSentByTransfer({ tx, walletAddress: input.walletAddress, chainId: input.chainId });
+    return sent ? [sent] : withRebaseClaims(tx, registry, classifyCall(tx));
   };
   return sortDecodedTransactionsChronologically(dedupeDecodedTransactions(input.transactions)).map((tx, index): EngineV2ClassifiedTransaction => {
     const versions = protocolVersionsOf(input.chainId, tx, basicFacts);
