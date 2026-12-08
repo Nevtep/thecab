@@ -51,8 +51,11 @@ export function governanceKpiMeta(viewModel: GovernanceViewModel, id: Governance
   if (id === "lockExpiry") return summary.lockExpiry.expiresAt ? formatDateTime(summary.lockExpiry.expiresAt, locale) : null;
   if (id === "coverage") return t(`governance:confidence.${summary.overallCoverage.confidence}`);
   if (id === "estimatedGovernanceReturn") {
-    const reason = summary.estimatedGovernanceReturn.reasonCodes[0];
-    return reason ? t(`coverage:reasons.${reason}`) : null;
+    const { reasonCodes, periodPct, periodDays } = summary.estimatedGovernanceReturn;
+    if (reasonCodes[0]) return t(`coverage:reasons.${reasonCodes[0]}`);
+    return periodPct == null || !periodDays
+      ? null
+      : t("governance:kpis.returnPeriod", { value: formatPercentPoints(periodPct, locale), days: periodDays });
   }
   return null;
 }

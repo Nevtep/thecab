@@ -2,6 +2,7 @@
   "title": "Gobernanza",
   "subtitle": "Inspeccione locks veAERO, votos, relays, fees, bribes, rebases y rewards de gobernanza.",
   "kpis": {
+    "returnPeriod": "{{value}} en {{days}} días · arriba, anualizado",
     "lockedAero": "AERO bloqueado",
     "veAeroExposure": "Exposición veAERO",
     "lockExpiry": "Vencimiento del lock",

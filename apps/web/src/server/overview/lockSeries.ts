@@ -19,6 +19,13 @@ function aeroToken(chainId: number, version: string) {
     .find((entry) => entry.protocolVersion === version)?.address.toLowerCase();
 }
 
+/** The AERO a lock holds: each escrow locks the token of its own protocol version. */
+export function lockTokenAddress(chainId: number, lockExposureId: string | null | undefined) {
+  const parts = lockExposureId?.toLowerCase().split(":") ?? [];
+  const version = lookupProtocolContract(chainId, parts.find((part) => part.startsWith("0x")) ?? null)?.protocolVersion;
+  return version ? aeroToken(chainId, version) : undefined;
+}
+
 /**
  * Quantity changes from the accounted lock histories (merged histories repeat an
  * event), and since when each token was locked. A token has a start only when every

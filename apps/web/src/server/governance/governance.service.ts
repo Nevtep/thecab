@@ -1,3 +1,7 @@
+import { governanceReturn } from "@/server/governance/governanceReturn";
+import { lockQuantityHistory, lockTokenAddress } from "@/server/overview/lockSeries";
+import { buildDailyPriceSeriesByToken } from "@/server/overview/overview.repository";
+import { readPrices } from "@/server/prices/price-store";
 import { applyLiveGovernance } from "@/server/live/governanceOverlay";
 import { getLiveSnapshot } from "@/server/live/snapshot";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
@@ -720,7 +724,66 @@ export async function getGovernanceDataView(input: GovernanceRequest): Promise<G
 
   const repository = await findGovernanceDataView(input);
   const accounted = buildReadyGovernanceResponse({ request: input, repository, analysis: { ...analysis, status: readable, isStale: readable === "stale" } });
-  return withLiveLockDetail(applyLiveGovernance(accounted, await getLiveSnapshot(input).catch(() => null)), input);
+  const live = withLiveLockDetail(applyLiveGovernance(accounted, await getLiveSnapshot(input).catch(() => null)), input);
+  return withGovernanceReturn(live, repository, input).catch(() => live);
+}
+
+/** Return of the locks from stored reward values and price history; no provider is called. */
+async function withGovernanceReturn(
+  response: GovernanceResponse,
+  repository: GovernanceRepositoryResult,
+  input: GovernanceRequest,
+): Promise<GovernanceResponse> {
+  const now = new Date();
+  const history = lockQuantityHistory(
+    repository.lockPanels.map((lockPanel) => ({ kind: "lock", lockPanel })),
+    input.chainId,
+  );
+  const held = response.locks.rows.filter((row) => row.status !== "withdrawn")
+    .map((row) => ({ address: lockTokenAddress(input.chainId, row.lockExposureId), amount: asNumber(row.lockedAeroAmount) }));
+  const addresses = [...new Set([
+    ...history.changes.map((change) => change.tokenAddress),
+    ...held.flatMap((row) => row.address ?? []),
+  ])];
+  if (addresses.length === 0) return response;
+
+  const start = Math.min(...[...history.heldFrom.values()].map((date) => date.getTime()), now.getTime());
+  const dayRows: string[] = [];
+  for (let day = Math.floor(start / 86_400_000); day <= Math.floor(now.getTime() / 86_400_000); day += 1) {
+    dayRows.push(new Date(day * 86_400_000).toISOString().slice(0, 10));
+  }
+  const { priceSeriesByToken } = buildDailyPriceSeriesByToken({
+    dayRows,
+    priceRows: await readPrices({ chainId: input.chainId, tokenAddresses: addresses, endAt: now }),
+    capturedAt: now,
+  });
+  const result = governanceReturn({
+    rewards: repository.allRewardRows,
+    tokens: addresses.map((address) => {
+      const rows = held.filter((row) => row.address === address);
+      return {
+        lockedNow: rows.some((row) => row.amount === null) ? null : rows.reduce((sum, row) => sum + row.amount!, 0),
+        changes: history.changes.filter((change) => change.tokenAddress === address),
+        heldFrom: history.heldFrom.get(address),
+        priceByDay: priceSeriesByToken.get(address) ?? new Map(),
+      };
+    }),
+    now,
+  });
+
+  return {
+    ...response,
+    summary: {
+      ...response.summary,
+      estimatedGovernanceReturn: result.annualizedPct === null
+        ? emptyValue(result.reasonCodes)
+        : {
+            ...valueState({ value: String(result.annualizedPct), coverageState: "partial", confidence: "medium", reasonCodes: [] }),
+            periodPct: result.periodPct,
+            periodDays: result.days,
+          },
+    },
+  };
 }
 
 /**

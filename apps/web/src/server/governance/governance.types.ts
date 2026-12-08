@@ -32,6 +32,9 @@ export type GovernanceValueState = {
   reasonCodes: string[];
   /** When a figure read from the chain was taken. */
   asOf?: string | null;
+  /** Return over the days the figure was measured on, before annualizing. */
+  periodPct?: number | null;
+  periodDays?: number | null;
 };
 
 export type GovernanceSummary = {
