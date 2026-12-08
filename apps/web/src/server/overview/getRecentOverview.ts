@@ -1,3 +1,4 @@
+import { addLockValuesToPoints, lockQuantityChanges } from "@/server/overview/lockSeries";
 import { SUPPORTED_CHAIN_ID } from "@/chains/chains";
 import { assertSupportedChain } from "@/server/chains";
 import { hasReadableAnalysis } from "@/analysis/analysisStatus";
@@ -2072,7 +2073,7 @@ export function splitOverviewDeployedValues(
   };
 }
 
-/** A failed or missing position read must not be drawn as a drop. Locks are outside the series. */
+/** A failed or missing position read must not be drawn as a drop. Locks are added apart. */
 export function isOverviewLiveReadComplete(
   block: Pick<OverviewResponse["protocolPositions"], "rows" | "coverageReasonCodes">,
   providerPartial: boolean,
@@ -3098,7 +3099,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     basicValueUsd,
     deployedValueUsd,
   } = splitOverviewDeployedValues(input.chainId, protocolPositions.block.rows, cardPriceLookup);
-  // Chart and snapshot series total: idle + deployed, without governance locks.
+  // Stored snapshot series total: idle + deployed. Locks are added to the series shown.
   const totalValueUsd = sumNullableUsd([idleValueUsd, chartDeployedValueUsd]);
 
   historicalPriceMissing =
@@ -3205,8 +3206,28 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   );
   const hasRewardMarkers = chartSeries.points.some((point) => (point.rewardValueUsd ?? 0) > 0);
 
-  const firstChartValue = chartSeries.points.find((point) => point.totalValueUsd !== null)?.totalValueUsd ?? null;
-  const lastChartValue = [...chartSeries.points]
+  // Locks join the series shown, not the stored one, which is read back as idle plus deployed.
+  const lockRows = protocolPositions.block.rows.filter((row) => row.family === "governance_lock");
+  const lockTokenAddresses = lockRows.flatMap((row) => row.primaryTokenAddress ?? []);
+  await hydrateHistoricalPriceLookup({
+    chainId: input.chainId,
+    bucketTimestamps,
+    granularity: bucketConfig.granularity,
+    addresses: lockTokenAddresses,
+    historicalPriceLookup,
+    latestHistoricalPriceLookup,
+  });
+  const displayPoints = addLockValuesToPoints({
+    points: chartSeries.points,
+    bucketMs: (bucketConfig.granularity === "day" ? 24 : 1) * 60 * 60 * 1000,
+    lockedNow: lockRows.reduce((sum, row) => sum + (row.primaryTokenAmount ?? 0), 0),
+    changes: lockQuantityChanges(await readEngineV2SurfaceRows({ chainId: input.chainId, walletAddress: input.walletAddress, surface: "governance" }) ?? []),
+    priceByBucket: historicalPriceLookup.get(lockTokenAddresses[0]?.toLowerCase() ?? "") ?? new Map(),
+    current: { bucketTimestamp: toBucketTimestamp(now.toISOString(), bucketConfig.granularity), valueUsd: governanceValueUsd },
+  });
+
+  const firstChartValue = displayPoints.find((point) => point.totalValueUsd !== null)?.totalValueUsd ?? null;
+  const lastChartValue = [...displayPoints]
     .reverse()
     .find((point) => point.totalValueUsd !== null)?.totalValueUsd ?? null;
 
@@ -3278,7 +3299,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     coverageReasonCodes: chartPartial ? uniqueCoverageReasonCodes : uniqueCoverageReasonCodes,
     hasRewardMarkers,
     rangeRewardsUsd: rangeRewards?.totalUsd ?? null,
-    points: chartSeries.points,
+    points: displayPoints,
     events: mergeOverviewChartEvents(
       buildOverviewChartEvents({
         chainId: input.chainId,
