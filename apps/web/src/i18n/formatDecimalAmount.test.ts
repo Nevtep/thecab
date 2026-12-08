@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { formatDecimalAmount, formatUsdValue } from "@/i18n/formatters";
+import { formatDecimalAmount, formatUsdValue, formatMoney } from "@/i18n/formatters";
 
 test("formats a decimal string with at most six decimals", () => {
   assert.equal(formatDecimalAmount("3551.996071846856958365", "en-US", "-"), "3,551.996072");
@@ -20,4 +20,10 @@ test("one money formatter takes numbers and stored decimals and never invents a 
   assert.equal(formatUsdValue("", "en", "n/a"), "n/a");
   assert.equal(formatUsdValue("abc", "en", "n/a"), "n/a");
   assert.equal(formatDecimalAmount("1.234567", "en", "n/a", { maximumFractionDigits: 2 }), "1.23");
+});
+
+test("a money amount smaller than the shown precision is not displayed as zero", () => {
+  const money = { amountRaw: "356", decimals: 18, amount: "0.000000000000000356", usd: null, usdStatus: "unavailable" as const, coverage: "partial" as const, reasonCodes: [] };
+
+  assert.deepEqual(formatMoney(money, "en", "n/a"), { amount: "<0.000001", usd: "n/a" });
 });

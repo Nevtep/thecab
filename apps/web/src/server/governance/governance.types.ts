@@ -1,3 +1,4 @@
+import type { MoneyValue } from "@/server/money/money-value";
 import type {
   GOVERNANCE_CONFIDENCE_STATES,
   GOVERNANCE_COVERAGE_STATES,
@@ -134,6 +135,7 @@ export type GovernanceRewardRow = {
   };
   amount: string | null;
   valueUsdAtClaim: string | null;
+  money?: MoneyValue;
   epochId: string | null;
   pool: {
     poolId: string;

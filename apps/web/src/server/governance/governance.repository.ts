@@ -279,7 +279,7 @@ function mapReward(row: typeof governanceRewardRows.$inferSelect): GovernanceRew
       symbol: row.tokenSymbol ?? (row.tokenAddress ? shortId(row.tokenAddress, "Token") : "n/a"),
       iconUrl: asString(context.tokenIconUrl),
     },
-    amount: row.amountDecimal ?? row.amountRaw,
+    amount: row.amountDecimal,
     valueUsdAtClaim: row.valueUsdAtClaim,
     epochId: row.epochId,
     pool: row.poolId

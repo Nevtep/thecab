@@ -241,7 +241,7 @@ export function mapRewardEventRow(row: RewardEventDbRow): RewardEventRow {
       iconUrl: asString(metadata.tokenIconUrl),
       decimals: tokenDecimals,
     },
-    tokenAmount: tokenAmountFormatted ?? row.amountRaw,
+    tokenAmount: tokenAmountFormatted,
     tokenAmountRaw: row.amountRaw,
     tokenAmountFormatted,
     usdValueAtClaim: row.amountUsd,

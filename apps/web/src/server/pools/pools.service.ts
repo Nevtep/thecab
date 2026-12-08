@@ -1,3 +1,4 @@
+import { toMoneyValue } from "@/server/money/money-value";
 import { displayedPoolValueUsd, summarizePools } from "@/server/pools/poolsSummary";
 import { applyLivePoolValues } from "@/server/live/overlay";
 import { getLiveSnapshot } from "@/server/live/snapshot";
@@ -255,7 +256,7 @@ export async function getPoolDetail(input: PoolDetailRequest): Promise<PoolDetai
       residual: {
         currentValueUsd: summary.currentResidualValueUsd,
         coverageStatus: summary.coverageStatus,
-        tokens: summary.residualTokens ?? [],
+        tokens: (summary.residualTokens ?? []).map((token) => ({ ...token, money: toMoneyValue({ amount: token.amountFormatted, usd: token.valueUsd }) })),
       },
     },
     currentComposition: [

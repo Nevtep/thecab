@@ -1,3 +1,4 @@
+import type { MoneyValue } from "@/server/money/money-value";
 export type PoolsAnalysisStatus = "ready" | "stale";
 
 export type PoolsStatusFilter = "active" | "inactive" | "closed" | "all";
@@ -7,6 +8,7 @@ export type PoolResidualToken = {
   symbol: string | null;
   amountFormatted: string | null;
   valueUsd: number | null;
+  money?: MoneyValue;
 };
 
 export type PoolsExposureFilter = "manual" | "automated" | "mixed" | "residual_only" | "all";

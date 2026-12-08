@@ -42,7 +42,7 @@ type StrategyRewardsTableProps = {
 };
 
 function formatAmount(reward: StrategyRewardView) {
-  const amount = reward.amountFormatted ?? "—";
+  const amount = reward.money?.amount ?? "—";
   return reward.tokenSymbol ? `${amount} ${reward.tokenSymbol}` : amount;
 }
 

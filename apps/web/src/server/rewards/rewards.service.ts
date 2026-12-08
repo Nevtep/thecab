@@ -1,3 +1,4 @@
+import { toMoneyValue } from "@/server/money/money-value";
 import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { pendingContext, walletPending } from "@/server/live/pending";
 import { getLiveSnapshot } from "@/server/live/snapshot";
@@ -302,6 +303,7 @@ function buildSelectedReward(row: RewardEventRow | null, contextRows: RewardEven
       rewardTypeLabelKey: `rewards:rewardTypes.${row.rewardType}`,
       tokenAmount: row.tokenAmount,
       usdValueAtClaim: row.usdValueAtClaim,
+      money: rewardMoney(row),
       ownerStatus: row.owner.status,
       coverageState: row.coverageState,
       confidence: row.confidence,
@@ -344,6 +346,15 @@ function buildSelectedReward(row: RewardEventRow | null, contextRows: RewardEven
         reasonCode: candidate.resolutionReasonCodes[0] ?? (candidate.owner.status === "excluded" ? "excludedAirdrop" : "missingOwnerEvidence"),
       })),
   };
+}
+
+function rewardMoney(row: RewardEventRow) {
+  return toMoneyValue({
+    amountRaw: row.tokenAmountRaw,
+    decimals: row.token.decimals,
+    amount: row.tokenAmountFormatted,
+    usd: row.usdValueAtClaim,
+  });
 }
 
 export function buildReadyResponse(input: {
@@ -408,7 +419,7 @@ export function buildReadyResponse(input: {
       })),
     },
     events: {
-      rows: input.repository.rows,
+      rows: input.repository.rows.map((row) => ({ ...row, money: rewardMoney(row) })),
       pagination: {
         page: input.request.page,
         pageSize: input.request.pageSize,

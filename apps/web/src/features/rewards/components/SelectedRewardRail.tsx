@@ -88,17 +88,17 @@ export function SelectedRewardRail({ chainId, selectedReward, loading = false, l
           </CabStack>
           <CabStack gap="$1" alignItems="flex-end" minWidth={0} className={styles.railHeroValue}>
             <CabText className={styles.numeric} variant="heading" fontSize={18}>
-              {labels.formatAmount(selectedReward.summary.tokenAmount)}
+              {labels.formatAmount(selectedReward.summary.money?.amount ?? null)}
             </CabText>
             <CabText className={styles.numeric} fontSize={13} color="$secondary">
-              {labels.formatUsd(selectedReward.summary.usdValueAtClaim)}
+              {labels.formatUsd(selectedReward.summary.money?.usd ?? null)}
             </CabText>
           </CabStack>
         </CabStack>
         <CabKeyValueList
           items={[
-            { key: "amount", label: labels.amount, value: labels.formatAmount(selectedReward.summary.tokenAmount), valueVariant: "mono" },
-            { key: "value", label: labels.value, value: labels.formatUsd(selectedReward.summary.usdValueAtClaim), valueVariant: "mono" },
+            { key: "amount", label: labels.amount, value: labels.formatAmount(selectedReward.summary.money?.amount ?? null), valueVariant: "mono" },
+            { key: "value", label: labels.value, value: labels.formatUsd(selectedReward.summary.money?.usd ?? null), valueVariant: "mono" },
             { key: "owner", label: labels.owner, value: labels.getSource(selectedReward.summary.ownerStatus) },
             { key: "coverage", label: labels.coverage, value: labels.getCoverage(selectedReward.summary.coverageState) },
             { key: "confidence", label: labels.confidence, value: labels.getConfidence(selectedReward.summary.confidence) },

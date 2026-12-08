@@ -39,6 +39,8 @@
   "priceSymbolFallback": "Price resolved by symbol (lower confidence).",
   "reasons": {
     "missingGovernanceCapitalBasis": "Locked value or price history is incomplete",
+    "unknownTokenDecimals": "Token decimals are unknown",
+    "missingTokenPrice": "No price is stored for this amount",
     "missingPrice": "A claimed reward has no price",
     "analysisPending": "Historical analysis is still pending",
     "providerPartial": "One or more providers returned partial data",

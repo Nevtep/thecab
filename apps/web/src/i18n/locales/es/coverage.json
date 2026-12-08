@@ -39,6 +39,8 @@
   "priceSymbolFallback": "El precio se resolvió por símbolo (menor confianza).",
   "reasons": {
     "missingGovernanceCapitalBasis": "Falta historial del valor bloqueado o de su precio",
+    "unknownTokenDecimals": "Se desconocen los decimales del token",
+    "missingTokenPrice": "No hay precio guardado para este monto",
     "missingPrice": "Un reward cobrado no tiene precio",
     "analysisPending": "El análisis histórico todavía está pendiente",
     "providerPartial": "Uno o más proveedores devolvieron datos parciales",

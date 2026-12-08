@@ -2270,7 +2270,7 @@ export function materializeGovernanceRows(
               iconUrl: asString(sourceMetadata.tokenIconUrl),
               decimals: tokenDecimals,
             },
-            amount: amountFormatted ?? reward.amountRaw,
+            amount: amountFormatted,
             amountRaw: reward.amountRaw,
             amountFormatted,
             tokenDecimals,

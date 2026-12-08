@@ -8,7 +8,7 @@ import type {
 } from "@/features/strategies/strategies.types";
 import { formatDatedValue } from "@/features/deposits/deposits.mappers";
 import { getExplorerBaseUrl } from "@/chains/chains";
-import { formatCompactNumber, formatDecimalAmount, formatSignedPercent, formatUsd } from "@/i18n/formatters";
+import { formatCompactNumber, formatSignedPercent, formatUsd, formatMoney } from "@/i18n/formatters";
 
 export type StrategyRowViewModel = StrategySummaryView & {
   formattedCurrentValue: string;
@@ -114,7 +114,7 @@ export function strategyTimelineEvents(
       type: "strategy_claim",
       occurredAt: reward.claimedAt ?? "",
       valueUsd: reward.amountUsd,
-      detail: [formatDecimalAmount(reward.amountFormatted, locale, ""), reward.tokenSymbol].filter(Boolean).join(" ") || reward.txHash,
+      detail: [formatMoney(reward.money, locale, "").amount, reward.tokenSymbol].filter(Boolean).join(" ") || reward.txHash,
     })),
   ]
     .filter((event) => event.occurredAt)

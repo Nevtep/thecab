@@ -1,3 +1,4 @@
+import type { MoneyValue } from "@/server/money/money-value";
 import type {
   RewardsAnalysisStatus,
   RewardsConfidence,
@@ -167,6 +168,7 @@ export type RewardEventRow = {
   tokenAmountRaw?: string | null;
   tokenAmountFormatted?: string | null;
   usdValueAtClaim: string | null;
+  money?: MoneyValue;
   owner: RewardOwner;
   sourceSurface: string;
   poolContribution: RewardPoolContribution;
@@ -188,6 +190,7 @@ export type SelectedReward = {
     rewardTypeLabelKey: string;
     tokenAmount: string | null;
     usdValueAtClaim: string | null;
+    money?: MoneyValue;
     ownerStatus: RewardOwner["status"];
     coverageState: RewardsCoverageState;
     confidence: RewardsConfidence;

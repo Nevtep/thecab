@@ -107,13 +107,13 @@ export function GovernanceRewardsTable({ viewModel, state, labels, loading = fal
       id: "amount",
       header: labels.amount,
       meta: { numeric: true },
-      cell: ({ row }) => <DataTableValueCell primary={labels.formatAmount(row.original.amount)} />,
+      cell: ({ row }) => <DataTableValueCell primary={labels.formatAmount(row.original.money?.amount ?? null)} />,
     },
     {
       id: "value",
       header: labels.value,
       meta: { numeric: true },
-      cell: ({ row }) => <DataTableValueCell primary={labels.formatUsd(row.original.valueUsdAtClaim)} />,
+      cell: ({ row }) => <DataTableValueCell primary={labels.formatUsd(row.original.money?.usd ?? null)} />,
     },
     {
       id: "epoch",

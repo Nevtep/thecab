@@ -1,3 +1,4 @@
+import { withDeltaMoney } from "@/server/money/money-value";
 import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { knownValueChangeUsd } from "@/server/deposits/depositReturn";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
@@ -363,7 +364,7 @@ export function buildDepositDetailResponse(input: {
       startDayUtc: input.deposit.coveredStartDayUtc,
       endDayUtc: input.deposit.coveredEndDayUtc,
     },
-    deposit: input.deposit,
+    deposit: { ...input.deposit, lifecycle: input.deposit.lifecycle.map((event) => ({ ...event, signedTokenDeltas: event.signedTokenDeltas?.map(withDeltaMoney) })) },
     valueChart: {
       series: deriveValueChartSeries({ deposit: input.deposit }),
       gaps: deriveValueChartGaps(input.deposit.lifecycle),

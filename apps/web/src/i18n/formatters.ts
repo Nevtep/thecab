@@ -1,3 +1,5 @@
+import type { MoneyValue } from "@/server/money/money-value";
+
 export type TokenFormatOptions = {
   minimumFractionDigits?: number;
   maximumFractionDigits?: number;
@@ -183,4 +185,16 @@ export function formatDecimalAmount(
 ): string {
   const parsed = finiteNumber(value);
   return parsed === null ? fallback : formatTokenAmount(parsed, locale, options);
+}
+
+/** The one display form of a token amount and its value. */
+export function formatMoney(money: MoneyValue | undefined, locale: string, fallback: string, options: TokenFormatOptions = {}) {
+  const smallest = 10 ** -(options.maximumFractionDigits ?? 6);
+  const parsed = Number(money?.amount);
+  return {
+    amount: parsed > 0 && parsed < smallest
+      ? `<${formatTokenAmount(smallest, locale, { maximumFractionDigits: options.maximumFractionDigits ?? 6 })}`
+      : formatDecimalAmount(money?.amount, locale, fallback, options),
+    usd: formatUsdValue(money?.usd, locale, fallback),
+  };
 }

@@ -1,3 +1,4 @@
+import { toMoneyValue } from "@/server/money/money-value";
 import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
@@ -241,6 +242,23 @@ export function buildLockedActivityResponse(input: ActivityRequest, analysis: Ac
   };
 }
 
+function withMovementMoney<T extends ActivityEventRow | null>(row: T): T {
+  if (!row) return row;
+  return {
+    ...row,
+    movements: row.movements.map((movement) => ({
+      ...movement,
+      money: toMoneyValue({
+        amountRaw: movement.amountRaw,
+        decimals: movement.tokenDecimals,
+        amount: movement.amountFormatted,
+        usd: movement.amountUsd,
+        assetType: movement.assetType,
+      }),
+    })),
+  };
+}
+
 export function buildReadyActivityResponse(input: {
   request: ActivityRequest;
   repository: {
@@ -270,7 +288,7 @@ export function buildReadyActivityResponse(input: {
     kpis: buildActivityKpis(summary),
     charts,
     events: {
-      rows: input.repository.rows,
+      rows: input.repository.rows.map(withMovementMoney),
       pagination: {
         page: input.request.page,
         pageSize: input.request.pageSize,
@@ -278,7 +296,7 @@ export function buildReadyActivityResponse(input: {
         totalPages: Math.ceil(input.repository.totalRows / input.request.pageSize),
       },
     },
-    selectedActivity,
+    selectedActivity: withMovementMoney(selectedActivity),
     availableFilters: input.repository.availableFilters,
     activeChips: createActivityActiveChips(input.request),
   };

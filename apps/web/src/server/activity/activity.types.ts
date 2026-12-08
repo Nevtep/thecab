@@ -1,3 +1,4 @@
+import type { MoneyValue } from "@/server/money/money-value";
 import type {
   ActivityAction,
   ActivityConfidence,
@@ -40,6 +41,7 @@ export type ActivityMovement = {
   tokenDecimals?: number | null;
   assetType?: string | null;
   amountUsd: string | null;
+  money?: MoneyValue;
 };
 
 export type ActivityLinkedEntity = {

@@ -1,3 +1,4 @@
+import { toMoneyValue } from "@/server/money/money-value";
 import { sumUsd, sumDecimals } from "@/server/analysis/engine-v2/accounting/money";
 import { governanceReturn } from "@/server/governance/governanceReturn";
 import { lockQuantityHistory, lockTokenAddress } from "@/server/overview/lockSeries";
@@ -693,7 +694,7 @@ export function buildReadyGovernanceResponse(input: {
     epochTimeline: scopeEpochsToLock(input.repository.epochs, input.request.lock),
     rewardBreakdown: buildRewardBreakdown(input.repository.allRewardRows),
     rewards: {
-      rows: input.repository.rewardRows,
+      rows: input.repository.rewardRows.map((row) => ({ ...row, money: toMoneyValue({ amount: row.amount, usd: row.valueUsdAtClaim }) })),
       pagination: {
         page: input.request.page,
         pageSize: input.request.pageSize,

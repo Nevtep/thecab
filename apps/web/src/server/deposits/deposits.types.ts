@@ -1,3 +1,4 @@
+import type { MoneyValue } from "@/server/money/money-value";
 import type {
   DepositConfidence,
   DepositCoverageStatus,
@@ -115,6 +116,7 @@ export type DepositLifecycleTokenDelta = {
   amountRaw: string;
   amountFormatted: string | null;
   usdValue: number | null;
+  money?: MoneyValue;
   priceSource: DepositPriceSource | null;
 };
 

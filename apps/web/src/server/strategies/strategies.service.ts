@@ -1,3 +1,4 @@
+import { toMoneyValue, withDeltaMoney } from "@/server/money/money-value";
 import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
@@ -233,6 +234,11 @@ export function buildStrategyDetailResponse(input: {
     },
     strategy: {
       ...input.strategy,
+      rewards: input.strategy.rewards.map((reward) => ({
+        ...reward,
+        money: toMoneyValue({ amountRaw: reward.amountRaw, amount: reward.amountFormatted, usd: reward.amountUsd }),
+      })),
+      lifecycle: input.strategy.lifecycle.map((event) => ({ ...event, tokenDeltas: event.tokenDeltas?.map(withDeltaMoney) })),
       coverageNote: buildCoverageNote(input.strategy),
     },
   };

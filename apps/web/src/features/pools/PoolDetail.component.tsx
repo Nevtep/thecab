@@ -23,8 +23,8 @@ import { PoolIdleBalances } from "@/features/pools/components/PoolIdleBalances";
 import { PoolMetadataFooter } from "@/features/pools/components/PoolMetadataFooter";
 import { PoolTimeline } from "@/features/pools/components/PoolTimeline";
 import { getPoolsCoverageLabelKey } from "@/features/pools/pools.mappers";
-import { formatPendingAmount, tokenOptionLabel } from "@/features/rewards/rewardsKpi";
-import { formatUsd } from "@/i18n/formatters";
+import { tokenOptionLabel } from "@/features/rewards/rewardsKpi";
+import { formatMoney } from "@/i18n/formatters";
 import type { PoolDetailRange, PoolDetailViewModel } from "@/features/pools/pools.types";
 
 import styles from "@/features/pools/PoolDetail.module.css";
@@ -261,12 +261,8 @@ export function PoolDetailComponent(input: PoolDetailComponentProps) {
         rows={input.viewModel.segments.residual.tokens.map((token) => ({
           key: token.tokenAddress,
           token: tokenOptionLabel(token, input.viewModel!.segments.residual.tokens),
-          amount: formatPendingAmount(
-            token.amountFormatted === null ? null : Number(token.amountFormatted),
-            i18n.language,
-            t("pools:values.unavailable"),
-          ),
-          value: token.valueUsd === null ? t("pools:values.unavailable") : formatUsd(token.valueUsd, i18n.language),
+          amount: formatMoney(token.money, i18n.language, t("pools:values.unavailable")).amount,
+          value: formatMoney(token.money, i18n.language, t("pools:values.unavailable")).usd,
         }))}
       />
       <PoolHistoryChart data={input.viewModel.chart} title={t("pools:sections.performance")} />
