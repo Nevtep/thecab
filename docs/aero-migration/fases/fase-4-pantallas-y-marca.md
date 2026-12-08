@@ -47,3 +47,11 @@ Orden: Overview → Pools → Deposits → Strategies → Rewards → Governance
 |---|---|
 | Un cambio de mapper rompe otra pantalla | Tests de contrato por ruta + typecheck |
 | Regresión visual sin E2E | Capturas manuales en el `quickstart` |
+
+## Defectos de diseño observados (2026-12-08, capturas del usuario)
+- [ ] Gobernanza: las tarjetas de epoch y el panel de detalle se enciman o quedan cortados; la información está apretada y no se lee.
+- [ ] Gobernanza: el monto bloqueado desborda su tarjeta; se muestran códigos internos (`partial`, `high`, `explicitReturnUnavailable`).
+- [ ] Rewards: el panel del reward seleccionado desborda (cantidad, valor y hash se superponen); porcentajes sin `%`.
+- [ ] Actividad: la leyenda de la distribución se superpone y el gráfico queda cortado; se muestran claves internas (`excluded_unrecognized_asset_transfer`).
+- [ ] Estados sin traducir (`CLOSED`, `ACTIVE`).
+
