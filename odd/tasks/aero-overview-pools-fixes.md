@@ -28,6 +28,9 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - S23 Strategies lists every status by default (user, verbatim: "¿Podés hacer que por defecto el filtro traiga todas las posiciones, no solo las activas? Así las podría ver.").
 - S24 With any strategy the screen keeps its filters; the empty message shows only with none (user, verbatim: "quiero que si hay estrategias se muestre la pantalla con lo9s filtros y si no hay ninguna entonces si ese error").
 - S25 A closed strategy shows no current value.
+- S26 Several transfers of one strategy wrapper in an event count once per direction.
+- S27 Strategy shares sent by plain transfer take their contents out of the deployed history; unreadable contents stay unknown (user: fix it "if it's simple enough to fix and wont break everything else").
+- S28 A token priced by either price history is never negative-cached.
 
 ## Tasks
 - [x] T1 S2 strategy shares and status (inline): RED 2026-12-07 shares received "0" expected "30"; GREEN
@@ -51,6 +54,7 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - [x] T19 S22 per-asset values in the composition (inline), RED then GREEN, 0496437
 - [x] T20 S23 default status filter "all" in URL state and API (inline), RED then GREEN, aff332f
 - [x] T21 S24 S25 empty state by total count, closed strategies without current value (inline), RED then GREEN, 7094e54
+- [x] T22 S26-S28 final Copilot findings (inline), RED then GREEN, 552299c
 
 ## Log
 - L1 2026-12-07 Request in S7. Diagnosis from read-only queries of the local development database.
@@ -70,3 +74,4 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - L15 (2026-12-07): the slice total used server row values; per-asset values were estimated in the client from idle token prices only (the user pointed at the same cause). Rows now carry per-asset USD. Checks: 1034 unit tests, tsc, i18n pass; lint at base. Not verified in the UI.
 - L16 (2026-12-07): the Strategies screen looked empty because all five analysed strategies are closed (since the S2 fix), the default filter was active, and an empty filtered list replaces the whole screen, filters included. That empty-state behaviour is unchanged. Closed rows still store a non-zero current value (not investigated). An earlier explanation given to the user (legacy tables never rebuilt) was wrong: the screen reads engine_v2_read_model_rows. Checks: 1036 unit tests, tsc, i18n pass; lint at base.
 - L17 (2026-12-07): user, verbatim: "Arraglá las dos como propusiste." The closed value was the close value (total withdrawn) shown as current; closeValueUsd and total return are unchanged, applied at read time so no re-analysis is needed. Deferred by the user: typing the strategies URL redirects to root and then Overview (router), and other UI issues. Checks: 1039 unit tests, tsc, i18n pass; lint at base. Not verified in the UI.
+- L18 (2026-12-07): final Copilot review with the user's comments. All three confirmed in code; the dev wallet has no repeated or outgoing share transfer, so its numbers do not change. 14 tokens had only an Engine V2 price. price_points is still written and read by Overview, pools and deposits, so the two tables were never unified. Observed, not changed: shares received by transfer carry no cost, so the whole exit counts as return in Strategies. Checks: 1043 unit tests, tsc, i18n pass; lint at base.
