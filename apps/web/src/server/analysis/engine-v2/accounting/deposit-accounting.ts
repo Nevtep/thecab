@@ -6,6 +6,7 @@ import {
   MIGRATION_SOURCE_HISTORY_MISSING_REASON, migratedFromEntityId, ownLinks, weakerConfidence, weakerCoverage,
 } from "./migration-links";
 
+export const CURRENT_VALUE_UNKNOWN_REASON = "position_current_value_unknown";
 export const REMAINING_LIQUIDITY_UNKNOWN_REASON = "position_remaining_liquidity_unknown";
 
 export type EngineV2DepositProjection = {
@@ -389,9 +390,14 @@ export function accountManualDeposits(input: {
   for (const deposit of deposits.values()) {
     const netCapital = subtractDecimal(deposit.capitalInUsd, deposit.capitalOutUsd);
     const netCapitalUsd = Number(netCapital);
-    // Once the withdrawals cover the capital none is left in it; a withdrawal is never its value.
-    if (deposit.status === "open" && (netCapitalUsd > 0 || Number(deposit.capitalOutUsd) > 0)) {
-      deposit.currentOrCloseValueUsd = netCapitalUsd > 0 ? netCapital : "0";
+    if (deposit.status !== "open") continue;
+    if (netCapitalUsd > 0) {
+      deposit.currentOrCloseValueUsd = netCapital;
+    } else if (Number(deposit.capitalOutUsd) > 0) {
+      // Withdrawals cover the capital: the history no longer says what the position is worth.
+      deposit.currentOrCloseValueUsd = null;
+      if (deposit.coverageStatus === "full") deposit.coverageStatus = "partial";
+      deposit.reasonCodes = [...new Set([...deposit.reasonCodes, CURRENT_VALUE_UNKNOWN_REASON])];
     }
   }
 

@@ -1,3 +1,4 @@
+import { CURRENT_VALUE_UNKNOWN_REASON } from "../accounting/deposit-accounting";
 import { formatUnits } from "viem";
 import { eventEffect } from "@/server/analysis/engine-v2/accounting/event-effects";
 import { depositDecomposition, exitPrices, holdValueUsd } from "@/server/deposits/depositReturn";
@@ -620,15 +621,21 @@ function positionCapitalDays(position: CapitalPosition, end: Date) {
  * position's capital or opening date is unknown, because its rewards would then
  * be divided by the other positions' capital only.
  */
+/** The entry value stands in only while nothing says it no longer applies. */
+function persistedDepositValueUsd(deposit: EngineV2AccountingOutput["deposits"][number]) {
+  return deposit.reasonCodes.includes(CURRENT_VALUE_UNKNOWN_REASON)
+    ? null
+    : deposit.currentOrCloseValueUsd ?? deposit.openedValueUsd;
+}
+
 function poolCapitalDays(
   deposits: EngineV2AccountingOutput["deposits"],
   strategies: EngineV2AccountingOutput["strategies"],
   now: Date,
 ) {
   const positions = [
-    // A migrated deposit hands its opening date and capital to its successor.
-    ...deposits.filter((deposit) => !deposit.migratedToDepositId)
-      .map((deposit) => positionCapitalDays(deposit, deposit.closedAt ?? now)),
+    // A migration source counts until the migration, its successor from there on.
+    ...deposits.map((deposit) => positionCapitalDays(deposit, deposit.closedAt ?? now)),
     ...strategies.map((strategy) => positionCapitalDays(
       strategy,
       isActiveStrategyExposure(strategy) ? now : strategy.lifecycle.at(-1)?.occurredAt ?? now,
@@ -1156,7 +1163,11 @@ export function materializeDepositRows(
         const investedDays = investedDaysBetween(deposit.openedAt ?? null, deposit.closedAt ?? new Date());
         // Value change needs every capital movement of the position to be evidenced and priced.
         const evidenced = deposit.coverageStatus === "full" && capitalEnteredUsd > 0 && !deposit.migratedToDepositId;
-        const capitalDays = evidenced ? positionCapitalDays(deposit, deposit.closedAt ?? new Date()) : null;
+        // The successor inherits the opening date, so the capital-days of its sources come with it.
+        const chainDays = evidenced
+          ? depositMigrationChain(accounting, deposit).map((item) => positionCapitalDays(item, item.closedAt ?? new Date()))
+          : [null];
+        const capitalDays = chainDays.some((days) => days === null) ? null : chainDays.reduce<number>((sum, days) => sum + days!, 0);
         const averageCapitalUsd = capitalDays !== null && capitalDays > 0 && investedDays ? capitalDays / investedDays : null;
         const realizedPnlUsd = evidenced && deposit.status === "closed" ? capitalWithdrawnUsd - capitalEnteredUsd : 0;
         const exitLifecycle = lifecycle.map((event) => ({
@@ -1173,7 +1184,9 @@ export function materializeDepositRows(
           holdUsd: null,
           unattributedReasonCodes: deposit.reasonCodes,
         });
-        const exitHoldUsd = evidenced && deposit.status === "closed" ? holdValueUsd(exitLifecycle, exitPrices(exitLifecycle)) : null;
+        // Several withdrawals have several exit prices; one price cannot split their sum.
+        const singleExit = exitLifecycle.filter((event) => event.eventType === "withdraw").length === 1;
+        const exitHoldUsd = evidenced && singleExit && deposit.status === "closed" ? holdValueUsd(exitLifecycle, exitPrices(exitLifecycle)) : null;
         if (exitHoldUsd !== null) {
           decomposition.assetPriceEffectUsd = exitHoldUsd - capitalEnteredUsd;
           decomposition.rebalanceEffectUsd = capitalWithdrawnUsd - exitHoldUsd;
@@ -1205,7 +1218,7 @@ export function materializeDepositRows(
       closedAt: toIso(deposit.closedAt),
       openedByTransferIn,
       openedValueUsd,
-      currentValueUsd: toNumber(deposit.currentOrCloseValueUsd ?? deposit.openedValueUsd),
+      currentValueUsd: toNumber(persistedDepositValueUsd(deposit)),
       capitalEnteredUsd,
       capitalWithdrawnUsd,
       averageCapitalUsd,
@@ -1497,7 +1510,7 @@ export function materializePoolRows(
               rangeQuoteTokenSymbol: rangeMetadata.rangeQuoteTokenSymbol ?? token1Metadata?.symbol ?? null,
               rangeDisplayFractionDigits: rangeMetadata.rangeDisplayFractionDigits,
               isInRange: rangeMetadata.isInRange,
-              valueUsd: toNullableNumber(deposit.currentOrCloseValueUsd ?? deposit.openedValueUsd),
+              valueUsd: toNullableNumber(persistedDepositValueUsd(deposit)),
               tokens: tokenSymbols.map((symbol) => ({ symbol, amount: null })),
               annualizedReturnPct: null,
             };

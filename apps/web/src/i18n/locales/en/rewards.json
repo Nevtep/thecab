@@ -19,7 +19,8 @@
     "ofTotal": "of total",
     "emissions": "Emissions",
     "tradingFees": "Trading fees",
-    "governance": "Governance"
+    "governance": "Governance",
+    "unidentified": "Unidentified"
   },
   "filters": {
     "search": "Search",

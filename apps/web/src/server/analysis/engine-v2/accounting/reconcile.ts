@@ -61,9 +61,9 @@ export function reconcileAccounting(input: ReconcileInput) {
   });
 
   return [
-    { invariant: "pool value equals the value of its positions", failures: poolValue },
+    { invariant: "pool value equals its stored positions (live Overview positions not compared)", failures: poolValue },
     { invariant: "pool rewards equal deposit plus strategy rewards", failures: poolRewards },
     { invariant: "capital in - capital out + value change = current value", failures: depositValue },
-    { invariant: "every accounting event is in exactly one account", failures: singleAccount },
+    { invariant: "every position event is in exactly one account (cash, swap and governance not checked)", failures: singleAccount },
   ];
 }

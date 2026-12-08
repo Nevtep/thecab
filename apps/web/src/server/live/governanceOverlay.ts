@@ -60,7 +60,10 @@ export function applyLiveGovernance(response: GovernanceResponse, result: LiveSn
   const expiresAt = locks.map(expiryOf).filter((value): value is string => value !== null).sort()[0] ?? null;
 
   const panels: GovernanceLockPanel[] = locks.map((lock) => {
-    const persisted = response.locks.rows.find((row) => row.lockId === lock.tokenId || row.managedTokenId === lock.tokenId);
+    // Token ids repeat across escrows, so the escrow is part of the identity.
+    const escrow = `:${lock.chainId}:${lock.votingEscrow.toLowerCase()}:`;
+    const persisted = response.locks.rows.find((row) => (row.lockId === lock.tokenId || row.managedTokenId === lock.tokenId)
+      && `:${(row.lockExposureId ?? "").toLowerCase()}`.includes(escrow));
     const usd = usdOf(lock);
     return {
       lockExposureId: persisted?.lockExposureId ?? `${lock.chainId}:${lock.votingEscrow.toLowerCase()}:${lock.tokenId}`,
@@ -73,9 +76,9 @@ export function applyLiveGovernance(response: GovernanceResponse, result: LiveSn
       lockedAeroAmount: amountOf(lock),
       lockedAeroValueUsd: usd === null ? null : String(usd),
       veAeroExposure: lock.votingPowerRaw === null ? null : formatUnits(BigInt(lock.votingPowerRaw), AERO_DECIMALS),
-      coverageState: "full",
+      coverageState: usd === null || lock.votingPowerRaw === null ? "partial" : "full",
       confidence: "high",
-      reasonCodes: [reason],
+      reasonCodes: [...new Set([reason, ...lock.reasonCodes])],
       lifecycle: persisted?.lifecycle ?? [],
     };
   });

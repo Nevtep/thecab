@@ -28,7 +28,7 @@ Branch: `aero/fase-3-contabilidad-correcta` (PR → `aero-migration`, never `mai
 - [ ] T6 Residuals and rebalancing — S6 — partial (04e758a)
 - [ ] T7 Governance — S7 — partial (a2f7713)
 - [ ] T8 Decimal arithmetic — S8 — partial (c43ecdc)
-- [x] T9 Reconciliation — S9 — inline — dd4a41f
+- [ ] T9 Reconciliation — S9 — partial (dd4a41f)
 - [ ] T10 Pending items — S10 — partial (1b5d2ad)
 - [ ] T11 Audit, PR, review cycles — S11
 
@@ -62,3 +62,5 @@ Branch: `aero/fase-3-contabilidad-correcta` (PR → `aero-migration`, never `mai
 - L24 Audit. S0 met (deviation: deposit one-price-per-day). S1 met. S2 partial: pools with residual are not live. S3 met for position and strategy events; other families have their own accounting. S4 partial: pending amounts shown only in Overview positions. S5 partial: pool return is rewards only and pool IL is not aggregated. S6 partial/not met: swaps still keep the pool attribution for any received token; liquidation, reassignment and the §2.7 waterfall are not implemented (pool pair tokens are not an input of accounting). S7 partial: votes per epoch, epoch cards, estimated return basis and attribution not touched. S8 partial: materializer aggregates still use Number. S9 met. S10 partial: stale manual deposits and residual consumption to the snapshot block not done. S11 partial: baseline comparison not done; independent verifier not run (not authorized). S12: E1 E2 E3 E5 E8 E9 met; E4 discarded; E6 E7 partial.
 - L25 Checks: unit 1087/1087, tsc clean, i18n parity, lint 3 errors / 17 warnings (base 3 / 18). RDD assess from 9982905: medium, review not due (under budget).
 - L26 Open user decision: Overview realized rewards exclude trading fees (existing behavior); Rewards includes governance.
+- L27 Copilot cycle 1 (14 findings). Fixed: migration capital-days, lock identity by escrow, lock prices per token, open value unknown after withdrawals cover the capital, split only single exits, selected lock detail, lock coverage, prices for withdrawn locks, missing lock prices flagged, price tie-break, unidentified rewards. Recorded, not fixed: reconcile does not compare live Overview positions nor cash/swap/governance events (S9 partial, labels say so). Open for the user: the lock series carries today's quantity back; product spec §10.20 excludes locks from history until lock history exists, and the current Autopilot lock has none. The chart is flagged partial meanwhile.
+

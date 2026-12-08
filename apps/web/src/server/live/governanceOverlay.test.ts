@@ -12,7 +12,7 @@ const lock = (over: object = {}) => ({
 const response = () => ({
   screenKind: "ready",
   summary: { lockedAero: { value: "x", coverageState: "full", reasonCodes: [] }, veAeroExposure: { value: null, coverageState: "full", reasonCodes: [] } },
-  locks: { rows: [{ lockId: "10137", managedTokenId: "20366", lockExposureId: "k", status: "active", lifecycle: [], createdAt: null }], primaryLockId: "k", primaryLock: null },
+  locks: { rows: [{ lockId: "10137", managedTokenId: "20366", lockExposureId: "lock:8453:0xve:10137", status: "active", lifecycle: [], createdAt: null }], primaryLockId: "lock:8453:0xve:10137", primaryLock: null },
 }) as never;
 const result = (locks: object[], reasonCodes: string[] = []) =>
   ({ status: "ok", snapshot: { chainId: 8453, locks, reasonCodes, tokenInfo: { [AERO]: { decimals: 18, price: { usd: 0.5 } } } } }) as never;
@@ -24,11 +24,16 @@ test("locked AERO, veAERO and the primary lock come from the chain, in real unit
   assert.equal(out.summary.veAeroExposure.value, "12742.5");
   assert.equal(out.locks.primaryLock?.lockId, "20366");
   assert.equal(out.locks.primaryLock?.lockKind, "managed_or_relay");
-  assert.equal(out.locks.primaryLock?.lockExposureId, "k");
+  assert.equal(out.locks.primaryLock?.lockExposureId, "lock:8453:0xve:10137");
 });
 
 test("an incomplete lock list keeps the persisted figures, flagged", () => {
   const out = applyLiveGovernance(response(), result([lock()], ["relay_enumeration_unavailable:aero"]));
   assert.equal(out.summary.lockedAero.value, "x");
   assert.equal(out.summary.lockedAero.coverageState, "partial");
+});
+
+test("the same token id in another escrow does not inherit that history", () => {
+  const out = applyLiveGovernance(response(), result([lock({ votingEscrow: "0xother" })]));
+  assert.equal(out.locks.primaryLock?.lockExposureId, "8453:0xother:20366");
 });

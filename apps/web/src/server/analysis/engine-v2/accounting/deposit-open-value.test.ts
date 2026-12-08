@@ -17,5 +17,6 @@ test("an open deposit never stands at its last withdrawal (B-3)", () => {
   });
 
   assert.equal(deposit?.status, "open");
-  assert.equal(deposit?.currentOrCloseValueUsd, "0");
+  assert.equal(deposit?.currentOrCloseValueUsd, null);
+  assert.equal(deposit?.coverageStatus, "partial");
 });

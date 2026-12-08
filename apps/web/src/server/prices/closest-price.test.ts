@@ -31,3 +31,10 @@ test("closestToLatestEarlier applies the same rule inside a gap", () => {
   assert.equal(closestToLatestEarlier(gap, new Date("2026-09-09T00:00:00Z"))?.priceUsd, 8);
   assert.equal(closestToLatestEarlier(gap, new Date("2026-09-10T00:00:00Z"))?.priceUsd, 11);
 });
+
+test("both readers pick the same price among rows of one instant", () => {
+  const at = new Date("2026-01-01T00:00:00.000Z");
+  const rows = [{ pricedAt: at, id: "daily" }, { pricedAt: at, id: "spot" }];
+  assert.equal(closestPrice(rows, at)?.id, "daily");
+  assert.equal(closestToLatestEarlier(rows, at)?.id, "daily");
+});

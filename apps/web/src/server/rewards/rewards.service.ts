@@ -164,6 +164,7 @@ function buildKpis(summary: RewardsSummary, rows: RewardEventRow[]) {
         { labelKey: "rewards:kpis.emissions", value: kinds.emissionsUsd },
         { labelKey: "rewards:kpis.tradingFees", value: kinds.tradingFeesUsd },
         { labelKey: "rewards:kpis.governance", value: kinds.governanceUsd },
+        ...(kinds.unidentifiedUsd > 0 ? [{ labelKey: "rewards:kpis.unidentified", value: kinds.unidentifiedUsd }] : []),
       ],
       coverageState: summary.coverageState,
     },

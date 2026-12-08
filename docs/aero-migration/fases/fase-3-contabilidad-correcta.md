@@ -126,4 +126,6 @@ Orden:
   - [ ] Comparación contra la línea base y verificador independiente.
   - [ ] Revisar: el clasificador marca el `withdraw(tokenId)` de gauges CL como `basic_amm` con el token AERO como pool.
   - [ ] Decisión del usuario: las recompensas realizadas de Overview excluyen comisiones de trading.
+  - [ ] F3-T9: comparar los pools con las posiciones en vivo de Overview y controlar también eventos de caja, swaps y gobernanza.
+  - [ ] Decisión del usuario: la serie histórica de Overview arrastra hacia atrás la cantidad bloqueada de hoy; la spec §10.20 excluye los locks hasta tener su historial.
 

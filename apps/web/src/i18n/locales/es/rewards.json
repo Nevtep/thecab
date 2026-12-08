@@ -19,7 +19,8 @@
     "ofTotal": "del total",
     "emissions": "Emisiones",
     "tradingFees": "Comisiones de trading",
-    "governance": "Gobernanza"
+    "governance": "Gobernanza",
+    "unidentified": "Sin identificar"
   },
   "filters": {
     "search": "Buscar",

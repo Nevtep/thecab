@@ -718,5 +718,12 @@ export async function getGovernanceDataView(input: GovernanceRequest): Promise<G
 
   const repository = await findGovernanceDataView(input);
   const accounted = buildReadyGovernanceResponse({ request: input, repository, analysis: { ...analysis, status: readable, isStale: readable === "stale" } });
-  return applyLiveGovernance(accounted, await getLiveSnapshot(input).catch(() => null));
+  return withLiveLockDetail(applyLiveGovernance(accounted, await getLiveSnapshot(input).catch(() => null)));
+}
+
+/** A selected lock shows the same current figures as its panel. */
+export function withLiveLockDetail(response: GovernanceResponse): GovernanceResponse {
+  if (response.selectedDetail.selectionKind !== "lock") return response;
+  const panel = response.locks.rows.find((row) => governanceLockIdentity(row) === response.selectedDetail.selectionId);
+  return panel ? { ...response, selectedDetail: selectedDetailFromLock(panel) } : response;
 }

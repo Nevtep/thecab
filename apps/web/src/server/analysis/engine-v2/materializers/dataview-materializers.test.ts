@@ -1552,3 +1552,28 @@ test("a pool with one open and five closed deposits is worth the open one only",
 
   assert.equal((row?.rowJson as { currentAttributedValueUsd?: number }).currentAttributedValueUsd, 700);
 });
+
+test("a migration keeps the capital-days spent before it", () => {
+  const base = { chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "deposit", coverageStatus: "full", confidence: "high", reasonCodes: [] };
+  const accounting = runChronologicalAccounting({
+    events: [{
+      ...base, id: "a", eventType: "manual_position_created", occurredAt: new Date("2026-01-01T00:00:00.000Z"), txHash: "0xa", sequenceIndex: 0,
+      metadataJson: { depositId: "1", tokenId: "1", poolId: "8453:0xpool", valueUsd: "1000" },
+    }],
+  });
+  const source = accounting.deposits[0]!;
+  // The shape a linked migration leaves: the basis moves to the successor on day 11.
+  const moved = new Date("2026-01-11T00:00:00.000Z");
+  source.lifecycle.push({ eventId: "m1", eventType: "lp_migrated", txHash: "0xm", occurredAt: moved, valueUsd: null, coverageStatus: "full", reasonCodes: [], basisDeltaUsd: "-1000" });
+  accounting.deposits.push({
+    ...source, depositId: "2", tokenId: "2", migratedFromDepositId: "1", status: "closed", closedAt: new Date("2026-01-21T00:00:00.000Z"),
+    lifecycle: [{ eventId: "m2", eventType: "lp_migrated", txHash: "0xm", occurredAt: moved, valueUsd: null, coverageStatus: "full", reasonCodes: [], basisDeltaUsd: "1000" }],
+  });
+  source.migratedToDepositId = "2";
+  source.status = "closed";
+  source.closedAt = moved;
+
+  const successor = materializeDepositRows(accounting, buildContext()).find((row) => row.rowKey === "2")?.rowJson as { averageCapitalUsd?: number };
+
+  assert.equal(successor.averageCapitalUsd, 1000);
+});

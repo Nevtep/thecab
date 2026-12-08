@@ -30,7 +30,10 @@ export function closestToLatestEarlier<T extends Timed>(rows: readonly T[], at: 
     if (rows[middle]!.pricedAt.getTime() <= at.getTime()) low = middle + 1;
     else high = middle;
   }
-  const earlier = rows[low - 1];
+  let index = low - 1;
+  // Of several prices of one instant the first wins, as in `closestPrice`.
+  while (index > 0 && rows[index - 1]!.pricedAt.getTime() === rows[index]!.pricedAt.getTime()) index -= 1;
+  const earlier = rows[index];
   if (!earlier) return null;
   const later = rows[low];
   return later && later.pricedAt.getTime() - at.getTime() < at.getTime() - earlier.pricedAt.getTime() ? later : earlier;
