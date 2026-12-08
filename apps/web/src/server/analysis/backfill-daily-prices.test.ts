@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { backfillDailyPrices } from "@/server/analysis/backfill-daily-prices";
+import { backfillDailyPrices, priceUnknownTokens } from "@/server/analysis/backfill-daily-prices";
 
 test("backfillDailyPrices requests only the missing span and stores only the missing days", async () => {
   const requests: Array<{ address: string; startTime: string; endTime: string }> = [];
@@ -44,4 +44,41 @@ test("backfillDailyPrices splits long spans and reports a failing token without 
 
   assert.deepEqual(spans, ["2025-01-01..2025-12-26", "2025-12-27..2026-06-30"]);
   assert.deepEqual(result.failedTokenAddresses, ["0xbad"]);
+});
+
+test("priceUnknownTokens asks the current price only for tokens never priced and keeps the ones the provider knows", async () => {
+  const asked: string[][] = [];
+  const stored: string[] = [];
+
+  const result = await priceUnknownTokens({
+    tokenAddresses: ["0xAAA", "0xBBB", "0xCCC", "0xaaa"],
+    readPricedTokenAddresses: async () => new Set(["0xaaa"]),
+    fetchCurrentPrices: async (addresses) => {
+      asked.push(addresses);
+      return [
+        { address: "0xBBB", prices: [{ currency: "usd", value: "2" }] },
+        { address: "0xccc", prices: [] },
+      ];
+    },
+    storePrice: async (row) => {
+      stored.push(`${row.tokenAddress}:${row.priceUsd}`);
+    },
+  });
+
+  assert.deepEqual(asked, [["0xbbb", "0xccc"]]);
+  assert.deepEqual(stored, ["0xbbb:2"]);
+  assert.deepEqual(result, ["0xaaa", "0xbbb"]);
+});
+
+test("priceUnknownTokens keeps the already priced tokens when the provider fails", async () => {
+  const result = await priceUnknownTokens({
+    tokenAddresses: ["0xaaa", "0xbbb"],
+    readPricedTokenAddresses: async () => new Set(["0xaaa"]),
+    fetchCurrentPrices: async () => {
+      throw new Error("provider down");
+    },
+    storePrice: async () => assert.fail("nothing to store"),
+  });
+
+  assert.deepEqual(result, ["0xaaa"]);
 });

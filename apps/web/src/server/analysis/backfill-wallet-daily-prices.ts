@@ -1,20 +1,24 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 
-import { backfillDailyPrices } from "@/server/analysis/backfill-daily-prices";
+import { backfillDailyPrices, priceUnknownTokens } from "@/server/analysis/backfill-daily-prices";
 import { getDb } from "@/server/db/client";
 import {
   canonicalAssetMovements,
   canonicalTransactions,
 } from "@/server/db/schema";
 import { readPricedTokenAddresses, readPrices, storePrice } from "@/server/prices/price-store";
-import { getHistoricalTokenPricesByAddress } from "@/server/providers/alchemy";
+import { getCurrentTokenPricesByAddress, getHistoricalTokenPricesByAddress } from "@/server/providers/alchemy";
 
-/** Daily prices from the wallet's first movement for every token it moved that has a known price. */
+// Native ETH movements are valued with the WETH price.
+const BASE_WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
+
+/** Daily prices from the wallet's first movement for every token it moved that the provider can price. */
 export async function backfillWalletDailyPrices(input: { chainId: number; walletAddress: string }) {
   const db = getDb();
   const walletAddress = input.walletAddress.toLowerCase();
   const moved = await db
     .select({
+      assetType: canonicalAssetMovements.assetType,
       tokenAddress: canonicalAssetMovements.tokenAddress,
       firstDay: sql<string>`to_char(min(${canonicalTransactions.blockTimestamp}) at time zone 'UTC', 'YYYY-MM-DD')`,
     })
@@ -23,15 +27,32 @@ export async function backfillWalletDailyPrices(input: { chainId: number; wallet
     .where(and(
       eq(canonicalAssetMovements.chainId, input.chainId),
       eq(canonicalAssetMovements.walletAddress, walletAddress),
-      eq(canonicalAssetMovements.assetType, "erc20"),
+      inArray(canonicalAssetMovements.assetType, ["erc20", "native"]),
       inArray(canonicalAssetMovements.direction, ["in", "out"]),
     ))
-    .groupBy(canonicalAssetMovements.tokenAddress);
+    .groupBy(canonicalAssetMovements.assetType, canonicalAssetMovements.tokenAddress);
 
-  const movedAddresses = moved.flatMap((row) => (row.tokenAddress ? [row.tokenAddress.toLowerCase()] : []));
+  const movedAddresses = moved.flatMap((row) => {
+    if (row.assetType === "native") return input.chainId === 8453 ? [BASE_WETH_ADDRESS] : [];
+    return row.tokenAddress ? [row.tokenAddress.toLowerCase()] : [];
+  });
   if (movedAddresses.length === 0) return { storedCount: 0, failedTokenAddresses: [] };
 
-  const tokenAddresses = [...await readPricedTokenAddresses(input.chainId, movedAddresses)];
+  const tokenAddresses = await priceUnknownTokens({
+    tokenAddresses: movedAddresses,
+    readPricedTokenAddresses: (addresses) => readPricedTokenAddresses(input.chainId, addresses),
+    fetchCurrentPrices: async (addresses) =>
+      (await getCurrentTokenPricesByAddress(input.chainId, addresses)).data ?? [],
+    storePrice: async (row) => {
+      await storePrice({
+        ...row,
+        chainId: input.chainId,
+        resolution: "spot",
+        confidence: "high",
+        metadataJson: { provider: "alchemy", backfill: true },
+      });
+    },
+  });
   if (tokenAddresses.length === 0) return { storedCount: 0, failedTokenAddresses: [] };
 
   return backfillDailyPrices({

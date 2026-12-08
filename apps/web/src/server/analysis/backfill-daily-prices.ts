@@ -11,6 +11,40 @@ type PricePoint = { timestamp: string; value: string };
 const dayOf = (timeMs: number) => new Date(timeMs).toISOString().slice(0, 10);
 const startOfDay = (dayUtc: string) => Date.parse(`${dayUtc}T00:00:00.000Z`);
 
+/**
+ * Returns the tokens the provider can price. Tokens never priced before are asked
+ * their current price once, so their history does not depend on a screen being opened.
+ */
+export async function priceUnknownTokens(input: {
+  tokenAddresses: string[];
+  readPricedTokenAddresses: (tokenAddresses: string[]) => Promise<Set<string>>;
+  fetchCurrentPrices: (
+    tokenAddresses: string[],
+  ) => Promise<Array<{ address: string; prices?: Array<{ currency: string; value: string; lastUpdatedAt?: string }> }>>;
+  storePrice: (row: { tokenAddress: string; pricedAt: Date; priceUsd: string }) => Promise<void>;
+}) {
+  const tokenAddresses = [...new Set(input.tokenAddresses.map((address) => address.toLowerCase()))];
+  const priced = new Set(await input.readPricedTokenAddresses(tokenAddresses));
+  const unknown = tokenAddresses.filter((address) => !priced.has(address));
+  if (unknown.length === 0) return [...priced];
+
+  try {
+    for (const item of await input.fetchCurrentPrices(unknown)) {
+      const usd = item.prices?.find((price) => price.currency === "usd");
+      const price = Number(usd?.value);
+      if (!usd || !Number.isFinite(price) || price <= 0) continue;
+      const tokenAddress = item.address.toLowerCase();
+      const pricedAt = usd.lastUpdatedAt ? new Date(usd.lastUpdatedAt) : new Date();
+      await input.storePrice({ tokenAddress, pricedAt, priceUsd: usd.value });
+      priced.add(tokenAddress);
+    }
+  } catch {
+    // History only: the tokens left unknown are asked again on the next analysis.
+  }
+
+  return [...priced];
+}
+
 export async function backfillDailyPrices(input: {
   tokenAddresses: string[];
   startDayUtc: string;
