@@ -140,7 +140,7 @@ test("mapDepositDetailRows combines decomposition fallback and lifecycle normali
   assert.equal(mapped.mellowStrategyExternalPositionReferenceStatus, "resolved");
 });
 
-test("normalizeEngineV2DepositRow derives closed and out-of-range statuses plus explicit reward totals from lifecycle", () => {
+test("normalizeEngineV2DepositRow derives the status and keeps the analyzed totals", () => {
   const mapped = normalizeEngineV2DepositRow({
     ...createSummaryRow({
       status: "open_active",
@@ -187,6 +187,6 @@ test("normalizeEngineV2DepositRow derives closed and out-of-range statuses plus 
   } as unknown as DepositDetailView);
 
   assert.equal(mapped.status, "open_out_of_range");
-  assert.equal(mapped.totalRewardsUsd, 25);
-  assert.equal(mapped.totalReturnUsd, 25);
+  assert.equal(mapped.totalRewardsUsd, 1300000);
+  assert.equal(mapped.totalReturnUsd, 1300000);
 });

@@ -1,3 +1,5 @@
+import { eventEffect } from "@/server/analysis/engine-v2/accounting/event-effects";
+import { depositDecomposition, exitPrices, holdValueUsd } from "@/server/deposits/depositReturn";
 import type { EngineV2AccountingOutput } from "@/server/analysis/engine-v2/accounting";
 import { shareContentsKey } from "@/server/analysis/resolve-transferred-share-contents";
 import { matchLockByEscrow, votingEscrowFromLockKey } from "@/server/analysis/engine-v2/accounting/governance-lock-identity";
@@ -579,6 +581,35 @@ function investedDaysBetween(start: Date | null, end: Date | null) {
   return Math.max(Math.ceil((end.getTime() - start.getTime()) / MILLISECONDS_PER_DAY), 1);
 }
 
+type CapitalPosition = {
+  lifecycle: Array<{ eventType: string; occurredAt: Date; valueUsd: string | null; basisDeltaUsd?: string }>;
+};
+
+/**
+ * Net capital multiplied by the days it stayed in one position, following every
+ * addition and removal. Null when a capital movement has no value.
+ */
+function positionCapitalDays(position: CapitalPosition, end: Date) {
+  let capital = 0;
+  let days = 0;
+  let since: Date | null = null;
+  const advance = (to: Date) => {
+    if (since) days += capital * (Math.max(to.getTime() - since.getTime(), 0) / MILLISECONDS_PER_DAY);
+    since = to;
+  };
+  for (const event of [...position.lifecycle].sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime())) {
+    const effect = eventEffect(event.eventType);
+    const moved = event.basisDeltaUsd ?? (effect === "capital_in" || effect === "capital_out" ? event.valueUsd : undefined);
+    if (moved === undefined) continue;
+    if (moved === null) return null;
+    advance(event.occurredAt);
+    capital = Math.max(capital + (effect === "capital_out" ? -toNumber(moved) : toNumber(moved)), 0);
+  }
+  if (!since) return null;
+  advance(end);
+  return days;
+}
+
 /**
  * Capital multiplied by the days it stayed in the pool. Capital that rolls from
  * one position into the next counts once per unit of time. Returns null when a
@@ -592,25 +623,15 @@ function poolCapitalDays(
 ) {
   const positions = [
     // A migrated deposit hands its opening date and capital to its successor.
-    ...deposits.filter((deposit) => !deposit.migratedToDepositId).map((deposit) => ({
-      capitalUsd: toNumber(deposit.openedValueUsd),
-      start: deposit.openedAt ?? null,
-      end: deposit.closedAt ?? now,
-    })),
-    ...strategies.map((strategy) => {
-      const dates = strategy.lifecycle.map((event) => event.occurredAt).sort((left, right) => left.getTime() - right.getTime());
-      return {
-        capitalUsd: toNumber(strategy.depositedValueUsd),
-        start: dates[0] ?? null,
-        end: isActiveStrategyExposure(strategy) ? now : dates.at(-1) ?? now,
-      };
-    }),
+    ...deposits.filter((deposit) => !deposit.migratedToDepositId)
+      .map((deposit) => positionCapitalDays(deposit, deposit.closedAt ?? now)),
+    ...strategies.map((strategy) => positionCapitalDays(
+      strategy,
+      isActiveStrategyExposure(strategy) ? now : strategy.lifecycle.at(-1)?.occurredAt ?? now,
+    )),
   ];
-  if (positions.length === 0 || positions.some((position) => position.capitalUsd <= 0 || !position.start)) return null;
-  return positions.reduce(
-    (sum, position) => sum + position.capitalUsd * (Math.max(position.end.getTime() - position.start!.getTime(), 0) / MILLISECONDS_PER_DAY),
-    0,
-  );
+  if (positions.length === 0 || positions.some((days) => days === null)) return null;
+  return positions.reduce<number>((sum, days) => sum + (days ?? 0), 0);
 }
 
 function strategyDisplayLabel(input: {
@@ -1036,6 +1057,8 @@ function sumOwnedRewardClaimsUsd(input: {
   accounting: EngineV2AccountingOutput;
   ownerStatus: "manual_deposit" | "strategy";
   linkedEntityId: string;
+  /** Collected trading fees are reported apart from emissions. */
+  fees?: boolean;
 }) {
   return input.accounting.rewards.reduce((sum, reward) => {
     if (reward.ownerStatus !== input.ownerStatus) {
@@ -1044,7 +1067,7 @@ function sumOwnedRewardClaimsUsd(input: {
     if (reward.linkedEntityId !== input.linkedEntityId || !reward.affectsTotals) {
       return sum;
     }
-    if (reward.rewardType.includes("fee")) {
+    if (reward.rewardType.includes("fee") !== (input.fees ?? false)) {
       return sum;
     }
     return sum + toNumber(reward.amountUsd);
@@ -1103,22 +1126,54 @@ export function materializeDepositRows(
         const token1Metadata = getTokenMetadata(context, poolState?.token1Address);
         const openedByTransferIn = deposit.lifecycle.some((event) => normalizeDepositLifecycleEventType(event.eventType) === "transfer_in" && !event.migrationSide);
         const lifecycle = depositRowLifecycle(accounting, deposit);
-        const resolvedRewardsUsd = deposit.migratedToDepositId ? 0 : depositMigrationChain(accounting, deposit)
+        const collected = (fees: boolean) => deposit.migratedToDepositId ? 0 : depositMigrationChain(accounting, deposit)
           .reduce((sum, item) => sum + sumOwnedRewardClaimsUsd({
             accounting,
             ownerStatus: "manual_deposit",
             linkedEntityId: item.depositId,
+            fees,
           }), 0);
+        const emissionsUsd = collected(false);
+        const feesUsd = collected(true);
+        const resolvedRewardsUsd = emissionsUsd + feesUsd;
         const depositSummaryStatus = deposit.status === "closed"
           ? "closed"
           : rangeMetadata.isInRange === false
             ? "open_out_of_range"
             : "open_active";
         const openedValueUsd = toNumber(deposit.openedValueUsd);
-        const resolvedRewardsReturnPct = openedValueUsd > 0 ? resolvedRewardsUsd / openedValueUsd : null;
+        const capitalEnteredUsd = toNumber(deposit.capitalInUsd);
+        const capitalWithdrawnUsd = toNumber(deposit.capitalOutUsd);
         const investedDays = investedDaysBetween(deposit.openedAt ?? null, deposit.closedAt ?? new Date());
-        const estimatedAnnualizedReturnPct = resolvedRewardsReturnPct !== null && investedDays
-          ? resolvedRewardsReturnPct * (365 / investedDays)
+        // Value change needs every capital movement of the position to be evidenced and priced.
+        const evidenced = deposit.coverageStatus === "full" && capitalEnteredUsd > 0 && !deposit.migratedToDepositId;
+        const capitalDays = evidenced ? positionCapitalDays(deposit, deposit.closedAt ?? new Date()) : null;
+        const averageCapitalUsd = capitalDays !== null && capitalDays > 0 && investedDays ? capitalDays / investedDays : null;
+        const realizedPnlUsd = evidenced && deposit.status === "closed" ? capitalWithdrawnUsd - capitalEnteredUsd : 0;
+        const exitLifecycle = lifecycle.map((event) => ({
+          eventType: normalizeDepositLifecycleEventType(event.eventType, event.migrationSide),
+          signedTokenDeltas: buildDepositLifecycleTokenDeltas({ eventId: event.eventId, sourceEventsById, context }),
+        }));
+        const decomposition = depositDecomposition({
+          rewardsUsd: emissionsUsd,
+          feesUsd,
+          realizedPnlUsd,
+          unrealizedPnlUsd: 0,
+          netCapitalUsd: capitalEnteredUsd - capitalWithdrawnUsd,
+          // For a closed deposit the exit evidences the prices; the net capital left is the loss or gain itself.
+          holdUsd: null,
+          unattributedReasonCodes: deposit.reasonCodes,
+        });
+        const exitHoldUsd = evidenced && deposit.status === "closed" ? holdValueUsd(exitLifecycle, exitPrices(exitLifecycle)) : null;
+        if (exitHoldUsd !== null) {
+          decomposition.assetPriceEffectUsd = exitHoldUsd - capitalEnteredUsd;
+          decomposition.rebalanceEffectUsd = capitalWithdrawnUsd - exitHoldUsd;
+          decomposition.realizedPnlUsd = 0;
+        }
+        const totalReturnUsd = decomposition.totalReturnUsd;
+        const totalReturnPct = evidenced ? totalReturnUsd / capitalEnteredUsd : null;
+        const estimatedAnnualizedReturnPct = averageCapitalUsd && investedDays
+          ? (totalReturnUsd / averageCapitalUsd) * (365 / investedDays)
           : null;
 
         return {
@@ -1142,13 +1197,14 @@ export function materializeDepositRows(
       openedByTransferIn,
       openedValueUsd,
       currentValueUsd: toNumber(deposit.currentOrCloseValueUsd ?? deposit.openedValueUsd),
-      capitalEnteredUsd: toNumber(deposit.capitalInUsd),
-      capitalWithdrawnUsd: toNumber(deposit.capitalOutUsd),
+      capitalEnteredUsd,
+      capitalWithdrawnUsd,
+      averageCapitalUsd,
       totalRewardsUsd: resolvedRewardsUsd,
-      realizedPnlUsd: 0,
+      realizedPnlUsd,
       unrealizedPnlUsd: 0,
-      totalReturnUsd: resolvedRewardsUsd,
-      totalReturnPct: resolvedRewardsReturnPct,
+      totalReturnUsd,
+      totalReturnPct,
       estimatedAnnualizedReturnPct,
       investedDays,
       isInRange: rangeMetadata.isInRange,
@@ -1163,18 +1219,7 @@ export function materializeDepositRows(
       tickUpper: rangeMetadata.tickUpper,
       token0Address: poolState?.token0Address ?? null,
       token1Address: poolState?.token1Address ?? null,
-      decomposition: {
-        totalReturnUsd: resolvedRewardsUsd,
-        rewardsUsd: resolvedRewardsUsd,
-        feesUsd: 0,
-        assetPriceEffectUsd: 0,
-        rebalanceEffectUsd: 0,
-        realizedPnlUsd: 0,
-        unrealizedPnlUsd: 0,
-        unattributedUsd: 0,
-        unattributedReasonCodes: deposit.reasonCodes,
-        componentPercentages: {},
-      },
+      decomposition,
       lifecycle: lifecycle.map((event, index) => ({
         id: event.eventId ?? `${deposit.depositId}:${index}`,
         sequenceIndex: index,

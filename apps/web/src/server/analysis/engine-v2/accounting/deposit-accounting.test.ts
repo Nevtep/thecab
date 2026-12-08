@@ -11,7 +11,7 @@ function depositEvent(overrides: Partial<EngineV2DomainEventLike>): EngineV2Doma
     id: "deposit-event",
     chainId: 8453,
     walletAddress,
-    eventType: "manual_deposit_open",
+    eventType: "manual_position_created",
     eventFamily: "deposit",
     occurredAt: new Date("2026-01-01T00:00:00.000Z"),
     txHash: "0xdep",

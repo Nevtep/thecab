@@ -98,3 +98,15 @@ test("an open basic deposit takes its live value from the wallet's pool shares, 
   assert.equal(first.status, "open_active");
   assert.equal(first.currentValueAsOf, CAPTURED);
 });
+
+test("an open deposit's return is its value change plus what it already collected", () => {
+  const accounted = row({
+    capitalEnteredUsd: 120, capitalWithdrawnUsd: 0, totalRewardsUsd: 12, realizedPnlUsd: 0, unrealizedPnlUsd: 0, totalReturnUsd: 12,
+    averageCapitalUsd: 120, investedDays: 73, estimatedAnnualizedReturnPct: 0.5,
+  });
+  const [out] = applyLiveDepositValues([accounted], result([live(90)]));
+  assert.equal(out.unrealizedPnlUsd, -30);
+  assert.equal(out.totalReturnUsd, -18);
+  assert.equal(out.totalReturnPct, -0.15);
+  assert.equal(out.estimatedAnnualizedReturnPct, -0.15 * 5);
+});

@@ -335,9 +335,9 @@ test("materializeDepositRows derives closed deposit APR from opened value, rewar
       openedAt: new Date("2026-01-01T00:00:00.000Z"),
       closedAt: new Date("2026-01-11T00:00:00.000Z"),
       openedValueUsd: "1000",
-      currentOrCloseValueUsd: "900",
+      currentOrCloseValueUsd: "1000",
       capitalInUsd: "1000",
-      capitalOutUsd: "900",
+      capitalOutUsd: "1000",
       rewardsUsd: "100",
       lifecycle: [{
         eventId: "deposit-open",

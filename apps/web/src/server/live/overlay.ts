@@ -1,4 +1,5 @@
-import type { DepositSummaryView } from "@/server/deposits/deposits.types";
+import { depositDecomposition, hasWithdrawal, holdValueUsd, type DepositReturnLifecycle } from "@/server/deposits/depositReturn";
+import type { DepositDetailView, DepositSummaryView } from "@/server/deposits/deposits.types";
 
 import type { LiveSnapshot, LiveSnapshotResult } from "./snapshot";
 import { valueBasicPosition } from "./valuation";
@@ -44,9 +45,42 @@ function liveDeposits(snapshot: LiveSnapshot | null): Map<string, LiveDeposit> {
  * Overlays current value and range onto open persisted rows, matched by the explicit deposit
  * identity `chainId:positionManager:tokenId` (token IDs repeat across position managers), or
  * `chainId:basic_amm:pool` for basic pools.
- * Only current state changes: capital, rewards, PnL and returns stay as the analysis accounted
- * them. A row whose live value cannot be shown keeps the persisted one, flagged with its date.
+ * Capital and collected income stay as the analysis accounted them; the value change and the
+ * returns that depend on the current value are recomputed from it. A row whose live value cannot be shown keeps the persisted one, flagged with its date.
  */
+/** Return of an open deposit at its live value; untouched when its capital is not fully evidenced. */
+function withLiveReturn<T extends DepositSummaryView>(row: T, valueUsd: number, snapshot: LiveSnapshot): T {
+  if (row.coverageStatus !== "full" || !(row.capitalEnteredUsd > 0)) return row;
+  const netCapitalUsd = row.capitalEnteredUsd - row.capitalWithdrawnUsd;
+  const unrealizedPnlUsd = valueUsd - netCapitalUsd;
+  const totalReturnUsd = row.totalRewardsUsd + row.realizedPnlUsd + unrealizedPnlUsd;
+  const lifecycle = (row as T & { lifecycle?: DepositReturnLifecycle }).lifecycle ?? [];
+  const holdUsd = hasWithdrawal(lifecycle)
+    ? null
+    : holdValueUsd(lifecycle, (token) => snapshot.tokenInfo?.[token]?.price?.usd ?? null);
+  const accounted = (row as Partial<DepositDetailView>).decomposition;
+  return {
+    ...row,
+    unrealizedPnlUsd,
+    totalReturnUsd,
+    totalReturnPct: totalReturnUsd / row.capitalEnteredUsd,
+    estimatedAnnualizedReturnPct: row.averageCapitalUsd && row.investedDays
+      ? (totalReturnUsd / row.averageCapitalUsd) * (365 / row.investedDays)
+      : null,
+    ...(accounted ? {
+      decomposition: depositDecomposition({
+        rewardsUsd: accounted.rewardsUsd,
+        feesUsd: accounted.feesUsd,
+        realizedPnlUsd: row.realizedPnlUsd,
+        unrealizedPnlUsd,
+        netCapitalUsd,
+        holdUsd,
+        unattributedReasonCodes: accounted.unattributedReasonCodes,
+      }),
+    } : {}),
+  };
+}
+
 export function applyLiveDepositValues<T extends DepositSummaryView>(rows: T[], result: LiveSnapshotResult | null): T[] {
   const snapshot = result && result.status !== "unavailable" ? result.snapshot : null;
   const stale = result?.status === "stale";
@@ -65,7 +99,7 @@ export function applyLiveDepositValues<T extends DepositSummaryView>(rows: T[], 
     if (principalUsd === null) return persisted(ranged);
 
     return {
-      ...withReason(ranged, stale ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON, stale),
+      ...withReason(withLiveReturn(ranged, principalUsd, snapshot), stale ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON, stale),
       currentValueUsd: principalUsd,
       currentValueAsOf: snapshot.capturedAt,
     };

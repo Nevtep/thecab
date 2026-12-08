@@ -75,6 +75,9 @@ export type DepositSummaryView = {
   unrealizedPnlUsd: number;
   totalReturnUsd: number;
   totalReturnPct: number | null;
+  /** Time-weighted capital behind the annualized return; null when it cannot be evidenced. */
+  averageCapitalUsd?: number | null;
+  investedDays?: number | null;
   estimatedAnnualizedReturnPct: number | null;
   isInRange: boolean | null;
   rangeLowerPrice: number | null;
