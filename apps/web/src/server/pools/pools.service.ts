@@ -1,4 +1,4 @@
-import { weightedPoolReturnPct } from "@/server/pools/poolReturn";
+import { summarizePools } from "@/server/pools/poolsSummary";
 import { applyLivePoolValues } from "@/server/live/overlay";
 import { getLiveSnapshot } from "@/server/live/snapshot";
 import { findStrategyExposures } from "@/server/strategies/strategies.repository";
@@ -7,10 +7,6 @@ import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.reposi
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import { listPoolSummaries, readPoolHistory, readPoolPositions, readPoolSummarySeries, readPoolTimeline } from "@/server/pools/pools.repository";
 import type { PoolDetailRequest, PoolDetailResponse, PoolPositions, PoolsListRequest, PoolsListResponse } from "@/server/pools/pools.types";
-
-function dedupe(values: string[]) {
-  return Array.from(new Set(values));
-}
 
 function compareNullableNumber(left: number | null, right: number | null) {
   if (left === right) {
@@ -140,7 +136,7 @@ export async function getPoolsList(input: PoolsListRequest): Promise<PoolsListRe
   const summarySeries = await readPoolSummarySeries({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
-    poolIds: filtered.map((row) => row.poolId),
+    poolIds: summaryRows.map((row) => row.poolId),
   });
   const coveredStartDays = filtered
     .map((row) => row.coveredStartDayUtc)
@@ -148,7 +144,6 @@ export async function getPoolsList(input: PoolsListRequest): Promise<PoolsListRe
   const coveredEndDays = filtered
     .map((row) => row.coveredEndDayUtc)
     .filter((value): value is string => typeof value === "string" && value.length > 0);
-  const weightedAnnualizedReturnPct = weightedPoolReturnPct(filtered);
 
   return {
     walletAddress: input.walletAddress,
@@ -162,23 +157,8 @@ export async function getPoolsList(input: PoolsListRequest): Promise<PoolsListRe
         ? coveredEndDays.reduce((max, value) => value > max ? value : max)
         : null,
     },
-    summary: {
-      poolCount: filtered.length,
-      activePoolCount: filtered.filter((row) => row.status === "active").length,
-      activeInRangePoolCount: filtered.filter((row) => row.isInRange === true).length,
-      currentAttributedValueUsd: filtered.reduce((sum, row) => sum + row.currentAttributedValueUsd, 0),
-      totalRewardsUsd: filtered.reduce((sum, row) => sum + row.totalRewardsUsd, 0),
-      weightedAnnualizedReturnPct,
-      series: summarySeries,
-      coverageStatus: filtered.some((row) => row.coverageStatus === "partial")
-        ? "partial"
-        : filtered.some((row) => row.coverageStatus === "share_level")
-          ? "share_level"
-          : filtered.some((row) => row.coverageStatus === "full")
-            ? "full"
-            : "unknown",
-      coverageReasonCodes: dedupe(filtered.flatMap((row) => row.coverageReasonCodes)),
-    },
+    // KPIs describe the whole screen: filters only change the rows.
+    summary: { ...summarizePools(summaryRows), series: summarySeries },
     items,
     page: {
       nextCursor: nextOffset < filtered.length ? String(nextOffset) : null,

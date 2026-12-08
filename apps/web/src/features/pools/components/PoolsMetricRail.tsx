@@ -14,6 +14,7 @@ export function PoolsMetricRail(input: {
     estimatedReturn: string;
     activeInRange: string;
     activeInRangeMeta: string;
+    poolsInHistory: string;
     unavailable: string;
   };
   values: {
@@ -41,11 +42,11 @@ export function PoolsMetricRail(input: {
       <div className={styles.grid}>
         <CabImpactMetricCard
           label={input.labels.poolsWithPosition}
-          value={input.values.poolCount}
+          value={input.values.activePoolCount}
           iconName="pools"
           accentColor={cabColors.brand.electricBlue}
           series={input.series.activePoolCount}
-          meta={input.values.activePoolCount}
+          meta={input.labels.poolsInHistory}
           size="compact"
         />
         <CabImpactMetricCard

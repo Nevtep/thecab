@@ -83,7 +83,8 @@
     "estimatedMetrics": "Algunas métricas de Pools se estiman a partir de la composición actual y de la línea de tiempo analizada de eventos.",
     "confidence": "Confianza",
     "activeInRangeMeta": "{{active}} de {{total}} pools activas en rango",
-    "noRelevantEvents": "No hay eventos recientes de alta señal en este pool."
+    "noRelevantEvents": "No hay eventos recientes de alta señal en este pool.",
+    "poolsInHistory": "{{total}} pools en el historial"
   },
   "detail": {
     "protocolLabel": "Protocolo",
@@ -134,5 +135,9 @@
     "deposit": "Depósito",
     "strategy": "Estrategia"
   },
-  "valueAsOf": "Al {{value}}"
+  "valueAsOf": "Al {{value}}",
+  "chart": {
+    "deployedValue": "Valor desplegado",
+    "cumulativeRewards": "Recompensas acumuladas"
+  }
 }

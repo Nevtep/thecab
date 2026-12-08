@@ -126,6 +126,7 @@ export function PoolsComponent(input: PoolsComponentProps) {
               rewards: t("pools:metrics.totalRewards"),
               estimatedReturn: t("pools:metrics.estimatedReturn"),
               activeInRange: t("pools:metrics.activeInRange"),
+              poolsInHistory: t("pools:messages.poolsInHistory", { total: input.viewModel.formattedSummary.poolCount }),
               activeInRangeMeta: t("pools:messages.activeInRangeMeta", {
                 active: input.viewModel.formattedSummary.activeInRangePoolCount,
                 total: input.viewModel.formattedSummary.activePoolCount,

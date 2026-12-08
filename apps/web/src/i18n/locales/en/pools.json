@@ -83,7 +83,8 @@
     "estimatedMetrics": "Some Pools metrics are estimated from the current component composition and the analyzed event timeline.",
     "confidence": "Confidence",
     "activeInRangeMeta": "{{active}} of {{total}} active pools in range",
-    "noRelevantEvents": "No recent high-signal events in the selected pool."
+    "noRelevantEvents": "No recent high-signal events in the selected pool.",
+    "poolsInHistory": "{{total}} pools in history"
   },
   "detail": {
     "protocolLabel": "Protocol",
@@ -134,5 +135,9 @@
     "deposit": "Deposit",
     "strategy": "Strategy"
   },
-  "valueAsOf": "As of {{value}}"
+  "valueAsOf": "As of {{value}}",
+  "chart": {
+    "deployedValue": "Deployed value",
+    "cumulativeRewards": "Cumulative rewards"
+  }
 }
