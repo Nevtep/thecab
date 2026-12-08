@@ -175,6 +175,9 @@ export function StrategySelectedPanel({ chainId, locale, onOpenPool, strategy, l
               iconName="activity"
               size="compact"
             />
+          </CabStack>
+          {/* Their own row: beside the metric cards the badges stretch to the card height. */}
+          <CabStack row alignItems="center" gap="$2" flexWrap="wrap">
             <CabBadge size="sm" tone={strategy.coverageStatus === "full" ? "success" : "warning"}>
               {translate(`coverage:level.${strategy.coverageStatus}`)}
             </CabBadge>
