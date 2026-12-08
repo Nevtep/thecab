@@ -147,7 +147,7 @@ export function RewardsComponent(input: RewardsComponentProps) {
             viewModel={input.viewModel}
             labels={{
               title: t("rewards:panels.rewardsOverTime"),
-              coverage: t("charts:coveragePercent"),
+              coverage: t("rewards:panels.fullCoverageShare"),
               partial: t("charts:partialValuesNote"),
               chart: t("rewards:actions.chartEmphasis"),
               table: t("rewards:actions.tableEmphasis"),

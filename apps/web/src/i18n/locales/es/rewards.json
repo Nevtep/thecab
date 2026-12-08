@@ -87,7 +87,8 @@
     "poolContribution": "Contribución al pool",
     "claimDetails": "Detalles del claim",
     "coverageNotes": "Notas de cobertura",
-    "unresolvedExcludedActivity": "Actividad no resuelta y excluida"
+    "unresolvedExcludedActivity": "Actividad no resuelta y excluida",
+    "fullCoverageShare": "Eventos con cobertura completa"
   },
   "table": {
     "columns": {
