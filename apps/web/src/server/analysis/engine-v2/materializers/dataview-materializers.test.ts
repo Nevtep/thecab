@@ -1577,3 +1577,20 @@ test("a migration keeps the capital-days spent before it", () => {
 
   assert.equal(successor.averageCapitalUsd, 1000);
 });
+
+test("an unpriced capital movement leaves no deposit return and no pool return", () => {
+  const base = { chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "deposit", coverageStatus: "full", confidence: "high", reasonCodes: [] };
+  const metadataJson = { depositId: "1", tokenId: "1", poolId: "8453:0xpool" };
+  const accounting = runChronologicalAccounting({
+    events: [
+      { ...base, id: "a", eventType: "manual_position_created", occurredAt: new Date("2026-01-01T00:00:00.000Z"), txHash: "0xa", sequenceIndex: 0, metadataJson },
+      { ...base, id: "b", eventType: "manual_position_increase", occurredAt: new Date("2026-01-02T00:00:00.000Z"), txHash: "0xb", sequenceIndex: 0, metadataJson: { ...metadataJson, valueUsd: "100" } },
+    ],
+  });
+
+  const deposit = materializeDepositRows(accounting, buildContext())[0]?.rowJson as { totalReturnPct?: number | null };
+  const pool = materializePoolRows(accounting, buildContext())[0]?.rowJson as { annualizedReturnPct?: number | null };
+
+  assert.equal(deposit.totalReturnPct, null);
+  assert.equal(pool.annualizedReturnPct, null);
+});

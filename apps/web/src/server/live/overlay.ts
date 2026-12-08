@@ -1,3 +1,4 @@
+import { CURRENT_VALUE_UNKNOWN_REASON } from "@/server/analysis/engine-v2/accounting/deposit-accounting";
 import { depositDecomposition, hasWithdrawal, holdValueUsd, type DepositReturnLifecycle } from "@/server/deposits/depositReturn";
 import type { DepositDetailView, DepositSummaryView } from "@/server/deposits/deposits.types";
 
@@ -50,7 +51,12 @@ function liveDeposits(snapshot: LiveSnapshot | null): Map<string, LiveDeposit> {
  */
 /** Return of an open deposit at its live value; untouched when its capital is not fully evidenced. */
 function withLiveReturn<T extends DepositSummaryView>(row: T, valueUsd: number, snapshot: LiveSnapshot): T {
-  if (row.coverageStatus !== "full" || !(row.capitalEnteredUsd > 0)) return row;
+  // A successful live read answers "what is it worth", the only doubt this reason raises.
+  const valueWasUnknown = row.coverageReasonCodes?.includes(CURRENT_VALUE_UNKNOWN_REASON) ?? false;
+  const reasonCodes = (row.coverageReasonCodes ?? []).filter((code) => code !== CURRENT_VALUE_UNKNOWN_REASON);
+  const covered = row.coverageStatus === "full"
+    || (valueWasUnknown && reasonCodes.every((code) => code.startsWith("live_value")));
+  if (!covered || !(row.capitalEnteredUsd > 0)) return row;
   const netCapitalUsd = row.capitalEnteredUsd - row.capitalWithdrawnUsd;
   const unrealizedPnlUsd = valueUsd - netCapitalUsd;
   const totalReturnUsd = row.totalRewardsUsd + row.realizedPnlUsd + unrealizedPnlUsd;
@@ -61,6 +67,7 @@ function withLiveReturn<T extends DepositSummaryView>(row: T, valueUsd: number, 
   const accounted = (row as Partial<DepositDetailView>).decomposition;
   return {
     ...row,
+    ...(valueWasUnknown ? { coverageStatus: "full", coverageReasonCodes: reasonCodes } : {}),
     unrealizedPnlUsd,
     totalReturnUsd,
     totalReturnPct: totalReturnUsd / row.capitalEnteredUsd,

@@ -23,7 +23,7 @@
     "totalRewards": "Total rewards",
     "totalReturn": "Reward return",
     "apr": "APR",
-    "estimatedReturn": "Estimated reward APR",
+    "estimatedReturn": "Reward APR (fully covered pools)",
     "activeInRange": "Pools in active range"
   },
   "filters": {

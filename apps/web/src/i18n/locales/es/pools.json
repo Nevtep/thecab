@@ -23,7 +23,7 @@
     "totalRewards": "Recompensas totales",
     "totalReturn": "Retorno por recompensas",
     "apr": "APR",
-    "estimatedReturn": "APR estimado por recompensas",
+    "estimatedReturn": "APR por recompensas (pools con cobertura completa)",
     "activeInRange": "Pools en rango activo"
   },
   "filters": {

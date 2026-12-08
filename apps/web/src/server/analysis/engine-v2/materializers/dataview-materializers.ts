@@ -621,6 +621,14 @@ function positionCapitalDays(position: CapitalPosition, end: Date) {
  * position's capital or opening date is unknown, because its rewards would then
  * be divided by the other positions' capital only.
  */
+/** A capital movement with no value leaves the cost of the position incomplete. */
+function hasUnvaluedCapital(position: CapitalPosition) {
+  return position.lifecycle.some((event) => {
+    const effect = eventEffect(event.eventType);
+    return (effect === "capital_in" || effect === "capital_out") && event.valueUsd === null;
+  });
+}
+
 /** The entry value stands in only while nothing says it no longer applies. */
 function persistedDepositValueUsd(deposit: EngineV2AccountingOutput["deposits"][number]) {
   return deposit.reasonCodes.includes(CURRENT_VALUE_UNKNOWN_REASON)
@@ -1162,7 +1170,8 @@ export function materializeDepositRows(
         const capitalWithdrawnUsd = toNumber(deposit.capitalOutUsd);
         const investedDays = investedDaysBetween(deposit.openedAt ?? null, deposit.closedAt ?? new Date());
         // Value change needs every capital movement of the position to be evidenced and priced.
-        const evidenced = deposit.coverageStatus === "full" && capitalEnteredUsd > 0 && !deposit.migratedToDepositId;
+        const evidenced = deposit.coverageStatus === "full" && capitalEnteredUsd > 0 && !deposit.migratedToDepositId
+          && depositMigrationChain(accounting, deposit).every((item) => !hasUnvaluedCapital(item));
         // The successor inherits the opening date, so the capital-days of its sources come with it.
         const chainDays = evidenced
           ? depositMigrationChain(accounting, deposit).map((item) => positionCapitalDays(item, item.closedAt ?? new Date()))
@@ -1559,7 +1568,11 @@ export function materializePoolRows(
           poolStrategies,
           new Date(),
         );
-        const hasCapitalBasis = pool.coverageStatus === "full" && capitalDays !== null && capitalDays > 0;
+        // A pool is only as evidenced as its deposits.
+        const depositsEvidenced = accounting.deposits
+          .filter((deposit) => deposit.poolId === pool.poolId && !deposit.migratedToDepositId)
+          .every((deposit) => deposit.coverageStatus === "full");
+        const hasCapitalBasis = pool.coverageStatus === "full" && depositsEvidenced && capitalDays !== null && capitalDays > 0;
         // Plan F3: return over the time-weighted average capital of the period.
         const totalReturnPct = hasCapitalBasis && investedDays
           ? (totalRewardsUsd / (capitalDays / investedDays)) * 100

@@ -27,3 +27,11 @@ test("without a price for a deposited token the value change stays unsplit", () 
   const result = depositDecomposition({ rewardsUsd: 0, feesUsd: 0, realizedPnlUsd: 0, unrealizedPnlUsd: -30, netCapitalUsd: 200, holdUsd: null, unattributedReasonCodes: [] });
   assert.deepEqual([result.unrealizedPnlUsd, result.assetPriceEffectUsd, result.totalReturnUsd], [-30, 0, -30]);
 });
+
+test("a deposited leg with an unknown quantity leaves the split unknown", () => {
+  const lifecycle = [{ eventType: "mint_position", signedTokenDeltas: [
+    { tokenAddress: "0xa", direction: "out", amountFormatted: "1" },
+    { tokenAddress: "0xb", direction: "out", amountFormatted: null },
+  ] }];
+  assert.equal(holdValueUsd(lifecycle, () => 2), null);
+});

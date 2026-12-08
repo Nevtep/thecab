@@ -47,7 +47,7 @@ export function applyLiveGovernance(response: GovernanceResponse, result: LiveSn
 
   const reason = result!.status === "stale" ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON;
   const state = (value: string | null, valueUsd?: string | null): GovernanceValueState => ({
-    value, valueUsd, coverageState: value === null ? "partial" : "full", confidence: "high", reasonCodes: [reason],
+    value, valueUsd, coverageState: value === null || valueUsd === null ? "partial" : "full", confidence: "high", reasonCodes: [reason],
   });
   const amountOf = (lock: LiveLock) => formatUnits(BigInt(lock.lockedAmountRaw!), AERO_DECIMALS);
   const usdOf = (lock: LiveLock) => {

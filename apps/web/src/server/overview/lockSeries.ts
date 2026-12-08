@@ -27,6 +27,8 @@ export function lockQuantityChanges(rows: GovernanceRow[], chainId: number): Loc
       const sign = ADDS.has(item.eventType) ? 1 : item.eventType === "lock_withdrawn" ? -1 : 0;
       const amount = Number(item.amountDelta);
       if (!sign || !item.amountDelta || !Number.isFinite(amount)) continue;
+      // A successor repeats its predecessor's events: they happened with the legacy token.
+      if (changes.has(item.eventId) && version !== "aerodrome") continue;
       changes.set(item.eventId, { eventId: item.eventId, occurredAt: new Date(item.occurredAt), amount: sign * amount, tokenAddress });
     }
   }

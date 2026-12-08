@@ -15,7 +15,7 @@ const CAPITAL_OUT = new Set(["withdraw", "decrease_liquidity"]);
 
 const deltasOf = (lifecycle: DepositReturnLifecycle, types: Set<string>, direction: "in" | "out") => lifecycle
   .filter((event) => types.has(event.eventType))
-  .flatMap((event) => (event.signedTokenDeltas ?? []).filter((delta) => delta.direction === direction && delta.amountFormatted));
+  .flatMap((event) => (event.signedTokenDeltas ?? []).filter((delta) => delta.direction === direction));
 
 /** Value of the deposited quantities at `priceOf`; `null` when any of them has no price. */
 export function holdValueUsd(lifecycle: DepositReturnLifecycle, priceOf: (tokenAddress: string) => number | null): number | null {
@@ -24,7 +24,8 @@ export function holdValueUsd(lifecycle: DepositReturnLifecycle, priceOf: (tokenA
   let total = 0;
   for (const delta of deposited) {
     const price = delta.tokenAddress ? priceOf(delta.tokenAddress.toLowerCase()) : null;
-    if (price === null) return null;
+    // A leg with an unknown quantity cannot be left out of what was deposited.
+    if (price === null || !delta.amountFormatted) return null;
     total += Number(delta.amountFormatted) * price;
   }
   return total;

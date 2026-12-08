@@ -954,7 +954,8 @@ export async function readOverviewPricePointsInRange(input: {
   startAt: Date;
   endAt: Date;
 }) {
-  return (await readPrices(input)).reverse();
+  // A stable sort keeps the order of one instant, so ties resolve as everywhere else.
+  return (await readPrices(input)).sort((left, right) => right.pricedAt.getTime() - left.pricedAt.getTime());
 }
 
 export async function getLatestOverviewCoverageReport(input: ScopedWalletInput, scope = "overview") {
@@ -1077,7 +1078,7 @@ export async function readOverviewAnalyzedPortfolioSnapshots(input: ScopedWallet
     chainId: input.chainId,
     tokenAddresses: Array.from(relevantTokenAddresses),
     endAt: input.endAt,
-  })).reverse();
+  })).sort((left, right) => right.pricedAt.getTime() - left.pricedAt.getTime());
 
   const engineV2Snapshots = buildOverviewDeployedSnapshotsFromEngineV2({
     depositRows: depositRows ?? [],
