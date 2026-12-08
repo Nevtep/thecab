@@ -1,3 +1,4 @@
+import { platformName } from "@/server/protocols/platform";
 import { formatTokenAmount } from "@/i18n/formatters";
 import type { RewardsKpi, RewardsOverTimeBucket } from "@/features/rewards/rewards.types";
 
@@ -33,6 +34,8 @@ export function tokenOptionLabel(
   tokens: Array<{ tokenAddress: string; symbol: string | null }>,
 ) {
   if (!token.symbol) return token.tokenAddress;
+  const platform = platformName(token.tokenAddress);
+  if (platform) return `${token.symbol} · ${platform}`;
   return new Set(tokens.filter((other) => other.symbol === token.symbol).map((other) => other.tokenAddress)).size > 1
     ? `${token.symbol} (${token.tokenAddress.slice(0, 6)}…${token.tokenAddress.slice(-4)})`
     : token.symbol;

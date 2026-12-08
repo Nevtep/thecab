@@ -197,6 +197,7 @@ export function GovernanceComponent(input: Props) {
                 kind: t("governance:lock.kind", { defaultValue: "Type" }),
                 status: t("governance:lock.status"),
                 lockId: t("governance:lock.lockId"),
+                platform: t("governance:lock.platform"),
                 managedTokenId: t("governance:lock.managedTokenId", { defaultValue: "Managed token" }),
                 createdAt: t("governance:lock.createdAt"),
                 expiresAt: t("governance:lock.expiresAt"),

@@ -41,6 +41,7 @@
     "1y": "1y"
   },
   "lock": {
+    "platform": "Platform",
     "empty": "No veAERO lock exposure has been materialized for this wallet.",
     "status": "Status",
     "lockId": "Lock ID",

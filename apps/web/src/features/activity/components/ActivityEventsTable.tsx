@@ -17,6 +17,7 @@ import {
   DataTableValueCell,
 } from "@/design-system";
 import type { ActivityUrlState, ActivityViewModel } from "@/features/activity/activity.types";
+import { platformOfVersion } from "@/server/protocols/platform";
 
 import styles from "@/features/activity/ActivityWorkspace.module.css";
 
@@ -133,9 +134,14 @@ export function ActivityEventsTable({ viewModel, state, labels, loading = false,
         id: "surface",
         header: () => labels.surface,
         enableSorting: false,
-        cell: ({ getValue }) => (
-          <CabBadge tone="neutral" size="sm">{labels.getSurface(getValue())}</CabBadge>
-        ),
+        cell: ({ getValue, row }) => {
+          const platform = platformOfVersion(row.original.metadata?.protocolVersion);
+          return (
+            <CabBadge tone="neutral" size="sm">
+              {platform ? `${labels.getSurface(getValue())} · ${platform}` : labels.getSurface(getValue())}
+            </CabBadge>
+          );
+        },
       }),
       columnHelper.display({
         id: "movement",

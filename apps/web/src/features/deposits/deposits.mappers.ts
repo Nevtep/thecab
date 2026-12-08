@@ -1,3 +1,4 @@
+import { platformName } from "@/server/protocols/platform";
 import { knownValueChangeUsd } from "@/server/deposits/depositReturn";
 import type {
   DepositConfidence,
@@ -600,7 +601,7 @@ export function mapDepositDetailResponseToViewModel(input: {
   return {
     header: {
       title: deposit.positionLabel,
-      subtitle: deposit.poolLabel,
+      subtitle: [deposit.poolLabel, platformName(deposit.depositId)].filter(Boolean).join(" · "),
       statusLabel: input.translate(`deposits:status.${deposit.status}`, { defaultValue: deposit.status }),
       tokenIdLabel: deposit.tokenId ? `#${deposit.tokenId}` : null,
     },

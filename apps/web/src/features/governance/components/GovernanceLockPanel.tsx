@@ -1,5 +1,7 @@
 "use client";
 
+import { platformName } from "@/server/protocols/platform";
+
 import { CabBadge, CabCard, CabIcon, CabKeyValueList, CabStack, CabText, cabColors } from "@/design-system";
 import type { GovernanceViewModel } from "@/features/governance/governance.types";
 
@@ -15,6 +17,7 @@ type Props = {
     kind: string;
     status: string;
     lockId: string;
+    platform: string;
     managedTokenId: string;
     createdAt: string;
     expiresAt: string;
@@ -70,6 +73,7 @@ export function GovernanceLockPanel({ locks, selectedLockId, labels, onSelectLoc
                 { key: "kind", label: labels.kind, value: labels.getKind(lockPanel.lockKind), valueVariant: "mono" as const },
                 { key: "status", label: labels.status, value: labels.getStatus(lockPanel.status), valueVariant: "mono" as const },
                 { key: "lockId", label: labels.lockId, value: lockPanel.lockId ?? labels.unavailable, valueVariant: "mono" as const },
+                { key: "platform", label: labels.platform, value: platformName(lockPanel.lockExposureId) ?? labels.unavailable, valueVariant: "mono" as const },
                 ...(lockPanel.managedTokenId
                   ? [{ key: "managedTokenId", label: labels.managedTokenId, value: lockPanel.managedTokenId, valueVariant: "mono" as const }]
                   : []),

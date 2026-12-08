@@ -41,6 +41,7 @@
     "1y": "1a"
   },
   "lock": {
+    "platform": "Plataforma",
     "empty": "No se materializó exposición veAERO para esta wallet.",
     "status": "Estado",
     "lockId": "Lock ID",

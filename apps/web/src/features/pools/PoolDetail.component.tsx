@@ -22,7 +22,7 @@ import { PoolIdleBalances } from "@/features/pools/components/PoolIdleBalances";
 import { PoolMetadataFooter } from "@/features/pools/components/PoolMetadataFooter";
 import { PoolTimeline } from "@/features/pools/components/PoolTimeline";
 import { getPoolsCoverageLabelKey } from "@/features/pools/pools.mappers";
-import { formatPendingAmount } from "@/features/rewards/rewardsKpi";
+import { formatPendingAmount, tokenOptionLabel } from "@/features/rewards/rewardsKpi";
 import { formatUsd } from "@/i18n/formatters";
 import type { PoolDetailRange, PoolDetailViewModel } from "@/features/pools/pools.types";
 
@@ -257,7 +257,7 @@ export function PoolDetailComponent(input: PoolDetailComponentProps) {
         title={t("pools:sections.idleBalances")}
         rows={input.viewModel.segments.residual.tokens.map((token) => ({
           key: token.tokenAddress,
-          token: token.symbol ?? token.tokenAddress,
+          token: tokenOptionLabel(token, input.viewModel!.segments.residual.tokens),
           amount: formatPendingAmount(
             token.amountFormatted === null ? null : Number(token.amountFormatted),
             i18n.language,

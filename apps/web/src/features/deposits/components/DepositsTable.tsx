@@ -1,5 +1,6 @@
 "use client";
 
+import { platformName } from "@/server/protocols/platform";
 import { createColumnHelper, type SortingState } from "@tanstack/react-table";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, type ReactNode } from "react";
@@ -140,7 +141,10 @@ export function DepositsTable({
       columnHelper.accessor((row) => row.poolLabel, {
         id: "pool",
         header: () => labels.columns.pool,
-        cell: (info) => <span>{info.getValue()}</span>,
+        cell: (info) => {
+          const platform = platformName(info.row.original.depositId);
+          return <span>{platform ? `${info.getValue()} · ${platform}` : info.getValue()}</span>;
+        },
       }),
       columnHelper.accessor((row) => row.status, {
         id: "status",
