@@ -148,3 +148,12 @@ Corregido en código, con tests. Revisado en pantalla por el usuario el 2026-12-
 - [ ] Las tarjetas de epoch no muestran los pools votados (F3-T7).
 - [x] La línea de vida de una estrategia repite cada cobro, sin formatear cantidades, y compara retiros contra depósitos aunque las participaciones iniciales no tengan costo.
 - [x] `engine_v2_cash_flows` y `engine_v2_accounting_lots` suman una copia completa en cada análisis (ninguna pantalla las lee).
+
+## Retornos por pool (decisión del 2026-12-08)
+
+- Depósitos y estrategias muestran ganancia o pérdida porcentual; ya no muestran APR anualizado. Reemplaza el APR por depósito de la especificación de producto.
+- El APR es por pool: recompensas y comisiones sobre el capital promedio ponderado por tiempo, con un mínimo de 7 días invertidos. No incluye la variación de precio.
+- Una pool cerrada se describe por su capital promedio, no con valor 0.
+- Una pool que solo tiene estrategias, con entrada y salida valuadas, muestra un APR estimado (≈).
+- Pendiente: cuatro pools cerradas mezclan depósitos con transacciones marcadas `needs_resolution` y siguen sin APR.
+
