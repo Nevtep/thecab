@@ -41,7 +41,8 @@
     "returnDesc": "Retorno alto",
     "returnAsc": "Retorno bajo",
     "coverageDesc": "Cobertura alta",
-    "coverageAsc": "Cobertura baja"
+    "coverageAsc": "Cobertura baja",
+    "unknown": "Desconocida"
   },
   "table": {
     "title": "Exposiciones detectadas",

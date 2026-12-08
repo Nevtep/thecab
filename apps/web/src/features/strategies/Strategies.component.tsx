@@ -137,6 +137,7 @@ export function StrategiesComponent(input: StrategiesComponentProps) {
             labels={{
               strategy: t("strategies:table.columns.strategy"),
               status: t("strategies:table.columns.status"),
+              statusValue: (status: string) => t(`strategies:filterValues.${status}`),
               currentValue: t("strategies:table.columns.currentValue"),
               valueAsOf: (value) => t("strategies:valueAsOf", { value }),
               shares: t("strategies:table.columns.shares"),

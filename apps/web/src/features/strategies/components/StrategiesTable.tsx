@@ -22,6 +22,7 @@ type StrategiesTableProps = {
   labels: {
     strategy: string;
     status: string;
+    statusValue: (status: string) => string;
     currentValue: string;
     valueAsOf: (value: string) => string;
     shares: string;
@@ -56,7 +57,7 @@ export function StrategiesTable({ items, loading = false, labels, getCoverageLab
         cell: ({ row }) => (
           <DataTableStatusCell
             tone={row.original.status === "active" ? "success" : "neutral"}
-            label={row.original.status}
+            label={labels.statusValue(row.original.status)}
           />
         ),
       }),

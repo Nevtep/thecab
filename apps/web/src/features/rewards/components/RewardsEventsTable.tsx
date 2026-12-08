@@ -53,6 +53,7 @@ type Props = {
     getCoverage: (coverage: string) => string;
     getConfidence: (confidence: string) => string;
     getSource: (source: string) => string;
+    getContributionStatus: (status: string) => string;
   };
   loading?: boolean;
   onStateChange: (state: RewardsUrlState) => void;
@@ -198,7 +199,7 @@ export function RewardsEventsTable({ viewModel, state, labels, loading = false, 
           enableSorting: false,
           cell: ({ row }) => (
             <CabBadge tone={row.original.poolContribution.status === "contributes" ? "success" : "neutral"} size="sm">
-              {row.original.poolContribution.status}
+              {labels.getContributionStatus(row.original.poolContribution.status)}
             </CabBadge>
           ),
         }),

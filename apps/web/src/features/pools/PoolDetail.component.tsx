@@ -241,6 +241,7 @@ export function PoolDetailComponent(input: PoolDetailComponentProps) {
         title={t("pools:sections.events")}
         emptyLabel={t("pools:messages.noRelevantEvents")}
         items={input.viewModel.timeline}
+        confidenceLabel={(confidence) => t(`coverage:confidence.${confidence}`, { defaultValue: confidence })}
       />
       <PoolMetadataFooter
         title={t("pools:sections.metadata")}

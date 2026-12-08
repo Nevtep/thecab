@@ -226,6 +226,7 @@ export function RewardsComponent(input: RewardsComponentProps) {
               getCoverage: labels.getCoverage,
               getConfidence: labels.getConfidence,
               getSource: labels.getSource,
+              getContributionStatus: (status: string) => t(`rewards:contributionStatus.${status}`),
             }}
             loading={input.isRefreshing}
             onStateChange={input.onStateChange}
@@ -263,6 +264,7 @@ export function RewardsComponent(input: RewardsComponentProps) {
             rewardType: t("rewards:claimDetails.rewardType"),
             openTx: t("rewards:claimDetails.openTx"),
             reason: t("rewards:coverageNotes.reason"),
+            getText: (key: string) => t(key, { defaultValue: key.slice(key.lastIndexOf(".") + 1) }),
             formatAmount: (value: string | null) => formatDecimalAmount(value, i18n.language, "—"),
             formatUsd: (value: string | number | null) => formatCurrency(i18n.language, value),
             formatDateTime: (value: string) => formatDateTime(value, i18n.language),

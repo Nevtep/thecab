@@ -26,6 +26,7 @@ type Props = {
     getCoverage: (coverage: string) => string;
     getConfidence: (confidence: string) => string;
     getSource: (source: string) => string;
+    getText: (key: string) => string;
     ownershipTrace: string;
     poolContribution: string;
     claimDetails: string;

@@ -41,7 +41,8 @@
     "returnDesc": "Return high",
     "returnAsc": "Return low",
     "coverageDesc": "Coverage high",
-    "coverageAsc": "Coverage low"
+    "coverageAsc": "Coverage low",
+    "unknown": "Unknown"
   },
   "table": {
     "title": "Detected exposures",
