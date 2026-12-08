@@ -19,8 +19,9 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - S14 The last chart day keeps the basic pool positions the live balances do not cover (user, verbatim: "Sí, arreglalos").
 - S15 Overview positions, distribution and totals include Aero basic pool positions with their live value. User, verbatim: "hacé ahora lo de agregar los basic pools al overview, pero andá poco a poco y verificando con tests la integridad de lo que ya arreglamos, no tenes que modificar nada de lo que ya funciona, no deberia modificar el grafico de evolucion, sino las posiciones y la distribucion que deberian a empezar a incluir los basic con un valor live, y entiendo que los totales sumarian al basic tambien". Brought forward from F7-T1.
 - S16 A basic position's range is shown as 0 to infinity. User, verbatim: "el rango es 0 a infinito (con el simbolo como muestra Aero)".
-- S17 The evolution chart does not change.
+- S17 The evolution chart does not change, except its last analyzed day (S19).
 - S18 The capital distribution shows the deployed categories, not only idle assets (user, verbatim: "la distribucion de capital está mostrando solo los activos idle").
+- S19 The last chart day takes the live value of the basic pools, matching the cards (user, verbatim: "Sí, usá el vivo").
 
 ## Tasks
 - [x] T1 S2 strategy shares and status (inline): RED 2026-12-07 shares received "0" expected "30"; GREEN
@@ -38,6 +39,7 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - [x] T13 S15 S17 Overview positions, distribution and totals; chart unchanged (inline), c8a6354
 - [x] T14 S16 full-range label (inline), c8a6354
 - [x] T15 S18 a previously priced token is never negative-cached (inline), b167790
+- [x] T16 S19 live basic amounts on the last chart day (inline), RED then GREEN, ded4742
 
 ## Log
 - L1 2026-12-07 Request in S7. Diagnosis from read-only queries of the local development database.
@@ -51,3 +53,4 @@ Branch `aero/fase-2-protocolo-aero`. Delivery: same PR (user decision). Runner: 
 - L9 (2026-12-07): S18 report with a screenshot. Read-only trace: Alchemy priced WETH, USDC, cbBTC and AERO at 22:05:05 and answered no price at 22:05:27; the 24 h not-found flag left live rows without value. Flags of tokens with stored prices are now ignored, so no database change is needed.
 - L10 (2026-12-07): user, verbatim: "además yo dije no tocar el grafico porque asumí que se construye del historico y no del vivo (de hecho sin haber hecho analisis el grafico historico ni aparece, es importante que distingas que elementos se componen con datos vivos y cuales con historicos." Traced: cards, distribution and positions are live; the chart is shown only with analysis, but its last day takes live balances plus held basic quantities (S14); card sparklines share the chart series. Open decision: use live basic amounts on that last day.
 - L11 (2026-12-07): checks 1022 unit tests, tsc, i18n pass; lint at base. Not verified in the UI against the real wallet.
+- L12 (2026-12-07): S19 decided by the user. A pool not fully read keeps entry quantities; the hourly 24h range and earlier days are unchanged. Checks: 1024 unit tests, tsc, i18n pass; lint at base.
