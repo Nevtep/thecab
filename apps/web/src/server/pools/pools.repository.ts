@@ -202,7 +202,8 @@ function emptyPoolSummarySeries() {
   };
 }
 
-function hasVisibleEngineV2PoolExposure(row: EngineV2PoolReadModelRow) {
+/** A closed strategy leaves no listed position, so its pool is recognised by the capital or rewards it had. */
+export function hasVisibleEngineV2PoolExposure(row: EngineV2PoolReadModelRow) {
   const manualPositions = Array.isArray(row.positions?.manualDeposits) ? row.positions.manualDeposits.length : 0;
   const strategyPositions = Array.isArray(row.positions?.automatedStrategies) ? row.positions.automatedStrategies.length : 0;
 
@@ -210,7 +211,8 @@ function hasVisibleEngineV2PoolExposure(row: EngineV2PoolReadModelRow) {
     return true;
   }
 
-  return row.currentManualValueUsd > 0 || row.currentStrategyValueUsd > 0;
+  return row.currentManualValueUsd > 0 || row.currentStrategyValueUsd > 0
+    || Number(row.capitalEnteredUsd ?? 0) > 0 || Number(row.totalRewardsUsd ?? 0) > 0;
 }
 
 function isClosedManualPosition(position: unknown) {

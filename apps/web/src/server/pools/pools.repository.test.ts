@@ -102,6 +102,14 @@ test("list pool normalization keeps only pools backed by manual or strategy expo
   assert.equal(visible.label, "WETH / USDC 100");
 });
 
+test("a closed pool that only had a strategy stays listed, so the screen total keeps its rewards", () => {
+  const closed = { positions: { manualDeposits: [], automatedStrategies: [] }, currentManualValueUsd: 0, currentStrategyValueUsd: 0 };
+
+  assert.equal(repository.hasVisibleEngineV2PoolExposure({ ...closed, capitalEnteredUsd: 1687.06, totalRewardsUsd: 52.94 } as never), true);
+  assert.equal(repository.hasVisibleEngineV2PoolExposure({ ...closed, capitalEnteredUsd: 0, totalRewardsUsd: 1.67 } as never), true);
+  assert.equal(repository.hasVisibleEngineV2PoolExposure({ ...closed, capitalEnteredUsd: 0, totalRewardsUsd: 0 } as never), false);
+});
+
 test("pool normalization marks pools with only closed exposure as closed", () => {
   const closed = repository.normalizeEngineV2PoolSummaryRow({
     poolId: "8453:0xpool-closed",
