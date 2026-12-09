@@ -34,4 +34,4 @@ La base local llega hasta el 2026-06-02 (567 transacciones); la línea base se c
 
 ## Pendiente
 
-El valor de estrategias de la wallet Aerodrome queda sin verificar hasta volver a analizarla.
+El valor de estrategias de la wallet Aerodrome queda sin verificar hasta volver a analizarla. Diferido a la fase 7 (F7-T7) por decisión del usuario el 2026-12-08.

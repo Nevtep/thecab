@@ -33,6 +33,10 @@
 - El cliente RPC no tiene timeout de `fetch` (`providers/alchemy/rpc.ts`). El límite de 15 s de las páginas de Sugar libera el turno, pero no aborta el pedido, y `count` no tiene límite.
 - Páginas de Sugar (`live/sugar.ts`), con un nodo real sin medir: un `out of gas` que tarde 2 s o más por intento vence el límite antes de dividirse; un `execution aborted (timeout)` no se divide; y un `out of gas` en todos los tamaños todavía multiplica pedidos.
 
+### F7-T7 Valor de estrategias de la wallet Aerodrome sin verificar
+- La línea base muestra 172.161,80 de valor de estrategias en pools y hoy se ven 94.461,77. El historial local termina antes de los retiros.
+- Para verificarlo hay que volver a analizar esa wallet y comparar (`../diff-baseline-vs-actual.md`).
+
 ## Criterios de salida
 - [ ] El pool básico de la wallet de referencia aparece en Overview con su valor.
 - [ ] Los locks se ven en su sección y no como posiciones.
