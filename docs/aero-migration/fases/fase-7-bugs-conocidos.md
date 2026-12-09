@@ -26,6 +26,12 @@
 - Wallet Aero: la línea base de fase 0 guardaba 18.949,70 USD y hoy hay 8.775,82 USD. Decisión del usuario (2026-12-08): 8.775 es el dato aceptado, tras la corrección y revisión de las recompensas; la línea base pudo estar mal.
 - Pendiente: revisar si se calcula bien y qué período cubre.
 
+### F7-T6 Observaciones del verificador de fase 5 (no bloqueantes)
+- Un pool básico que Sugar nombra y cuyo `POOL_TYPE` falla se descarta sin código de cobertura (`live/basicPools.ts`). Ya ocurría antes de la fase 5.
+- Con el RPC caído, el pedido compartido agota sus reintentos antes de que cada lector haga los suyos (`live/multicall.ts`).
+- Sin demostrar: una llamada muy costosa en un `aggregate3` compartido podría hacer fallar las de otro lector, sin reintento propio. Requiere un nodo real.
+- El cliente RPC no tiene timeout de `fetch` (`providers/alchemy/rpc.ts`).
+
 ## Criterios de salida
 - [ ] El pool básico de la wallet de referencia aparece en Overview con su valor.
 - [ ] Los locks se ven en su sección y no como posiciones.
