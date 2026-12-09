@@ -280,6 +280,13 @@ export function parseStoredHistoryPage(rawPage: unknown) {
   return { cursor, transactions, providerRowCount: transactions.length };
 }
 
+/** The error code or name only: a message could carry request details. */
+function networkCause(error: unknown) {
+  const cause = (error as { cause?: { code?: unknown } } | null)?.cause;
+  if (typeof cause?.code === "string") return cause.code;
+  return error instanceof Error ? error.name : "unknown error";
+}
+
 export function createHyperSyncHistorySource(options: HyperSyncHistorySourceOptions): HistorySource {
   const doFetch = options.fetchImpl ?? fetch;
   const contractLogTimeoutMs = options.contractLogTimeoutMs ?? CONTRACT_LOG_TIMEOUT_MS;
@@ -287,13 +294,25 @@ export function createHyperSyncHistorySource(options: HyperSyncHistorySourceOpti
 
   async function post(host: string, body: unknown, signal?: AbortSignal): Promise<HyperSyncResponse> {
     for (let attempt = 1; ; attempt += 1) {
-      const response = await doFetch(`${host}/query`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${options.token}` },
-        body: JSON.stringify(body),
-        signal,
-      });
-      if (response.ok) return (await response.json()) as HyperSyncResponse;
+      const backoffMs = Math.min(500 * 2 ** attempt, 8000);
+      let response: Response;
+      try {
+        response = await doFetch(`${host}/query`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${options.token}` },
+          body: JSON.stringify(body),
+          signal,
+        });
+        if (response.ok) return (await response.json()) as HyperSyncResponse;
+      } catch (error) {
+        // An abort is the caller's own timeout, not a network failure.
+        if (signal?.aborted) throw error;
+        if (attempt >= MAX_ATTEMPTS) {
+          throw new HistorySourceError(`HyperSync request to ${host} failed: ${networkCause(error)}`);
+        }
+        await sleep(backoffMs);
+        continue;
+      }
       const retryable = response.status === 429 || response.status === 503 || response.status >= 500;
       if (!retryable || attempt >= MAX_ATTEMPTS) {
         // Never echo the response body: it can contain request echo or credentials.
@@ -302,7 +321,7 @@ export function createHyperSyncHistorySource(options: HyperSyncHistorySourceOpti
       const resetSeconds = Number(response.headers.get("x-ratelimit-reset"));
       const waitMs = response.status === 429 && Number.isFinite(resetSeconds) && resetSeconds > 0
         ? Math.min(resetSeconds, 30) * 1000
-        : Math.min(500 * 2 ** attempt, 8000);
+        : backoffMs;
       await sleep(waitMs);
     }
   }
