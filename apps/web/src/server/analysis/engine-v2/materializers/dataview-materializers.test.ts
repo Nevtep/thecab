@@ -543,6 +543,7 @@ test("materializeStrategyRows uses close value for closed strategies and annuali
   const strategy = row?.rowJson as Record<string, unknown>;
 
   assert.equal(strategy.status, "closed");
+  // B-12: claimed rewards and total return are different figures.
   assert.equal(strategy.totalRewardsUsd, 120);
   assert.equal(strategy.currentEstimatedValueUsd, 900);
   assert.equal(strategy.closeValueUsd, 900);
@@ -997,6 +998,10 @@ test("materializeAllDataViewRows enriches strategy rows from pool context and ow
   assert.equal(rowJson?.poolLabel, "WETH / USDC 100");
   assert.equal(rowJson?.shareSymbol, "MVS:WETH-USDC-100");
   assert.equal(rowJson?.currentEstimatedValueUsd, 135);
+  // B-2: the pool counts what the shares are worth now, not what was paid for them.
+  const b2Pool = materializeAllDataViewRows(accounting, context).find((row) => row.surface === "pools");
+  assert.equal((b2Pool?.rowJson as Record<string, unknown> | undefined)?.currentStrategyValueUsd, 135);
+  assert.notEqual(rowJson?.depositedValueUsd, 135);
   assert.equal(rowJson?.resolvedRewardCount, 1);
   assert.equal(rowJson?.unresolvedRewardCount, 0);
   assert.equal(lifecycle[1]?.eventType, "strategy_claim");
