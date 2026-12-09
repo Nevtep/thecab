@@ -35,7 +35,7 @@
 .summaryMetricsGrid {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
 }
 
 .distributionShell {
@@ -105,26 +105,6 @@
   display: grid;
   gap: 4px;
   justify-items: end;
-  text-align: right;
-}
-
-.groupSplit {
-  display: grid;
-  gap: 8px;
-}
-
-.groupSplitLabels {
-  display: grid;
-  gap: 8px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.groupSplitLabelStart,
-.groupSplitLabelEnd {
-  min-width: 0;
-}
-
-.groupSplitLabelEnd {
   text-align: right;
 }
 
@@ -309,14 +289,6 @@
     text-align: left;
   }
 
-  .groupSplitLabels {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .groupSplitLabelEnd {
-    text-align: left;
-  }
-
   .rowGrid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -342,14 +314,6 @@
 
   .groupValue {
     justify-items: start;
-    text-align: left;
-  }
-
-  .groupSplitLabels {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .groupSplitLabelEnd {
     text-align: left;
   }
 

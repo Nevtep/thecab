@@ -292,8 +292,7 @@
       "poolsCovered": "Pools cubiertos",
       "distributionByPool": "Distribución de valor por pool",
       "lpExposure": "Exposición LP",
-      "strategyExposure": "Exposición a estrategia",
-      "groupExposureAria": "Distribución de exposición para {{pool}}"
+      "strategyExposure": "Exposición a estrategia"
     },
     "coverageStatus": {
       "full": "Cobertura actual",

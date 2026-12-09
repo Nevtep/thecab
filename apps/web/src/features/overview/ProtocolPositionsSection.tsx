@@ -406,13 +406,15 @@ export function ProtocolPositionsSection({
               accentColor={cabColors.brand.electricBlue}
               size="compact"
             />
-            <CabImpactMetricCard
-              label={t("protocolPositions.metrics.strategyExposures")}
-              value={formatNumber(strategyExposureCount, locale)}
-              iconName="strategies"
-              accentColor={cabColors.dataViz.violet}
-              size="compact"
-            />
+            {strategyExposureCount > 0 ? (
+              <CabImpactMetricCard
+                label={t("protocolPositions.metrics.strategyExposures")}
+                value={formatNumber(strategyExposureCount, locale)}
+                iconName="strategies"
+                accentColor={cabColors.dataViz.violet}
+                size="compact"
+              />
+            ) : null}
             <CabImpactMetricCard
               label={t("protocolPositions.metrics.poolsCovered")}
               value={formatNumber(poolsCoveredCount, locale)}
@@ -465,7 +467,7 @@ export function ProtocolPositionsSection({
             const lpRatio = splitTotal > 0 ? group.lpSplitUnits / splitTotal : 0;
             const strategyRatio = splitTotal > 0 ? group.strategySplitUnits / splitTotal : 0;
             const coverageLabel = t(`protocolPositions.coverageStatus.${group.coverageState}`);
-            // A split of 100/0 says nothing: it is shown only when a pool has both kinds of exposure.
+            // Secondary information, and a 100/0 split says nothing: shown only when a pool has both.
             const hasMixedExposure = lpRatio > 0 && strategyRatio > 0;
 
             return (
@@ -486,11 +488,16 @@ export function ProtocolPositionsSection({
                         ) : (
                           <CabText variant="label">{group.label}</CabText>
                         )}
-                        {group.rows.length > 1 || group.coverageState !== "full" ? (
+                        {group.rows.length > 1 || hasMixedExposure || group.coverageState !== "full" ? (
                           <div className={styles.groupMetaRow}>
                             {group.rows.length > 1 ? (
                               <CabText variant="caption" fontSize={12} color={cabColors.text.secondary}>
                                 {t("protocolPositions.poolGroupCount", { count: group.rows.length })}
+                              </CabText>
+                            ) : null}
+                            {hasMixedExposure ? (
+                              <CabText variant="caption" fontSize={12} color={cabColors.text.secondary}>
+                                {`${formatPercent(lpRatio, locale)} ${t("protocolPositions.metrics.lpExposure")} · ${formatPercent(strategyRatio, locale)} ${t("protocolPositions.metrics.strategyExposure")}`}
                               </CabText>
                             ) : null}
                             {group.coverageState !== "full" ? (
@@ -507,41 +514,6 @@ export function ProtocolPositionsSection({
                       </div>
                     </div>
 
-                    {hasMixedExposure ? (
-                      <div className={styles.groupSplit}>
-                        <div className={styles.groupSplitLabels}>
-                          <div className={styles.groupSplitLabelStart}>
-                            <CabText variant="caption" fontSize={12} color={cabColors.brand.signalTeal}>
-                              {`${formatPercent(lpRatio, locale)} ${t("protocolPositions.metrics.lpExposure")}`}
-                            </CabText>
-                          </div>
-                          <div className={styles.groupSplitLabelEnd}>
-                            <CabText variant="caption" fontSize={12} color={cabColors.dataViz.violet}>
-                              {`${formatPercent(strategyRatio, locale)} ${t("protocolPositions.metrics.strategyExposure")}`}
-                            </CabText>
-                          </div>
-                        </div>
-                        <CabCompositionRail
-                          ariaLabel={t("protocolPositions.metrics.groupExposureAria", { pool: group.label })}
-                          locale={locale}
-                          size="sm"
-                          segments={[
-                            {
-                              id: `${group.key}-lp`,
-                              value: group.lpSplitUnits,
-                              color: cabColors.brand.signalTeal,
-                              label: t("protocolPositions.metrics.lpExposure"),
-                            },
-                            {
-                              id: `${group.key}-strategy`,
-                              value: group.strategySplitUnits,
-                              color: cabColors.dataViz.violet,
-                              label: t("protocolPositions.metrics.strategyExposure"),
-                            },
-                          ]}
-                        />
-                      </div>
-                    ) : null}
                   </div>
 
                   <div className={styles.rowList}>

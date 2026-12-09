@@ -287,8 +287,7 @@
       "poolsCovered": "Pools covered",
       "distributionByPool": "Distribution of value by pool",
       "lpExposure": "LP exposure",
-      "strategyExposure": "Strategy exposure",
-      "groupExposureAria": "Exposure split for {{pool}}"
+      "strategyExposure": "Strategy exposure"
     },
     "coverageStatus": {
       "full": "Current coverage",
