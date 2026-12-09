@@ -43,6 +43,7 @@ import {
   mapOverviewAnalysisStatusToBadgeStatus,
 } from "@/features/overview/overview.mappers";
 import { CapitalAllocationSection } from "@/features/overview/CapitalAllocationSection";
+import { LockedAeroSection } from "@/features/overview/LockedAeroSection";
 import { ProtocolPositionsSection } from "@/features/overview/ProtocolPositionsSection";
 import { portfolioEvolutionSeriesMeta } from "@/features/overview/portfolio-evolution/portfolioEvolution.meta";
 import { buildPortfolioEvolutionModel } from "@/features/overview/portfolio-evolution/portfolioEvolution.utils";
@@ -731,11 +732,14 @@ export function OverviewComponent({
                   description={t("states.emptyDescription")}
                 />
               ) : (
-                <ProtocolPositionsSection
-                  protocolPositions={resolvedProtocolPositionsViewModel.protocolPositions}
-                  sourceSubtitle={t(`overview:sources.${resolvedProtocolPositionsViewModel.protocolPositions.source}`)}
-                  coverageMessage={protocolPositionsCoverageMessage}
-                />
+                <>
+                  <ProtocolPositionsSection
+                    protocolPositions={resolvedProtocolPositionsViewModel.protocolPositions}
+                    sourceSubtitle={t(`overview:sources.${resolvedProtocolPositionsViewModel.protocolPositions.source}`)}
+                    coverageMessage={protocolPositionsCoverageMessage}
+                  />
+                  <LockedAeroSection protocolPositions={resolvedProtocolPositionsViewModel.protocolPositions} />
+                </>
               )}
             </div>
           </div>

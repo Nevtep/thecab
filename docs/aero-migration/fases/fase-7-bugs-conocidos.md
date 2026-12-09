@@ -22,6 +22,21 @@
 ### F7-T4 Dos tablas de precios
 - Movida a [F3-T0](fase-3-contabilidad-correcta.md) (2026-12-07): es crítica y la contabilidad y la conciliación dependen de ella.
 
+### F7-T5 Recompensas de estrategias (Mellow), prioridad baja
+- Wallet Aero: la línea base de fase 0 guardaba 18.949,70 USD y hoy hay 8.775,82 USD. Decisión del usuario (2026-12-08): 8.775 es el dato aceptado, tras la corrección y revisión de las recompensas; la línea base pudo estar mal.
+- Pendiente: revisar si se calcula bien y qué período cubre.
+
+### F7-T6 Observaciones del verificador de fase 5 (no bloqueantes)
+- Un pool básico que Sugar nombra y cuyo `POOL_TYPE` falla se descarta sin código de cobertura (`live/basicPools.ts`). Ya ocurría antes de la fase 5.
+- Con el RPC caído, el pedido compartido agota sus reintentos antes de que cada lector haga los suyos (`live/multicall.ts`).
+- Sin demostrar: una llamada muy costosa en un `aggregate3` compartido podría hacer fallar las de otro lector, sin reintento propio. Requiere un nodo real.
+- El cliente RPC no tiene timeout de `fetch` (`providers/alchemy/rpc.ts`). El límite de 15 s de las páginas de Sugar libera el turno, pero no aborta el pedido, y `count` no tiene límite.
+- Páginas de Sugar (`live/sugar.ts`), con un nodo real sin medir: un `out of gas` que tarde 2 s o más por intento vence el límite antes de dividirse; un `execution aborted (timeout)` no se divide; y un `out of gas` en todos los tamaños todavía multiplica pedidos.
+
+### F7-T7 Valor de estrategias de la wallet Aerodrome sin verificar
+- La línea base muestra 172.161,80 de valor de estrategias en pools y hoy se ven 94.461,77. El historial local termina antes de los retiros.
+- Para verificarlo hay que volver a analizar esa wallet y comparar (`../diff-baseline-vs-actual.md`).
+
 ## Criterios de salida
 - [ ] El pool básico de la wallet de referencia aparece en Overview con su valor.
 - [ ] Los locks se ven en su sección y no como posiciones.

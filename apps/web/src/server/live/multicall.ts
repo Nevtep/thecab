@@ -7,6 +7,8 @@ const MULTICALL3_ABI = parseAbi([
   "function aggregate3((address target,bool allowFailure,bytes callData)[] calls) payable returns ((bool success,bytes returnData)[] returnData)",
 ]);
 const DEFAULT_CHUNK_SIZE = 200;
+/** Chunks in flight at once: the same requests as one by one, without waiting for each. */
+const CHUNK_CONCURRENCY = 4;
 
 export type LiveCall = {
   target: Address;
@@ -25,19 +27,31 @@ function toBlockParam(block: BlockTag) {
   return block === "latest" ? "latest" : `0x${block.toString(16)}`;
 }
 
-/** Latest block number, never served from cache. */
-export async function readLatestBlockNumber(chainId: number) {
-  const hex = await alchemyRpc<string>("eth_blockNumber", [], { chainId, cacheTtlMs: 0 });
-  return BigInt(hex);
+/** Latest block and its time in one request, never served from cache. */
+export async function readLatestBlock(chainId: number) {
+  const block = await alchemyRpc<{ number: string; timestamp: string }>("eth_getBlockByNumber", ["latest", false], { chainId, cacheTtlMs: 0 });
+  return { number: BigInt(block.number), timestamp: new Date(Number(BigInt(block.timestamp)) * 1000) };
 }
 
-export async function readBlockTimestamp(chainId: number, block: bigint) {
-  const result = await alchemyRpc<{ timestamp: string } | null>(
-    "eth_getBlockByNumber",
-    [toBlockParam(block), false],
-    { chainId, cacheTtlMs: 0 },
-  );
-  return result ? new Date(Number(BigInt(result.timestamp)) * 1000) : null;
+/** How long a read waits for others of the same block before it is sent. */
+const GATHER_MS = 5;
+
+type Waiting = { calls: LiveCall[]; resolve: (results: LiveCallResult[]) => void; reject: (error: unknown) => void };
+type Request = { chainId: number; block: BlockTag; chunkSize: number; rpc: typeof alchemyRpc };
+
+const gathering = new WeakMap<typeof alchemyRpc, Map<string, Waiting[]>>();
+
+/** Sends together what several readers asked for; if that fails, each one on its own. */
+async function send(request: Request, readers: Waiting[]) {
+  const own = (reader: Waiting) => aggregate({ ...request, calls: reader.calls }).then(reader.resolve, reader.reject);
+  if (readers.length === 1) return own(readers[0]);
+  try {
+    const results = await aggregate({ ...request, calls: readers.flatMap((reader) => reader.calls) });
+    let offset = 0;
+    for (const reader of readers) reader.resolve(results.slice(offset, offset += reader.calls.length));
+  } catch {
+    await Promise.all(readers.map(own));
+  }
 }
 
 /**
@@ -50,15 +64,39 @@ export async function multicall(input: {
   calls: LiveCall[];
   block: BlockTag;
   chunkSize?: number;
+  /** Heavy reads that would not fit in a request shared with others. */
+  alone?: boolean;
   /** Injectable for tests; defaults to the Alchemy JSON-RPC client. */
   rpc?: typeof alchemyRpc;
 }): Promise<LiveCallResult[]> {
-  const rpc = input.rpc ?? alchemyRpc;
-  const chunkSize = input.chunkSize ?? DEFAULT_CHUNK_SIZE;
-  const results: LiveCallResult[] = [];
+  const request = { chainId: input.chainId, block: input.block, chunkSize: input.chunkSize ?? DEFAULT_CHUNK_SIZE, rpc: input.rpc ?? alchemyRpc };
+  if (input.calls.length === 0) return [];
+  if (input.alone) return aggregate({ ...request, calls: input.calls });
 
-  for (let offset = 0; offset < input.calls.length; offset += chunkSize) {
-    const chunk = input.calls.slice(offset, offset + chunkSize);
+  return new Promise((resolve, reject) => {
+    const queues = gathering.get(request.rpc) ?? new Map<string, Waiting[]>();
+    gathering.set(request.rpc, queues);
+    const key = `${request.chainId}:${request.block}:${request.chunkSize}`;
+    const waiting = queues.get(key);
+    if (waiting) {
+      waiting.push({ calls: input.calls, resolve, reject });
+      return;
+    }
+    const readers: Waiting[] = [{ calls: input.calls, resolve, reject }];
+    queues.set(key, readers);
+    setTimeout(() => {
+      queues.delete(key);
+      void send(request, readers);
+    }, GATHER_MS);
+  });
+}
+
+async function aggregate(input: Request & { calls: LiveCall[] }): Promise<LiveCallResult[]> {
+  const { rpc, chunkSize } = input;
+  const chunks = Array.from({ length: Math.ceil(input.calls.length / chunkSize) }, (_, i) => input.calls.slice(i * chunkSize, (i + 1) * chunkSize));
+
+  const readChunk = async (chunk: LiveCall[]) => {
+    const results: LiveCallResult[] = [];
     const encoded = chunk.map((call) => ({
       target: call.target,
       allowFailure: true,
@@ -89,6 +127,16 @@ export async function multicall(input: {
         results.push({ status: "failure", reason: "decode_failed" });
       }
     });
-  }
-  return results;
+    return results;
+  };
+
+  const byChunk: LiveCallResult[][] = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(CHUNK_CONCURRENCY, chunks.length) }, async () => {
+    while (next < chunks.length) {
+      const index = next++;
+      byChunk[index] = await readChunk(chunks[index]);
+    }
+  }));
+  return byChunk.flat();
 }

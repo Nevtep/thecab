@@ -241,3 +241,14 @@ test("token distribution tells apart two tokens with the same symbol", () => {
     "AERO (0x2222…2222)",
   ]);
 });
+
+test("B-16: reward KPIs add every reward, whatever the table filter leaves", () => {
+  const every = [reward(), reward({ rewardEventId: "reward-2" })];
+  const full = buildReadyResponse({ request: request(), repository: repository(every) } as never);
+  const filtered = buildReadyResponse({
+    request: request(),
+    repository: { ...repository(every), allRows: every.slice(0, 1), rows: every.slice(0, 1) },
+  } as never);
+
+  assert.deepEqual(filtered.kpis, full.kpis);
+});

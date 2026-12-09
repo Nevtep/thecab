@@ -71,17 +71,18 @@ async function readRelayStakes(input: {
   if (!relays) { reasonCodes.add("relay_enumeration_unavailable:aero"); return []; }
 
   // Rewards stay claimable after the shares are gone, so every Relay is asked.
-  await readRelayRewards({ read, relays, wallet, reasonCodes, rewards: input.rewards });
+  const rewardsRead = readRelayRewards({ read, relays, wallet, reasonCodes, rewards: input.rewards });
+  // Awaited below; this keeps an early rejection from being reported as unhandled.
+  rewardsRead.catch(() => {});
 
   const tokens = (await read(relays.map((target) => ({ target, abi: relayAbi, functionName: "principalToken" })))).map((r) => value<Address>(r));
   const known = relays.flatMap((relay, i) => (tokens[i] ? [{ relay, token: tokens[i]! }] : []));
   const balances = (await read(known.map(({ token }) => ({ target: token, abi: shareTokenAbi, functionName: "balanceOf", args: [wallet] })))).map((r) => value<bigint>(r));
   if (known.length < relays.length || balances.includes(null)) reasonCodes.add("relay_enumeration_incomplete:aero");
 
-  const stakes: LiveLock[] = [];
-  for (const [i, { relay, token }] of known.entries()) {
+  const stakes = await Promise.all(known.map(async ({ relay, token }, i): Promise<LiveLock | null> => {
     const shares = balances[i];
-    if (!shares) continue;
+    if (!shares) return null;
     const results = await read([
       { target: relay, abi: relayAbi, functionName: "totalBacking" },
       { target: token, abi: shareTokenAbi, functionName: "totalSupply" },
@@ -100,7 +101,8 @@ async function readRelayStakes(input: {
     ];
     const isPermanent = staked ? staked[2] : null;
     const end = staked ? BigInt(staked[1]) : null;
-    stakes.push({
+    for (const code of codes) reasonCodes.add(`${code}:aero`);
+    return {
       chainId, protocolVersion: "aero", votingEscrow,
       // Without the Relay's configuration its address still identifies the position.
       tokenId: config ? config.tokenId.toString() : relay.toLowerCase(),
@@ -112,10 +114,10 @@ async function readRelayStakes(input: {
       expired: end === null || isPermanent === null ? null : !isPermanent && end <= input.nowSeconds,
       reasonCodes: codes,
       relay: { address: relay.toLowerCase() as Address, name: config?.name ?? null },
-    });
-    for (const code of codes) reasonCodes.add(`${code}:aero`);
-  }
-  return stakes;
+    };
+  }));
+  await rewardsRead;
+  return stakes.filter((stake): stake is LiveLock => stake !== null);
 }
 
 async function readRelayRewards(input: {
@@ -154,72 +156,75 @@ export async function readLiveLocks(input: {
   const { chainId, block } = input;
   const wallet = input.walletAddress.toLowerCase() as Address;
   const nowSeconds = BigInt(Math.floor((input.now ?? new Date()).getTime() / 1000));
-  const locks: LiveLock[] = [];
   const reasonCodes = new Set<string>();
   const relayRewards: LiveRelayReward[] = [];
 
   const escrows = listProtocolContracts({ chainId }).filter((e) => e.role === "voting_escrow" && e.protocolVersion !== "shared");
-  for (const escrow of escrows) {
+  // Escrows, and each escrow's Relays and own locks, do not depend on each other.
+  const locks = (await Promise.all(escrows.map(async (escrow) => {
     const version = escrow.protocolVersion as ProtocolVersion;
     const target = escrow.address as Address;
     const isAero = version === "aero";
     const abi = isAero ? stakedVeAbi : veAbi;
-    if (isAero) {
-      for (const factory of listProtocolContracts({ chainId, role: "relay_factory" })) {
-        locks.push(...await readRelayStakes({ mc, chainId, block, wallet, votingEscrow: target, factory: factory.address as Address, nowSeconds, reasonCodes, rewards: relayRewards }));
-      }
-    }
-    const balance = value<bigint>((await mc({ chainId, block, calls: [{ target, abi, functionName: "balanceOf", args: [wallet] }] }))[0]);
-    if (balance === null) { reasonCodes.add(`lock_enumeration_unavailable:${version}`); continue; }
-    if (balance === 0n) continue;
-    const ids = (await mc({ chainId, block, calls: Array.from({ length: Number(balance) }, (_, i) => ({ target, abi, functionName: "tokenOfOwnerByIndex", args: [wallet, BigInt(i)] })) }))
-      .flatMap((r) => (r.status === "success" ? [r.value as bigint] : []));
-    if (ids.length < Number(balance)) reasonCodes.add(`lock_enumeration_incomplete:${version}`);
+    const factories = isAero ? listProtocolContracts({ chainId, role: "relay_factory" }) : [];
+    const stakesRead = Promise.all(factories.map((factory) => readRelayStakes({ mc, chainId, block, wallet, votingEscrow: target, factory: factory.address as Address, nowSeconds, reasonCodes, rewards: relayRewards })));
+    const ownRead = async (): Promise<LiveLock[]> => {
+      const locks: LiveLock[] = [];
+      const balance = value<bigint>((await mc({ chainId, block, calls: [{ target, abi, functionName: "balanceOf", args: [wallet] }] }))[0]);
+      if (balance === null) { reasonCodes.add(`lock_enumeration_unavailable:${version}`); return locks; }
+      if (balance === 0n) return locks;
+      const ids = (await mc({ chainId, block, calls: Array.from({ length: Number(balance) }, (_, i) => ({ target, abi, functionName: "tokenOfOwnerByIndex", args: [wallet, BigInt(i)] })) }))
+        .flatMap((r) => (r.status === "success" ? [r.value as bigint] : []));
+      if (ids.length < Number(balance)) reasonCodes.add(`lock_enumeration_incomplete:${version}`);
 
-    const fields = isAero ? ["staked", "balanceOfNFT", "delegates"] : ["locked", "balanceOfNFT", "escrowType"];
-    const results = await mc({
-      chainId, block,
-      calls: ids.flatMap((id) => fields.map((functionName) => ({ target, abi, functionName, args: [id] }))),
-    });
-    ids.forEach((id, i) => {
-      const codes: string[] = [];
-      // Aero returns (amount, end, isPermanent) from `staked`; Aerodrome the same shape from `locked`.
-      const stake = value<StakedTuple>(results[i * fields.length]);
-      const power = value<bigint>(results[i * fields.length + 1]);
-      const type = isAero ? null : value<number | bigint>(results[i * fields.length + 2]);
-      const delegate = isAero ? value<bigint>(results[i * fields.length + 2]) : null;
-      // An emptied Aero NFT (stake moved elsewhere) holds nothing.
-      if (isAero && stake && stake[0] === 0n) return;
-      if (!stake) codes.push("locked_unavailable");
-      if (power === null) codes.push("voting_power_unavailable");
-      if (!isAero && type === null) codes.push("escrow_type_unavailable");
-      if (isAero && delegate === null) codes.push("delegation_unavailable");
-      const isPermanent = stake ? stake[2] : null;
-      const end = stake ? BigInt(stake[1]) : null;
-      // The Aero escrow has no managed NFTs, so a readable owned stake is a normal one.
-      const state: LiveLockState = isAero
-        ? (stake ? "normal" : "unknown")
-        : type === null ? "unknown" : ESCROW_TYPES[Number(type)] ?? "unknown";
-      locks.push({
-        chainId, protocolVersion: version, votingEscrow: target, tokenId: id.toString(),
-        lockedAmountRaw: stake ? stake[0].toString() : null,
-        endTimestamp: end === null ? null : end.toString(),
-        isPermanent,
-        votingPowerRaw: power === null ? null : power.toString(),
-        state,
-        expired: end === null || isPermanent === null ? null : !isPermanent && end <= nowSeconds,
-        reasonCodes: codes,
-        ...(isAero ? { delegateTokenId: delegate === null ? null : delegate.toString() } : {}),
+      const fields = isAero ? ["staked", "balanceOfNFT", "delegates"] : ["locked", "balanceOfNFT", "escrowType"];
+      const results = await mc({
+        chainId, block,
+        calls: ids.flatMap((id) => fields.map((functionName) => ({ target, abi, functionName, args: [id] }))),
       });
-      for (const code of codes) reasonCodes.add(`${code}:${version}`);
-    });
-  }
-  for (const lock of locks) {
+      ids.forEach((id, i) => {
+        const codes: string[] = [];
+        // Aero returns (amount, end, isPermanent) from `staked`; Aerodrome the same shape from `locked`.
+        const stake = value<StakedTuple>(results[i * fields.length]);
+        const power = value<bigint>(results[i * fields.length + 1]);
+        const type = isAero ? null : value<number | bigint>(results[i * fields.length + 2]);
+        const delegate = isAero ? value<bigint>(results[i * fields.length + 2]) : null;
+        // An emptied Aero NFT (stake moved elsewhere) holds nothing.
+        if (isAero && stake && stake[0] === 0n) return;
+        if (!stake) codes.push("locked_unavailable");
+        if (power === null) codes.push("voting_power_unavailable");
+        if (!isAero && type === null) codes.push("escrow_type_unavailable");
+        if (isAero && delegate === null) codes.push("delegation_unavailable");
+        const isPermanent = stake ? stake[2] : null;
+        const end = stake ? BigInt(stake[1]) : null;
+        // The Aero escrow has no managed NFTs, so a readable owned stake is a normal one.
+        const state: LiveLockState = isAero
+          ? (stake ? "normal" : "unknown")
+          : type === null ? "unknown" : ESCROW_TYPES[Number(type)] ?? "unknown";
+        locks.push({
+          chainId, protocolVersion: version, votingEscrow: target, tokenId: id.toString(),
+          lockedAmountRaw: stake ? stake[0].toString() : null,
+          endTimestamp: end === null ? null : end.toString(),
+          isPermanent,
+          votingPowerRaw: power === null ? null : power.toString(),
+          state,
+          expired: end === null || isPermanent === null ? null : !isPermanent && end <= nowSeconds,
+          reasonCodes: codes,
+          ...(isAero ? { delegateTokenId: delegate === null ? null : delegate.toString() } : {}),
+        });
+        for (const code of codes) reasonCodes.add(`${code}:${version}`);
+      });
+      return locks;
+    };
+    const [stakes, own] = await Promise.all([stakesRead, ownRead()]);
+    return [...stakes.flat(), ...own];
+  }))).flat();
+  await Promise.all(locks.map(async (lock) => {
     // Managed escrows are not the wallet's own lock; an id that is not numeric has no NFT to read.
-    if (lock.state === "managed" || !/^\d+$/.test(lock.tokenId)) continue;
+    if (lock.state === "managed" || !/^\d+$/.test(lock.tokenId)) return;
     const role = lock.protocolVersion === "aero" ? "root_voter" : "voter";
     const voter = listProtocolContracts({ chainId, role }).find((entry) => entry.protocolVersion === lock.protocolVersion);
-    if (!voter) continue;
+    if (!voter) return;
     const leafVoter = lock.protocolVersion === "aero"
       ? listProtocolContracts({ chainId, role: "leaf_voter" })[0]?.address as Address | undefined
       : undefined;
@@ -230,7 +235,7 @@ export async function readLiveLocks(input: {
     });
     if (lock.votes === null) reasonCodes.add(`votes_unavailable:${lock.protocolVersion}`);
     if (lock.votes?.kind === "chain_allocations" && lock.votes.gauges === null) reasonCodes.add("leaf_votes_unavailable:aero");
-  }
+  }));
 
   return { locks, relayRewards, coverage: reasonCodes.size === 0 ? "full" : "partial", reasonCodes: [...reasonCodes].sort() };
 }

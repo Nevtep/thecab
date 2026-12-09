@@ -20,7 +20,6 @@ function deps(over: Partial<LiveSnapshotDeps> & { calls?: { block: number } } = 
     readPositions: async () => ({ positions: [], coverage: "full", reasonCodes: [] }),
     readLocks: async () => ({ locks: [], coverage: "full", reasonCodes: [] }),
     loadInfo: async () => new Map(),
-    readStrategies: async () => ({ strategies: [], reasonCodes: [] }),
     ...over,
   };
 }

@@ -26,16 +26,17 @@
   align-items: center;
 }
 
+/* The distribution grows with the number of pools, so it takes its own row under the metrics. */
 .summaryZone {
   display: grid;
   gap: 16px;
-  grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .summaryMetricsGrid {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
 }
 
 .distributionShell {
@@ -55,14 +56,15 @@
 }
 
 .distributionLegend {
-  display: grid;
-  gap: 12px;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
 }
 
 .distributionLegendItem {
-  display: grid;
-  gap: 6px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
 }
 
 .groups {
@@ -108,26 +110,6 @@
   text-align: right;
 }
 
-.groupSplit {
-  display: grid;
-  gap: 8px;
-}
-
-.groupSplitLabels {
-  display: grid;
-  gap: 8px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.groupSplitLabelStart,
-.groupSplitLabelEnd {
-  min-width: 0;
-}
-
-.groupSplitLabelEnd {
-  text-align: right;
-}
-
 .rowList {
   display: grid;
   border-top: 1px solid rgba(184, 199, 230, 0.08);
@@ -148,14 +130,7 @@
 .rowGrid {
   display: grid;
   gap: 12px 16px;
-  grid-template-columns:
-    minmax(130px, 1.05fr)
-    minmax(128px, 0.95fr)
-    minmax(220px, 1.45fr)
-    minmax(200px, 1.35fr)
-    minmax(150px, 1fr)
-    minmax(124px, 0.85fr)
-    minmax(132px, 0.85fr);
+  grid-template-columns: minmax(260px, 2fr) minmax(150px, 0.9fr) minmax(220px, 1.2fr);
   align-items: start;
 }
 
@@ -163,6 +138,7 @@
   display: grid;
   gap: 6px;
   min-width: 0;
+  align-content: start;
 }
 
 .tokenReference {
@@ -193,8 +169,10 @@
 }
 
 .typeCell {
-  display: grid;
-  gap: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
 
 .typeBadges {
@@ -228,13 +206,25 @@
   min-width: 0;
 }
 
-.coverageCell {
-  display: grid;
-  gap: 6px;
+.rowMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  align-items: center;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(184, 199, 230, 0.1);
 }
 
-.updatedText {
-  color: var(--cab-text-secondary);
+.metaItem {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.metaUpdated {
+  margin-left: auto;
+  color: var(--cab-text-muted);
 }
 
 .footer {
@@ -260,22 +250,22 @@
 }
 
 @media (max-width: 1280px) {
-  .summaryZone {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .rowGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .rangeCell {
+    grid-column: 1 / -1;
   }
 }
 
 @container (max-width: 1280px) {
-  .summaryZone {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .rowGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .rangeCell {
+    grid-column: 1 / -1;
   }
 }
 
@@ -293,14 +283,6 @@
     text-align: left;
   }
 
-  .groupSplitLabels {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .groupSplitLabelEnd {
-    text-align: left;
-  }
-
   .rowGrid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -308,6 +290,10 @@
   .footerRefresh {
     margin-left: 0;
     width: 100%;
+  }
+
+  .metaUpdated {
+    margin-left: 0;
   }
 }
 
@@ -325,14 +311,6 @@
     text-align: left;
   }
 
-  .groupSplitLabels {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .groupSplitLabelEnd {
-    text-align: left;
-  }
-
   .rowGrid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -340,5 +318,9 @@
   .footerRefresh {
     margin-left: 0;
     width: 100%;
+  }
+
+  .metaUpdated {
+    margin-left: 0;
   }
 }

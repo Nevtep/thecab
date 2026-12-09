@@ -46,7 +46,7 @@ type Props = {
     emptyDescription: string;
     formatDateTime: (value: string) => string;
     formatUsd: (value: string | null) => string;
-    getSummary: (summary: string) => string;
+    getSummary: (summary: string, tokenAddress: string | null) => string;
     getAction: (value: string) => string;
     getSurface: (value: string) => string;
     getCoverage: (value: string) => string;
@@ -160,7 +160,7 @@ export function ActivityEventsTable({ viewModel, state, labels, loading = false,
               />
               <CabStack gap="$1" minWidth={0}>
                 <CabText variant="data" fontSize={12} className={styles.mono}>
-                  {labels.getSummary(row.original.summary)}
+                  {labels.getSummary(row.original.summary, row.original.primaryTokenAddress)}
                 </CabText>
                 {primaryLink ? (
                   <CabText variant="caption" fontSize={11}>

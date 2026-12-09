@@ -8,13 +8,11 @@ import {
   type LiveTokenMetadata,
 } from "@/server/protocol-positions/buildLiveProtocolPositions";
 import { listProtocolContracts } from "@/server/protocols/registry";
-import type { ReadMellowStrategyPositionsResult } from "@/server/protocol-positions/readMellowStrategyPositions";
 import type {
   OverviewProtocolPosition,
   OverviewProtocolPositionsBlock,
 } from "@/server/protocol-positions/protocolPositions.types";
 
-type MellowResult = ReadMellowStrategyPositionsResult;
 
 export type DetectProtocolPositionsResult = {
   block: OverviewProtocolPositionsBlock;
@@ -23,7 +21,6 @@ export type DetectProtocolPositionsResult = {
   liveReadAgeSeconds: number | null;
   artifacts: {
     manualCurrentState: LiveManualPositionArtifacts | null;
-    mellowCurrentState: MellowResult["artifacts"] | null;
   };
 };
 
@@ -59,14 +56,12 @@ export async function detectProtocolPositions(
       },
       providerPartial: true,
       liveReadAgeSeconds: null,
-      artifacts: { manualCurrentState: null, mellowCurrentState: null },
+      artifacts: { manualCurrentState: null },
     };
   }
 
   const snapshot = snapshotResult.snapshot;
   const stale = snapshotResult.status === "stale";
-  // Fallback snapshots persisted before strategies were part of them have none.
-  const strategies = snapshot.strategies ?? [];
   const addresses = [...new Set([
     ...snapshot.positions.flatMap((p) => [p.token0, p.token1, ...(p.rewardToken ? [p.rewardToken] : [])]),
     ...(snapshot.basicPositions ?? []).flatMap((p) => [p.token0, p.token1]),
@@ -85,17 +80,15 @@ export async function detectProtocolPositions(
   });
 
   const built = buildLiveProtocolPositions({ snapshot, tokenMetadata, stale });
-  const rowsByKey = new Map<string, OverviewProtocolPosition>([...built.rows, ...strategies.map((strategy) => strategy.row)].map((row) => [row.positionKey, row]));
+  const rowsByKey = new Map<string, OverviewProtocolPosition>(built.rows.map((row) => [row.positionKey, row]));
   const rows = [...rowsByKey.values()].sort((left, right) => {
     const l = left.valueUsd ?? -1;
     const r = right.valueUsd ?? -1;
     return r !== l ? r - l : left.label.localeCompare(right.label);
   });
   const reasonCodes = liveBlockReasonCodes(rows, snapshot.reasonCodes);
-  // A failed strategy read hides exposure just as a failed position read does.
-  const strategiesIncomplete = snapshot.reasonCodes.some((code) => code.startsWith("strategy_"));
   const basicIncomplete = snapshot.reasonCodes.some((code) => code.startsWith("basic_position"));
-  const incomplete = built.providerPartial || stale || strategiesIncomplete || basicIncomplete;
+  const incomplete = built.providerPartial || stale || basicIncomplete;
 
   return {
     block: {
@@ -109,10 +102,6 @@ export async function detectProtocolPositions(
     },
     providerPartial: incomplete,
     liveReadAgeSeconds: snapshotResult.ageSeconds,
-    artifacts: { manualCurrentState: built.artifacts, // A failed read is not recorded as "no strategies".
-    mellowCurrentState: strategiesIncomplete && strategies.length === 0 ? null : {
-      wrappers: strategies.map((strategy) => strategy.wrapper),
-      priceAddresses: [...new Set(strategies.flatMap((strategy) => [strategy.wrapper.token0Address, strategy.wrapper.token1Address]))],
-    } },
+    artifacts: { manualCurrentState: built.artifacts },
   };
 }

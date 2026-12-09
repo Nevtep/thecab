@@ -27,6 +27,7 @@ type Props = {
   state: GovernanceUrlState;
   loading?: boolean;
   labels: {
+    getEpochLabel: (value: string) => string;
     title: string;
     date: string;
     rewardType: string;
@@ -121,7 +122,7 @@ export function GovernanceRewardsTable({ viewModel, state, labels, loading = fal
       header: labels.epoch,
       cell: ({ row }) => (
         <DataTableStackedCell
-          title={row.original.epochId ? `Epoch ${row.original.epochId}` : labels.unavailable}
+          title={row.original.epochId ? labels.getEpochLabel(row.original.epochId) : labels.unavailable}
           subtitle={row.original.pool?.label ?? labels.pool}
         />
       ),

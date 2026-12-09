@@ -4,10 +4,9 @@ import { getRedisClient } from "@/server/cache/redis";
 import { listProtocolContracts } from "@/server/protocols/registry";
 
 import { readLiveLocks, type LiveLock, type LiveLocksResult, type LiveRelayReward } from "./locks";
-import { readBlockTimestamp, readLatestBlockNumber } from "./multicall";
+import { readLatestBlock } from "./multicall";
 import { createDurableLastGoodStore } from "./persistedStore";
 import { readLivePositions, type LiveGaugeEmissions, type LivePosition, type LivePositionsResult } from "./positions";
-import { readLiveStrategies, type LiveStrategiesResult, type LiveStrategy } from "./strategies";
 import { loadTokenInfo, unvaluedReasonCodes, valuePositions, type PositionValuation, type TokenInfo } from "./valuation";
 import { readLiveBasicPositions, type LiveBasicPosition, type LiveBasicPositionsResult } from "./basicPools";
 
@@ -29,7 +28,6 @@ export type LiveSnapshot = {
   relayRewards?: LiveRelayReward[];
   /** Tokens needed to value pending amounts, keyed by lowercase address. */
   tokenInfo?: Record<string, TokenInfo>;
-  strategies: LiveStrategy[];
   /** Absent in fallbacks persisted before basic positions were part of the snapshot. */
   basicPositions?: LiveBasicPosition[];
   coverage: "full" | "partial";
@@ -59,7 +57,6 @@ export type LiveSnapshotDeps = {
   readPositions?: (input: { chainId: number; walletAddress: string; block: bigint }) => Promise<LivePositionsResult>;
   readLocks?: (input: { chainId: number; walletAddress: string; block: bigint }) => Promise<LiveLocksResult>;
   loadInfo?: typeof loadTokenInfo;
-  readStrategies?: (input: { chainId: number; walletAddress: string; block: bigint }) => Promise<LiveStrategiesResult>;
   readBasicPositions?: (input: { chainId: number; walletAddress: string; block: bigint }) => Promise<LiveBasicPositionsResult>;
 };
 
@@ -116,20 +113,16 @@ export function clearLiveSnapshotMemoryForTests() {
 }
 
 async function compute(input: { chainId: number; walletAddress: string }, deps: LiveSnapshotDeps, nowMs: number): Promise<LiveSnapshot> {
-  const readBlock = deps.readBlock ?? (async (chainId: number) => {
-    const number = await readLatestBlockNumber(chainId);
-    return { number, timestamp: await readBlockTimestamp(chainId, number).catch(() => null) };
-  });
+  const readBlock = deps.readBlock ?? readLatestBlock;
   const { number: block, timestamp } = await readBlock(input.chainId);
   const args = { chainId: input.chainId, walletAddress: input.walletAddress, block };
   // One pinned block for the whole snapshot keeps positions, locks and prices consistent.
   // Injected readers mean no live environment, so nothing else is read behind the caller's back.
   const readBasic = deps.readBasicPositions
     ?? (deps.readPositions ? async () => ({ positions: [], reasonCodes: [] }) : readLiveBasicPositions);
-  const [positions, locks, strategies, basic] = await Promise.all([
+  const [positions, locks, basic] = await Promise.all([
     (deps.readPositions ?? readLivePositions)(args),
     (deps.readLocks ?? readLiveLocks)(args),
-    (deps.readStrategies ?? readLiveStrategies)(args),
     readBasic(args),
   ]);
   // Pool tokens plus what pending emissions and lock balances are denominated in (each protocol
@@ -159,7 +152,7 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
     ...valuations.flatMap((v) => v.reasonCodes),
     ...unvaluedReasonCodes({ locks: locks.locks, lockTokens, rewards, infoByToken: info }),
   ];
-  const reasonCodes = new Set([...positions.reasonCodes, ...locks.reasonCodes, ...strategies.reasonCodes, ...basic.reasonCodes, ...valuationCodes]);
+  const reasonCodes = new Set([...positions.reasonCodes, ...locks.reasonCodes, ...basic.reasonCodes, ...valuationCodes]);
 
   return {
     chainId: input.chainId,
@@ -172,9 +165,8 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
     gaugeEmissions: positions.gaugeEmissions ?? [],
     relayRewards,
     tokenInfo: Object.fromEntries(info),
-    strategies: strategies.strategies,
     basicPositions: basic.positions,
-    coverage: positions.coverage === "full" && locks.coverage === "full" && strategies.reasonCodes.length === 0 && basic.reasonCodes.length === 0 && valuationCodes.length === 0 ? "full" : "partial",
+    coverage: positions.coverage === "full" && locks.coverage === "full" && basic.reasonCodes.length === 0 && valuationCodes.length === 0 ? "full" : "partial",
     reasonCodes: [...reasonCodes].sort(),
   };
 }

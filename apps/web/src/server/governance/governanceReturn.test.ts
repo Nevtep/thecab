@@ -31,3 +31,10 @@ test("governance return is unavailable without a price, a start or a reward valu
   assert.equal(unstarted.annualizedPct, null);
   assert.deepEqual(unvalued.reasonCodes, ["missingPrice"]);
 });
+
+test("an unpriced bribe is left out of the return and counted", () => {
+  const result = governanceReturn({ rewards: [reward("fee", "1.5"), reward("bribe", null)], tokens: [token], now });
+
+  assert.equal(result.periodPct, 1);
+  assert.equal(result.excludedUnpricedBribes, 1);
+});

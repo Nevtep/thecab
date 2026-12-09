@@ -36,12 +36,16 @@ export type GovernanceValueState = {
   /** Return over the days the figure was measured on, before annualizing. */
   periodPct?: number | null;
   periodDays?: number | null;
+  delegated?: boolean;
+  excludedUnpricedBribes?: number;
 };
 
 export type GovernanceSummary = {
   lockedAero: GovernanceValueState;
   veAeroExposure: GovernanceValueState;
   lockExpiry: {
+    /** Every current lock is permanent: there is no date to show. */
+    permanent?: boolean;
     expiresAt: string | null;
     remainingDays: number | null;
     coverageState: GovernanceCoverageState;
@@ -67,6 +71,9 @@ export type GovernanceLockPanel = {
   createdAt: string | null;
   expiresAt: string | null;
   managedTokenId: string | null;
+  /** Its voting power is exercised by a Relay, so the wallet has none to show. */
+  delegated?: boolean;
+  permanent?: boolean;
   lockedAeroAmount: string | null;
   lockedAeroValueUsd: string | null;
   veAeroExposure: string | null;

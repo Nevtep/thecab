@@ -4,13 +4,12 @@ import test from "node:test";
 import { encodeFunctionResult, parseAbi } from "viem";
 
 import { getSqrtRatioAtTick } from "./clMath";
-import { clearGaugeCacheForTests, readLivePositions, simulatePendingFees } from "./positions";
+import { readLivePositions, simulatePendingFees } from "./positions";
 import type { LiveCall, LiveCallResult } from "./multicall";
 
 const WALLET = "0x00000000000000000000000000000000000000aa";
 const NPM_LEGACY = "0x827922686190790b37229fd06084350E74485b72";
 const NPM_NEW = "0x4857DB576eE0e45F10525eC59527BfD10beeC60b";
-const VOTER = "0x16613524e02ad97eDfeF371bC883F2F5d6C480A5";
 const FACTORY = "0x00000000000000000000000000000000000fac70";
 const POOL = "0x0000000000000000000000000000000000000b01";
 const GAUGE = "0x0000000000000000000000000000000000000c01";
@@ -33,17 +32,13 @@ function fakeMulticall(world: World) {
     switch (c.functionName) {
       case "balanceOf": return target === NPM_LEGACY.toLowerCase() ? ok(BigInt((world.walletTokens ?? []).length)) : ok(0n);
       case "tokenOfOwnerByIndex": return ok((world.walletTokens ?? [])[Number(c.args?.[1])]);
-      case "length": return ok(1n);
-      case "pools": return ok(POOL);
-      case "gauges": return ok(GAUGE);
-      case "allPoolsLength": return ok(1n);
-      case "allPools": return ok(POOL);
       case "gauge": return ok(GAUGE);
-      case "nft": return ok(NPM_LEGACY);
       case "rewardToken": return ok(T0);
       case "stakedValues": return ok(world.staked ?? []);
       case "factory": return ok(FACTORY);
-      case "positions": return ok(position(liquidity));
+      case "count": return ok(1n);
+      // Sugar takes (limit, offset, account); the position manager takes a token id.
+      case "positions": return c.args?.length === 3 ? ok([{ id: 1n, lp: POOL }]) : ok(position(liquidity));
       case "getPool": return ok(POOL);
       case "slot0": return ok([sqrt, world.tick ?? 0, 0, 1, 1, true]);
       case "feeGrowthGlobal0X128": case "feeGrowthGlobal1X128": return ok(0n);
@@ -51,7 +46,7 @@ function fakeMulticall(world: World) {
         if (world.revertEarned) return fail;
         if (c.args?.length === 1) return ok(7n * 10n ** 18n); // wallet-level (Aero new gauges)
         return world.walletLevelEarnedOnly ? fail : ok(5n * 10n ** 18n);
-      default: throw new Error(`unexpected ${c.functionName} on ${target} ${NPM_NEW}${VOTER}`);
+      default: throw new Error(`unexpected ${c.functionName} on ${target} ${NPM_NEW}`);
     }
   });
 }
@@ -59,7 +54,6 @@ function fakeMulticall(world: World) {
 const noFeeRpc = (async () => { throw new Error("rpc disabled"); }) as never;
 
 test("wallet-held and gauge-staked positions are both enumerated with custody and emissions", async () => {
-  clearGaugeCacheForTests();
   const result = await readLivePositions({
     chainId: 8453, walletAddress: WALLET, block: 1n,
     multicall: fakeMulticall({ walletTokens: [11n], staked: [22n] }) as never, rpc: noFeeRpc,
@@ -76,7 +70,6 @@ test("wallet-held and gauge-staked positions are both enumerated with custody an
 });
 
 test("a staked position the wallet never held is found without history, and an earned revert is explicit", async () => {
-  clearGaugeCacheForTests();
   const result = await readLivePositions({
     chainId: 8453, walletAddress: WALLET, block: 1n,
     multicall: fakeMulticall({ staked: [33n], revertEarned: true }) as never, rpc: noFeeRpc,
@@ -87,19 +80,9 @@ test("a staked position the wallet never held is found without history, and an e
   assert.deepEqual(p?.reasonCodes, ["earned_unavailable"]);
 });
 
-test("gauges are discovered from the pool factory even when the Voter registry is unusable", async () => {
-  clearGaugeCacheForTests();
-  const base = fakeMulticall({ staked: [22n] });
-  const noVoter = (async (args: { calls: LiveCall[] }) => base({ calls: args.calls }).then((rs) => rs.map((r, i) => (["length", "pools", "gauges"].includes(args.calls[i].functionName) ? fail : r)))) as never;
-  const result = await readLivePositions({ chainId: 8453, walletAddress: WALLET, block: 1n, multicall: noVoter, rpc: noFeeRpc });
-  assert.equal(result.positions.find((p) => p.tokenId === "22")?.custody, "gauge");
-});
-
 test("wallet-level earned is used only when the wallet has a single position in that gauge", async () => {
-  clearGaugeCacheForTests();
   const single = await readLivePositions({ chainId: 8453, walletAddress: WALLET, block: 1n, multicall: fakeMulticall({ staked: [22n], walletLevelEarnedOnly: true }) as never, rpc: noFeeRpc });
   assert.equal(single.positions.find((p) => p.tokenId === "22")?.pendingEmissionsRaw, (7n * 10n ** 18n).toString());
-  clearGaugeCacheForTests();
   const shared = await readLivePositions({ chainId: 8453, walletAddress: WALLET, block: 1n, multicall: fakeMulticall({ staked: [22n, 23n], walletLevelEarnedOnly: true }) as never, rpc: noFeeRpc });
   for (const id of ["22", "23"]) {
     const p = shared.positions.find((x) => x.tokenId === id);
@@ -109,21 +92,17 @@ test("wallet-level earned is used only when the wallet has a single position in 
 });
 
 test("zero liquidity is closed and out of range detects both sides", async () => {
-  clearGaugeCacheForTests();
   const closed = await readLivePositions({ chainId: 8453, walletAddress: WALLET, block: 1n, multicall: fakeMulticall({ staked: [1n], liquidity: 0n }) as never, rpc: noFeeRpc });
   assert.equal(closed.positions.find((p) => p.tokenId === "1")?.closed, true);
-  clearGaugeCacheForTests();
   const above = await readLivePositions({ chainId: 8453, walletAddress: WALLET, block: 1n, multicall: fakeMulticall({ staked: [1n], tick: 2000 }) as never, rpc: noFeeRpc });
   const p = above.positions.find((x) => x.tokenId === "1");
   assert.equal(p?.inRange, false);
   assert.equal(p?.amount0, "0");
-  clearGaugeCacheForTests();
   const below = await readLivePositions({ chainId: 8453, walletAddress: WALLET, block: 1n, multicall: fakeMulticall({ staked: [1n], tick: -2000 }) as never, rpc: noFeeRpc });
   assert.equal(below.positions.find((x) => x.tokenId === "1")?.amount1, "0");
 });
 
 test("more positions than the limit are truncated with a visible coverage reason", async () => {
-  clearGaugeCacheForTests();
   const result = await readLivePositions({
     chainId: 8453, walletAddress: WALLET, block: 1n, maxEnumeratedPositions: 2,
     multicall: fakeMulticall({ walletTokens: [1n, 2n, 3n, 4n] }) as never, rpc: noFeeRpc,
@@ -134,7 +113,6 @@ test("more positions than the limit are truncated with a visible coverage reason
 });
 
 test("an empty wallet yields no positions", async () => {
-  clearGaugeCacheForTests();
   const result = await readLivePositions({ chainId: 8453, walletAddress: WALLET, block: 1n, multicall: fakeMulticall({}) as never, rpc: noFeeRpc });
   assert.deepEqual(result.positions, []);
 });
@@ -153,28 +131,19 @@ test("every failed enumeration or discovery lookup lowers coverage with its own 
     ["rewardToken", "reward_token_unavailable:aerodrome"],
   ];
   for (const [functionName, reason] of cases) {
-    clearGaugeCacheForTests();
-    const world: World = { walletTokens: [11n], staked: functionName === "rewardToken" ? [22n] : [] };
+      const world: World = { walletTokens: [11n], staked: functionName === "rewardToken" ? [22n] : [] };
     const result = await read(override(world, (c, r) => (c.functionName === functionName ? fail : r)));
     assert.equal(result.coverage, "partial", functionName);
     assert.ok(result.reasonCodes.includes(reason), `${functionName}: ${result.reasonCodes.join()}`);
   }
 });
 
-test("a gauge created after the first read is discovered once the recheck is due", async (t) => {
-  let clock = Date.now();
-  t.mock.method(Date, "now", () => clock);
-  clearGaugeCacheForTests();
-  let created = false;
-  const mc = override({ staked: [22n] }, (c, r) => (c.functionName === "gauge" && !created ? ok("0x0000000000000000000000000000000000000000") : r));
-  assert.equal((await read(mc)).positions.length, 0);
-  created = true;
-  clock += 5 * 60 * 1000;
-  assert.ok((await read(mc)).positions.some((p) => p.tokenId === "22"));
+test("a staked position is only looked for in pools of the family's own factory", async () => {
+  const otherFactory = override({ staked: [22n] }, (c, r) => (c.functionName === "factory" && c.target.toLowerCase() === POOL ? ok(T0) : r));
+  assert.deepEqual((await read(otherFactory)).positions, []);
 });
 
 test("an unreadable position still counts for the shared total, which is kept unsplit", async () => {
-  clearGaugeCacheForTests();
   const result = await read(override({ staked: [22n, 23n], walletLevelEarnedOnly: true }, (c, r) => (c.functionName === "positions" && c.args?.[0] === 23n ? fail : r)));
   assert.equal(result.positions.find((p) => p.tokenId === "22")?.pendingEmissionsRaw, null);
   const shared = result.gaugeEmissions?.find((g) => g.protocolVersion === "aerodrome");
@@ -184,17 +153,14 @@ test("an unreadable position still counts for the shared total, which is kept un
 });
 
 test("a failed wallet balance read still returns gauge-custodied positions", async () => {
-  clearGaugeCacheForTests();
   const result = await read(override({ staked: [22n] }, (c, r) => (c.functionName === "balanceOf" ? fail : r)));
   assert.ok(result.positions.some((p) => p.tokenId === "22" && p.custody === "gauge"));
   assert.ok(result.reasonCodes.includes("wallet_enumeration_unavailable:aerodrome"));
 });
 
 test("emissions are still read when the pool cannot be resolved, and range needs only slot0", async () => {
-  clearGaugeCacheForTests();
   const noPool = await read(override({ staked: [22n] }, (c, r) => (c.functionName === "getPool" ? fail : r)));
   assert.equal(noPool.positions.find((p) => p.tokenId === "22")?.pendingEmissionsRaw, (5n * 10n ** 18n).toString());
-  clearGaugeCacheForTests();
   const noFeeGrowth = await read(override({ staked: [22n] }, (c, r) => (c.functionName.startsWith("feeGrowth") ? fail : r)));
   assert.equal(noFeeGrowth.positions.find((p) => p.tokenId === "22")?.inRange, true);
 });
@@ -216,7 +182,6 @@ test("pending fees are what collect returns minus the principal the simulated de
 // New Aero CL gauges have no rewardToken(): on-chain claims mint the new AERO to the wallet for
 // exactly the earned(wallet) amount (txs 0x53bd1521…, 0xe6993633…).
 test("emissions of a new Aero gauge without rewardToken() are denominated in the new AERO", async () => {
-  clearGaugeCacheForTests();
   const result = await read(override({ staked: [22n], walletLevelEarnedOnly: true }, (c, r) => {
     if (c.functionName === "nft") return ok(NPM_NEW);
     if (c.functionName === "rewardToken") return fail;

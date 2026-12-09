@@ -2,7 +2,7 @@ import { knownValueChangeUsd } from "@/server/deposits/depositReturn";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { applyLiveDepositValues, applyLivePoolValues, applyLiveStrategyValues } from "./overlay";
+import { applyLiveDepositValues, applyLivePoolValues } from "./overlay";
 
 const PM = "0x00000000000000000000000000000000000000f1";
 const OTHER_PM = "0x00000000000000000000000000000000000000f2";
@@ -130,18 +130,6 @@ test("an open deposit without a live value keeps its reward return and has no va
   assert.equal(knownValueChangeUsd(row!), null);
 });
 
-test("a live strategy value moves its return with it", () => {
-  const exposure = {
-    strategyExposureId: "s", wrapperAddress: "0xw", status: "active", coverageStatus: "full", coverageReasonCodes: [],
-    currentEstimatedValueUsd: 1000, depositedValueUsd: 1000, totalReturnUsd: 0, totalReturnPct: 0,
-  };
-  const result = { status: "fresh", snapshot: { capturedAt: "2026-01-02T00:00:00.000Z", strategies: [{ wrapperAddress: "0xw", valueUsd: 700 }] } };
-  const [row] = applyLiveStrategyValues([exposure], result as unknown as Parameters<typeof applyLiveStrategyValues>[1]);
-
-  assert.equal(row!.totalReturnUsd, -300);
-  assert.equal(row!.totalReturnPct, -0.3);
-});
-
 test("one live read gives a position the same value in Deposits and in Pools", () => {
   const pool = "0x00000000000000000000000000000000000000a1";
   const read = result([
@@ -156,7 +144,7 @@ test("one live read gives a position the same value in Deposits and in Pools", (
     poolAddress: pool, currentManualValueUsd: 1, currentStrategyValueUsd: 0, currentResidualValueUsd: 55,
     currentAttributedValueUsd: 1, coverageStatus: "full", coverageReasonCodes: [], status: "active", isInRange: true,
     positions: { manualDeposits: rows.map((entry) => ({ depositId: entry.depositId, status: entry.status, valueUsd: 1 })), automatedStrategies: [] },
-  } as never], read, []) as unknown as Array<{ currentAttributedValueUsd: number; positions: { manualDeposits: Array<{ valueUsd: number }> } }>;
+  } as never], read) as unknown as Array<{ currentAttributedValueUsd: number; positions: { manualDeposits: Array<{ valueUsd: number }> } }>;
 
   assert.deepEqual(poolRow.positions.manualDeposits.map((entry) => entry.valueUsd), deposits.map((entry) => entry.currentValueUsd));
   assert.equal(poolRow.currentAttributedValueUsd, 200);

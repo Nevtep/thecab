@@ -1,4 +1,4 @@
-import { hasNoPools } from "./pools.mappers";
+import { getPoolStatusColumnKey, hasNoPools } from "./pools.mappers";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -351,4 +351,12 @@ test("a filter without matches is not an empty Pools screen", () => {
   assert.equal(hasNoPools({ summary: { poolCount: 3 } }), false);
   assert.equal(hasNoPools({ summary: { poolCount: 0 } }), true);
   assert.equal(hasNoPools(undefined), true);
+});
+
+test("the status column never shows a raw status code", () => {
+  assert.equal(getPoolStatusColumnKey({ status: "closed", isInRange: null }), "pools:values.statusClosed");
+  assert.equal(getPoolStatusColumnKey({ status: "active", isInRange: null }), "pools:values.statusActive");
+  assert.equal(getPoolStatusColumnKey({ status: "active", isInRange: true }), "pools:table.inRange");
+  assert.equal(getPoolStatusColumnKey({ status: "inactive", isInRange: false }), "pools:table.outOfRange");
+  assert.equal(getPoolStatusColumnKey({ status: "something_new", isInRange: null }), "pools:values.statusUnknown");
 });

@@ -41,3 +41,20 @@ pnpm accounting:reconcile <wallet>
 ```
 
 - [ ] All checks pass, or each failure is understood.
+
+## Live state (phase 5)
+
+Evidence for each line: a screenshot, and the transaction hash when a value comes from one.
+
+| Check | What to compare | Signed |
+|---|---|---|
+| Connected wallet | Overview positions match app.aero.xyz and Basescan | [ ] |
+| Ranges | Range bounds and in/out state match the Aero app | [ ] |
+| Open / closed | A withdrawn position is closed everywhere | [ ] |
+| Locks | "Staked AERO" shows the Relay stake as Delegated and Perpetual | [ ] |
+| Basic pool | Pending fees are shown for staked and unstaked shares | [ ] |
+| Rebalance | A withdraw, swap and redeposit reads as one rebalance | [ ] |
+| Partial coverage | A figure that cannot be read says so, never zero | [ ] |
+| Aerodrome history | Legacy deposits, rewards and strategies are still there | [ ] |
+
+Signature and date:

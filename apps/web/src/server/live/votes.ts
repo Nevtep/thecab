@@ -55,14 +55,21 @@ export async function readLockVotes(input: {
     mc({ chainId, block, calls: calls.map((call) => ({ target, abi, ...call })) });
 
   if (input.version === "aero") {
-    const [ids] = await read([{ functionName: "allocationChainIds", args: [tokenId] }], rootVoterAbi);
-    if (ids.status !== "success") return null;
-    const chains = ids.value as readonly bigint[];
-    const amounts = await read(chains.map((id) => ({ functionName: "allocationChainAmounts", args: [tokenId, id] })), rootVoterAbi);
-    if (amounts.some((item) => item.status !== "success")) return null;
-    const allocations = { kind: "chain_allocations" as const, chains: chains.map((id, i) => ({ chainId: id.toString(), amountRaw: String((amounts[i] as { value: unknown }).value) })) };
-    if (!input.leafVoter) return allocations;
-    return { ...allocations, gauges: await readGaugeVotes(mc, { chainId, block, target: input.leafVoter, tokenId }) };
+    const byChain = async () => {
+      const [ids] = await read([{ functionName: "allocationChainIds", args: [tokenId] }], rootVoterAbi);
+      if (ids.status !== "success") return null;
+      const chains = ids.value as readonly bigint[];
+      const amounts = await read(chains.map((id) => ({ functionName: "allocationChainAmounts", args: [tokenId, id] })), rootVoterAbi);
+      if (amounts.some((item) => item.status !== "success")) return null;
+      return chains.map((id, i) => ({ chainId: id.toString(), amountRaw: String((amounts[i] as { value: unknown }).value) }));
+    };
+    // The gauge allocations do not depend on the chain ones.
+    const [chains, gauges] = await Promise.all([
+      byChain(),
+      input.leafVoter ? readGaugeVotes(mc, { chainId, block, target: input.leafVoter, tokenId }) : undefined,
+    ]);
+    if (!chains) return null;
+    return { kind: "chain_allocations", chains, ...(gauges === undefined ? {} : { gauges }) };
   }
 
   const [last] = await read([{ functionName: "lastVoted", args: [tokenId] }], veVoterAbi);

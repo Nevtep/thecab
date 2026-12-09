@@ -1,18 +1,16 @@
 /**
  * Current state of Aero basic (volatile and stable) pool positions, read from the
  * chain only. A position is the wallet's pool shares, held in the wallet or in the
- * pool's gauge; its amounts are that share of the reserves. Unstaked shares are
- * found in the wallet's token holdings. Staked shares are not held by the wallet,
- * so the gauges listed by the protocol's FactoryRegistry are asked. The registry
- * also says which held tokens are real pools. No database or analysis is involved.
+ * pool's gauge; its amounts are that share of the reserves. Sugar names the pools
+ * where the wallet has shares. No database or analysis is involved.
  */
 import { decodeFunctionResult, encodeFunctionData, hexToString, parseAbi, type Address, type Hex } from "viem";
 
 import { listProtocolContracts } from "@/server/protocols/registry";
 import { alchemyRpc } from "@/server/providers/alchemy";
-import { getAlchemyWalletTokens } from "@/server/providers/alchemy/getWalletTokens";
 
 import { multicall as defaultMulticall } from "./multicall";
+import { readSugarPools } from "./sugar";
 
 const poolAbi = parseAbi([
   "function token0() view returns (address)",
@@ -20,7 +18,7 @@ const poolAbi = parseAbi([
   "function getReserves() view returns (uint256, uint256, uint256)",
   "function totalSupply() view returns (uint256)",
   "function balanceOf(address) view returns (uint256)",
-  "function claimFees() returns (uint256, uint256)",
+  "function claimFees(address) returns (uint256, uint256)",
   "function POOL_TYPE() view returns (bytes32)",
 ]);
 const gaugeAbi = parseAbi([
@@ -28,13 +26,7 @@ const gaugeAbi = parseAbi([
   "function earned(address) view returns (uint256)",
 ]);
 
-const registryAbi = parseAbi([
-  "function gaugeFactories() view returns (address[])",
-  "function factoryToGauges(address) view returns (address[])",
-  "function gaugeToTarget(address) view returns (address)",
-  "function targetToFactory(address) view returns (address)",
-  "function targetToGauge(address) view returns (address)",
-]);
+const registryAbi = parseAbi(["function targetToGauge(address) view returns (address)"]);
 const NO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
 export type BasicPoolCandidate = { pool: Address; gauge: Address | null; stable: boolean };
@@ -58,11 +50,6 @@ type BasicPoolQuery = { chainId: number; walletAddress: string; block: bigint };
 
 export type LiveBasicPositionsDeps = {
   listCandidates?: (input: BasicPoolQuery) => Promise<BasicPoolCandidate[]>;
-  listHeldTokens?: (walletAddress: string, chainId: number) => Promise<{
-    result: Array<{ token_address: string | null }>;
-    truncated: boolean;
-    failedBalanceCount: number;
-  }>;
   multicall?: typeof defaultMulticall;
   rpc?: typeof alchemyRpc;
 };
@@ -76,58 +63,35 @@ async function discoverWalletBasicPools(
   const registry = listProtocolContracts({ chainId: input.chainId, role: "factory_registry" })[0]?.address as Address | undefined;
   if (!registry) return [];
 
-  const wallet = input.walletAddress.toLowerCase() as Address;
+  const sugar = await readSugarPools({ ...input, version: "aero", multicall: deps.multicall });
+  if (!sugar) throw new Error("sugar_unavailable");
+  if (!sugar.complete) reasonCodes.add("basic_position_discovery_unavailable");
+  const pools = sugar.pools.filter((entry) => !entry.concentrated).map((entry) => entry.pool.toLowerCase() as Address);
+
   const mc = deps.multicall ?? defaultMulticall;
-  const read = (calls: Parameters<typeof defaultMulticall>[0]["calls"]) =>
-    mc({ chainId: input.chainId, block: input.block, calls });
-  /** Registry answers are required: a failed one means discovery is not complete. */
-  const ask = async <T,>(functionName: string, args: Address[]) => {
-    const results = await read(args.map((arg) => ({ target: registry, abi: registryAbi, functionName, args: [arg] })));
-    return results.map((result) => {
-      if (result.status !== "success") throw new Error(`${functionName}_unavailable`);
-      return result.value as T;
-    });
-  };
-
-  const [factories] = await read([{ target: registry, abi: registryAbi, functionName: "gaugeFactories" }]);
-  if (factories.status !== "success") throw new Error("gauge_factories_unavailable");
-  const gauges = (await ask<Address[]>("factoryToGauges", factories.value as Address[])).flat();
-
-  // A revert means the gauge has no share balance, which is true of concentrated ones.
-  const staked = await read(gauges.map((target) => ({ target, abi: gaugeAbi, functionName: "balanceOf", args: [wallet] })));
-  const stakedGauges = gauges.filter((_, index) => {
-    const result = staked[index];
-    return result.status === "success" && (result.value as bigint) > 0n;
+  const results = await mc({
+    chainId: input.chainId,
+    block: input.block,
+    calls: pools.flatMap((pool) => [
+      { target: registry, abi: registryAbi, functionName: "targetToGauge", args: [pool] },
+      { target: pool, abi: poolAbi, functionName: "POOL_TYPE" },
+    ]),
   });
-  const gaugeByPool = new Map<Address, Address>();
-  const stakedPools = await ask<Address>("gaugeToTarget", stakedGauges);
-  stakedPools.forEach((pool, index) => gaugeByPool.set(pool.toLowerCase() as Address, stakedGauges[index]));
-
-  const holdings = await (deps.listHeldTokens ?? getAlchemyWalletTokens)(wallet, input.chainId);
-  if (holdings.truncated || holdings.failedBalanceCount > 0) reasonCodes.add("basic_position_discovery_unavailable");
-  const held = holdings.result.flatMap((token) => {
-    const address = token.token_address?.toLowerCase() as Address | undefined;
-    return address && !gaugeByPool.has(address) ? [address] : [];
-  });
-  const factoriesOfHeld = await ask<Address>("targetToFactory", held);
-  const heldPools = held.filter((_, index) => factoriesOfHeld[index] !== NO_ADDRESS);
-  const heldGauges = await ask<Address>("targetToGauge", heldPools);
-  const found = new Map<Address, Address | null>(gaugeByPool);
-  heldPools.forEach((pool, index) => found.set(pool, heldGauges[index] === NO_ADDRESS ? null : heldGauges[index]));
-
-  const candidates = [...found];
-  const types = await read(candidates.map(([target]) => ({ target, abi: poolAbi, functionName: "POOL_TYPE" })));
-  return candidates.flatMap(([pool, gauge], index) => {
-    const result = types[index];
-    const type = result.status === "success" ? hexToString(result.value as Hex, { size: 32 }) : null;
-    return type === "V2_VOLATILE" || type === "V2_STABLE" ? [{ pool, gauge, stable: type === "V2_STABLE" }] : [];
+  return pools.flatMap((pool, index) => {
+    const gauge = results[index * 2];
+    const kind = results[index * 2 + 1];
+    if (gauge.status !== "success") throw new Error("pool_gauge_unavailable");
+    const type = kind.status === "success" ? hexToString(kind.value as Hex, { size: 32 }) : null;
+    return type === "V2_VOLATILE" || type === "V2_STABLE"
+      ? [{ pool, gauge: gauge.value === NO_ADDRESS ? null : gauge.value as Address, stable: type === "V2_STABLE" }]
+      : [];
   });
 }
 
 /** What `claimFees` would pay the wallet now; a read-only simulation. */
 async function simulateFees(input: { chainId: number; block: bigint; owner: Address; pool: Address; rpc: typeof alchemyRpc }) {
   try {
-    const data = encodeFunctionData({ abi: poolAbi, functionName: "claimFees" });
+    const data = encodeFunctionData({ abi: poolAbi, functionName: "claimFees", args: [input.owner] });
     const raw = await input.rpc<Hex>("eth_call", [{ from: input.owner, to: input.pool, data }, `0x${input.block.toString(16)}`], { chainId: input.chainId, cacheTtlMs: 0 });
     const [amount0, amount1] = decodeFunctionResult({ abi: poolAbi, functionName: "claimFees", data: raw });
     return { amount0: amount0.toString(), amount1: amount1.toString() };

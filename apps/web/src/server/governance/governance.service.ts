@@ -851,6 +851,7 @@ async function withGovernanceReturn(
             ...valueState({ value: String(result.annualizedPct), coverageState: "partial", confidence: "medium", reasonCodes: [] }),
             periodPct: result.periodPct,
             periodDays: result.days,
+            excludedUnpricedBribes: result.excludedUnpricedBribes,
           },
     },
   };

@@ -60,7 +60,8 @@
     "exposure": "Exposure",
     "latestActivity": "Last activity",
     "inRange": "In range",
-    "outOfRange": "Out of range"
+    "outOfRange": "Out of range",
+    "estimatedMetrics": "Estimated metrics"
   },
   "states": {
     "loading": "Loading Pools",

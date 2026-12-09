@@ -47,3 +47,13 @@ test("a wallet without strategies counts none and has no current value", () => {
   assert.equal(response.totalStrategyCount, 0);
   assert.equal(response.kpis.currentStrategyValueUsd, null);
 });
+
+test("B-16: a table filter changes the rows, never the screen totals", () => {
+  const all = [
+    { ...row("active", 100), totalRewardsUsd: 5, totalReturnUsd: 10 },
+    { ...row("closed", 900), totalRewardsUsd: 7, totalReturnUsd: -20 },
+  ];
+  const { kpis } = respond([all[0]], all);
+
+  assert.deepEqual([kpis.totalClaimedRewardsUsd, kpis.totalReturnUsd, kpis.activeStrategyCount], [12, -10, 1]);
+});

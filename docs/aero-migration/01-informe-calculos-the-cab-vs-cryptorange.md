@@ -155,3 +155,28 @@ Ya relevados en `docs/informe-frontend-calculation-bugfix-plan.md`: POOL-1..11, 
 
 - **Aero cambió el protocolo** (Aerodrome y Velodrome se fusionaron el 2026-10-21/22 según [The Block](https://theblock.co/news/defi/2026-10-21-aerodrome-velodrome-merge-aero-421514) y [KuCoin](https://www.kucoin.com/blog/aerodrome-and-velodrome-merge-into-aero)); el AERO legacy se convierte 1:1 según [Kraken](https://support.kraken.com/articles/aero-migration). Los activos ya fueron migrados por el usuario: lo pendiente es que la app **reconozca las transacciones y contratos del protocolo nuevo** y enlace identidades solo con evidencia. No encontré documentación oficial de Aero, así que la fuente son las tx reales y el código verificado (gate de la Fase 0).
 - Las direcciones de Slipstream difieren entre fuentes secundarias (factory, router, NPM). Verificar siempre en [aerodrome.finance/security](https://aerodrome.finance/security) y on-chain.
+
+## 7. Cierre en fase 5: test que fija cada bug
+
+Un test en verde fija la regla; no reemplaza la verificación en tres vías ni la firma manual. El commit es el que introdujo el test citado.
+
+| ID | Commit | Test |
+| --- | --- | --- |
+| B-1 | e2b4116 | `pools/poolsSummary.test.ts` |
+| B-2 | 3eb1009 | `materializers/dataview-materializers.test.ts` |
+| B-3 | c926339 | `accounting/aero-position-closure.test.ts` |
+| B-4 | f2bb47b | `trigger/tasks/engine-v2-aero-end-to-end.test.ts` |
+| B-5 | — | `accounting/money.test.ts` |
+| B-6 | a011a8b | `protocol-positions/detectProtocolPositions.test.ts` |
+| B-7 | adf54f7 | `live/positions.test.ts` |
+| B-8 | 844ad26 | `analysis/sourceOfFundsWaterfall.test.ts` |
+| B-9 | 8c753dc | `live/positions.test.ts` |
+| B-10 | b783401 | `prices/closest-price.test.ts` |
+| B-11 | 747b599 | `pools/poolReturn.test.ts` |
+| B-12 | 3eb1009 | `materializers/dataview-materializers.test.ts` |
+| B-13 | c2ab2a3 | `rewards/rewards.service.test.ts` |
+| B-14 | 31c451a | `live/overlay.pools.test.ts` |
+| B-15 | c22d083 | `overview/capitalAllocation.utils.test.ts` |
+| B-16 | 3eb1009 | `strategies/strategies.closed.test.ts, rewards/rewards.service.test.ts` |
+| B-17 | 485d506 | `analysis/resolve-transferred-share-contents.test.ts` |
+| B-18 | 29e53db | `protocols/aero/abiRegistry.test.ts` |

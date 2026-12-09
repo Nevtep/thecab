@@ -59,3 +59,67 @@ test("calls are split into chunks and every read names its block", async () => {
   assert.deepEqual(seen.map((s) => s.batchSize), [2, 2, 1]);
   assert.ok(seen.every((s) => s.block === "latest"));
 });
+
+test("chunks are sent together, a few at a time, and keep their order", async () => {
+  let open = 0;
+  let most = 0;
+  let sent = 0;
+  const rpc = (async (_method: string, params: unknown[]) => {
+    const { args } = decodeFunctionData({ abi: aggregate3, data: (params[0] as { data: Hex }).data });
+    const order = sent++;
+    open += 1;
+    most = Math.max(most, open);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    open -= 1;
+    const returns = (args[0] as readonly unknown[]).map(() => ({
+      success: true, returnData: encodeFunctionResult({ abi: erc20, functionName: "balanceOf", result: BigInt(order) }),
+    }));
+    return encodeFunctionResult({ abi: aggregate3, functionName: "aggregate3", result: returns }) as never;
+  }) as never;
+
+  const results = await multicall({ chainId: 8453, block: 1n, calls: Array.from({ length: 10 }, () => call), chunkSize: 1, rpc });
+
+  assert.equal(most, 4);
+  assert.deepEqual(results.map((result) => result.status === "success" && result.value), Array.from({ length: 10 }, (_, i) => BigInt(i)));
+});
+
+const counting = (sizes: number[], failAbove = Infinity) => (async (_method: string, params: unknown[]) => {
+  const { args } = decodeFunctionData({ abi: aggregate3, data: (params[0] as { data: Hex }).data });
+  const calls = args[0] as readonly unknown[];
+  sizes.push(calls.length);
+  if (calls.length > failAbove) throw new Error("too large");
+  return encodeFunctionResult({
+    abi: aggregate3,
+    functionName: "aggregate3",
+    result: calls.map((_, i) => ({ success: true, returnData: encodeFunctionResult({ abi: erc20, functionName: "balanceOf", result: BigInt(i) }) })),
+  }) as never;
+}) as never;
+const values = (results: Awaited<ReturnType<typeof multicall>>) => results.map((r) => r.status === "success" && r.value);
+
+test("readers asking at the same time and block share one request", async () => {
+  const sizes: number[] = [];
+  const rpc = counting(sizes);
+
+  const [first, second] = await Promise.all([
+    multicall({ chainId: 8453, block: 1n, calls: [call, call], rpc }),
+    multicall({ chainId: 8453, block: 1n, calls: [call], rpc }),
+    multicall({ chainId: 8453, block: 2n, calls: [call], rpc }),
+  ]);
+
+  assert.deepEqual(sizes.sort(), [1, 3]);
+  assert.deepEqual([values(first), values(second)], [[0n, 1n], [2n]]);
+});
+
+test("a call that must go alone is not mixed, and a shared failure is retried per reader", async () => {
+  const sizes: number[] = [];
+  const rpc = counting(sizes, 1);
+
+  const results = await Promise.all([
+    multicall({ chainId: 8453, block: 1n, calls: [call], rpc }),
+    multicall({ chainId: 8453, block: 1n, calls: [call], rpc }),
+    multicall({ chainId: 8453, block: 1n, calls: [call], rpc, alone: true }),
+  ]);
+
+  assert.deepEqual(results.map(values), [[0n], [0n], [0n]]);
+  assert.deepEqual(sizes.sort(), [1, 1, 1, 2]);
+});

@@ -102,8 +102,8 @@ export function SelectedGovernanceRail({ selectedDetail, chainId, loading = fals
     <CabStack className={styles.rail}>
       <CabCard density="compact">
         <CabStack gap="$3">
-          <CabStack row alignItems="center" justifyContent="space-between" gap="$3">
-            <CabStack row alignItems="center" gap="$2">
+          <CabStack row alignItems="center" justifyContent="space-between" gap="$3" flexWrap="wrap">
+            <CabStack row alignItems="center" gap="$2" minWidth={0}>
               <CabIcon name="radar" size="sm" tone="signal" />
               <CabText variant="label">{labels.title}</CabText>
             </CabStack>

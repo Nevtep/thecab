@@ -37,6 +37,7 @@ type Props = {
     linkedEntity: string;
     pool: string;
     rewardType: string;
+    getRewardType: (value: string) => string;
     poolContribution: string;
     coverage: string;
     confidence: string;
@@ -190,7 +191,7 @@ export function RewardsEventsTable({ viewModel, state, labels, loading = false, 
           enableSorting: false,
           cell: ({ getValue }) => (
             <CabText variant="data" fontSize={12}>
-              {getValue()}
+              {labels.getRewardType(getValue())}
             </CabText>
           ),
         }),

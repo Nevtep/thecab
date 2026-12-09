@@ -20,6 +20,7 @@ type Props = {
     token: string;
     pool: string;
     rewardType: string;
+    getRewardType: (value: string) => string;
     coverage: string;
     all: string;
     clearAll: string;
@@ -96,7 +97,7 @@ export function RewardsFiltersBar({ state, viewModel, labels, onStateChange, onC
         >
           <option value="all">{labels.all}</option>
           {(viewModel?.availableFilters.rewardTypes ?? []).map((rewardType) => (
-            <option key={rewardType} value={rewardType}>{rewardType}</option>
+            <option key={rewardType} value={rewardType}>{labels.getRewardType(rewardType)}</option>
           ))}
         </select>
         <select

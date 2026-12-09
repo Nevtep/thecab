@@ -87,6 +87,11 @@ export function formatPortfolioEvolutionBucketTimestamp(timestamp: string, range
   });
 }
 
+/** The event type is already translated next to it, so a bare internal code adds nothing. */
+export function readableEventDetail(detail: string | null) {
+  return detail && !/^[a-z0-9]+(_[a-z0-9]+)*$/.test(detail) ? detail : null;
+}
+
 function buildMarkerBucketsFromChartEvents(
   events: OverviewViewModel["chart"]["events"],
 ) {
@@ -100,7 +105,7 @@ function buildMarkerBucketsFromChartEvents(
       occurredAt: event.occurredAt,
       capturedAt: event.capturedAt,
       classification: event.type,
-      detail: event.detail,
+      detail: readableEventDetail(event.detail),
       txHash: event.txHash,
     };
 
@@ -225,7 +230,7 @@ export function buildPortfolioEvolutionModel(input: {
         occurredAt: item.occurredAt,
         capturedAt,
         classification: item.classification,
-        detail: item.detail,
+        detail: readableEventDetail(item.detail),
         txHash: item.txHash,
       };
 

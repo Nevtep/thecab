@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { CabBox, CabButton, CabErrorPanel, CabIcon, CabLoadingPanel, CabSectionHeader, CabStack, CabText } from "@/design-system";
 import { ActivityEmptyState } from "@/features/activity/components/ActivityEmptyState";
+import { describeActivitySummary } from "@/features/activity/activity.mappers";
 import { ActivityEventsTable } from "@/features/activity/components/ActivityEventsTable";
 import { ActivityFiltersBar } from "@/features/activity/components/ActivityFiltersBar";
 import { ActivityInsightsPanel } from "@/features/activity/components/ActivityInsightsPanel";
@@ -184,7 +185,12 @@ export function ActivityComponent(input: Props) {
                 const parsed = value === null ? null : Number(value);
                 return parsed !== null && Number.isFinite(parsed) ? formatUsd(parsed, i18n.language) : "";
               },
-              getSummary: (summary) => t(`activity:events.${summary}`, { defaultValue: summary }),
+              getSummary: (summary, tokenAddress) => {
+                const parsed = describeActivitySummary(summary, { chainId: input.viewModel!.chainId, tokenAddress });
+                return parsed
+                  ? `${t(`activity:actions.${parsed.action}`, { defaultValue: parsed.action })} · ${parsed.asset}`
+                  : t(`activity:events.${summary}`, { defaultValue: summary });
+              },
               getAction: (value) => t(`activity:actions.${value}`, { defaultValue: value }),
               getSurface: (value) => t(`activity:surfaces.${value}`, { defaultValue: value }),
               getCoverage: (value) => t(`coverage:level.${value}`, { defaultValue: value }),

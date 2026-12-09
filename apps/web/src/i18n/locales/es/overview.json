@@ -19,7 +19,12 @@
     "idleValue": "Valor idle",
     "change": "Cambio",
     "estimatedRealizedRewards": "Recompensas realizadas estimadas",
-    "realizedRewardKinds": { "emissions": "Emisiones", "tradingFees": "Comisiones de trading", "governance": "Governance", "unidentified": "Sin identificar" },
+    "realizedRewardKinds": {
+      "emissions": "Emisiones",
+      "tradingFees": "Comisiones de trading",
+      "governance": "Gobernanza",
+      "unidentified": "Sin identificar"
+    },
     "manualDeposits": "Depósitos manuales",
     "automatedStrategies": "Estrategias automatizadas",
     "residualAttributed": "Residual atribuido",
@@ -54,13 +59,13 @@
       "detectedRebalances": "Rebalances detectados"
     },
     "events": {
-      "cashOut": "Cash out",
-      "claim": "Claim",
-      "rebalance": "Rebalance",
-      "moveToIdle": "Move to idle",
-      "redeploy": "Redeploy",
-      "lock": "Lock",
-      "vote": "Vote",
+      "cashOut": "Salida de capital",
+      "claim": "Cobro",
+      "rebalance": "Rebalanceo",
+      "moveToIdle": "Pasa a libre",
+      "redeploy": "Redepósito",
+      "lock": "Bloqueo",
+      "vote": "Voto",
       "swap": "Swap"
     },
     "selectedPoint": {
@@ -203,7 +208,7 @@
     "openInExplorer": "Abrir transacción en el explorador",
     "classifications": {
       "cashIn": "Cash in",
-      "cashOut": "Cash out",
+      "cashOut": "Salida de capital",
       "swap": "Swap",
       "rebalance": "Rebalance",
       "airdrop": "Airdrop",
@@ -211,8 +216,8 @@
       "deposit": "Depósito",
       "withdraw": "Retiro",
       "stake": "Stake",
-      "unstake": "Unstake",
-      "claim": "Claim",
+      "unstake": "Retiro de stake",
+      "claim": "Cobro",
       "governance": "Gobernanza",
       "migration": "Migración",
       "other": "Otro"
@@ -244,6 +249,14 @@
     "protocolPositionsOnlyDescription": "Los activos de la wallet pueden estar vacíos mientras las posiciones de protocolo siguen visibles arriba. Este Resumen mantiene ambas superficies separadas.",
     "exclusionsSummary": "{{count}} activos están excluidos de los totales por defecto. Valor con precio excluido: {{value}}.",
     "noSecurityGuarantee": "Las etiquetas de confianza ayudan a priorizar la visibilidad. No son una garantía de seguridad."
+  },
+  "lockedAero": {
+    "title": "AERO en staking",
+    "subtitle": "Tus bloqueos y participaciones en Relay",
+    "amount": "Cantidad",
+    "terms": "Plazo",
+    "delegated": "Delegado",
+    "perpetual": "Perpetuo"
   },
   "protocolPositions": {
     "pending": {
@@ -287,8 +300,7 @@
       "poolsCovered": "Pools cubiertos",
       "distributionByPool": "Distribución de valor por pool",
       "lpExposure": "Exposición LP",
-      "strategyExposure": "Exposición a estrategia",
-      "groupExposureAria": "Distribución de exposición para {{pool}}"
+      "strategyExposure": "Exposición a estrategia"
     },
     "coverageStatus": {
       "full": "Cobertura actual",

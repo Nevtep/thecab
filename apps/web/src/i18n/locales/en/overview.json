@@ -245,6 +245,14 @@
     "exclusionsSummary": "{{count}} assets are excluded from default totals. Excluded priced value: {{value}}.",
     "noSecurityGuarantee": "Trust labels help triage visibility. They are not a security guarantee."
   },
+  "lockedAero": {
+    "title": "Staked AERO",
+    "subtitle": "Your locks and Relay stakes",
+    "amount": "Amount",
+    "terms": "Term",
+    "delegated": "Delegated",
+    "perpetual": "Perpetual"
+  },
   "protocolPositions": {
     "pending": {
       "emissions": "Pending emissions: {{amount}} {{symbol}}",
@@ -287,8 +295,7 @@
       "poolsCovered": "Pools covered",
       "distributionByPool": "Distribution of value by pool",
       "lpExposure": "LP exposure",
-      "strategyExposure": "Strategy exposure",
-      "groupExposureAria": "Exposure split for {{pool}}"
+      "strategyExposure": "Strategy exposure"
     },
     "coverageStatus": {
       "full": "Current coverage",

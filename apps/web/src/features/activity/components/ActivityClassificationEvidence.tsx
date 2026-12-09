@@ -29,7 +29,7 @@ export function ActivityClassificationEvidence({ activity, labels }: Props) {
       <CabKeyValueList
         items={[
           { key: "action", label: labels.getAction(activity.action), value: labels.getSurface(activity.surface), valueVariant: "mono" },
-          { key: "basis", label: labels.basis, value: basis.length ? basis.join(", ") : labels.metadata, valueVariant: "mono" },
+          { key: "basis", label: labels.basis, value: basis.length ? basis.map(labels.getSurface).join(", ") : labels.metadata, valueVariant: "mono" },
         ]}
       />
       {activity.reasonCodes.length ? (

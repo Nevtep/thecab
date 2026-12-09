@@ -7,6 +7,9 @@ import {
   filterGovernanceEvents,
   filterGovernanceRewards,
   normalizeEngineV2LockPanel,
+  rewardsUnderCurrentLock,
+  epochsUnderCurrentLock,
+  scopeEpochsToLock,
 } from "@/server/governance/governance.repository";
 import type {
   GovernanceRepositoryEventRow,
@@ -144,3 +147,79 @@ test("a superseded lock is not listed: its successor carries the history", () =>
   assert.equal(normalizeEngineV2LockPanel(row("1", "lock-2")), null);
   assert.deepEqual(normalizeEngineV2LockPanel(row("2", null))?.relayAddresses, ["0xrelay"]);
 });
+
+test("claims of a migrated lock count for the lock that continues it", () => {
+  const rows = [
+    { lockPanel: { lockExposureId: "old", supersededByLockExposureId: "mid" } },
+    { lockPanel: { lockExposureId: "mid", supersededByLockExposureId: "new" } },
+    { lockPanel: { lockExposureId: "new", supersededByLockExposureId: null } },
+  ];
+  const rewards = [{ lockExposureId: "old" }, { lockExposureId: "mid" }, { lockExposureId: "other" }, { lockExposureId: null }];
+
+  assert.deepEqual(
+    rewardsUnderCurrentLock(rewards as never, rows).map((reward) => reward.lockExposureId),
+    ["new", "new", "other", null],
+  );
+});
+
+test("weeks of a migrated lock count for the lock that continues it", () => {
+  const rows = [
+    { lockPanel: { lockExposureId: "old", supersededByLockExposureId: "new" } },
+    { lockPanel: { lockExposureId: "new", supersededByLockExposureId: null } },
+  ];
+  const slice = (extra: object) => ({
+    votedPools: [], voteMode: "unknown", resetState: "not_reset", rewardState: "none",
+    feesUsd: null, bribesUsd: null, rebasesUsd: null, coverageState: "full", confidence: "high", ...extra,
+  });
+  const vote = { poolId: "8453:pool", label: "A / B", weightPercent: "100" };
+  const epochs = [
+    { epochId: "only-old", byLock: { old: slice({ feesUsd: "2", rewardState: "claimed" }) } },
+    {
+      epochId: "shared",
+      byLock: {
+        old: slice({ votedPools: [vote], voteMode: "manual", resetState: "reset", rewardState: "claimed", feesUsd: "0.1", bribesUsd: "1", confidence: "low" }),
+        new: slice({ voteMode: "relay", rewardState: "partial", feesUsd: "0.2", coverageState: "partial" }),
+      },
+    },
+  ];
+
+  const scoped = scopeEpochsToLock(epochsUnderCurrentLock(epochs as never, rows), "new").epochs;
+
+  assert.deepEqual(scoped.map((epoch) => [epoch.epochId, epoch.feesUsd]), [["only-old", "2"], ["shared", "0.3"]]);
+  const shared = scoped[1]!;
+  assert.deepEqual(
+    [shared.votedPools, shared.voteMode, shared.resetState, shared.rewardState, shared.bribesUsd, shared.rebasesUsd, shared.coverageState, shared.confidence],
+    [[vote], "mixed", "reset", "partial", "1", null, "partial", "low"],
+  );
+});
+
+test("a successor that reset its ballot does not get its predecessor's pools back", () => {
+  const rows = [{ lockPanel: { lockExposureId: "old", supersededByLockExposureId: "new" } }];
+  const slice = (votedPools: unknown[], resetState: string) => ({
+    votedPools, voteMode: "manual", resetState, rewardState: "none",
+    feesUsd: null, bribesUsd: null, rebasesUsd: null, coverageState: "full", confidence: "high",
+  });
+  const vote = { poolId: "8453:pool", label: "A / B", weightPercent: "100" };
+  const epochs = [{ epochId: "week", byLock: { old: slice([vote], "not_reset"), new: slice([], "reset") } }];
+
+  const [week] = scopeEpochsToLock(epochsUnderCurrentLock(epochs as never, rows), "new").epochs;
+
+  assert.deepEqual([week!.votedPools, week!.resetState], [[], "reset"]);
+});
+
+test("after two migrations the newest ballot prevails, whatever order the week was stored in", () => {
+  const rows = [
+    { lockPanel: { lockExposureId: "old", supersededByLockExposureId: "mid" } },
+    { lockPanel: { lockExposureId: "mid", supersededByLockExposureId: "new" } },
+  ];
+  const slice = (poolId: string) => ({
+    votedPools: [{ poolId, label: poolId, weightPercent: "100" }], voteMode: "manual", resetState: "not_reset", rewardState: "none",
+    feesUsd: null, bribesUsd: null, rebasesUsd: null, coverageState: "full", confidence: "high",
+  });
+
+  for (const byLock of [{ old: slice("a"), mid: slice("b") }, { mid: slice("b"), old: slice("a") }]) {
+    const [week] = scopeEpochsToLock(epochsUnderCurrentLock([{ epochId: "week", byLock }] as never, rows), "new").epochs;
+    assert.deepEqual(week!.votedPools.map((pool) => pool.poolId), ["b"]);
+  }
+});
+

@@ -13,7 +13,6 @@ import { engineV2DomainEventLinks, engineV2DomainEvents } from "@/server/db/sche
 import { compareLivePositions } from "@/server/live/overlay";
 import { getLiveSnapshot } from "@/server/live/snapshot";
 import { listPoolSummaries } from "@/server/pools/pools.repository";
-import { findStrategyExposures } from "@/server/strategies/strategies.repository";
 
 function loadLocalEnvFile() {
   const envFilePath = resolve(process.cwd(), ".env.local");
@@ -112,12 +111,11 @@ async function main() {
     governanceEventIds: lockHistoryEventIds(await rows<Parameters<typeof lockHistoryEventIds>[0][number]>("governance")),
   });
   // The one network read of this command: the same live positions the screens use.
-  const [poolRows, exposures, live] = await Promise.all([
+  const [poolRows, live] = await Promise.all([
     listPoolSummaries({ chainId, walletAddress }),
-    findStrategyExposures({ chainId, walletAddress }),
     getLiveSnapshot({ chainId, walletAddress }).catch(() => null),
   ]);
-  results.push({ invariant: "pools match the live positions Overview shows", failures: compareLivePositions(poolRows, live, exposures) });
+  results.push({ invariant: "pools match the live positions Overview shows", failures: compareLivePositions(poolRows, live) });
 
   for (const { invariant, failures } of results) {
     console.log(`${failures.length === 0 ? "PASS" : "FAIL"} ${invariant}`);
