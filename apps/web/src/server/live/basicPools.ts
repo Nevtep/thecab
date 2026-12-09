@@ -18,7 +18,7 @@ const poolAbi = parseAbi([
   "function getReserves() view returns (uint256, uint256, uint256)",
   "function totalSupply() view returns (uint256)",
   "function balanceOf(address) view returns (uint256)",
-  "function claimFees() returns (uint256, uint256)",
+  "function claimFees(address) returns (uint256, uint256)",
   "function POOL_TYPE() view returns (bytes32)",
 ]);
 const gaugeAbi = parseAbi([
@@ -91,7 +91,7 @@ async function discoverWalletBasicPools(
 /** What `claimFees` would pay the wallet now; a read-only simulation. */
 async function simulateFees(input: { chainId: number; block: bigint; owner: Address; pool: Address; rpc: typeof alchemyRpc }) {
   try {
-    const data = encodeFunctionData({ abi: poolAbi, functionName: "claimFees" });
+    const data = encodeFunctionData({ abi: poolAbi, functionName: "claimFees", args: [input.owner] });
     const raw = await input.rpc<Hex>("eth_call", [{ from: input.owner, to: input.pool, data }, `0x${input.block.toString(16)}`], { chainId: input.chainId, cacheTtlMs: 0 });
     const [amount0, amount1] = decodeFunctionResult({ abi: poolAbi, functionName: "claimFees", data: raw });
     return { amount0: amount0.toString(), amount1: amount1.toString() };

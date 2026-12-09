@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { encodeAbiParameters, stringToHex, type Address } from "viem";
+import { encodeAbiParameters, encodeFunctionData, parseAbi, stringToHex, type Address } from "viem";
 
 import { readLiveBasicPositions } from "./basicPools";
 import type { LiveCall, LiveCallResult } from "./multicall";
@@ -123,4 +123,21 @@ test("an unreadable Sugar is reported instead of showing no basic positions", as
   const result = await readLiveBasicPositions(input, { multicall: withSugar(onChain, null), rpc });
 
   assert.deepEqual(result, { positions: [], reasonCodes: ["basic_position_discovery_unavailable"] });
+});
+
+// Aero pools only have claimFees(recipient); the form without arguments reverts (seen on Base, 2026-12-09).
+test("fees are simulated as a claim paid to the wallet itself", async () => {
+  const claimToWallet = encodeFunctionData({ abi: parseAbi(["function claimFees(address) returns (uint256,uint256)"]), functionName: "claimFees", args: [WALLET] });
+  const onlyWithRecipient = (async (_method: string, params: [{ data: string; from: string }]) => {
+    if (params[0].data !== claimToWallet || params[0].from !== WALLET) throw new Error("execution reverted");
+    return encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], [3n, 4n]);
+  }) as never;
+
+  const result = await readLiveBasicPositions(input, {
+    listCandidates: async () => [{ pool: POOL, gauge: GAUGE, stable: false }],
+    multicall: multicallOf(chain),
+    rpc: onlyWithRecipient,
+  });
+
+  assert.deepEqual([result.positions[0].fees0Raw, result.positions[0].fees1Raw], ["3", "4"]);
 });
