@@ -8,6 +8,8 @@ import {
   filterGovernanceRewards,
   normalizeEngineV2LockPanel,
   rewardsUnderCurrentLock,
+  epochsUnderCurrentLock,
+  scopeEpochsToLock,
 } from "@/server/governance/governance.repository";
 import type {
   GovernanceRepositoryEventRow,
@@ -159,3 +161,35 @@ test("claims of a migrated lock count for the lock that continues it", () => {
     ["new", "new", "other", null],
   );
 });
+
+test("weeks of a migrated lock count for the lock that continues it", () => {
+  const rows = [
+    { lockPanel: { lockExposureId: "old", supersededByLockExposureId: "new" } },
+    { lockPanel: { lockExposureId: "new", supersededByLockExposureId: null } },
+  ];
+  const slice = (extra: object) => ({
+    votedPools: [], voteMode: "unknown", resetState: "not_reset", rewardState: "none",
+    feesUsd: null, bribesUsd: null, rebasesUsd: null, coverageState: "full", confidence: "high", ...extra,
+  });
+  const vote = { poolId: "8453:pool", label: "A / B", weightPercent: "100" };
+  const epochs = [
+    { epochId: "only-old", byLock: { old: slice({ feesUsd: "2", rewardState: "claimed" }) } },
+    {
+      epochId: "shared",
+      byLock: {
+        old: slice({ votedPools: [vote], voteMode: "manual", resetState: "reset", rewardState: "claimed", feesUsd: "0.1", bribesUsd: "1", confidence: "low" }),
+        new: slice({ voteMode: "relay", rewardState: "partial", feesUsd: "0.2", coverageState: "partial" }),
+      },
+    },
+  ];
+
+  const scoped = scopeEpochsToLock(epochsUnderCurrentLock(epochs as never, rows), "new").epochs;
+
+  assert.deepEqual(scoped.map((epoch) => [epoch.epochId, epoch.feesUsd]), [["only-old", "2"], ["shared", "0.3"]]);
+  const shared = scoped[1]!;
+  assert.deepEqual(
+    [shared.votedPools, shared.voteMode, shared.resetState, shared.rewardState, shared.bribesUsd, shared.rebasesUsd, shared.coverageState, shared.confidence],
+    [[vote], "mixed", "reset", "partial", "1", null, "partial", "low"],
+  );
+});
+
