@@ -18,7 +18,7 @@ mock.module(pathToFileURL(require.resolve("@trigger.dev/sdk/v3")).href, {
       registered.push(config);
       return config;
     },
-    tasks: { trigger, triggerAndWait: trigger },
+    tasks: { trigger, triggerAndWait: trigger, onFailure: () => undefined },
     runs: {},
   },
 });
@@ -27,6 +27,7 @@ mock.module("@/server/analysis/analysis-run.repository", {
     admitAnalysisRun: async (id: string) => ({ id, status: "cancelled" }),
     updateAnalysisRunProgress: async () => assert.fail("a cancelled run must not be updated"),
     finalizeAnalysisRun: async () => assert.fail("a cancelled run must not be finalized"),
+    getAnalysisRunById: async () => assert.fail("a cancelled run must not be read again"),
   },
 });
 
