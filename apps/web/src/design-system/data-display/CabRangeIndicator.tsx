@@ -39,6 +39,8 @@ export type CabRangeIndicatorProps = {
   markerRatio?: number | null;
   status?: "active" | "inactive" | "unknown";
   statusLabel?: string;
+  /** `lg` makes the status and bounds the lead information of their container. */
+  size?: "sm" | "lg";
 };
 
 export function CabRangeIndicator({
@@ -50,17 +52,19 @@ export function CabRangeIndicator({
   markerRatio = 0.5,
   status = "unknown",
   statusLabel,
+  size = "sm",
 }: CabRangeIndicatorProps) {
+  const [statusSize, rangeSize] = size === "lg" ? [14, 15] : [11, 11];
   const statusStyle = statusStyleMap[status];
   const resolvedMarkerRatio = clamp(markerRatio ?? 0.5, 0, 1);
   const rangeLabel = `${formatRangeValue(lower, locale, fractionDigits)} - ${formatRangeValue(upper, locale, fractionDigits)} ${quoteSymbol}`;
 
   return (
     <CabStack gap="$1" width="100%">
-      <CabStack row alignItems="center" justifyContent="space-between" gap="$2" width="100%">
+      <CabStack row alignItems="center" justifyContent="space-between" gap="$2" width="100%" flexWrap="wrap">
         <CabText
           variant="caption"
-          fontSize={11}
+          fontSize={statusSize}
           color={statusStyle.color}
           style={{ fontWeight: 600, whiteSpace: "nowrap" }}
         >
@@ -68,8 +72,8 @@ export function CabRangeIndicator({
         </CabText>
         <CabText
           variant="mono"
-          fontSize={11}
-          color={cabColors.text.secondary}
+          fontSize={rangeSize}
+          color={size === "lg" ? cabColors.text.primary : cabColors.text.secondary}
           style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
         >
           {rangeLabel}
