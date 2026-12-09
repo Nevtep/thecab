@@ -249,7 +249,7 @@ export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSn
 /**
  * Stored pools against the positions of one live read, the ones Overview shows:
  * what is open in the books but not held, what is held but not booked, and pools
- * whose shown value is not the sum of their live positions.
+ * whose shown manual value is not the sum of their live positions.
  */
 export function compareLivePositions<T extends PoolRow & { poolId: string }>(
   rows: T[],
@@ -269,8 +269,9 @@ export function compareLivePositions<T extends PoolRow & { poolId: string }>(
     const held = [...live.values()].filter((position) => position.pool === pool).map((position) => position.principalUsd);
     if (held.some((value) => value === null)) return [`${row.poolId}: a live position has no value`];
     const liveUsd = sumUsd(held.map((value) => value!));
-    return Math.abs(row.currentAttributedValueUsd - liveUsd) > 0.01
-      ? [`${row.poolId}: pool shows ${row.currentAttributedValueUsd}, live positions are ${liveUsd}`]
+    // Only the manual part is read live; a booked strategy value is not a live position.
+    return Math.abs(row.currentManualValueUsd - liveUsd) > 0.01
+      ? [`${row.poolId}: pool shows ${row.currentManualValueUsd}, live positions are ${liveUsd}`]
       : [];
   });
   return [

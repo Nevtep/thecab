@@ -33,6 +33,25 @@ type Row = { id: bigint; lp: Address };
 
 const inFlight = new Map<string, Promise<SugarPools | null>>();
 
+/** Page requests at once, shared by every page, split and protocol version. */
+const PAGE_REQUESTS = 4;
+let activePages = 0;
+const waitingPages: Array<() => void> = [];
+
+/** Holds a slot for one request only, so a split page never waits on itself. */
+async function withPageSlot<T>(request: () => Promise<T>): Promise<T> {
+  if (activePages < PAGE_REQUESTS) activePages += 1;
+  else await new Promise<void>((resolve) => waitingPages.push(resolve));
+  try {
+    return await request();
+  } finally {
+    // The slot passes straight to the next in line, if any.
+    const next = waitingPages.shift();
+    if (next) next();
+    else activePages -= 1;
+  }
+}
+
 async function readPools(query: Query): Promise<SugarPools | null> {
   const sugar = listProtocolContracts({ chainId: query.chainId, role: "lp_sugar" })
     .find((entry) => entry.protocolVersion === query.version)?.address as Address | undefined;
@@ -55,7 +74,7 @@ async function readPools(query: Query): Promise<SugarPools | null> {
 
   let complete = true;
   const readPage = async (offset: number, limit: number): Promise<Row[]> => {
-    const rows = await ask("positions", [BigInt(limit), BigInt(offset), query.walletAddress.toLowerCase()]) as Row[] | null;
+    const rows = await withPageSlot(() => ask("positions", [BigInt(limit), BigInt(offset), query.walletAddress.toLowerCase()])) as Row[] | null;
     if (rows) {
       if (rows.length >= POSITION_CAP) complete = false;
       return rows;

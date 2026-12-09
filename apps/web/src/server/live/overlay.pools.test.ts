@@ -148,3 +148,10 @@ test("reconciliation does not pass when basic positions could not be read", () =
     assert.match(compareLivePositions([], result({ reasonCodes: [code] })).join(), /partly read/);
   }
 });
+
+test("reconciliation compares live positions with the manual value, not with booked strategy value", () => {
+  const rows = [{ ...pool(), poolId: "8453:pool" }];
+
+  assert.deepEqual(compareLivePositions(rows, result({ positions: [position("1", 150)] })), []);
+});
+

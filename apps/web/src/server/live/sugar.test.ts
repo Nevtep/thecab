@@ -48,3 +48,21 @@ test("unread pools and a full page of positions are reported as incomplete", asy
   assert.equal(unreadable?.complete, false);
   assert.equal(capped?.complete, false);
 });
+
+test("pages and their halves share one request limit, across protocol versions", async () => {
+  let running = 0;
+  let peak = 0;
+  const multicall = (async ({ calls }: { calls: LiveCall[] }) => {
+    if (calls[0].functionName === "count") return [ok(32_000n)];
+    peak = Math.max(peak, ++running);
+    await new Promise((resolve) => setImmediate(resolve));
+    running -= 1;
+    return Number(calls[0].args![0]) > 1_000 ? [{ status: "failure", reason: "call_reverted" }] : [ok([])];
+  }) as never;
+
+  const results = await Promise.all((["aero", "aerodrome"] as const).map((version) => readSugarPools({ ...input, version, multicall })));
+
+  assert.deepEqual(results.map((result) => result?.complete), [true, true]);
+  assert.equal(peak, 4);
+});
+
