@@ -153,3 +153,15 @@ test("live read and discovery failures keep their reason in the response", async
   assert.ok(result.block.coverageReasonCodes?.includes("liveRewardsUnavailable"));
 });
 
+
+test("a lock says whether it is delegated to a Relay or never expires", async () => {
+  const lock = (tokenId: string, extra: object) => ({
+    protocolVersion: "aero", votingEscrow: WETH, tokenId, state: "locked", lockedAmountRaw: null, endTimestamp: "0", reasonCodes: [], ...extra,
+  });
+  const result = await run({
+    status: "ok", source: "live", ageSeconds: 0,
+    snapshot: snapshot({ locks: [lock("1", { isPermanent: true, relay: { address: WETH, name: "Autopilot" } }), lock("2", { isPermanent: false })] as never }),
+  });
+
+  assert.deepEqual(result.block.rows.map((row) => [row.tokenId, row.metadata.lockDelegated, row.metadata.lockPermanent]).sort(), [["1", true, true], ["2", false, false]]);
+});

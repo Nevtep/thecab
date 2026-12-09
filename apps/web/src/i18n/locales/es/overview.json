@@ -250,6 +250,14 @@
     "exclusionsSummary": "{{count}} activos están excluidos de los totales por defecto. Valor con precio excluido: {{value}}.",
     "noSecurityGuarantee": "Las etiquetas de confianza ayudan a priorizar la visibilidad. No son una garantía de seguridad."
   },
+  "lockedAero": {
+    "title": "AERO en staking",
+    "subtitle": "Tus bloqueos y participaciones en Relay",
+    "amount": "Cantidad",
+    "terms": "Plazo",
+    "delegated": "Delegado",
+    "perpetual": "Perpetuo"
+  },
   "protocolPositions": {
     "pending": {
       "emissions": "Emisiones pendientes: {{amount}} {{symbol}}",

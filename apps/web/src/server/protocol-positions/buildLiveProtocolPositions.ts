@@ -364,6 +364,8 @@ export function buildLiveProtocolPositions(input: {
         positionContractAddress: positionContract.toLowerCase(),
         poolAddress: null,
         lockEndAt: lock.endTimestamp && lock.endTimestamp !== "0" ? new Date(Number(lock.endTimestamp) * 1000).toISOString() : null,
+        lockDelegated: Boolean(lock.relay),
+        lockPermanent: lock.isPermanent === true,
         feeTierLabel: null,
         rangeLowerTick: null,
         rangeUpperTick: null,

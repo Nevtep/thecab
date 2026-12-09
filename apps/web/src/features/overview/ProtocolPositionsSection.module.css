@@ -26,10 +26,11 @@
   align-items: center;
 }
 
+/* The distribution grows with the number of pools, so it takes its own row under the metrics. */
 .summaryZone {
   display: grid;
   gap: 16px;
-  grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .summaryMetricsGrid {
@@ -55,14 +56,15 @@
 }
 
 .distributionLegend {
-  display: grid;
-  gap: 12px;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
 }
 
 .distributionLegendItem {
-  display: grid;
-  gap: 6px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
 }
 
 .groups {
@@ -248,10 +250,6 @@
 }
 
 @media (max-width: 1280px) {
-  .summaryZone {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .rowGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -262,10 +260,6 @@
 }
 
 @container (max-width: 1280px) {
-  .summaryZone {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .rowGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

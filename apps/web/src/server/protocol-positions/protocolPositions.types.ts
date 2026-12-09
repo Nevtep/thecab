@@ -81,6 +81,9 @@ export type OverviewProtocolPosition = {
     externalDepositReference?: string | null;
     externalDepositReferenceStatus?: "resolved" | "unresolved" | null;
     lockEndAt: string | null;
+    /** Governance locks only. */
+    lockDelegated?: boolean;
+    lockPermanent?: boolean;
     feeTierLabel: string | null;
     rangeLowerTick: number | null;
     rangeUpperTick: number | null;

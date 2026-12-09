@@ -23,6 +23,7 @@ import {
 import { cabColors } from "@/design-system/tokens";
 import { formatWalletAddressLabel } from "@/features/overview/overview.mappers";
 import type { OverviewViewModel } from "@/features/overview/overview.types";
+import { splitLockRows } from "@/features/overview/protocolPositions.utils";
 import { formatDateTime, formatNumber, formatPercent, formatUsdValue } from "@/i18n/formatters";
 
 import styles from "./ProtocolPositionsSection.module.css";
@@ -303,12 +304,14 @@ export function ProtocolPositionsSection({
   const { t, i18n } = useTranslation(["overview", "coverage"]);
   const locale = i18n.language;
   const [copiedReferenceKey, setCopiedReferenceKey] = useState<string | null>(null);
-  const groupedRows = groupProtocolPositionRows(protocolPositions.rows);
-  const totalProtocolValueUsd = sumKnownUsd(protocolPositions.rows.map((row) => row.valueUsd));
+  // Locked AERO has its own section, so it is not counted among the positions or pools.
+  const { positions } = splitLockRows(protocolPositions.rows);
+  const groupedRows = groupProtocolPositionRows(positions);
+  const totalProtocolValueUsd = sumKnownUsd(positions.map((row) => row.valueUsd));
   const strategyExposureCount = protocolPositions.summary.familyCounts.strategyExposure;
   const poolsCoveredCount = groupedRows.length;
   const summaryChips = [
-    t("protocolPositions.summary.totalCount", { count: protocolPositions.summary.totalCount }),
+    t("protocolPositions.summary.totalCount", { count: positions.length }),
     strategyExposureCount > 0
       ? t("protocolPositions.summary.strategyExposureCount", { count: strategyExposureCount })
       : null,
@@ -345,7 +348,7 @@ export function ProtocolPositionsSection({
     }
   }
 
-  if (protocolPositions.rows.length === 0) {
+  if (positions.length === 0) {
     return (
       <CabCard density="spacious">
         <CabStack gap="$3">
@@ -401,7 +404,7 @@ export function ProtocolPositionsSection({
             />
             <CabImpactMetricCard
               label={t("protocolPositions.metrics.positionsDetected")}
-              value={formatNumber(protocolPositions.summary.totalCount, locale)}
+              value={formatNumber(positions.length, locale)}
               iconName="radar"
               accentColor={cabColors.brand.electricBlue}
               size="compact"
@@ -549,10 +552,6 @@ export function ProtocolPositionsSection({
                                   statusLabel={t(`protocolPositions.rangeStatus.${rangeStatus}`)}
                                   size="lg"
                                 />
-                              ) : row.metadata.lockEndAt ? (
-                                <CabText variant="caption" fontSize={12} className={styles.rangeFallback}>
-                                  {t("protocolPositions.lockEndAt", { value: formatDateTime(row.metadata.lockEndAt, locale) })}
-                                </CabText>
                               ) : (
                                 <CabText variant="caption" fontSize={12} className={styles.rangeFallback}>
                                   {t("protocolPositions.metadataUnavailable")}
