@@ -6,7 +6,7 @@ import { runEngineV2CanonicalizeHistory, type EngineV2CanonicalizeTaskDeps } fro
 const walletAddress = "0x0000000000000000000000000000000000000001";
 const collectionRunId = "00000000-0000-4000-8000-000000000001";
 
-test("runEngineV2CanonicalizeHistory dedupes duplicate tx hashes across provider pages before persistence", async () => {
+test("runEngineV2CanonicalizeHistory dedupes duplicate tx hashes in a provider page before persistence", async () => {
   const upsertedHashes: string[] = [];
   const evidenceHashes: string[] = [];
   const movementHashes: string[] = [];
@@ -15,23 +15,18 @@ test("runEngineV2CanonicalizeHistory dedupes duplicate tx hashes across provider
 
   const deps: EngineV2CanonicalizeTaskDeps = {
     db: {} as never,
-    loadProviderPages: async () => [
-      {
+    loadProviderPage: async () => ({
+      hasNext: false,
+      page: {
         rawJson: {
           result: [
             { hash: "0xbbb", block_timestamp: "2026-05-28T01:00:00.000Z", transaction_index: 2 },
             { hash: "0xaaa", block_timestamp: "2026-05-28T00:00:00.000Z", transaction_index: 1 },
-          ],
-        },
-      },
-      {
-        rawJson: {
-          result: [
             { hash: "0xaaa", block_timestamp: "2026-05-28T00:00:00.000Z", transaction_index: 1 },
           ],
         },
       },
-    ],
+    }),
     upsertCanonicalTransaction: async ({ transaction }) => {
       upsertedHashes.push(transaction.hash);
       return { id: `canonical:${transaction.hash}` } as never;
