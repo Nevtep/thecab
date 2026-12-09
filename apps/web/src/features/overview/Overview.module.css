@@ -35,6 +35,16 @@
   min-width: 0;
 }
 
+/* Positions and staked AERO are two full-width rows of the same panel. */
+.protocolPanel {
+  flex-direction: column;
+  gap: 16px;
+}
+
+.protocolPanel > * {
+  flex: 0 0 auto;
+}
+
 @media (max-width: 1920px) {
   .primaryGrid {
     grid-template-columns: minmax(0, 1fr);
