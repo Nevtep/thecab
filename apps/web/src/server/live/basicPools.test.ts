@@ -75,29 +75,28 @@ test("a failed read is reported and never turned into a value", async () => {
   assert.deepEqual(failedList, { positions: [], reasonCodes: ["basic_position_discovery_unavailable"] });
 });
 
-const GAUGE_FACTORY = "0x00000000000000000000000000000000000000f1";
 const NONE = "0x0000000000000000000000000000000000000000";
 const onChain = {
   ...chain,
   "pool.POOL_TYPE": stringToHex("V2_VOLATILE", { size: 32 }),
-  "registry.gaugeFactories": [GAUGE_FACTORY],
-  "registry.factoryToGauges": [GAUGE],
-  "registry.gaugeToTarget": POOL,
-  "registry.targetToFactory": GAUGE_FACTORY,
   "registry.targetToGauge": GAUGE,
 };
-const holding = (...tokens: string[]) => async () => ({
-  result: tokens.map((token_address) => ({ token_address })),
-  truncated: false,
-  failedBalanceCount: 0,
-});
+/** Answers Sugar's own two reads and leaves the rest to the chain fake. */
+const withSugar = (values: Record<string, unknown>, rows: Array<{ id: bigint; lp: string }> | null) => {
+  const base = multicallOf(values) as unknown as (args: { calls: Array<{ functionName: string; args?: unknown[] }> }) => Promise<unknown[]>;
+  return (async (args: { calls: Array<{ functionName: string; args?: unknown[] }> }) => {
+    const [first] = args.calls;
+    if (first?.functionName === "count") return [rows ? { status: "success", value: 1n } : { status: "failure", reason: "call_reverted" }];
+    if (first?.functionName === "positions") return [{ status: "success", value: rows }];
+    return base(args);
+  }) as never;
+};
 const found = (result: Awaited<ReturnType<typeof readLiveBasicPositions>>) =>
   result.positions.map((p) => [p.pool, p.gauge, p.stakedSharesRaw, p.walletSharesRaw]);
 
-test("a registered pool share token held by the wallet is a basic position, read from the chain only", async () => {
+test("a pool Sugar names without a gauge is a basic position held in the wallet", async () => {
   const result = await readLiveBasicPositions(input, {
-    listHeldTokens: holding(POOL),
-    multicall: multicallOf({ ...onChain, "registry.gaugeFactories": [], "registry.targetToGauge": NONE }),
+    multicall: withSugar({ ...onChain, "registry.targetToGauge": NONE }, [{ id: 0n, lp: POOL }]),
     rpc,
   });
 
@@ -105,45 +104,23 @@ test("a registered pool share token held by the wallet is a basic position, read
   assert.deepEqual(found(result), [[POOL, null, "0", "10"]]);
 });
 
-test("a token the protocol registry does not know is never a position", async () => {
-  const result = await readLiveBasicPositions(input, {
-    listHeldTokens: holding(POOL),
-    multicall: multicallOf({ ...onChain, "registry.gaugeFactories": [], "registry.targetToFactory": NONE }),
-    rpc,
-  });
+test("a concentrated position is never read as a basic one", async () => {
+  const result = await readLiveBasicPositions(input, { multicall: withSugar(onChain, [{ id: 5n, lp: POOL }]), rpc });
 
   assert.deepEqual(result, { positions: [], reasonCodes: [] });
 });
 
-test("a fully staked pool is found through its gauge, since the wallet holds no share token", async () => {
+test("a staked pool is read with its gauge", async () => {
   const result = await readLiveBasicPositions(input, {
-    listHeldTokens: holding(),
-    multicall: multicallOf({ ...onChain, "pool.balanceOf": 0n }),
+    multicall: withSugar({ ...onChain, "pool.balanceOf": 0n }, [{ id: 0n, lp: POOL }]),
     rpc,
   });
 
   assert.deepEqual(found(result), [[POOL, GAUGE, "90", "0"]]);
 });
 
-test("an incomplete holdings read is reported", async () => {
-  const result = await readLiveBasicPositions(input, {
-    listHeldTokens: async () => ({ result: [], truncated: true, failedBalanceCount: 0 }),
-    multicall: multicallOf(onChain),
-    rpc,
-  });
-
-  assert.deepEqual(result.reasonCodes, ["basic_position_discovery_unavailable"]);
-  assert.deepEqual(found(result), [[POOL, GAUGE, "90", "10"]]);
-});
-
-test("an unreadable gauge list is reported instead of showing no basic positions", async () => {
-  const withoutRegistry: Record<string, unknown> = { ...onChain };
-  delete withoutRegistry["registry.gaugeFactories"];
-  const result = await readLiveBasicPositions(input, {
-    listHeldTokens: holding(),
-    multicall: multicallOf(withoutRegistry),
-    rpc,
-  });
+test("an unreadable Sugar is reported instead of showing no basic positions", async () => {
+  const result = await readLiveBasicPositions(input, { multicall: withSugar(onChain, null), rpc });
 
   assert.deepEqual(result, { positions: [], reasonCodes: ["basic_position_discovery_unavailable"] });
 });

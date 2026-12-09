@@ -4,9 +4,10 @@ import { alchemyRpc } from "@/server/providers/alchemy/rpc";
 
 import { listProtocolContracts, type ProtocolVersion } from "@/server/protocols/registry";
 
-import { clFactoryAbi, clGaugeAbi, clPoolAbi, npmAbi, poolGaugeAbi, voterAbi } from "./abis";
+import { clFactoryAbi, clGaugeAbi, clPoolAbi, npmAbi, poolFactoryAbi, poolGaugeAbi } from "./abis";
 import { getAmountsForLiquidity, isInRange } from "./clMath";
 import { multicall as defaultMulticall, type LiveCallResult } from "./multicall";
+import { readSugarPools } from "./sugar";
 
 export const DEFAULT_MAX_ENUMERATED_POSITIONS = 500;
 
@@ -55,26 +56,13 @@ export type LivePositionsResult = {
   reasonCodes: string[];
 };
 
-type Family = { version: ProtocolVersion; npm: Address; voter: Address | null };
+type Family = { version: ProtocolVersion; npm: Address };
 type Multicall = typeof defaultMulticall;
 
-/** Factory pools never change index and a pool's gauge never changes once set, so both are kept. */
-const factoryRegistry = new Map<string, { pools: Map<number, Address>; gauges: Map<Address, Address>; checked: Set<Address>; recheckedAt: number }>();
-/** How often pools that had no gauge are asked again (a gauge can be created later). */
-const GAUGE_RECHECK_MS = 5 * 60 * 1000;
-
 function families(chainId: number): Family[] {
-  const entries = listProtocolContracts({ chainId });
-  const voter = entries.find((entry) => entry.role === "voter");
-  return entries
+  return listProtocolContracts({ chainId })
     .filter((entry) => entry.role === "position_manager" && entry.protocolVersion !== "shared")
-    .map((entry) => ({
-      version: entry.protocolVersion as ProtocolVersion,
-      npm: entry.address as Address,
-      // The registry's Voter is evidenced as used before and after the migration ("shared");
-      // a Voter tied to one version only serves that version.
-      voter: voter && (voter.protocolVersion === "shared" || voter.protocolVersion === entry.protocolVersion) ? (voter.address as Address) : null,
-    }));
+    .map((entry) => ({ version: entry.protocolVersion as ProtocolVersion, npm: entry.address as Address }));
 }
 
 const feeOracleAbi = parseAbi([
@@ -113,77 +101,40 @@ export async function simulatePendingFees(input: {
 
 const value = <T,>(result: LiveCallResult | undefined): T | null => (result && result.status === "success" ? (result.value as T) : null);
 
-/**
- * CL gauges of one family. Primary source is the family's own pool factory
- * (`allPools(i)` -> `pool.gauge()`), which works for both the legacy and the Aero (new) factory;
- * the Voter registry is only a fallback when the factory cannot be enumerated.
- * New pools are picked up on every call and newly created gauges within `GAUGE_RECHECK_MS`;
- * `complete` is false when any lookup failed, and failed lookups are retried on the next call.
- */
-export async function discoverClGauges(input: { chainId: number; family: Family; block: bigint; mc: Multicall }): Promise<{ gauges: Address[]; complete: boolean } | null> {
-  return (await discoverGaugesFromFactory(input)) ?? (await discoverGaugesFromVoter(input));
-}
-
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
-const FACTORY_BATCH = 900;
 
-async function discoverGaugesFromFactory(input: { chainId: number; family: Family; block: bigint; mc: Multicall }) {
+/**
+ * Gauges where the wallet may have a staked position of one family: those of the pools
+ * Sugar names for the wallet that belong to this family's factory. A pool of another
+ * factory has its token IDs in another position manager.
+ */
+async function candidateGauges(input: { chainId: number; walletAddress: Address; family: Family; factory: Promise<Address | null>; block: bigint; mc: Multicall }) {
   const { chainId, block, mc, family } = input;
-  const factory = value<Address>((await mc({ chainId, block, calls: [{ target: family.npm, abi: npmAbi, functionName: "factory" }] }))[0]);
+  const sugar = await readSugarPools({ chainId, walletAddress: input.walletAddress, block, version: family.version, multicall: mc });
+  if (!sugar) return null;
+  const pools = sugar.pools.filter((entry) => entry.concentrated).map((entry) => entry.pool);
+  if (pools.length === 0) return { gauges: [] as Address[], complete: sugar.complete };
+
+  const factory = await input.factory;
   if (!factory) return null;
-  const total = value<bigint>((await mc({ chainId, block, calls: [{ target: factory, abi: clFactoryAbi, functionName: "allPoolsLength" }] }))[0]);
-  if (total === null) return null;
-
-  const key = `${chainId}:${factory.toLowerCase()}`;
-  const registry = factoryRegistry.get(key) ?? { pools: new Map<number, Address>(), gauges: new Map<Address, Address>(), checked: new Set<Address>(), recheckedAt: 0 };
-  factoryRegistry.set(key, registry);
-
-  const missing = Array.from({ length: Number(total) }, (_, i) => i).filter((i) => !registry.pools.has(i));
-  for (let start = 0; start < missing.length; start += FACTORY_BATCH) {
-    const indexes = missing.slice(start, start + FACTORY_BATCH);
-    const results = await mc({ chainId, block, calls: indexes.map((i) => ({ target: factory, abi: clFactoryAbi, functionName: "allPools", args: [BigInt(i)] })) });
-    results.forEach((r, i) => { if (r.status === "success") registry.pools.set(indexes[i], r.value as Address); });
-  }
-  let complete = registry.pools.size >= Number(total);
-
-  // Pools never answered yet are asked now; gaugeless ones that already answered, periodically.
-  const recheck = Date.now() - registry.recheckedAt >= GAUGE_RECHECK_MS;
-  const gaugeless = [...registry.pools.values()].filter((pool) => !registry.gauges.has(pool) && (recheck || !registry.checked.has(pool)));
-  if (recheck) registry.recheckedAt = Date.now();
-  const gaugeResults = await mc({ chainId, block, calls: gaugeless.map((pool) => ({ target: pool, abi: poolGaugeAbi, functionName: "gauge" })) });
-  gaugeResults.forEach((r, i) => {
-    if (r.status !== "success") {
-      complete = false;
-      registry.checked.delete(gaugeless[i]);
-      return;
-    }
-    registry.checked.add(gaugeless[i]);
-    if (String(r.value).toLowerCase() !== ZERO_ADDRESS) registry.gauges.set(gaugeless[i], r.value as Address);
+  const results = await mc({
+    chainId, block,
+    calls: pools.flatMap((pool) => [
+      { target: pool, abi: poolFactoryAbi, functionName: "factory" },
+      { target: pool, abi: poolGaugeAbi, functionName: "gauge" },
+    ]),
   });
-
-  return { gauges: [...new Set(registry.gauges.values())], complete };
-}
-
-async function discoverGaugesFromVoter(input: { chainId: number; family: Family; block: bigint; mc: Multicall }) {
-  if (!input.family.voter) return null;
-  const { chainId, block, mc } = input;
-  const voter = input.family.voter;
-  const length = value<bigint>((await mc({ chainId, block, calls: [{ target: voter, abi: voterAbi, functionName: "length" }] }))[0]);
-  if (length === null) return null;
-  const poolResults = await mc({ chainId, block, calls: Array.from({ length: Number(length) }, (_, i) => ({ target: voter, abi: voterAbi, functionName: "pools", args: [BigInt(i)] })) });
-  const pools = poolResults.flatMap((r) => (r.status === "success" ? [r.value as Address] : []));
-  const gaugeResults = await mc({ chainId, block, calls: pools.map((pool) => ({ target: voter, abi: voterAbi, functionName: "gauges", args: [pool] })) });
-  const gaugeList = gaugeResults.flatMap((r) => (r.status === "success" ? [r.value as Address] : []));
-  // `nft()` reverting is expected: non-CL gauges do not implement it.
-  const nfts = await mc({ chainId, block, calls: gaugeList.map((gauge) => ({ target: gauge, abi: clGaugeAbi, functionName: "nft" })) });
-  return {
-    gauges: gaugeList.filter((_, i) => String(value<string>(nfts[i])).toLowerCase() === input.family.npm.toLowerCase()),
-    complete: pools.length === Number(length) && gaugeList.length === pools.length,
-  };
-}
-
-export function clearGaugeCacheForTests() {
-  factoryRegistry.clear();
+  let complete = sugar.complete;
+  const gauges = pools.flatMap((_, i) => {
+    const of = value<Address>(results[i * 2]);
+    const gauge = value<Address>(results[i * 2 + 1]);
+    if (!of || !gauge) {
+      complete = false;
+      return [];
+    }
+    return of.toLowerCase() === factory.toLowerCase() && gauge !== ZERO_ADDRESS ? [gauge] : [];
+  });
+  return { gauges: [...new Set(gauges)], complete };
 }
 
 export async function readLivePositions(input: {
@@ -205,6 +156,13 @@ export async function readLivePositions(input: {
     const positions: LivePosition[] = [];
     const gaugeEmissions: LiveGaugeEmissions[] = [];
     const tag = family.version;
+    // Neither the factory nor the staked search depends on what the wallet holds.
+    const factoryRead = mc({ chainId, block, calls: [{ target: family.npm, abi: npmAbi, functionName: "factory" }] }).then((r) => value<Address>(r[0]));
+    const discoveryRead = candidateGauges({ chainId, walletAddress: wallet, family, factory: factoryRead, block, mc });
+    // Awaited below; these keep an early rejection from being reported as unhandled.
+    factoryRead.catch(() => {});
+    discoveryRead.catch(() => {});
+
     // 1. Unstaked: positions held by the wallet.
     const balance = value<bigint>((await mc({ chainId, block, calls: [{ target: family.npm, abi: npmAbi, functionName: "balanceOf", args: [wallet] }] }))[0]);
     // A failed wallet read does not hide gauge-custodied positions, which are enumerated apart.
@@ -216,9 +174,9 @@ export async function readLivePositions(input: {
       .flatMap((r) => (r.status === "success" ? [r.value as bigint] : []));
     if (walletIds.length < count) reasonCodes.add(`wallet_enumeration_incomplete:${tag}`);
 
-    // 2. Staked: gauge.stakedValues(wallet) over the family's CL gauges.
+    // 2. Staked: gauge.stakedValues(wallet) over the gauges of the wallet's pools.
     const stakedByGauge = new Map<bigint, Address>();
-    const discovery = await discoverClGauges({ chainId, family, block, mc });
+    const discovery = await discoveryRead;
     if (discovery === null) {
       reasonCodes.add(`staked_enumeration_unavailable:${tag}`);
     } else {
@@ -235,7 +193,7 @@ export async function readLivePositions(input: {
     if (all.length === 0) return { positions, gaugeEmissions };
 
     // 3. Position data + pool addresses.
-    const factory = value<Address>((await mc({ chainId, block, calls: [{ target: family.npm, abi: npmAbi, functionName: "factory" }] }))[0]);
+    const factory = await factoryRead;
     const posResults = await mc({ chainId, block, calls: all.map((p) => ({ target: family.npm, abi: npmAbi, functionName: "positions", args: [p.id] })) });
     const decoded = all.map((p, i) => ({ ...p, raw: value<readonly unknown[]>(posResults[i]) }));
     const readable = decoded.filter((p): p is typeof p & { raw: readonly unknown[] } => p.raw !== null);

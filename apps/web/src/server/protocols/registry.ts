@@ -152,6 +152,15 @@ export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
     evidence: "ABI in docs/api-research/abis/base-8453; used by the Mellow strategy reader",
   }),
   entry({
+    address: "0x082965f28c1aF8c7e236F8A8909596B01D8C6e72",
+    role: "lp_sugar",
+    protocolVersion: "aero",
+    label: "LpSugar (Aero)",
+    sourceVerified: true,
+    firstObservedBlock: null,
+    evidence: "app.aero.xyz client config (2026-12-09); Sourcify exact match",
+  }),
+  entry({
     address: "0xA5283582951ae0cF72bE4BEA54dA63D199264B78",
     role: "relay_factory",
     protocolVersion: "aero",
