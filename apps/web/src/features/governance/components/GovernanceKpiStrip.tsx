@@ -1,6 +1,6 @@
 "use client";
 
-import { CabBox, CabImpactMetricCard, cabColors } from "@/design-system";
+import { CabImpactMetricCard, cabColors } from "@/design-system";
 import type { GovernanceKpiId } from "@/features/governance/governance.kpis";
 
 import styles from "@/features/governance/GovernanceWorkspace.module.css";
@@ -33,7 +33,7 @@ type Props = {
 
 export function GovernanceKpiStrip({ ids, labels }: Props) {
   return (
-    <CabBox className={styles.kpiGrid}>
+    <div className={styles.kpiGrid}>
       {kpis.filter((kpi) => ids.includes(kpi.id)).map((kpi) => (
         <CabImpactMetricCard
           key={kpi.id}
@@ -45,6 +45,6 @@ export function GovernanceKpiStrip({ ids, labels }: Props) {
           size="compact"
         />
       ))}
-    </CabBox>
+    </div>
   );
 }

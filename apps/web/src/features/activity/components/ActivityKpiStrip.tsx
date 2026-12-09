@@ -1,6 +1,6 @@
 "use client";
 
-import { CabBox, CabImpactMetricCard, cabColors } from "@/design-system";
+import { CabImpactMetricCard, cabColors } from "@/design-system";
 import type { ActivityViewModel } from "@/features/activity/activity.types";
 
 import styles from "@/features/activity/ActivityWorkspace.module.css";
@@ -23,7 +23,7 @@ const accents = [
 
 export function ActivityKpiStrip({ kpis, labels }: Props) {
   return (
-    <CabBox className={styles.kpiGrid}>
+    <div className={styles.kpiGrid}>
       {kpis.map((kpi, index) => (
         <CabImpactMetricCard
           key={kpi.id}
@@ -36,6 +36,6 @@ export function ActivityKpiStrip({ kpis, labels }: Props) {
           size="compact"
         />
       ))}
-    </CabBox>
+    </div>
   );
 }
