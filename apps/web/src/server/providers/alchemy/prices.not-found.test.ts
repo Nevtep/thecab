@@ -3,6 +3,7 @@ import test, { mock } from "node:test";
 
 const KNOWN = "0x4200000000000000000000000000000000000006";
 const NEVER_PRICED = "0x0000000000000000000000000000000000000d01";
+const NEW_AERO = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
 
 test("a token that had a price before is never remembered as having none", async () => {
   const flags = new Set<string>();
@@ -42,4 +43,15 @@ test("a token that had a price before is never remembered as having none", async
   flags.delete(`8453:${KNOWN}:price-not-found`);
   await getCurrentTokenPricesByAddress(8453, [KNOWN]);
   assert.equal(flags.has(`8453:${KNOWN}:price-not-found`), false);
+
+  // The protocol's own AERO always trades: one empty answer must not hide it for a day,
+  // even with no price of its own stored yet, nor may a flag already cached.
+  flags.add(`8453:${NEW_AERO}:price-not-found`);
+  requested.length = 0;
+  await getCurrentTokenPricesByAddress(8453, [NEW_AERO]);
+  assert.deepEqual(requested, [[NEW_AERO]]);
+
+  flags.delete(`8453:${NEW_AERO}:price-not-found`);
+  await getCurrentTokenPricesByAddress(8453, [NEW_AERO, NEVER_PRICED]);
+  assert.equal(flags.has(`8453:${NEW_AERO}:price-not-found`), false);
 });

@@ -4,6 +4,7 @@ import { getAlchemyNetwork } from "@/server/chains";
 import { getRedisClient } from "@/server/cache/redis";
 import { getEnv } from "@/server/env";
 import { readPricedTokenAddresses } from "@/server/prices/price-store";
+import { listProtocolContracts } from "@/server/protocols/registry";
 import {
   insertProviderCachedResponse,
   readProviderCachedResponse,
@@ -164,6 +165,11 @@ function hasCurrentPrices(item: AlchemyPriceByAddressItem) {
   return Array.isArray(item.prices) && item.prices.length > 0;
 }
 
+/** The protocol's own AERO tokens always trade: an empty answer for one is a provider hiccup. */
+function isProtocolToken(chainId: number, address: string) {
+  return listProtocolContracts({ chainId, role: "aero_token" }).some((entry) => entry.address.toLowerCase() === address);
+}
+
 async function readCurrentPriceTokenNotFoundFlags(chainId: number, addresses: string[]) {
   const results = await Promise.all(
     addresses.map(async (address) => {
@@ -185,7 +191,8 @@ async function readCurrentPriceTokenNotFoundFlags(chainId: number, addresses: st
     chainId,
     results.filter(([, isNotFound]) => isNotFound).map(([address]) => address),
   );
-  const isFlagged = ([address, isNotFound]: readonly [string, boolean]) => isNotFound && !priced.has(address);
+  const isFlagged = ([address, isNotFound]: readonly [string, boolean]) =>
+    isNotFound && !priced.has(address) && !isProtocolToken(chainId, address);
 
   return {
     flaggedAddresses: results.filter(isFlagged).map(([address]) => address),
@@ -400,7 +407,7 @@ export async function getCurrentTokenPricesByAddress(
 
     await Promise.all(
       unpriced
-        .filter((address) => !pricedBefore.has(address))
+        .filter((address) => !pricedBefore.has(address) && !isProtocolToken(chainId, address))
         .map((address) => cacheCurrentPriceTokenNotFound(chainId, address)),
     );
 
