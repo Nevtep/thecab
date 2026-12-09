@@ -1,3 +1,4 @@
+import { readHistoryPages } from "@/server/analysis/engine-v2/collection/history-pages";
 import { createHash } from "node:crypto";
 import { task, tasks } from "@trigger.dev/sdk/v3";
 
@@ -38,23 +39,10 @@ export type EngineV2CollectionTaskDeps = {
   historySource?: HistorySource;
   upsertProviderPage?: (input: Parameters<typeof upsertProviderPage>[0]) => Promise<unknown>;
   markCollectionRunComplete?: (input: Parameters<typeof markCollectionRunComplete>[0]) => Promise<unknown>;
-  loadProviderPages?: (input: { db: EngineV2Db; collectionRunId: string }) => Promise<ProviderPageRow[]>;
+  loadProviderPages?: (input: { db: EngineV2Db; collectionRunId: string }) => AsyncIterable<ProviderPageRow> | Promise<ProviderPageRow[]>;
   trigger?: TriggerFn;
   updateRunProgress?: typeof updateAnalysisRunProgress;
 };
-
-async function defaultLoadProviderPages({
-  db,
-  collectionRunId,
-}: {
-  db: EngineV2Db;
-  collectionRunId: string;
-}) {
-  return db.query.engineV2ProviderPages.findMany({
-    where: (table, { eq }) => eq(table.collectionRunId, collectionRunId),
-    orderBy: (table, { asc }) => [asc(table.pageIndex)],
-  });
-}
 
 export function runScopedRequestHash(collectionRunId: string, sourceRequestHash: string) {
   return createHash("sha256").update(`${collectionRunId}:${sourceRequestHash}`).digest("hex");
@@ -194,36 +182,45 @@ export async function runEngineV2FinalizeCollection(
   }
 
   const db = deps.db ?? getDb();
-  const loadProviderPages = deps.loadProviderPages ?? defaultLoadProviderPages;
+  const loadProviderPages = deps.loadProviderPages
+    ?? ((input: { db: EngineV2Db; collectionRunId: string }) => readHistoryPages(input.db, input.collectionRunId));
   const markComplete = deps.markCollectionRunComplete ?? markCollectionRunComplete;
   const updateRun = deps.updateRunProgress ?? updateAnalysisRunProgress;
   const triggerTask = deps.trigger ?? ((taskId, taskPayload, options) => tasks.trigger(taskId, taskPayload, options));
   taskInfo("engine-v2-finalize-collection", "loading persisted provider pages", {
     collectionRunId: payload.collectionRunId,
   });
-  const pages = await loadProviderPages({ db, collectionRunId: payload.collectionRunId });
-  if (pages.length === 0) {
+  const distinctHashes = new Set<string>();
+  let pageCount = 0;
+  let providerRowCount = 0;
+  let lastCursor: string | null = null;
+  for await (const page of await loadProviderPages({ db, collectionRunId: payload.collectionRunId })) {
+    const { transactions } = parseStoredHistoryPage(page.rawJson);
+    pageCount += 1;
+    providerRowCount += transactions.length;
+    lastCursor = page.cursorOut ?? null;
+    for (const transaction of dedupeDecodedTransactions(transactions)) distinctHashes.add(transaction.hash);
+  }
+  if (pageCount === 0) {
     taskWarn("engine-v2-finalize-collection", "no provider pages found for collection run", {
       collectionRunId: payload.collectionRunId,
     });
   }
-  const transactions = pages.flatMap((page) => parseStoredHistoryPage(page.rawJson).transactions);
-  const dedupedTransactions = dedupeDecodedTransactions(transactions);
   const summary = {
-    providerRowCount: transactions.length,
-    distinctTxCount: dedupedTransactions.length,
-    duplicateTxCount: transactions.length - dedupedTransactions.length,
+    providerRowCount,
+    distinctTxCount: distinctHashes.size,
+    duplicateTxCount: providerRowCount - distinctHashes.size,
   };
   taskInfo("engine-v2-finalize-collection", "collection summary computed", {
     collectionRunId: payload.collectionRunId,
-    pageCount: pages.length,
+    pageCount,
     summary,
   });
   await markComplete({
     db,
     collectionRunId: payload.collectionRunId,
     ...summary,
-    lastCursor: pages.at(-1)?.cursorOut ?? null,
+    lastCursor,
   });
   if (payload.analysisRunId) {
     await updateRun(payload.analysisRunId, {

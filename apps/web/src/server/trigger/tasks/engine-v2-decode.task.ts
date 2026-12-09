@@ -7,13 +7,14 @@ import {
   protocolBootstrapSeedsForChain,
   protocolKnownAddressRowsForSeeds,
 } from "@/server/analysis/engine-v2/abi-registry";
+import { readHistoryPage, readHistoryPages } from "@/server/analysis/engine-v2/collection/history-pages";
 import { decodeCanonicalTransactionCalls } from "@/server/analysis/engine-v2/classification";
 import { approvalLogs, transferLogs } from "@/server/analysis/decoded-history";
 import type { AbiRegistryEntry, Address, ContractSeed, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { ERC20_APPROVAL_TOPIC, ERC20_TRANSFER_TOPIC } from "@/server/analysis/decoded-history/constants";
 import { normalizeAddress } from "@/server/analysis/decoded-history/address";
 import { parseStoredHistoryPage } from "@/server/history-source";
-import { engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
+import { engineV2PagedWalletPayloadSchema, engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { getDb } from "@/server/db/client";
 import { canonicalCalls, canonicalTransactionLogs, canonicalTransactions, contractAbis } from "@/server/db/schema";
 import {
@@ -43,21 +44,32 @@ export type EngineV2DecodeDeps = {
   abiRegistryRepository?: AbiRegistryRepositoryLike;
   loadTransactions?: (input: { chainId: number; walletAddress: string }) => Promise<MoralisDecodedTransaction[]>;
   loadRegistry?: (input: { chainId: number; walletAddress: string }) => Promise<Map<Address, AbiRegistryEntry>>;
+  loadTransactionPage?: (input: { position: number }) => Promise<{ transactions: MoralisDecodedTransaction[]; hasNext: boolean }>;
   persistDecodedCalls?: (calls: ReturnType<typeof decodeCanonicalTransactionCalls>) => Promise<void>;
   persistDecodedLogs?: (input: { chainId: number; updates: CanonicalLogDecodeUpdate[] }) => Promise<void>;
   trigger?: (taskId: string, payload: Record<string, unknown>, options: { idempotencyKey: string }) => Promise<unknown>;
   apiKey?: string | null;
 };
 
-async function loadTransactionsFromProviderPages(input: {
-  collectionRunId?: string | null;
-}): Promise<MoralisDecodedTransaction[]> {
-  if (!input.collectionRunId) return [];
-  const pages = await getDb().query.engineV2ProviderPages.findMany({
-    where: (table, { eq }) => eq(table.collectionRunId, input.collectionRunId as string),
-    orderBy: (table, { asc }) => [asc(table.pageIndex)],
-  });
-  return pages.flatMap((page) => parseStoredHistoryPage(page.rawJson).transactions);
+/** Every stored page of the run, one at a time. */
+async function* loadTransactionPages(payload: { chainId: number; walletAddress: string; collectionRunId?: string | null }, deps: EngineV2DecodeDeps) {
+  if (deps.loadTransactions) {
+    yield await deps.loadTransactions(payload);
+  } else if (payload.collectionRunId) {
+    for await (const page of readHistoryPages(getDb(), payload.collectionRunId)) {
+      yield parseStoredHistoryPage(page.rawJson).transactions;
+    }
+  }
+}
+
+async function loadTransactionPage(
+  payload: { chainId: number; walletAddress: string; collectionRunId?: string; stagePage: number },
+  deps: EngineV2DecodeDeps,
+) {
+  if (deps.loadTransactionPage) return deps.loadTransactionPage({ position: payload.stagePage });
+  if (deps.loadTransactions) return { transactions: await deps.loadTransactions(payload), hasNext: false };
+  const { page, hasNext } = await readHistoryPage(getDb(), payload.collectionRunId!, payload.stagePage);
+  return { transactions: page ? parseStoredHistoryPage(page.rawJson).transactions : [], hasNext };
 }
 
 async function loadAbiRegistryFromDb(input: { chainId: number }): Promise<Map<Address, AbiRegistryEntry>> {
@@ -333,15 +345,19 @@ export async function runEngineV2EnsureAbiRegistry(rawPayload: unknown, deps: En
     for (const seed of baseSeeds) {
       results.push(await (deps.ensureAbi ?? ensureAbiForSeed)({ chainId: payload.chainId, seed, apiKey, repository: registryRepository }));
     }
-    const transactions = await (deps.loadTransactions?.(payload) ?? loadTransactionsFromProviderPages(payload));
     const registry = await (deps.loadRegistry?.(payload) ?? loadAbiRegistryFromDb(payload));
-    const observedSeeds = observedContractSeeds({
-      chainId: payload.chainId,
-      transactions,
-      registry,
-    });
+    // The first sighting of an address wins, as when all transactions were read together.
+    const seedsByAddress = new Map<string, ContractSeed>();
+    let transactionCount = 0;
+    for await (const transactions of loadTransactionPages(payload, deps)) {
+      transactionCount += transactions.length;
+      for (const seed of observedContractSeeds({ chainId: payload.chainId, transactions, registry })) {
+        if (!seedsByAddress.has(seed.address)) seedsByAddress.set(seed.address, seed);
+      }
+    }
+    const observedSeeds = [...seedsByAddress.values()];
     taskInfo("engine-v2-ensure-abi-registry", "discovered observed ABI seeds", {
-      transactionCount: transactions.length,
+      transactionCount,
       existingRegistrySize: registry.size,
       observedSeedCount: observedSeeds.length,
     });
@@ -373,8 +389,8 @@ export async function runEngineV2EnsureAbiRegistry(rawPayload: unknown, deps: En
 }
 
 export async function runEngineV2DecodeCanonicalCalls(rawPayload: unknown, deps: EngineV2DecodeDeps = {}) {
-  const payload = engineV2WalletPayloadSchema.parse(rawPayload);
-  if (!deps.loadTransactions && !payload.collectionRunId) {
+  const payload = engineV2PagedWalletPayloadSchema.parse(rawPayload);
+  if (!deps.loadTransactions && !deps.loadTransactionPage && !payload.collectionRunId) {
     throw new Error("ENGINE_V2_COLLECTION_RUN_ID_REQUIRED");
   }
   if (payload.analysisRunId) {
@@ -384,11 +400,14 @@ export async function runEngineV2DecodeCanonicalCalls(rawPayload: unknown, deps:
       progressPct: 46,
     });
   }
-  const transactions = await (deps.loadTransactions?.(payload) ?? loadTransactionsFromProviderPages(payload));
+  // One history page per run: each starts with a clean memory and queues the next.
+  const { stagePage, ...handoff } = payload;
+  const { transactions, hasNext } = await loadTransactionPage(payload, deps);
   const registry = await (deps.loadRegistry?.(payload) ?? loadAbiRegistryFromDb(payload));
   taskInfo("engine-v2-decode-canonical-calls", "decoding canonical calls", {
     chainId: payload.chainId,
     walletAddress: payload.walletAddress,
+    stagePage,
     transactionCount: transactions.length,
     registrySize: registry.size,
   });
@@ -419,15 +438,22 @@ export async function runEngineV2DecodeCanonicalCalls(rawPayload: unknown, deps:
   const logUpdates = canonicalLogDecodeUpdates(transactions, registry);
   await (deps.persistDecodedLogs ?? persistDecodedLogsToCanonical)({ chainId: payload.chainId, updates: logUpdates });
   taskInfo("engine-v2-decode-canonical-calls", "decoded canonical logs", { decodedLogCount: logUpdates.length });
+
   const triggerTask = deps.trigger ?? ((taskId, taskPayload, options) => tasks.trigger(taskId, taskPayload, options));
-  taskInfo("engine-v2-decode-canonical-calls", "queueing chronological classification", {
-    chainId: payload.chainId,
-    walletAddress: payload.walletAddress,
-    decodedCallCount,
-  });
-  await triggerTask("engine-v2-classify-chronological", payload, {
-    idempotencyKey: `engine-v2-classify-chronological:${payload.chainId}:${payload.walletAddress}`,
-  });
+  const key = `${payload.chainId}:${payload.walletAddress}`;
+  if (hasNext) {
+    await triggerTask("engine-v2-decode-canonical-calls", { ...handoff, stagePage: stagePage + 1 }, {
+      idempotencyKey: `engine-v2-decode-canonical-calls:${key}:${payload.collectionRunId ?? "latest"}:${stagePage + 1}`,
+    });
+  } else {
+    taskInfo("engine-v2-decode-canonical-calls", "queueing chronological classification", {
+      chainId: payload.chainId,
+      walletAddress: payload.walletAddress,
+    });
+    await triggerTask("engine-v2-classify-chronological", handoff, {
+      idempotencyKey: `engine-v2-classify-chronological:${key}`,
+    });
+  }
 
   return { transactionCount: transactions.length, decodedCallCount };
 }

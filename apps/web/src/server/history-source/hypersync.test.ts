@@ -350,3 +350,32 @@ test("wallet history requests carry no contract log timeout", async () => {
   await source.fetchPage({ chainId: 8453, walletAddress: WALLET });
   assert.deepEqual(signals, [undefined]);
 });
+
+test("fetchPage retries network errors and reports the host and cause when they persist", async () => {
+  const networkError = () => new TypeError("fetch failed", { cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }) });
+  let calls = 0;
+  const source = createHyperSyncHistorySource({
+    token: "secret-token",
+    sleep: async () => {},
+    fetchImpl: (async () => {
+      calls += 1;
+      if (calls === 1) throw networkError();
+      return jsonResponse({ data: [], next_block: 10, archive_height: 5 });
+    }) as typeof fetch,
+  });
+  await source.fetchPage({ chainId: 8453, walletAddress: WALLET });
+  assert.equal(calls, 2);
+
+  let attempts = 0;
+  const down = createHyperSyncHistorySource({
+    token: "secret-token",
+    sleep: async () => {},
+    fetchImpl: (async () => { attempts += 1; throw networkError(); }) as typeof fetch,
+  });
+  await assert.rejects(() => down.fetchPage({ chainId: 8453, walletAddress: WALLET }), (error: unknown) => {
+    assert.ok(error instanceof HistorySourceError);
+    assert.equal(error.message, "HyperSync request to https://base.hypersync.xyz failed: ECONNRESET");
+    return true;
+  });
+  assert.equal(attempts, 5);
+});

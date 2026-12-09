@@ -17,6 +17,12 @@ export const engineV2CollectionPagePayloadSchema = engineV2WalletPayloadSchema.e
   pageIndex: z.number().int().nonnegative().default(0),
 });
 
+/** For stages that run once per stored history page and queue themselves for the next one. */
+const stagePage = z.number().int().nonnegative().default(0);
+
+export const engineV2PagedWalletPayloadSchema = engineV2WalletPayloadSchema.extend({ stagePage });
+export const engineV2PagedCollectionPayloadSchema = engineV2CollectionPagePayloadSchema.extend({ stagePage });
+
 export const engineV2EnrichmentBatchPayloadSchema = engineV2WalletPayloadSchema.extend({
   needTypes: z.array(z.string()).optional(),
   limit: z.number().int().positive().max(100).default(25),

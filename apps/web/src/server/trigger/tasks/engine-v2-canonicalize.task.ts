@@ -12,7 +12,8 @@ import {
   persistRootCanonicalCall,
   upsertCanonicalTransaction,
 } from "@/server/analysis/engine-v2/canonicalization";
-import { engineV2CollectionPagePayloadSchema } from "@/server/analysis/engine-v2/payloads";
+import { readHistoryPage } from "@/server/analysis/engine-v2/collection/history-pages";
+import { engineV2PagedCollectionPayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { getDb } from "@/server/db/client";
 import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
 import { taskInfo, taskLog, taskWarn } from "@/server/trigger/tasks/task-logging";
@@ -26,7 +27,7 @@ type ProviderPageRow = {
 
 export type EngineV2CanonicalizeTaskDeps = {
   db?: EngineV2Db;
-  loadProviderPages?: (input: { db: EngineV2Db; collectionRunId: string }) => Promise<ProviderPageRow[]>;
+  loadProviderPage?: (input: { db: EngineV2Db; collectionRunId: string; position: number }) => Promise<{ page: ProviderPageRow | null; hasNext: boolean }>;
   upsertCanonicalTransaction?: typeof upsertCanonicalTransaction;
   persistCanonicalEvidence?: typeof persistCanonicalEvidence;
   persistCanonicalMovements?: typeof persistCanonicalMovements;
@@ -39,18 +40,11 @@ export type EngineV2CanonicalizeTaskDeps = {
   ) => Promise<unknown>;
 };
 
-async function defaultLoadProviderPages(input: { db: EngineV2Db; collectionRunId: string }) {
-  return input.db.query.engineV2ProviderPages.findMany({
-    where: (table, { eq }) => eq(table.collectionRunId, input.collectionRunId),
-    orderBy: (table, { asc }) => [asc(table.pageIndex)],
-  });
-}
-
 export async function runEngineV2CanonicalizeHistory(
   rawPayload: unknown,
   deps: EngineV2CanonicalizeTaskDeps = {},
 ) {
-  const payload = engineV2CollectionPagePayloadSchema.parse(rawPayload);
+  const payload = engineV2PagedCollectionPayloadSchema.parse(rawPayload);
   if (!payload.collectionRunId) {
     throw new Error("ENGINE_V2_COLLECTION_RUN_ID_REQUIRED");
   }
@@ -64,39 +58,42 @@ export async function runEngineV2CanonicalizeHistory(
   }
 
   const db = deps.db ?? getDb();
-  const loadProviderPages = deps.loadProviderPages ?? defaultLoadProviderPages;
+  const loadProviderPage = deps.loadProviderPage
+    ?? ((input: { db: EngineV2Db; collectionRunId: string; position: number }) =>
+      readHistoryPage(input.db, input.collectionRunId, input.position));
   const upsertCanonical = deps.upsertCanonicalTransaction ?? upsertCanonicalTransaction;
   const persistEvidence = deps.persistCanonicalEvidence ?? persistCanonicalEvidence;
   const persistMovements = deps.persistCanonicalMovements ?? persistCanonicalMovements;
   const persistCall = deps.persistRootCanonicalCall ?? persistRootCanonicalCall;
   const triggerTask = deps.trigger ?? ((taskId, taskPayload, options) => tasks.trigger(taskId, taskPayload, options));
 
-  const pages = await loadProviderPages({ db, collectionRunId: payload.collectionRunId });
-  const normalizedTransactions = sortDecodedTransactionsChronologically(
-    dedupeDecodedTransactions(
-      pages.flatMap((page) => parseStoredHistoryPage(page.rawJson).transactions),
-    ),
-  );
-  taskInfo("engine-v2-canonicalize-history", "loaded provider pages for canonicalization", {
+  // One page per run: each starts with a clean memory and its own time limit, and queues the next.
+  // Pages cover successive blocks, so sorting each keeps the whole history in order.
+  const { stagePage, ...handoff } = payload;
+  const { page, hasNext } = await loadProviderPage({ db, collectionRunId: payload.collectionRunId, position: stagePage });
+  const transactions = page
+    ? sortDecodedTransactionsChronologically(dedupeDecodedTransactions(parseStoredHistoryPage(page.rawJson).transactions))
+    : [];
+  taskInfo("engine-v2-canonicalize-history", "loaded provider page for canonicalization", {
     collectionRunId: payload.collectionRunId,
-    pageCount: pages.length,
-    normalizedTransactionCount: normalizedTransactions.length,
+    stagePage,
+    normalizedTransactionCount: transactions.length,
   });
-  if (normalizedTransactions.length === 0) {
+  if (transactions.length === 0) {
     taskWarn("engine-v2-canonicalize-history", "no normalized transactions were produced for canonicalization", {
       collectionRunId: payload.collectionRunId,
+      stagePage,
     });
   }
 
-  const sourceProvider = pages[0]?.sourceProvider ?? "unknown";
   let canonicalized = 0;
-  for (const transaction of normalizedTransactions) {
+  for (const transaction of transactions) {
     const canonical = await upsertCanonical({
       db,
       chainId: payload.chainId,
       walletAddress: payload.walletAddress,
       transaction,
-      sourceProvider,
+      sourceProvider: page?.sourceProvider ?? "unknown",
       sourceEndpoint: `/${payload.walletAddress}/verbose`,
       collectionRunId: payload.collectionRunId,
     });
@@ -120,26 +117,28 @@ export async function runEngineV2CanonicalizeHistory(
       transaction,
     });
     canonicalized += 1;
-    if (canonicalized === 1 || canonicalized % 100 === 0 || canonicalized === normalizedTransactions.length) {
+    if (canonicalized === 1 || canonicalized % 100 === 0 || canonicalized === transactions.length) {
       taskLog("engine-v2-canonicalize-history", "canonicalization progress", {
         canonicalized,
-        total: normalizedTransactions.length,
+        total: transactions.length,
         txHash: transaction.hash,
       });
     }
   }
 
-  taskInfo("engine-v2-canonicalize-history", "queueing protocol bootstrap", {
-    collectionRunId: payload.collectionRunId,
-    canonicalized,
-  });
-  await triggerTask("engine-v2-protocol-bootstrap", {
-    ...payload,
-    chainId: payload.chainId,
-    walletAddress: payload.walletAddress,
-  }, {
-    idempotencyKey: `engine-v2-protocol-bootstrap:${payload.chainId}:${payload.walletAddress}:${payload.collectionRunId}`,
-  });
+  const key = `${payload.chainId}:${payload.walletAddress}:${payload.collectionRunId}`;
+  if (hasNext) {
+    await triggerTask("engine-v2-canonicalize-history", { ...handoff, stagePage: stagePage + 1 }, {
+      idempotencyKey: `engine-v2-canonicalize:${key}:${stagePage + 1}`,
+    });
+  } else {
+    taskInfo("engine-v2-canonicalize-history", "queueing protocol bootstrap", {
+      collectionRunId: payload.collectionRunId,
+    });
+    await triggerTask("engine-v2-protocol-bootstrap", handoff, {
+      idempotencyKey: `engine-v2-protocol-bootstrap:${key}`,
+    });
+  }
 
   return { canonicalized };
 }
