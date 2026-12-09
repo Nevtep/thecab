@@ -30,7 +30,8 @@
 - Un pool básico que Sugar nombra y cuyo `POOL_TYPE` falla se descarta sin código de cobertura (`live/basicPools.ts`). Ya ocurría antes de la fase 5.
 - Con el RPC caído, el pedido compartido agota sus reintentos antes de que cada lector haga los suyos (`live/multicall.ts`).
 - Sin demostrar: una llamada muy costosa en un `aggregate3` compartido podría hacer fallar las de otro lector, sin reintento propio. Requiere un nodo real.
-- El cliente RPC no tiene timeout de `fetch` (`providers/alchemy/rpc.ts`).
+- El cliente RPC no tiene timeout de `fetch` (`providers/alchemy/rpc.ts`). El límite de 15 s de las páginas de Sugar libera el turno, pero no aborta el pedido, y `count` no tiene límite.
+- Páginas de Sugar (`live/sugar.ts`), con un nodo real sin medir: un `out of gas` que tarde 2 s o más por intento vence el límite antes de dividirse; un `execution aborted (timeout)` no se divide; y un `out of gas` en todos los tamaños todavía multiplica pedidos.
 
 ## Criterios de salida
 - [ ] El pool básico de la wallet de referencia aparece en Overview con su valor.
