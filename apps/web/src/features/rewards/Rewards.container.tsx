@@ -1,5 +1,6 @@
 "use client";
 
+import { hasReadableAnalysis, readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { useQueryClient } from "@tanstack/react-query";
 import { startTransition, useEffect, useMemo, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -88,8 +89,8 @@ export function RewardsContainer() {
   }, [analysisStatusQuery.data?.status, queryClient, resolvedChainId, walletAddress]);
 
   const navigationItems = useMemo(
-    () => getOverviewNavigationItems((analysisStatusQuery.data?.status ?? "not_analyzed") as never),
-    [analysisStatusQuery.data?.status],
+    () => getOverviewNavigationItems((readableAnalysisStatus(analysisStatusQuery.data) ?? "not_analyzed") as never),
+    [analysisStatusQuery.data],
   );
   const viewModel = useMemo(
     () => (rewardsQuery.data ? mapRewardsResponseToViewModel(rewardsQuery.data) : null),
@@ -97,7 +98,7 @@ export function RewardsContainer() {
   );
   const screenState = useMemo(() => {
     if (!isWalletReady || analysisStatusQuery.isLoading || rewardsQuery.isLoading) return "loading" as const;
-    if (analysisStatusQuery.data && analysisStatusQuery.data.status !== "ready" && analysisStatusQuery.data.status !== "stale") {
+    if (analysisStatusQuery.data && !hasReadableAnalysis(analysisStatusQuery.data)) {
       return "locked" as const;
     }
     if (rewardsQuery.error) return "error" as const;

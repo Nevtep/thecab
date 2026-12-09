@@ -25,6 +25,9 @@ export const PROTOCOL_POSITION_COVERAGE_REASON_CODES = [
   "strategyShareLevelOnly",
   "governanceValueUnavailable",
   "positionMetadataIncomplete",
+  "liveRewardsUnavailable",
+  "liveStateUnavailable",
+  "liveDiscoveryIncomplete",
 ] as const;
 
 export type ProtocolPositionFamily = (typeof PROTOCOL_POSITION_FAMILIES)[number];
@@ -32,6 +35,16 @@ export type ProtocolPositionCoverageStatus = (typeof PROTOCOL_POSITION_COVERAGE_
 export type ProtocolPositionValueStatus = (typeof PROTOCOL_POSITION_VALUE_STATUSES)[number];
 export type ProtocolPositionCoverageReasonCode =
   (typeof PROTOCOL_POSITION_COVERAGE_REASON_CODES)[number];
+
+/** Not yet claimed. `gauge` scope is a total shared by several positions and must not be summed. */
+export type OverviewPendingReward = {
+  kind: "emissions" | "fees";
+  scope: "position" | "gauge";
+  tokenAddress: string;
+  tokenSymbol: string | null;
+  amount: number | null;
+  sharedPositionCount: number;
+};
 
 export type OverviewProtocolPosition = {
   positionKey: string;
@@ -52,10 +65,14 @@ export type OverviewProtocolPosition = {
   secondaryTokenAddress: string | null;
   primaryTokenAmount: number | null;
   secondaryTokenAmount: number | null;
+  /** USD of each asset at the price the position was valued with. */
+  primaryTokenValueUsd?: number | null;
+  secondaryTokenValueUsd?: number | null;
   poolLabel: string | null;
   strategyLabel: string | null;
   governanceLabel: string | null;
   tokenId: string | null;
+  pendingRewards?: OverviewPendingReward[];
   metadata: {
     protocolSurface: string | null;
     wrapperAddress: string | null;
@@ -64,6 +81,9 @@ export type OverviewProtocolPosition = {
     externalDepositReference?: string | null;
     externalDepositReferenceStatus?: "resolved" | "unresolved" | null;
     lockEndAt: string | null;
+    /** Governance locks only. */
+    lockDelegated?: boolean;
+    lockPermanent?: boolean;
     feeTierLabel: string | null;
     rangeLowerTick: number | null;
     rangeUpperTick: number | null;
@@ -73,6 +93,8 @@ export type OverviewProtocolPosition = {
     rangeUpperPrice: number | null;
     rangeQuoteTokenSymbol: string | null;
     rangeDisplayFractionDigits: number | null;
+    /** A basic pool position: it covers every price, from zero to infinity. */
+    isFullRange?: boolean;
   };
 };
 

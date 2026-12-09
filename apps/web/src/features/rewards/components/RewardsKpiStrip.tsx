@@ -1,5 +1,6 @@
 "use client";
 
+import { buildKpiSeries, formatKpiContextValue } from "@/features/rewards/rewardsKpi";
 import { CabImpactMetricCard, cabColors } from "@/design-system";
 import type { RewardsKpi, RewardsOverTimeBucket } from "@/features/rewards/rewards.types";
 
@@ -12,20 +13,9 @@ type Props = {
     getLabel: (key: string) => string;
     formatValue: (kpi: RewardsKpi) => string;
     getCoverageLabel: (coverage: string) => string;
+    formatUsd: (value: number) => string;
   };
 };
-
-function buildSeries(kpi: RewardsKpi, buckets: RewardsOverTimeBucket[]) {
-  return buckets.map((bucket) => {
-    if (kpi.id === "rewardEvents") return bucket.rewardEventCount;
-    if (kpi.id === "estimatedRewardReturn") {
-      return bucket.estimatedRewardReturnPct === null ? null : Number(bucket.estimatedRewardReturnPct);
-    }
-    if (kpi.id === "resolvedRewardsValue") return Number(bucket.resolvedValueUsd);
-    if (kpi.id === "unresolvedExcludedValue") return Number(bucket.unresolvedExcludedValueUsd);
-    return Number(bucket.claimedValueUsd);
-  });
-}
 
 function resolveAccentColor(kpi: RewardsKpi) {
   if (kpi.id === "estimatedRewardReturn") return cabColors.brand.cabGold;
@@ -54,8 +44,10 @@ export function RewardsKpiStrip({ kpis, buckets, labels }: Props) {
           value={labels.formatValue(kpi) || labels.getCoverageLabel("unavailable")}
           iconName={resolveIconName(kpi)}
           accentColor={resolveAccentColor(kpi)}
-          series={buildSeries(kpi, buckets)}
-          meta={`${labels.getLabel(kpi.context.labelKey)}${kpi.context.value === undefined ? "" : ` ${kpi.context.value}`}`}
+          series={buildKpiSeries(kpi, buckets)}
+          meta={kpi.breakdown
+            ? kpi.breakdown.map((part) => `${labels.getLabel(part.labelKey)} ${labels.formatUsd(part.value)}`).join(" · ")
+            : `${labels.getLabel(kpi.context.labelKey)}${formatKpiContextValue(kpi.context.labelKey, kpi.context.value)}`}
         />
       ))}
     </div>

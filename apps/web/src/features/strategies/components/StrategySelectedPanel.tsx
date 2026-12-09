@@ -1,9 +1,11 @@
 "use client";
 
+import { formatDatedValue } from "@/features/deposits/deposits.mappers";
 import { CabBadge, CabCard, CabIcon, CabImpactMetricCard, CabStack, CabText } from "@/design-system";
 import { cabColors } from "@/design-system/tokens";
 import { StrategyCoverageNote } from "@/features/strategies/components/StrategyCoverageNote";
 import { StrategyExposureSummary } from "@/features/strategies/components/StrategyExposureSummary";
+import { markEstimated, strategyTimelineEvents } from "@/features/strategies/strategies.mappers";
 import type { StrategyDetailView } from "@/features/strategies/strategies.types";
 import { formatDateTime, formatUsd } from "@/i18n/formatters";
 
@@ -17,6 +19,7 @@ type StrategySelectedPanelProps = {
     lifecycle: string;
     coverageNote: string;
     currentValue: string;
+    valueAsOf: (value: string) => string;
     shares: string;
     totalReturn: string;
     deposited: string;
@@ -65,26 +68,7 @@ function StrategyActivityGraph(input: {
   empty: string;
   translate: (key: string, options?: { defaultValue?: string }) => string;
 }) {
-  const events = [
-    ...input.strategy.lifecycle.map((event) => ({
-      id: `life:${event.id}`,
-      type: event.eventType,
-      occurredAt: event.occurredAt,
-      valueUsd: event.usdValue,
-      detail: event.txHash ? `${event.txHash.slice(0, 10)}...${event.txHash.slice(-6)}` : null,
-      coverageReasonCodes: event.coverageReasonCodes,
-    })),
-    ...input.strategy.rewards.map((reward) => ({
-      id: `reward:${reward.id}`,
-      type: "strategy_claim",
-      occurredAt: reward.claimedAt ?? "",
-      valueUsd: reward.amountUsd,
-      detail: [reward.amountFormatted, reward.tokenSymbol].filter(Boolean).join(" ") || reward.txHash,
-      coverageReasonCodes: reward.coverageReasonCodes,
-    })),
-  ]
-    .filter((event) => event.occurredAt)
-    .sort((left, right) => left.occurredAt.localeCompare(right.occurredAt));
+  const events = strategyTimelineEvents(input.strategy, input.locale);
 
   return (
     <CabCard density="compact">
@@ -160,6 +144,8 @@ export function StrategySelectedPanel({ chainId, locale, onOpenPool, strategy, l
     );
   }
 
+  const datedValue = formatDatedValue(strategy, locale);
+
   return (
     <CabStack gap="$3">
       <CabCard density="compact">
@@ -169,6 +155,7 @@ export function StrategySelectedPanel({ chainId, locale, onOpenPool, strategy, l
           <CabStack row gap="$2" flexWrap="wrap">
             <CabImpactMetricCard
               label={labels.currentValue}
+              meta={datedValue ? labels.valueAsOf(datedValue) : null}
               value={formatNullableUsd(strategy.displayValueUsd ?? strategy.currentEstimatedValueUsd, locale)}
               accentColor={cabColors.brand.signalTeal}
               iconName="coins"
@@ -183,11 +170,14 @@ export function StrategySelectedPanel({ chainId, locale, onOpenPool, strategy, l
             />
             <CabImpactMetricCard
               label={labels.totalReturn}
-              value={formatNullableUsd(strategy.totalReturnUsd, locale)}
+              value={markEstimated(formatNullableUsd(strategy.totalReturnUsd, locale), strategy)}
               accentColor={cabColors.brand.cabGold}
               iconName="activity"
               size="compact"
             />
+          </CabStack>
+          {/* Their own row: beside the metric cards the badges stretch to the card height. */}
+          <CabStack row alignItems="center" gap="$2" flexWrap="wrap">
             <CabBadge size="sm" tone={strategy.coverageStatus === "full" ? "success" : "warning"}>
               {translate(`coverage:level.${strategy.coverageStatus}`)}
             </CabBadge>
@@ -215,6 +205,7 @@ export function StrategySelectedPanel({ chainId, locale, onOpenPool, strategy, l
           sharesRedeemed: labels.sharesRedeemed,
           currentShares: labels.shares,
           currentValue: labels.currentValue,
+          valueAsOf: labels.valueAsOf,
         }}
       />
       <StrategyCoverageNote

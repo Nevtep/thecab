@@ -160,9 +160,9 @@ export function DepositPerformanceDecomposition(input: DepositPerformanceDecompo
               </CabText>
             </CabStack>
             <CabStack row justifyContent="space-between" alignItems="center">
-              <CabText variant="caption">{input.viewModel.estAnnualizedReturnLabel}</CabText>
+              <CabText variant="caption">{input.viewModel.returnPctLabel}</CabText>
               <CabText variant="label" style={{ fontVariantNumeric: "tabular-nums" }}>
-                {input.viewModel.estAnnualizedReturnValue}
+                {input.viewModel.returnPctValue}
               </CabText>
             </CabStack>
           </CabStack>

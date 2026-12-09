@@ -202,3 +202,21 @@ test("buildStrategyDetailResponse derives covered range and coverage note from s
   assert.equal(result.strategy.coverageNote.titleKey, "strategies:coverageNote.partial.title");
   assert.deepEqual(result.strategy.coverageNote.reasonCodes, ["unresolvedStrategyReward"]);
 });
+
+test("the list's selected strategy carries money on its rewards like the detail does", () => {
+  const reward = { amountRaw: "5", amountFormatted: "0.5", amountUsd: 1 };
+  const result = buildStrategiesListResponse({
+    walletAddress: "0xabc",
+    chainId: 8453,
+    analysisStatus: "ready",
+    request: {
+      walletAddress: "0xabc", chainId: 8453, status: "all", protocol: "mellow", poolId: null, coverage: "all",
+      returnSign: "any", search: "", sort: "current_value_desc", selectedStrategyId: null, page: 1, pageSize: 10,
+    },
+    rows: [createSummary()],
+    availablePools: [],
+    selectedStrategy: createDetail({ rewards: [reward as unknown as StrategyDetailView["rewards"][number]] }),
+  });
+
+  assert.equal(result.selectedStrategy?.rewards[0]?.money?.amount, "0.5");
+});

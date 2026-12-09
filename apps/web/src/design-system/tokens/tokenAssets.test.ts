@@ -56,3 +56,28 @@ test("address override takes precedence over symbol map for mismatched symbol in
   assert.equal(resolution.sources[0]?.kind, "addressOverride");
   assert.equal(resolution.matchedSymbol, "WETH");
 });
+
+test("the external lookup asks for the checksummed address, which Trust Wallet requires", () => {
+  const resolution = resolveCabTokenIcon({
+    chainId: BASE_CHAIN_ID,
+    tokenAddress: "0xfde4c96c8593536e31f229ea8f37b2ada2699bb2",
+    symbol: "USDT",
+  });
+
+  assert.equal(
+    resolution.sources[0]?.src,
+    "https://assets-cdn.trustwallet.com/blockchains/base/assets/0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2/logo.png",
+  );
+  // The address kept for matching stays lowercase.
+  assert.equal(resolution.normalizedAddress, "0xfde4c96c8593536e31f229ea8f37b2ada2699bb2");
+});
+
+test("AERO uses the bundled logo, by symbol or by either protocol version's address", () => {
+  for (const input of [
+    { symbol: "AERO" },
+    { tokenAddress: "0x940181a94a35a4569e4529a3cdfb74e38fd98631" },
+    { tokenAddress: "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee" },
+  ]) {
+    assert.equal(resolveCabTokenIcon({ chainId: BASE_CHAIN_ID, ...input }).sources[0]?.src, "/tokens/aero.svg");
+  }
+});

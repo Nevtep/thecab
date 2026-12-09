@@ -1,9 +1,15 @@
+import { getAddress } from "viem";
+
 import { SUPPORTED_CHAIN_ID } from "@/chains/chains";
 
 const BASE_WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
 const BASE_CBBTC_ADDRESS = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
 const BASE_USDC_ADDRESS = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const BASE_EURC_ADDRESS = "0x60a3e35cc302bfa44cb288bc5a4f316fdb1adb42";
+const BASE_AERODROME_AERO_ADDRESS = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+const BASE_AERO_ADDRESS = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
+/** Bundled copy of app.aero.xyz/tokens/aero.svg. */
+const AERO_ASSET = { symbol: "AERO", name: "Aero", iconSrc: "/tokens/aero.svg" };
 
 export const CAB_TOKEN_LOCAL_FALLBACK_SRC = "/token-fallback.svg";
 
@@ -49,6 +55,8 @@ const TRUST_WALLET_CHAIN_SLUGS: Record<number, string> = {
 };
 
 const BASE_TOKEN_ADDRESS_OVERRIDES: Record<string, CabKnownTokenAsset> = {
+  [BASE_AERODROME_AERO_ADDRESS]: AERO_ASSET,
+  [BASE_AERO_ADDRESS]: AERO_ASSET,
   [BASE_WETH_ADDRESS]: {
     symbol: "WETH",
     name: "Wrapped Ether",
@@ -72,6 +80,7 @@ const BASE_TOKEN_ADDRESS_OVERRIDES: Record<string, CabKnownTokenAsset> = {
 };
 
 const BASE_TOKEN_SYMBOL_MAP: Record<string, CabKnownTokenAsset> = {
+  aero: AERO_ASSET,
   eth: BASE_TOKEN_ADDRESS_OVERRIDES[BASE_WETH_ADDRESS],
   weth: BASE_TOKEN_ADDRESS_OVERRIDES[BASE_WETH_ADDRESS],
   cbbtc: BASE_TOKEN_ADDRESS_OVERRIDES[BASE_CBBTC_ADDRESS],
@@ -117,7 +126,8 @@ function buildExternalLibraryLookup(chainId: number | null | undefined, tokenAdd
     return null;
   }
 
-  return `https://assets-cdn.trustwallet.com/blockchains/${chainSlug}/assets/${tokenAddress}/logo.png`;
+  // Trust Wallet paths are case sensitive: they use the EIP-55 checksum address.
+  return `https://assets-cdn.trustwallet.com/blockchains/${chainSlug}/assets/${getAddress(tokenAddress)}/logo.png`;
 }
 
 function dedupeSources(sources: CabTokenIconSource[]) {

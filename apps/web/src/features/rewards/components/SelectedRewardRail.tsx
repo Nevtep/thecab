@@ -26,6 +26,7 @@ type Props = {
     getCoverage: (coverage: string) => string;
     getConfidence: (confidence: string) => string;
     getSource: (source: string) => string;
+    getText: (key: string) => string;
     ownershipTrace: string;
     poolContribution: string;
     claimDetails: string;
@@ -43,6 +44,8 @@ type Props = {
     openTx: string;
     reason: string;
     formatDateTime: (value: string) => string;
+    formatAmount: (value: string | null) => string;
+    formatUsd: (value: string | number | null) => string;
   };
 };
 
@@ -67,7 +70,7 @@ export function SelectedRewardRail({ chainId, selectedReward, loading = false, l
     <aside className={styles.rail}>
       <CabCard padding={12} gap="$2" density="default" className={styles.railSummary}>
         <CabText variant="mono" fontSize={12} color="$muted">{labels.title}</CabText>
-        <CabStack row justifyContent="space-between" alignItems="flex-start" gap="$3">
+        <CabStack row flexWrap="wrap" justifyContent="space-between" alignItems="flex-start" gap="$3">
           <CabStack row alignItems="center" gap="$2.5" minWidth={0}>
             <CabTokenIcon
               chainId={chainId}
@@ -83,19 +86,19 @@ export function SelectedRewardRail({ chainId, selectedReward, loading = false, l
               </CabText>
             </CabStack>
           </CabStack>
-          <CabStack gap="$1" alignItems="flex-end" minWidth={0}>
+          <CabStack gap="$1" alignItems="flex-end" minWidth={0} className={styles.railHeroValue}>
             <CabText className={styles.numeric} variant="heading" fontSize={18}>
-              {selectedReward.summary.tokenAmount ?? ""}
+              {labels.formatAmount(selectedReward.summary.money?.amount ?? null)}
             </CabText>
             <CabText className={styles.numeric} fontSize={13} color="$secondary">
-              {selectedReward.summary.usdValueAtClaim ?? ""}
+              {labels.formatUsd(selectedReward.summary.money?.usd ?? null)}
             </CabText>
           </CabStack>
         </CabStack>
         <CabKeyValueList
           items={[
-            { key: "amount", label: labels.amount, value: selectedReward.summary.tokenAmount ?? "", valueVariant: "mono" },
-            { key: "value", label: labels.value, value: selectedReward.summary.usdValueAtClaim ?? "", valueVariant: "mono" },
+            { key: "amount", label: labels.amount, value: labels.formatAmount(selectedReward.summary.money?.amount ?? null), valueVariant: "mono" },
+            { key: "value", label: labels.value, value: labels.formatUsd(selectedReward.summary.money?.usd ?? null), valueVariant: "mono" },
             { key: "owner", label: labels.owner, value: labels.getSource(selectedReward.summary.ownerStatus) },
             { key: "coverage", label: labels.coverage, value: labels.getCoverage(selectedReward.summary.coverageState) },
             { key: "confidence", label: labels.confidence, value: labels.getConfidence(selectedReward.summary.confidence) },

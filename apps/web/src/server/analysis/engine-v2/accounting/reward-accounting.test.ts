@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { accountRewards } from "./index";
+import { accountManualDeposits, accountRewards, runChronologicalAccounting } from "./index";
 import type { EngineV2DepositProjection } from "./deposit-accounting";
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./index";
 
@@ -42,7 +42,7 @@ test("accountRewards counts each reward once and preserves unresolved/excluded c
 
   assert.equal(rows.length, 3);
   assert.equal(rows.find((row) => row.rewardId === "reward-1")?.poolContribution, "contributes");
-  assert.equal(rows.find((row) => row.rewardId === "rebase-1")?.affectsTotals, false);
+  assert.equal(rows.find((row) => row.rewardId === "rebase-1")?.affectsTotals, true);
   assert.equal(rows.find((row) => row.rewardId === "excluded-1")?.poolContribution, "excluded");
 });
 
@@ -405,4 +405,261 @@ test("accountRewards resolves manual position fee claims from explicit tokenId",
   assert.equal(rows[0]?.linkedEntityId, "8453:0x827922686190790b37229fd06084350e74485b72:56109602");
   assert.equal(rows[0]?.rewardType, "fee_claim");
   assert.equal(rows[0]?.poolContribution, "contributes");
+});
+
+const collisionLegacyManager = "0x827922686190790b37229fd06084350e74485b72";
+const collisionAeroManager = "0x4857db576ee0e45f10525ec59527bfd10beec60b";
+
+function collisionClaim(metadataJson: Record<string, unknown>) {
+  return {
+    id: "collision-claim",
+    chainId: 8453,
+    walletAddress: "0x0000000000000000000000000000000000000001",
+    eventType: "manual_gauge_reward_claim",
+    eventFamily: "deposit",
+    occurredAt: new Date("2026-01-02T00:00:00.000Z"),
+    txHash: "0xclaim",
+    sequenceIndex: 1,
+    coverageStatus: "full",
+    confidence: "high",
+    reasonCodes: [],
+    metadataJson,
+  };
+}
+
+function collisionDeposits(...positionManagers: string[]) {
+  return accountManualDeposits({
+    events: positionManagers.map((positionManagerAddress, index) => ({
+      ...collisionClaim({ positionManagerAddress, tokenId: "123", poolId: `8453:pool-${index}` }),
+      id: `open-${index}`,
+      eventType: "manual_position_created",
+      occurredAt: new Date("2026-01-01T00:00:00.000Z"),
+      sequenceIndex: index,
+    })),
+  });
+}
+
+test("accountRewards resolves a colliding tokenId through the event position manager", () => {
+  const deposits = collisionDeposits(collisionLegacyManager, collisionAeroManager);
+  const rows = accountRewards({
+    deposits,
+    events: [collisionClaim({ positionManagerAddress: collisionLegacyManager, tokenId: "123" })],
+  });
+
+  assert.equal(rows[0]?.linkedEntityId, `8453:${collisionLegacyManager}:123`);
+});
+
+test("accountRewards leaves an ambiguous tokenId unresolved without a pool fallback", () => {
+  const deposits = collisionDeposits(collisionLegacyManager, collisionAeroManager);
+  const rows = accountRewards({
+    deposits,
+    events: [collisionClaim({ tokenId: "123", poolId: deposits[0]?.poolId })],
+  });
+
+  assert.equal(rows[0]?.ownerStatus, "unresolved");
+  assert.equal(rows[0]?.linkedEntityId, null);
+  assert.ok(rows[0]?.reasonCodes.includes("ambiguous_position_manager_token_id"));
+});
+
+test("accountRewards does not give a reward to the other position manager's deposit", () => {
+  const deposits = collisionDeposits(collisionLegacyManager);
+  const rows = accountRewards({
+    deposits,
+    events: [collisionClaim({ positionManagerAddress: collisionAeroManager, tokenId: "123", poolId: deposits[0]?.poolId })],
+  });
+
+  assert.equal(rows[0]?.ownerStatus, "unresolved");
+  assert.equal(rows[0]?.linkedEntityId, null);
+  assert.ok(rows[0]?.reasonCodes.includes("unknown_deposit_for_position_manager"));
+});
+
+test("accountRewards does not resolve a tokenId from another chain", () => {
+  const rows = accountRewards({
+    deposits: collisionDeposits(collisionLegacyManager),
+    events: [{ ...collisionClaim({ tokenId: "123" }), chainId: 10 }],
+  });
+
+  assert.equal(rows[0]?.linkedEntityId, null);
+});
+
+const AERO_NPM = "0x4857db576ee0e45f10525ec59527bfd10beec60b";
+const AERO_GAUGE = "0x14018f5afaeca44bb49d5036267d836723b57c91";
+
+function aeroEvent(id: string, eventType: string, metadataJson: Record<string, unknown>) {
+  return {
+    id,
+    chainId: 8453,
+    walletAddress: "0x0000000000000000000000000000000000000001",
+    eventType,
+    eventFamily: "deposit",
+    occurredAt: new Date("2026-11-01T00:00:00.000Z"),
+    txHash: `0x${id}`,
+    sequenceIndex: 0,
+    coverageStatus: "full",
+    confidence: "high",
+    reasonCodes: [] as string[],
+    metadataJson: { protocolVersion: "aero", ...metadataJson },
+  };
+}
+
+const aeroClaim = aeroEvent("claim", "manual_gauge_reward_claim", {
+  claimContract: AERO_GAUGE, claimTokenIds: ["7"], tokenAddress: "0xaero", amountRaw: "100",
+});
+
+test("an Aero gauge claim is owned by the deposit the wallet staked in that gauge", () => {
+  const stake = aeroEvent("stake", "manual_gauge_stake", { gaugeAddress: AERO_GAUGE, tokenId: "7", depositId: `8453:${AERO_NPM}:7` });
+  const [reward] = accountRewards({ events: [stake, aeroClaim] });
+
+  assert.equal(reward!.ownerStatus, "manual_deposit");
+  assert.equal(reward!.linkedEntityId, `8453:${AERO_NPM}:7`);
+});
+
+test("an Aero gauge claim without stake evidence is unresolved, never matched by pool and time", () => {
+  const [reward] = accountRewards({
+    events: [aeroClaim],
+    gaugePoolIdByGaugeAddress: new Map([[AERO_GAUGE, "8453:0xpool"]]),
+    deposits: [{
+      depositId: `8453:${AERO_NPM}:7`, tokenId: "7", poolId: "8453:0xpool", status: "open",
+      openedAt: new Date("2026-10-01T00:00:00.000Z"), closedAt: null, openedValueUsd: null, currentOrCloseValueUsd: null,
+      capitalInUsd: "0", capitalOutUsd: "0", rewardsUsd: "0", lifecycle: [], coverageStatus: "full", confidence: "high", reasonCodes: [],
+    }],
+  });
+
+  assert.equal(reward!.ownerStatus, "unresolved");
+  assert.equal(reward!.linkedEntityId, null);
+  assert.ok(reward!.reasonCodes.includes("missing_gauge_position_evidence"));
+});
+
+test("an event listing several reward items produces one reward per token", () => {
+  const rewards = accountRewards({
+    events: [aeroEvent("fees", "manual_position_fee_claim", {
+      depositId: `8453:${AERO_NPM}:7`, rewardId: "0xfees:1",
+      rewardItems: [{ tokenAddress: "0xa", amountRaw: "3" }, { tokenAddress: "0xb", amountRaw: "2" }],
+    })],
+  });
+
+  assert.deepEqual(rewards.map((reward) => [reward.rewardId, reward.tokenAddress, reward.amountRaw]), [
+    ["0xfees:1:0", "0xa", "3"], ["0xfees:1:1", "0xb", "2"],
+  ]);
+});
+
+const stakedDeposit = [
+  aeroEvent("created", "manual_position_created", {
+    depositId: `8453:${AERO_NPM}:7`, tokenId: "7", positionManagerAddress: AERO_NPM, poolId: "8453:0xpool",
+  }),
+  aeroEvent("stake", "manual_gauge_stake", { gaugeAddress: AERO_GAUGE, tokenId: "7", depositId: `8453:${AERO_NPM}:7` }),
+];
+
+test("an Aero single-token claim without a historical price leaves its deposit and pool partial", () => {
+  const { rewards, deposits, pools } = runChronologicalAccounting({ events: [...stakedDeposit, aeroClaim] });
+
+  for (const row of [rewards[0]!, deposits[0]!, pools[0]!]) {
+    assert.equal(row.coverageStatus, "partial");
+    assert.ok(row.reasonCodes.includes("missing_historical_price"));
+  }
+});
+
+test("a priced Aero single-token claim stays full", () => {
+  const priced = { ...aeroClaim, metadataJson: { ...aeroClaim.metadataJson, amountUsd: "2" } };
+  const { rewards, deposits, pools } = runChronologicalAccounting({ events: [...stakedDeposit, priced] });
+
+  for (const row of [rewards[0]!, deposits[0]!, pools[0]!]) assert.equal(row.coverageStatus, "full");
+});
+
+test("an Aerodrome claim without a historical price is computed as before", () => {
+  const legacy = { ...aeroClaim, metadataJson: { ...aeroClaim.metadataJson, protocolVersion: "aerodrome", depositId: `8453:${AERO_NPM}:7` } };
+  const [reward] = accountRewards({ events: [legacy] });
+
+  assert.equal(reward!.coverageStatus, "full");
+  assert.equal(reward!.priceUnavailable, undefined);
+});
+
+test("an Aero basic pool fee claim read from movements is partial without a historical price", () => {
+  const claim = {
+    ...aeroEvent("fees", "manual_pool_fee_claim", { depositId: `8453:${AERO_NPM}:7`, poolId: "8453:0xpool" }),
+    evidenceJson: { movements: [{ assetType: "erc20", direction: "in", tokenAddress: "0xa", amountRaw: "3" }] },
+  };
+  const [reward] = accountRewards({ events: [claim] });
+
+  assert.equal(reward!.coverageStatus, "partial");
+  assert.ok(reward!.reasonCodes.includes("missing_historical_price"));
+});
+
+test("a governance claim paying several transfers produces one reward per transfer", () => {
+  const rewards = accountRewards({
+    events: [rewardEvent({
+      eventType: "governance_bribe_claim",
+      metadataJson: { rewardId: "0xclaim:governance_bribe_claim", rewardType: "governance_bribe", tokenAddress: "0xusdc", amountRaw: "81", rewardItems: [
+        { tokenAddress: "0xusdc", amountRaw: "81", valueUsdAtEvent: "0.0001" },
+        { tokenAddress: "0xweth", amountRaw: "25", valueUsdAtEvent: "40" },
+        { tokenAddress: "0xusdc", amountRaw: "56416491", valueUsdAtEvent: "56.41" },
+      ] },
+    })],
+  });
+
+  assert.deepEqual(rewards.map((reward) => [reward.tokenAddress, reward.amountRaw, reward.amountUsd]), [
+    ["0xusdc", "81", "0.0001"], ["0xweth", "25", "40"], ["0xusdc", "56416491", "56.41"],
+  ]);
+  assert.equal(new Set(rewards.map((reward) => reward.rewardId)).size, 3);
+});
+
+test("accountRewards books the emissions a strategy exit pays, unless AERO may be pool principal", () => {
+  const aero = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+  const weth = "0x4200000000000000000000000000000000000006";
+  const usdc = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+  const inbound = (tokenAddress: string, valueUsdAtEvent: string) => (
+    { assetType: "erc20", direction: "in", movementKind: "transfer", tokenAddress, amountRaw: "1000", valueUsdAtEvent }
+  );
+  const withdraw = (id: string, movements: unknown[]) => rewardEvent({
+    id,
+    txHash: `0x${id}`,
+    eventType: "strategy_withdraw",
+    eventFamily: "strategy",
+    metadataJson: { strategyExposureId: "8453:0xwrapper", primaryPoolId: "pool-1", poolId: "pool-1", wrapperAddress: "0xwrapper" },
+    evidenceJson: { movements },
+  });
+
+  const rows = accountRewards({
+    events: [
+      withdraw("pair-exit", [inbound(weth, "100"), inbound(usdc, "200"), inbound(aero, "37")]),
+      // One non-AERO leg: the pool could hold AERO, so the AERO may be principal.
+      withdraw("ambiguous-exit", [inbound(usdc, "200"), inbound(aero, "900")]),
+    ],
+  });
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]!.ownerStatus, "strategy");
+  assert.equal(rows[0]!.linkedEntityId, "8453:0xwrapper");
+  assert.equal(rows[0]!.rewardType, "strategy_reward");
+  assert.equal(rows[0]!.poolId, "pool-1");
+  assert.equal(rows[0]!.amountUsd, "37");
+  assert.equal(rows[0]!.tokenAddress, aero);
+  assert.equal(rows[0]!.affectsTotals, true);
+});
+
+test("a strategy claim without pool evidence counts in the pool of its strategy", () => {
+  const accounting = runChronologicalAccounting({
+    events: [
+      rewardEvent({
+        id: "strategy-in",
+        txHash: "0xin",
+        eventType: "strategy_deposit",
+        eventFamily: "strategy",
+        metadataJson: { strategyExposureId: "8453:0xwrapper", poolId: "pool-1", wrapperAddress: "0xwrapper" },
+      }),
+      rewardEvent({
+        id: "strategy-claim",
+        txHash: "0xclaim",
+        eventType: "strategy_reward_claim",
+        eventFamily: "strategy",
+        occurredAt: new Date("2026-01-02T00:00:00.000Z"),
+        metadataJson: { strategyExposureId: "8453:0xwrapper", amountUsd: "12" },
+      }),
+    ],
+  });
+
+  const reward = accounting.rewards.find((row) => row.txHash === "0xclaim")!;
+  assert.equal(reward.poolId, "pool-1");
+  assert.equal(reward.poolContribution, "contributes");
+  assert.equal(Number(accounting.pools.find((pool) => pool.poolId === "pool-1")!.rewardValueUsd), 12);
 });

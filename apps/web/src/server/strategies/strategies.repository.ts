@@ -204,6 +204,7 @@ export function mapStrategySummaryRow(row: StrategySummaryRowRecord): StrategySu
     coverageStatus: normalizeCoverage(row.coverageStatus),
     confidence: normalizeConfidence(row.confidence),
     coverageReasonCodes: row.coverageReasonCodes ?? [],
+    coveredEndDayUtc: row.coveredEndDayUtc,
   };
 }
 
@@ -339,17 +340,27 @@ export function applyStrategiesListRequest(input: {
   };
 }
 
-export async function findStrategySummaries(input: StrategiesListRequest) {
+/** Persisted exposures with the wrapper identity live values are matched by. */
+export async function findStrategyExposures(input: { walletAddress: string; chainId: number }) {
+  if (!engineV2ReadModelsEnabled()) return [];
+
+  return await readEngineV2SurfaceRows<StrategyDetailView>({
+    chainId: input.chainId,
+    walletAddress: input.walletAddress,
+    surface: "strategies",
+  }) ?? [];
+}
+
+export async function findStrategySummaries(
+  input: StrategiesListRequest,
+  /** Applied before filtering and sorting, so both see current values. */
+  overlay: (rows: StrategyDetailView[]) => StrategySummaryView[] = (rows) => rows,
+) {
   if (!engineV2ReadModelsEnabled()) {
     return applyStrategiesListRequest({ request: input, rows: [] });
   }
 
-  const engineV2Rows = await readEngineV2SurfaceRows<StrategySummaryView>({
-    chainId: input.chainId,
-    walletAddress: input.walletAddress,
-    surface: "strategies",
-  });
-  return applyStrategiesListRequest({ request: input, rows: engineV2Rows ?? [] });
+  return applyStrategiesListRequest({ request: input, rows: overlay(await findStrategyExposures(input)) });
 }
 
 export async function findStrategyDetail(input: {

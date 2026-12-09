@@ -12,6 +12,8 @@ export function shouldBackfillGovernanceLockOrigin(input: {
       "governance_deposit_managed",
       "governance_vote",
       "governance_poke",
+      "governance_reset",
+      "governance_managed_exit",
       "governance_bribe_claim",
       "governance_fee_claim",
       "governance_rebase_claim",

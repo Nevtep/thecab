@@ -1,7 +1,7 @@
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read
-`specs/016-analysis-engine-v2/plan.md`.
+`specs/017-aero-protocol-support/plan.md`.
 <!-- SPECKIT END -->
 
 # The Cab Codex Agent Rules
@@ -18,6 +18,10 @@ When implementing, debugging, reviewing, or planning behavior in this repository
 6. Existing code, only when it does not contradict the written specs.
 
 If code and spec disagree, treat the code as possible drift. Do not preserve drift as precedent unless the user explicitly approves changing the spec-backed behavior.
+
+## Phase Delivery
+
+To start, continue or close a phase of `docs/aero-migration/`, follow `.claude/skills/aero-phase-delivery/SKILL.md`.
 
 ## No Invented Heuristics
 
@@ -39,6 +43,15 @@ Forbidden behavior:
 - Inferring direct pool ownership first and assigning deposit or strategy ownership afterward without explicit support.
 - Fabricating non-zero rewards, balances, confidence, classifications, or lifecycle links to make a screen look complete.
 - Silently adding fallback behavior that is not documented in the spec.
+
+## Current-State Live Reads (amendment 2026-12-06)
+
+Request-time DataView APIs remain DB-only for **history and accounting**. The only permitted exception is *current state* of positions and locks (current value, range, pending AERO), which may be read live over RPC through the shared current-state reader defined in `specs/017-aero-protocol-support/`.
+
+- Live reads use Alchemy RPC (multicall), are cached per chain, address and block (about 45 s) and never write accounting.
+- If the RPC fails, fall back to the last persisted value and show its age; never fabricate a value.
+- Explorers and **historical** prices stay out of request paths: workers store price history and requests only read it. **Current** prices may be fetched during a request (amendment 2026-12-07), with a short cache, and are stored through `server/prices/price-store.ts`.
+- Moralis is being removed entirely (history now comes from the `HistorySource` abstraction, backed by HyperSync); no new code may depend on it.
 
 ## Ambiguous Data Handling
 

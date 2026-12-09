@@ -2,12 +2,18 @@
   "title": "Gobernanza",
   "subtitle": "Inspeccione locks veAERO, votos, relays, fees, bribes, rebases y rewards de gobernanza.",
   "kpis": {
+    "returnPeriod": "{{value}} en {{days}} días · arriba, anualizado",
     "lockedAero": "AERO bloqueado",
     "veAeroExposure": "Exposición veAERO",
     "lockExpiry": "Vencimiento del lock",
     "governanceRewards": "Rewards de gobernanza",
     "estimatedReturn": "Retorno de gobernanza estimado",
-    "coverage": "Cobertura"
+    "coverage": "Cobertura",
+    "lastRead": "leído el {{time}}",
+    "locks": "Locks activos",
+    "locksMeta": "{{managed}} en Relay · {{past}} anteriores",
+    "unpricedBribesExcluded_one": "{{count}} bribe sin precio no incluido",
+    "unpricedBribesExcluded_other": "{{count}} bribes sin precio no incluidos"
   },
   "actions": {
     "refresh": "Actualizar"
@@ -39,6 +45,7 @@
     "1y": "1a"
   },
   "lock": {
+    "platform": "Plataforma",
     "empty": "No se materializó exposición veAERO para esta wallet.",
     "status": "Estado",
     "lockId": "Lock ID",
@@ -56,6 +63,45 @@
       "withdrawn": "Retirado",
       "partial": "Parcial",
       "unknown": "Desconocido"
+    },
+    "rewardsOfLock": "Recompensas del lock #{{lock}}",
+    "showAllRewards": "Ver todos los locks",
+    "amountDelta": "AERO {{value}}",
+    "durationDelta_one": "{{count}} día agregado",
+    "durationDelta_other": "{{count}} días agregados",
+    "primary": "Principal",
+    "kind": "Tipo",
+    "managedTokenId": "Token gestionado",
+    "kinds": {
+      "direct": "Lock directo de la wallet",
+      "deposited_managed": "Lock depositado en gestionado",
+      "managed_or_relay": "Lock gestionado o en relay",
+      "protocol_grant": "Lock otorgado por el protocolo",
+      "unknown": "Lock desconocido"
+    },
+    "delegated": "Delegado",
+    "perpetual": "Perpetuo"
+  },
+  "register": {
+    "relay": "Gestionado / Relay",
+    "inRelay": "En Relay",
+    "lastActivity": "Última actividad",
+    "rewardsClaimed": "Recompensas cobradas",
+    "claims_one": "{{count}} cobro",
+    "claims_other": "{{count}} cobros",
+    "remainingDays_one": "Falta {{count}} día",
+    "remainingDays_other": "Faltan {{count}} días",
+    "selected": "Lock seleccionado",
+    "noMatches": "Ningún lock coincide con este filtro.",
+    "epochsNotScoped": "Los epochs muestran todos los locks. Ejecuta un nuevo análisis para verlos por lock.",
+    "filters": {
+      "all": "Todos",
+      "active": "Activos",
+      "expired": "Vencidos",
+      "withdrawn": "Retirados",
+      "managed": "Relay / gestionados",
+      "direct": "Directos",
+      "partial": "Parciales / desconocidos"
     }
   },
   "timeline": {
@@ -81,7 +127,8 @@
       "not_reset": "Sin reset",
       "reset": "Reset",
       "unknown": "Desconocido"
-    }
+    },
+    "observedWeek": "Semana observada {{date}}"
   },
   "surfaces": {
     "voting_escrow": "Voting escrow",
@@ -100,6 +147,10 @@
     "lock_withdrawn": "Lock retirado",
     "vote_cast": "Voto emitido",
     "vote_reset": "Voto reseteado",
+    "lock_migrated": "Lock migrado",
+    "lock_merged": "Locks fusionados",
+    "lock_received": "Lock recibido",
+    "lock_sent": "Lock enviado",
     "relay_joined": "Relay activado",
     "relay_exited": "Relay desactivado",
     "bribe_claim": "Claim de bribe",
@@ -190,5 +241,15 @@
   "notes": {
     "explicitPoolContributionNoDoubleCount": "La misma identidad de reward se cuenta una vez y se vincula a este pool con evidencia explícita.",
     "unassociatedRewardNoPoolContribution": "El reward queda visible en Gobernanza, pero no se asigna a un pool sin evidencia explícita."
+  },
+  "evidence": {
+    "persistedGovernanceLockRow": "Registro guardado del lock",
+    "explicitLockTokenId": "ID del lock indicado on-chain",
+    "persistedGovernanceRewardRow": "Registro guardado de la recompensa",
+    "rewardEventIdentity": "Evento de recompensa identificado",
+    "persistedGovernanceEvent": "Evento de gobernanza guardado",
+    "persistedGovernanceEpochSummary": "Resumen guardado del epoch",
+    "persisted_explicit_pool_association": "La evidencia indica la pool",
+    "explicit_pool_evidence_required": "Ninguna evidencia indica una pool"
   }
 }

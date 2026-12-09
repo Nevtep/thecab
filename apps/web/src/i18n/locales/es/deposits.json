@@ -1,6 +1,6 @@
 {
   "title": "Depósitos",
-  "subtitle": "Ciclo de vida por posición, retornos y contabilidad de pérdida impermanente para posiciones manuales de Aerodrome.",
+  "subtitle": "Ciclo de vida por posición, retornos y contabilidad de pérdida impermanente para posiciones manuales de Aero.",
   "howItWorks": {
     "label": "Cómo funciona",
     "description": "Los depósitos se reconstruyen a partir del historial analizado de la wallet y se valorizan solo con datos ya materializados por el análisis."
@@ -16,15 +16,18 @@
     "feeTier": "Nivel de comisión"
   },
   "list": {
+    "valueAsOf": "Al {{value}}",
     "count": "{{count}} depósitos",
     "kpis": {
       "totalDeposits": "Depósitos totales",
       "totalDepositsValue": "{{count}} posiciones",
       "currentValue": "Última valuación",
       "totalRewards": "Recompensas totales",
-      "weightedAnnualizedReturn": "Anualizado estimado ponderado",
+      "totalReturn": "Variación de valor",
       "openPositions": "Posiciones abiertas",
-      "capitalDeployedHint": "Porcentaje del capital manual que sigue desplegado."
+      "capitalDeployedHint": "Porcentaje del capital manual que sigue desplegado.",
+      "returnExcluded_one": "Queda fuera {{count}} depósito sin resultado",
+      "returnExcluded_other": "Quedan fuera {{count}} depósitos sin resultado"
     },
     "filters": {
       "status": {
@@ -35,7 +38,7 @@
         "closed": "Cerrada"
       },
       "returnSign": {
-        "label": "Retorno",
+        "label": "Variación de valor",
         "all": "Todos",
         "positive": "Positivo",
         "negative": "Negativo"
@@ -72,8 +75,8 @@
       "totalRewards": "Recompensas totales",
       "realizedPnl": "PnL realizado",
       "unrealizedPnl": "PnL no realizado",
-      "totalReturn": "Retorno total",
-      "estApr": "APR est.",
+      "totalReturn": "Variación de valor",
+      "returnPct": "Retorno por recompensas %",
       "coverage": "Cobertura",
       "confidence": "Confianza",
       "performance": "Rendimiento"
@@ -84,12 +87,12 @@
     },
     "empty": {
       "title": "Sin depósitos aún",
-      "description": "Cuando el análisis detecte posiciones manuales en Aerodrome, aparecerán aquí con su ciclo de vida y desglose de retornos.",
+      "description": "Cuando el análisis detecte posiciones manuales en Aero, aparecerán aquí con su ciclo de vida y desglose de retornos.",
       "actionLabel": "Actualizar análisis"
     },
     "emptyAutomated": {
       "title": "No hay depósitos manuales en esta wallet",
-      "description": "Esta wallet sí tiene exposición automatizada en Strategies, pero no depósitos manuales de Aerodrome para mostrar aquí.",
+      "description": "Esta wallet sí tiene exposición automatizada en Strategies, pero no depósitos manuales de Aero para mostrar aquí.",
       "actionLabel": "Abrir strategies"
     },
     "emptyAll": "No se encontraron depósitos manuales en el historial analizado.",
@@ -121,7 +124,7 @@
   "detail": {
     "loading": "Cargando el detalle del depósito…",
     "currentValue": "Última valuación",
-    "totalReturn": "Retorno total",
+    "totalReturn": "Variación de valor",
     "viewInExplorer": "Ver en el explorador",
     "share": "Compartir",
     "close": "Cerrar",
@@ -135,7 +138,6 @@
     },
     "secondary": {
       "title": "Estadísticas secundarias",
-      "estApr": "APR est.",
       "totalRewards": "Recompensas totales",
       "realizedPnl": "PnL realizado",
       "unrealizedPnl": "PnL no realizado",
@@ -181,10 +183,10 @@
     },
     "decomposition": {
       "title": "Descomposición del rendimiento",
-      "totalReturn": "Retorno total",
-      "estAnnualizedReturn": "Retorno anualizado est.",
+      "totalReturn": "Variación de valor",
+      "returnPct": "Recompensas sobre capital",
       "attribution": {
-        "title": "Atribución del retorno"
+        "title": "Recompensas y variación de valor"
       },
       "flow": {
         "title": "Flujo de capital",
@@ -201,7 +203,8 @@
         "unrealizedPnl": "PnL no realizado",
         "unattributed": "Sin atribuir"
       }
-    }
+    },
+    "rewardsReturn": "Retorno por recompensas"
   },
   "events": {
     "mint_position": "Crear posición",

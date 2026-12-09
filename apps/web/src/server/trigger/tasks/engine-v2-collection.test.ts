@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { parseStoredHistoryPage, type HistorySource } from "@/server/history-source";
 import {
   runEngineV2CollectDecodedHistoryPage,
+  runScopedRequestHash,
   runEngineV2FinalizeCollection,
   runEngineV2StartCollection,
   type EngineV2CollectionTaskDeps,
@@ -10,6 +12,18 @@ import {
 
 const walletAddress = "0x0000000000000000000000000000000000000001";
 const collectionRunId = "00000000-0000-4000-8000-000000000001";
+
+function fakeHistorySource(page: { cursor: string | null; result: Array<{ hash: string }> }): HistorySource {
+  return {
+    id: "fake-source",
+    describeEndpoint: () => "fake://history",
+    hashRequest: () => "fake-hash",
+    fetchPage: async () => page as Awaited<ReturnType<HistorySource["fetchPage"]>>,
+    parsePage: parseStoredHistoryPage,
+    findNftTransfers: async () => [],
+    findContractLogs: async () => ({ logs: [], scannedToBlock: 0n }),
+  };
+}
 
 function createDeps(overrides: Partial<EngineV2CollectionTaskDeps> = {}) {
   const triggered: Array<{
@@ -24,10 +38,7 @@ function createDeps(overrides: Partial<EngineV2CollectionTaskDeps> = {}) {
     db: {} as NonNullable<EngineV2CollectionTaskDeps["db"]>,
     createCollectionRun: async () => ({ id: collectionRunId }),
     findLatestCanonicalBoundary: async () => null,
-    fetchMoralisDecodedHistoryPage: async () => ({
-      cursor: null,
-      result: [{ hash: "0xaaa" }],
-    }),
+    historySource: fakeHistorySource({ cursor: null, result: [{ hash: "0xaaa" }] }),
     upsertProviderPage: async (input) => {
       upsertedPages.push(input);
     },
@@ -135,10 +146,7 @@ test("runEngineV2StartCollection requires a collection run id for reanalysis", a
 
 test("runEngineV2CollectDecodedHistoryPage persists a page and queues the next cursor once", async () => {
   const { deps, triggered, upsertedPages } = createDeps({
-    fetchMoralisDecodedHistoryPage: async () => ({
-      cursor: "cursor-2",
-      result: [{ hash: "0xaaa" }, { hash: "0xbbb" }],
-    }),
+    historySource: fakeHistorySource({ cursor: "cursor-2", result: [{ hash: "0xaaa" }, { hash: "0xbbb" }] }),
   });
 
   const result = await runEngineV2CollectDecodedHistoryPage({
@@ -151,13 +159,14 @@ test("runEngineV2CollectDecodedHistoryPage persists a page and queues the next c
   assert.equal(result.providerRowCount, 2);
   assert.equal(upsertedPages.length, 1);
   assert.equal(upsertedPages[0]?.cursorOut, "cursor-2");
-  assert.deepEqual(upsertedPages[0]?.requestHash, upsertedPages[0]?.requestHash);
+  assert.equal(upsertedPages[0]?.requestHash, runScopedRequestHash(collectionRunId, "fake-hash"));
+  assert.notEqual(runScopedRequestHash("other-run", "fake-hash"), upsertedPages[0]?.requestHash);
   assert.equal(triggered.length, 1);
   assert.equal(triggered[0]?.taskId, "engine-v2-collect-decoded-history-page");
   assert.equal(triggered[0]?.payload.collectionRunId, collectionRunId);
   assert.equal(triggered[0]?.payload.cursor, "cursor-2");
   assert.equal(triggered[0]?.payload.pageIndex, 1);
-  assert.equal(triggered[0]?.options.idempotencyKey, `engine-v2-collection:8453:${walletAddress}:cursor-2`);
+  assert.equal(triggered[0]?.options.idempotencyKey, `engine-v2-collection:8453:${walletAddress}:${collectionRunId}:cursor-2`);
 });
 
 test("runEngineV2CollectDecodedHistoryPage queues finalization when no cursor remains", async () => {
@@ -200,8 +209,7 @@ test("runEngineV2CollectDecodedHistoryPage persists incremental query metadata o
 
   assert.deepEqual(createdRuns[0], {
     mode: "incremental",
-    order: "ASC",
-    include: "internal_transactions",
+    source: "fake-source",
     from_block: "46571258",
   });
   assert.equal(upsertedPages[0]?.cursorIn, null);

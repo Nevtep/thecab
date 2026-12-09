@@ -140,3 +140,33 @@ test("buildDistributionCompositionBreakdown prices wrapped LP composition by tok
   assert.equal(breakdown?.tokens[0]?.tokenAddress, wethAddress);
   assert.equal(breakdown?.tokens[0]?.estimatedValueUsd, 3_000);
 });
+
+test("an asset takes the value its position was priced with, even with no idle balance of it", () => {
+  const breakdown = buildDistributionCompositionBreakdown(
+    {
+      dimension: "manual_deposit",
+      label: "Manual deposits",
+      valueUsd: 130,
+      coverageStatus: "recent",
+      composition: [
+        { positionKey: "a", label: "A", valueUsd: 100, tokens: [{ symbol: "USDC", tokenAddress: "0xaa", amount: 60, valueUsd: 60 }, { symbol: "WETH", tokenAddress: "0xbb", amount: 2, valueUsd: 40 }] },
+        { positionKey: "b", label: "B", valueUsd: 30, tokens: [{ symbol: "USDC", tokenAddress: "0xaa", amount: 30, valueUsd: 30 }] },
+      ],
+    },
+    [],
+  );
+
+  assert.deepEqual(
+    breakdown?.tokens.map((token) => [token.symbol, token.estimatedValueUsd]),
+    [["USDC", 90], ["WETH", 40]],
+  );
+});
+
+test("a token with an address is never priced by another token that shares its symbol", () => {
+  const breakdown = buildDistributionCompositionBreakdown(
+    { composition: [{ tokens: [{ symbol: "WETH", tokenAddress: "0xaaa", amount: 2, valueUsd: null }] }] } as never,
+    [{ symbol: "WETH", tokenAddress: "0xbbb", priceUsd: 1 }] as never,
+  );
+
+  assert.equal(breakdown!.tokens[0]!.estimatedValueUsd, null);
+});

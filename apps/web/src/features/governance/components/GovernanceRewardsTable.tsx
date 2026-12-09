@@ -15,6 +15,7 @@ import {
   DataTableStatusCell,
   DataTableValueCell,
 } from "@/design-system";
+import { CoverageCell } from "@/features/data-coverage/CoverageCell.component";
 import type { GovernanceUrlState, GovernanceViewModel } from "@/features/governance/governance.types";
 
 import styles from "@/features/governance/GovernanceWorkspace.module.css";
@@ -26,6 +27,7 @@ type Props = {
   state: GovernanceUrlState;
   loading?: boolean;
   labels: {
+    getEpochLabel: (value: string) => string;
     title: string;
     date: string;
     rewardType: string;
@@ -107,20 +109,20 @@ export function GovernanceRewardsTable({ viewModel, state, labels, loading = fal
       id: "amount",
       header: labels.amount,
       meta: { numeric: true },
-      cell: ({ row }) => <DataTableValueCell primary={labels.formatAmount(row.original.amount)} />,
+      cell: ({ row }) => <DataTableValueCell primary={labels.formatAmount(row.original.money?.amount ?? null)} />,
     },
     {
       id: "value",
       header: labels.value,
       meta: { numeric: true },
-      cell: ({ row }) => <DataTableValueCell primary={labels.formatUsd(row.original.valueUsdAtClaim)} />,
+      cell: ({ row }) => <DataTableValueCell primary={labels.formatUsd(row.original.money?.usd ?? null)} />,
     },
     {
       id: "epoch",
       header: labels.epoch,
       cell: ({ row }) => (
         <DataTableStackedCell
-          title={row.original.epochId ? `Epoch ${row.original.epochId}` : labels.unavailable}
+          title={row.original.epochId ? labels.getEpochLabel(row.original.epochId) : labels.unavailable}
           subtitle={row.original.pool?.label ?? labels.pool}
         />
       ),
@@ -129,10 +131,12 @@ export function GovernanceRewardsTable({ viewModel, state, labels, loading = fal
       id: "coverage",
       header: labels.coverage,
       cell: ({ row }) => (
-        <DataTableStatusCell
-          label={labels.getCoverage(row.original.coverageState)}
-          tone={toneForCoverage(row.original.coverageState)}
-        />
+        <CoverageCell reasonCodes={[...(row.original.money?.reasonCodes ?? []), ...row.original.poolAssociation.reasonCodes]}>
+          <DataTableStatusCell
+            label={labels.getCoverage(row.original.coverageState)}
+            tone={toneForCoverage(row.original.coverageState)}
+          />
+        </CoverageCell>
       ),
     },
     {

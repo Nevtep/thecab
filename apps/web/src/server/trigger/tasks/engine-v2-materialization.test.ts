@@ -6,6 +6,7 @@ import { emptyMaterializationContext } from "@/server/analysis/engine-v2/materia
 import {
   buildGaugePoolIdByGaugeAddress,
   hydrateAccountingInputWithPersistedPrices,
+  shareArrivalValuesUsd,
   runEngineV2AccountChronological,
   runEngineV2MaterializeReadModels,
 } from "./engine-v2-materialization.task";
@@ -265,7 +266,6 @@ test("hydrateAccountingInputWithPersistedPrices carries historical pricing into 
   assert.equal(accounting.events[2]?.metadataJson?.amountUsd, "10");
   assert.equal(accounting.deposits[0]?.openedValueUsd, "2600");
   assert.equal(accounting.strategies[0]?.depositedValueUsd, "1250");
-  assert.equal(accounting.strategies[0]?.rewardsUsd, "10");
   assert.equal(accounting.rewards[0]?.amountUsd, "10");
   assert.equal(
     (accounting.events[1]?.evidenceJson as { movements?: Array<{ direction?: string; valueUsdAtEvent?: string | null }> })?.movements?.find((movement) => movement.direction === "out")?.valueUsdAtEvent,
@@ -342,4 +342,174 @@ test("buildGaugePoolIdByGaugeAddress ignores legacy UUID pool ids from lifecycle
     result.get("0x519bbd1dd8c6a94c46080e24f316c14ee758c025"),
     "8453:0x70acdf2ad0bf2402c957154f944c19ef4e1cbae1",
   );
+});
+
+const ALL_SURFACES = ["activity", "deposits", "governance", "pools", "residuals", "rewards", "strategies"];
+
+async function publishedScopes(loaded: typeof events) {
+  const published: Array<{ recomputed?: { chainId: number; walletAddress: string; surfaces: readonly string[] } }> = [];
+  const deps = {
+    loadAccountingInput: async () => ({ events: loaded }),
+    persistAccounting: async () => undefined,
+    loadMaterializationContext: async () => emptyMaterializationContext(),
+    persistRows: async (input: (typeof published)[number]) => { published.push(input); },
+    trigger: async () => undefined,
+  };
+  await runEngineV2AccountChronological(payload, deps);
+  await runEngineV2MaterializeReadModels(payload, deps);
+  return published.map((item) => item.recomputed && {
+    ...item.recomputed, surfaces: [...item.recomputed.surfaces].sort(),
+  });
+}
+
+test("both publications declare every surface they recomputed for the wallet", async () => {
+  const scope = { chainId: payload.chainId, walletAddress: payload.walletAddress, surfaces: ALL_SURFACES };
+  assert.deepEqual(await publishedScopes(events), [scope, scope]);
+});
+
+test("a run that loaded no events declares nothing to clear", async () => {
+  assert.deepEqual(await publishedScopes([]), [undefined, undefined]);
+});
+
+test("hydrateAccountingInputWithPersistedPrices values a reward from its own token, not from other inflows", () => {
+  const occurredAt = new Date("2026-09-11T00:00:00.000Z");
+  const aero = "0x00000000000000000000000000000000000000aa";
+  const usdc = "0x00000000000000000000000000000000000000bb";
+  const one = "1000000000000000000";
+  const event = (id: string, tokenAddress: string) => ({
+    id, chainId: 8453, walletAddress: payload.walletAddress, eventType: "strategy_reward_claim", eventFamily: "strategy",
+    occurredAt, txHash: id, sequenceIndex: 0, coverageStatus: "full", confidence: "high", reasonCodes: [],
+    metadataJson: { tokenAddress, amountRaw: one },
+    evidenceJson: { movements: [
+      { assetType: "erc20", direction: "in", tokenAddress: aero, amountRaw: one },
+      { assetType: "erc20", direction: "in", tokenAddress: usdc, amountRaw: "3500000000" },
+    ] },
+  });
+  const hydrated = hydrateAccountingInputWithPersistedPrices({
+    accountingInput: { events: [event("priced", aero), event("unpriced", "0x00000000000000000000000000000000000000cc")], links: [] },
+    tokenMetadataRows: [
+      { tokenAddress: aero, decimals: 18 },
+      { tokenAddress: usdc, decimals: 6 },
+    ] as never,
+    pricePointRows: [
+      { tokenAddress: aero, priceUsd: "0.4", pricedAt: occurredAt },
+      { tokenAddress: usdc, priceUsd: "1", pricedAt: occurredAt },
+    ] as never,
+  });
+  const [priced, unpriced] = hydrated.events.map((item) => item.metadataJson as Record<string, unknown>);
+
+  assert.equal(Number(priced?.amountUsd), 0.4);
+  assert.equal(Number(priced?.valueUsd), 0.4);
+  assert.equal(Number(priced?.valueUsdAtEvent), 0.4);
+  assert.equal(unpriced?.amountUsd, undefined);
+  assert.equal(unpriced?.valueUsd, undefined);
+});
+
+const AERO_LEGACY = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+const AERO_NEW = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
+const USDC = "0x00000000000000000000000000000000000000bb";
+
+function basicDepositInput(eventsBefore: Array<Record<string, unknown>>) {
+  const base = { chainId: 8453, walletAddress: payload.walletAddress, coverageStatus: "full", confidence: "high", reasonCodes: [] as string[], metadataJson: {} };
+  const movement = (tokenAddress: string, amountRaw: string) => ({ assetType: "erc20", direction: "out", tokenAddress, amountRaw });
+  return {
+    accountingInput: {
+      events: [
+        ...eventsBefore.map((event) => ({ ...base, ...event })),
+        {
+          ...base, id: "add", eventType: "manual_pool_deposit_router", eventFamily: "deposit",
+          occurredAt: new Date("2026-10-22T17:37:00.000Z"), txHash: "0xadd", sequenceIndex: 1,
+          evidenceJson: { movements: [movement(AERO_NEW, "10"), movement(USDC, "5")] },
+        },
+      ],
+      links: [],
+    } as never,
+    tokenMetadataRows: [AERO_NEW, USDC].map((tokenAddress) => ({ tokenAddress, decimals: 0 })),
+    pricePointRows: [
+      { tokenAddress: AERO_LEGACY, pricedAt: new Date("2026-10-22T17:00:00.000Z"), priceUsd: "2" },
+      { tokenAddress: USDC, pricedAt: new Date("2026-10-22T17:00:00.000Z"), priceUsd: "1" },
+    ],
+  };
+}
+
+const liquidMigration = {
+  id: "migration", eventType: "liquid_migrated", eventFamily: "migration",
+  occurredAt: new Date("2026-10-22T17:10:00.000Z"), txHash: "0xmig", sequenceIndex: 0, evidenceJson: { movements: [] },
+};
+
+test("an unpriced new AERO uses the legacy price once the wallet has migrated", () => {
+  const add = hydrateAccountingInputWithPersistedPrices(basicDepositInput([liquidMigration])).events.at(-1);
+
+  assert.equal(Number((add?.metadataJson as { valueUsd?: string }).valueUsd), 25);
+  assert.equal(add?.coverageStatus, "full");
+});
+
+test("without a migration the unpriced leg stays unpriced and the value is flagged as incomplete", () => {
+  const add = hydrateAccountingInputWithPersistedPrices(basicDepositInput([])).events.at(-1);
+
+  assert.equal(Number((add?.metadataJson as { valueUsd?: string }).valueUsd), 5);
+  assert.equal(add?.coverageStatus, "partial");
+  assert.deepEqual(add?.reasonCodes, ["capital_value_incomplete"]);
+});
+
+test("event movements are valued with the WETH price for native ETH and with the previous price when none is near", async () => {
+  const { hydrateAccountingInputWithPersistedPrices } = await import("./engine-v2-materialization.task");
+  const token = "0x00000000000000000000000000000000000000aa";
+  const weth = "0x4200000000000000000000000000000000000006";
+  const hydrated = hydrateAccountingInputWithPersistedPrices({
+    accountingInput: {
+      events: [{
+        eventType: "cash_in_native",
+        occurredAt: new Date("2026-09-09T12:00:00Z"),
+        metadataJson: {},
+        evidenceJson: {
+          movements: [
+            { direction: "in", assetType: "native", tokenAddress: null, amountRaw: "2000000000000000000" },
+            { direction: "in", assetType: "erc20", tokenAddress: token, amountRaw: "1000000" },
+          ],
+        },
+      }],
+    } as never,
+    tokenMetadataRows: [{ tokenAddress: token, decimals: 6 }],
+    pricePointRows: [
+      { tokenAddress: weth, pricedAt: new Date("2026-09-09T12:00:00Z"), priceUsd: "100" },
+      { tokenAddress: token, pricedAt: new Date("2026-09-07T00:00:00Z"), priceUsd: "3" },
+    ],
+  });
+
+  const movements = (hydrated.events[0]!.evidenceJson as { movements: Array<{ valueUsdAtEvent?: string }> }).movements;
+  assert.deepEqual(movements.map((movement) => Number(movement.valueUsdAtEvent)), [200, 3]);
+});
+
+test("a strategy exit does not count its emissions as withdrawn capital", () => {
+  const occurredAt = new Date("2026-10-15T00:00:00.000Z");
+  const weth = "0x4200000000000000000000000000000000000006";
+  const inbound = (tokenAddress: string) => ({ assetType: "erc20", direction: "in", tokenAddress, amountRaw: "10" });
+  const hydrated = hydrateAccountingInputWithPersistedPrices({
+    accountingInput: { events: [{
+      id: "exit", chainId: 8453, walletAddress: payload.walletAddress, eventType: "strategy_withdraw", eventFamily: "strategy",
+      occurredAt, txHash: "0xexit", sequenceIndex: 0, coverageStatus: "full", confidence: "high", reasonCodes: [],
+      metadataJson: {}, evidenceJson: { movements: [inbound(weth), inbound(USDC), inbound(AERO_LEGACY)] },
+    }], links: [] },
+    tokenMetadataRows: [weth, USDC, AERO_LEGACY].map((tokenAddress) => ({ tokenAddress, decimals: 0 })) as never,
+    pricePointRows: [[weth, "3"], [USDC, "1"], [AERO_LEGACY, "7"]].map(([tokenAddress, priceUsd]) => ({ tokenAddress, priceUsd, pricedAt: occurredAt })) as never,
+  });
+
+  assert.equal(Number((hydrated.events[0]!.metadataJson as Record<string, unknown>).valueUsdAtEvent), 40);
+});
+
+test("arrival value prices what the transferred shares held that day, and needs every leg", () => {
+  const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+  const WETH = "0x4200000000000000000000000000000000000006";
+  const values = shareArrivalValuesUsd({
+    contents: new Map([
+      ["full", [{ tokenAddress: USDC, amountRaw: "100000000" }, { tokenAddress: WETH, amountRaw: "0" }]],
+      ["unpriced", [{ tokenAddress: USDC, amountRaw: "100000000" }, { tokenAddress: WETH, amountRaw: "1" }]],
+    ]),
+    arrivedAtByKey: new Map([["full", new Date("2026-07-09T00:00:00.000Z")], ["unpriced", new Date("2026-07-09T00:00:00.000Z")]]),
+    tokenMetadataRows: [{ tokenAddress: USDC, decimals: 6 }, { tokenAddress: WETH, decimals: 18 }],
+    pricePointRows: [{ tokenAddress: USDC, priceUsd: "1", pricedAt: new Date("2026-07-09T00:00:00.000Z") }],
+  });
+
+  assert.deepEqual([...values], [["full", "100"]]);
 });

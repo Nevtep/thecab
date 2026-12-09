@@ -13,11 +13,13 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import type { EngineV2DomainEventLike } from "./chronological-accounting";
 import type { EngineV2GovernanceProjection } from "./governance-accounting";
+import { matchLockByEscrow } from "./governance-lock-identity";
 import type { EngineV2RewardProjection } from "./reward-accounting";
 
 type PersistedGovernanceLockRow = {
   id: string;
   lockTokenId: string;
+  votingEscrowAddress: string;
 };
 
 export type EngineV2AccountingLotInput = {
@@ -143,6 +145,8 @@ export function toResidualInventoryValues(input: EngineV2ResidualInventoryInput)
 export type EngineV2AccountingRepositoryDb = {
   insert(table: unknown): any;
   select(): any;
+  delete(table: unknown): { where(condition: unknown): PromiseLike<unknown> };
+  transaction?<T>(run: (tx: EngineV2AccountingRepositoryDb) => Promise<T>): Promise<T>;
 };
 
 function isUuid(value: string | null | undefined) {
@@ -301,7 +305,15 @@ function toGovernanceClaimItemValues(input: {
   };
 }
 
-export async function persistAccountingOutputs(input: {
+export async function persistAccountingOutputs(input: Parameters<typeof writeAccountingOutputs>[0]) {
+  // Rows are deleted before they are written again, so both must succeed or neither.
+  if (typeof input.db.transaction === "function") {
+    return input.db.transaction((tx) => writeAccountingOutputs({ ...input, db: tx }));
+  }
+  return writeAccountingOutputs(input);
+}
+
+async function writeAccountingOutputs(input: {
   db: EngineV2AccountingRepositoryDb;
   chainId?: number;
   walletAddress?: string;
@@ -312,19 +324,23 @@ export async function persistAccountingOutputs(input: {
   governance?: EngineV2GovernanceProjection;
   rewards?: EngineV2RewardProjection[];
 }) {
-  if (input.lots?.length) {
-    await input.db.insert(engineV2AccountingLots).values(input.lots).onConflictDoNothing();
-  }
-  if (input.cashFlows?.length) {
-    await input.db.insert(engineV2CashFlows).values(input.cashFlows).onConflictDoNothing();
+  // These rows are derived from the wallet's whole history, so each run replaces them.
+  const replaced = [
+    [engineV2AccountingLots, input.lots],
+    [engineV2CashFlows, input.cashFlows],
+    [engineV2ResidualInventory, input.residualInventory],
+  ] as const;
+  for (const [table, rows] of replaced) {
+    if (!rows || !input.chainId || !input.walletAddress) continue;
+    await input.db.delete(table).where(and(
+      eq(table.chainId, input.chainId),
+      eq(table.walletAddress, input.walletAddress.toLowerCase()),
+    ));
+    if (rows.length > 0) await input.db.insert(table).values(rows).onConflictDoNothing();
   }
   if (input.valuations?.length) {
     await input.db.insert(engineV2Valuations).values(input.valuations).onConflictDoNothing();
   }
-  if (input.residualInventory?.length) {
-    await input.db.insert(engineV2ResidualInventory).values(input.residualInventory).onConflictDoNothing();
-  }
-
   if (input.governance && input.chainId && input.walletAddress) {
     const governanceLockRows = input.governance.locks
       .map((lock) => toGovernanceLockValues({ chainId: input.chainId!, walletAddress: input.walletAddress!, lock }))
@@ -348,12 +364,14 @@ export async function persistAccountingOutputs(input: {
         inArray(engineV2GovernanceLocks.lockTokenId, governanceTokenIds),
       ))
       : [];
-    const lockByTokenId = new Map<string, PersistedGovernanceLockRow>(persistedLocks.map((lock: PersistedGovernanceLockRow) => [lock.lockTokenId, lock]));
+    const locksByTokenId = Map.groupBy(persistedLocks, (lock) => lock.lockTokenId);
+    const persistedLock = (tokenId: string, votingEscrowAddress: string | null) =>
+      matchLockByEscrow(locksByTokenId.get(tokenId) ?? [], votingEscrowAddress).lock;
 
     const governanceEventRows = input.governance.events
       .map((event) => {
         if (!event.tokenId) return null;
-        const governanceLock = lockByTokenId.get(event.tokenId);
+        const governanceLock = persistedLock(event.tokenId, event.votingEscrowAddress);
         return governanceLock ? toGovernanceLockEventValues({
           chainId: input.chainId!,
           governanceLockId: governanceLock.id,
@@ -367,9 +385,10 @@ export async function persistAccountingOutputs(input: {
 
     const managedLinkRows = input.governance.managedLinks
       .map((link) => {
-        const userLock = lockByTokenId.get(link.userTokenId);
+        const userLock = persistedLock(link.userTokenId, link.votingEscrowAddress);
         if (!userLock) return null;
-        const managedLock = lockByTokenId.get(link.managedTokenId);
+        // The managed lock lives in the same escrow as the lock deposited into it.
+        const managedLock = persistedLock(link.managedTokenId, userLock.votingEscrowAddress);
         return toManagedLockLinkValues({
           chainId: input.chainId!,
           walletAddress: input.walletAddress!,

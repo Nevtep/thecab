@@ -22,6 +22,7 @@ type Props = {
   state: GovernanceUrlState;
   viewModel: GovernanceViewModel | null;
   labels: {
+    getEpochLabel: (value: string) => string;
     searchPlaceholder: string;
     datePreset: string;
     eventType: string;
@@ -73,7 +74,7 @@ export function GovernanceFiltersBar({ state, viewModel, labels, onStateChange, 
   const eventOptions = uniqueOptions(available.eventTypes, labels.getEvent);
   const rewardOptions = uniqueOptions(available.rewardTypes, labels.getRewardType);
   const surfaceOptions = uniqueOptions(available.protocolSurfaces, labels.getSurface);
-  const epochOptions = (available.epochs ?? []).map((epoch) => ({ value: epoch.epochId, label: epoch.label }));
+  const epochOptions = (available.epochs ?? []).map((epoch) => ({ value: epoch.epochId, label: labels.getEpochLabel(epoch.label) }));
   const tokenOptions = (available.tokens ?? [])
     .filter((token) => token.address)
     .map((token) => ({ value: token.address!, label: token.symbol }));

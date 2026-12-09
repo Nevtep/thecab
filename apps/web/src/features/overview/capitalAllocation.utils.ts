@@ -156,12 +156,15 @@ export function buildDistributionCompositionBreakdown(
       const tokenKey = tokenAddress ?? token.symbol;
       const existingToken = tokenTotals.get(tokenKey);
       const nextAmount = (existingToken?.amount ?? 0) + token.amount;
+      // A symbol identifies nothing once there is an address: any token can claim it.
       const tokenPriceUsd = tokenAddress
-        ? priceByAddress.get(tokenAddress) ?? priceBySymbol.get(token.symbol) ?? null
+        ? priceByAddress.get(tokenAddress) ?? null
         : priceBySymbol.get(token.symbol) ?? null;
-      const nextEstimatedValueUsd = tokenPriceUsd === null
+      // The position's own valuation first; idle asset prices only where it brings none.
+      const tokenValueUsd = token.valueUsd ?? (tokenPriceUsd === null ? null : token.amount * tokenPriceUsd);
+      const nextEstimatedValueUsd = tokenValueUsd === null
         ? existingToken?.estimatedValueUsd ?? null
-        : (existingToken?.estimatedValueUsd ?? 0) + (token.amount * tokenPriceUsd);
+        : (existingToken?.estimatedValueUsd ?? 0) + tokenValueUsd;
 
       tokenTotals.set(tokenKey, {
         symbol: token.symbol,

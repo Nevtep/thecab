@@ -102,44 +102,11 @@ function deriveEngineV2DepositStatus(row: Partial<DepositDetailView>) {
   return row.isInRange === false ? "open_out_of_range" as const : "open_active" as const;
 }
 
-function sumEngineV2DepositLifecycleRewards(row: Partial<DepositDetailView>) {
-  if (!Array.isArray((row as { lifecycle?: unknown[] }).lifecycle)) {
-    return null;
-  }
-
-  return ((row as { lifecycle?: unknown[] }).lifecycle ?? []).reduce<number>((sum, event) => {
-    const record = asRecord(event);
-    if (asString(record.eventType) !== "claim_reward") {
-      return sum;
-    }
-    return sum + (asNumber(record.usdValue) ?? 0);
-  }, 0);
-}
-
 export function normalizeEngineV2DepositRow<T extends DepositSummaryView>(row: T): T;
 export function normalizeEngineV2DepositRow<T extends DepositDetailView>(row: T): T;
 export function normalizeEngineV2DepositRow<T extends DepositSummaryView | DepositDetailView>(row: T): T {
-  const derivedRewardsUsd = sumEngineV2DepositLifecycleRewards(row);
-  const totalRewardsUsd = derivedRewardsUsd ?? row.totalRewardsUsd;
-  const totalReturnUsd = totalRewardsUsd + row.realizedPnlUsd + row.unrealizedPnlUsd;
-
-  const normalized = {
-    ...row,
-    status: deriveEngineV2DepositStatus(row),
-    totalRewardsUsd,
-    totalReturnUsd,
-  } as T;
-
-  if ("decomposition" in normalized && normalized.decomposition) {
-    normalized.decomposition = {
-      ...normalized.decomposition,
-      totalReturnUsd,
-      rewardsUsd: totalRewardsUsd,
-      feesUsd: 0,
-    };
-  }
-
-  return normalized;
+  // Totals come from the analysis, which attributes each collected item to one owner.
+  return { ...row, status: deriveEngineV2DepositStatus(row) } as T;
 }
 
 function normalizeLifecycleEventType(value: string): DepositLifecycleEventView["eventType"] {

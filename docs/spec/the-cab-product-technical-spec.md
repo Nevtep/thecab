@@ -31,7 +31,7 @@ This specification is written to be consumed by AI-assisted development tools su
 
 ## 1.1 Product definition
 
-**The Cab** is a web analytics application for users participating in **Aerodrome Finance** on Base.
+**The Cab** is an analysis cockpit for the **Aero** platform (the merger of Aerodrome and Velodrome; Aerodrome Finance history on Base is kept). Everything it collects, classifies, and accounts for exists to explain the user's activity on Aero. Activity outside Aero matters only as far as it funds, withdraws from, or swaps around Aero positions; generic DeFi activity is out of scope.
 
 It provides:
 
@@ -61,6 +61,13 @@ The user should be able to answer:
 - Which swaps were normal swaps and which were likely rebalance operations?
 - How much of my return came from rewards versus asset price movement?
 - What is my estimated annualized return overall, per pool, per deposit, and per strategy?
+- Did I gain, keep, or lose **quantities** of each underlying asset (for example BTC via cbBTC, ETH via WETH, stablecoins) over time, independently of its USD price? A drop in USD value with stable or growing quantities is a market move, not a loss caused by the platform.
+
+### Underlying asset quantity accounting
+
+Accounting tracks the quantity of every underlying asset the user holds through Aero, not only its USD value. Deposits add quantities, withdrawals return them, swaps convert one asset into another, and a rebalance is a withdrawal, a swap, and a re-deposit seen together. Quantities are tracked per asset across all of these steps so the existing screens that show underlying assets (the Overview capital distribution chart, whose inner ring shows the underlying asset mix of the selected hour or day, and the Pools underlying assets view) can show, per asset and over time, whether the quantity went up, down, or stayed flat, separately from USD valuation. This restates for Aero the existing "asset price effect" metric (§9.5, Stage 9). Wrapped and native forms of one asset are reported under that asset only when the mapping is explicit (for example WETH and ETH, cbBTC as BTC exposure); unmapped tokens are shown as themselves.
+
+To make this reconstructable, wallet history must include every movement of an asset into or out of the wallet, including transfers inside transactions the wallet did not send (for example tokens sent from another address). A history that misses a movement understates or overstates quantities and must surface as partial coverage, never as a confident total.
 
 ## 1.3 Product non-goals
 
@@ -444,24 +451,22 @@ Example:
 5. Later, the user swaps `0.04 cbBTC` for `WETH`.
 6. Because `WETH` is the paired token of the original `WETH/cbBTC` pool, this is marked as a rebalance against that pool.
 7. The residual attribution is reduced by `0.04 cbBTC`, and the received `WETH` remains attributed to the same pool unless moved elsewhere.
-8. If the user swaps an amount higher than the residual amount attributed to the pool, only the attributed portion is assigned to that pool first. The excess amount must be allocated according to the source-priority waterfall:
-   1. first from matching-token cash-ins;
-   2. then from balances currently marked as liquidation-derived inventory;
-   3. finally, pro rata across other open residual attribution states for the same token.
-9. Example: if the `WETH/cbBTC` pool has `0.1 cbBTC` residual attribution and the user swaps `0.14 cbBTC` into `WETH`, then `0.1 cbBTC` is classified as a rebalance for `WETH/cbBTC`. The remaining `0.04 cbBTC` is not assigned to that pool unless no higher-priority source exists. The system first checks cash-ins of `cbBTC`, then liquidation-derived `cbBTC`, and only then other pool residuals.
-10. Liquidation-derived inventory includes balances obtained from prior liquidations or unrelated reward conversions. For example, if the user claims AERO and swaps it for `cbBTC`, that `cbBTC` should be marked as liquidation-derived inventory, not as residual balance from a pool.
+8. A swap only reassigns balances. It becomes a rebalance when the pool receives a new deposit funded by its idle balance; until then it is not a rebalance.
+9. Balances of a token are spent in the order they arrived in the wallet (first in, first out), across cash-ins, income, liquidation proceeds and pool residuals. A swap that spends more than one source splits what it receives in proportion to what each source supplied.
+10. Example: the wallet receives `0.02 cbBTC` as a cash-in, later withdraws `0.1 cbBTC` from `WETH/cbBTC`, then swaps `0.06 cbBTC` into `WETH`. The first `0.02` is the cash-in and `0.04` belongs to the pool, so two thirds of the received `WETH` stay attributed to `WETH/cbBTC` and one third belongs to no pool.
+11. A deposit into a pool spends that pool's own residual first, then the rest in arrival order.
 
 Rules:
 
-- A swap from one pool token to the other pool token is a rebalance.
-- A swap from a pool token into an unrelated token is a liquidation from the pool.
-- A swap from a pool token into a token belonging to another tracked pool may transfer/reassign attribution to that other pool, depending on context.
-- Rebalance detection is driven by the lifecycle of residual attributed balances, not elapsed time.
+- Each pool keeps its own idle balance and value.
+- The current value of a pool is its open positions only (live where readable). Its idle balance is shown apart and is not added to it.
+- A swap from one pool token to the other keeps the proceeds attributed to that pool.
+- A swap from a pool token into a token outside the pool pair is a liquidation from the pool.
+- A redeposit of a pool's residual into the same pool is what records a rebalance.
 - There is no fixed minutes/hours/same-day inference window.
-- When a swap consumes more of a token than the residual attributed amount for a specific pool, attribution must be split rather than forcing the entire swap into that pool.
-- Excess swap amount must follow the allocation waterfall: matching-token cash-ins first, liquidation-derived inventory second, and pro-rata allocation across other residual attribution states last.
-- Pro-rata allocation across other residual attribution states should only be used when no cash-in or liquidation-derived balance can explain the excess.
-- This waterfall prevents over-attributing a large swap to the most recently active pool when the wallet has multiple possible sources for the same token.
+- A pool never absorbs more of a swap than the amount currently attributed to it.
+- When one swap spends several tokens, the proceeds stay with a pool only if that pool supplied everything spent.
+- Native ETH movements have no token address and are not attributed to pools yet.
 
 ## 2.8 Residual attribution expiration
 
@@ -485,17 +490,11 @@ Rules:
 - Do not mark residual attribution as expired.
 - Always maintain per-pool residual attribution because multiple pools can share the same token.
 - If the user has residual `cbBTC` attributed to `WETH/cbBTC`, that attribution remains until a matching token movement resolves it.
+- Movements resolve attribution in arrival order (see 2.7).
 - If the token is transferred out of the wallet, classify it as cash out from that pool.
-- If the token is swapped for the paired pool token, classify as rebalance.
 - If the token is swapped for an unrelated token, classify as liquidation from the pool.
-- If the token is swapped for a token of another tracked pool, classify as transfer/reassignment to the other pool where supported.
-- If a swap amount exceeds the residual amount attributed to a pool, reduce that pool attribution only up to its available residual amount.
-- Allocate the excess using the source-priority waterfall:
-  1. matching-token cash-ins;
-  2. liquidation-derived inventory;
-  3. pro-rata split across other residual attribution states for the same token.
+- If the token is deposited into another pool, the attribution moves with that deposit.
 - Never create negative residual attribution.
-- Never allow a single pool to absorb more of a swap than the token amount currently attributed to that pool unless explicit user action or higher-confidence evidence supports it.
 
 ## 2.9 Aerodrome and Mellow contract support
 
@@ -4057,7 +4056,8 @@ Represents current or historical overall portfolio state.
 
 ### Rules
 
-- Portfolio value should include open deposits, strategy exposure, idle assets, and residual attributed balances.
+- Portfolio value should include open deposits, strategy exposure, idle assets, residual attributed balances, and governance locks (including delegated or Relay stakes). Governance locks are not "deployed" value, and the historical value series excludes them until lock history exists.
+- Each amount must be counted once: a governance lock must not also appear in deployed value.
 - Values must avoid double-counting strategy exposure inside both Strategy and Pool aggregates.
 - Pool aggregation and portfolio aggregation must preserve source scopes.
 

@@ -6,15 +6,18 @@ import type {
   StrategyCoverageStatus,
   StrategySummaryView,
 } from "@/features/strategies/strategies.types";
+import { formatDatedValue } from "@/features/deposits/deposits.mappers";
 import { getExplorerBaseUrl } from "@/chains/chains";
-import { formatCompactNumber, formatSignedPercent, formatUsd } from "@/i18n/formatters";
+import { formatCompactNumber, formatSignedPercent, formatUsd, formatMoney } from "@/i18n/formatters";
 
 export type StrategyRowViewModel = StrategySummaryView & {
   formattedCurrentValue: string;
+  formattedValueAsOf: string | null;
   formattedRewards: string;
   formattedTotalReturn: string;
-  formattedApr: string;
+  formattedReturnPct: string;
   totalReturnSign: "positive" | "negative" | "neutral" | "unavailable";
+  returnPctSign: "positive" | "negative" | "neutral" | "unavailable";
   isSelected: boolean;
 };
 
@@ -90,6 +93,45 @@ export function getStrategyTxExplorerUrl(chainId: number, txHash: string | null)
   return txHash ? `${getExplorerBaseUrl(chainId)}/tx/${txHash}` : null;
 }
 
+/** A claim shows once: its reward rows carry the amounts, so its lifecycle entry is left out. */
+export function strategyTimelineEvents(
+  strategy: Pick<StrategyDetailResponse["strategy"], "lifecycle" | "rewards">,
+  locale: string,
+) {
+  const rewardTxHashes = new Set(strategy.rewards.map((reward) => reward.txHash));
+  return [
+    ...strategy.lifecycle
+      .filter((event) => event.eventType !== "strategy_claim" || !event.txHash || !rewardTxHashes.has(event.txHash))
+      .map((event) => ({
+        id: `life:${event.id}`,
+        type: event.eventType as string,
+        occurredAt: event.occurredAt,
+        valueUsd: event.usdValue,
+        detail: event.txHash ? `${event.txHash.slice(0, 10)}...${event.txHash.slice(-6)}` : null,
+      })),
+    ...strategy.rewards.map((reward) => ({
+      id: `reward:${reward.id}`,
+      type: "strategy_claim",
+      occurredAt: reward.claimedAt ?? "",
+      valueUsd: reward.amountUsd,
+      detail: [formatMoney(reward.money, locale, "").amount, reward.tokenSymbol].filter(Boolean).join(" ") || reward.txHash,
+    })),
+  ]
+    .filter((event) => event.occurredAt)
+    .sort((left, right) => left.occurredAt.localeCompare(right.occurredAt));
+}
+
+/** Shares that arrived by transfer have no known cost, so a deposited total would be incomplete. */
+export function strategyDepositedValueUsd(strategy: Pick<StrategySummaryView, "depositedValueUsd" | "coverageReasonCodes">) {
+  return strategy.coverageReasonCodes.includes("strategy_share_cost_unknown") ? null : strategy.depositedValueUsd;
+}
+
+/** "≈" marks a figure that rests on the estimated cost of transferred shares. */
+export function markEstimated(formatted: string, strategy: Pick<StrategySummaryView, "coverageReasonCodes">) {
+  const estimated = strategy.coverageReasonCodes.includes("strategy_share_cost_estimated");
+  return estimated && /\d/.test(formatted) ? `≈ ${formatted}` : formatted;
+}
+
 export function mapStrategiesListResponseToViewModel(
   response: StrategiesListResponse,
   locale = "en-US",
@@ -101,16 +143,18 @@ export function mapStrategiesListResponseToViewModel(
       currentStrategyValueUsd: formatNullableUsd(response.kpis.currentStrategyValueUsd, locale),
       activeStrategyCount: formatCompactNumber(response.kpis.activeStrategyCount, locale),
       totalClaimedRewardsUsd: formatNullableUsd(response.kpis.totalClaimedRewardsUsd, locale),
-      totalReturnUsd: formatNullableUsd(response.kpis.totalReturnUsd, locale),
+      totalReturnUsd: markEstimated(formatNullableUsd(response.kpis.totalReturnUsd, locale), response.kpis),
       protocolCoveragePct: formatNullablePercent(response.kpis.protocolCoveragePct, locale),
     },
     items: response.strategies.map((item) => ({
       ...item,
       formattedCurrentValue: formatNullableUsd(item.displayValueUsd ?? item.currentEstimatedValueUsd, locale),
+      formattedValueAsOf: formatDatedValue(item, locale),
       formattedRewards: formatNullableUsd(item.totalRewardsUsd, locale),
-      formattedTotalReturn: formatNullableUsd(item.totalReturnUsd, locale),
-      formattedApr: formatNullablePercent(item.estimatedAnnualizedReturnPct, locale),
+      formattedTotalReturn: markEstimated(formatNullableUsd(item.totalReturnUsd, locale), item),
+      formattedReturnPct: markEstimated(formatNullablePercent(item.totalReturnPct, locale), item),
       totalReturnSign: totalReturnSign(item.totalReturnUsd),
+      returnPctSign: totalReturnSign(item.totalReturnPct),
       isSelected: item.strategyExposureId === selectedExposureId,
     })),
   };
@@ -131,7 +175,7 @@ export function mapStrategyDetailResponseToViewModel(
     ...response,
     formattedHeader: {
       currentValue: formatNullableUsd(response.strategy.displayValueUsd ?? response.strategy.currentEstimatedValueUsd, locale),
-      totalReturn: formatNullableUsd(response.strategy.totalReturnUsd, locale),
+      totalReturn: markEstimated(formatNullableUsd(response.strategy.totalReturnUsd, locale), response.strategy),
       rewards: formatNullableUsd(response.strategy.totalRewardsUsd, locale),
     },
     coverageNoteView,

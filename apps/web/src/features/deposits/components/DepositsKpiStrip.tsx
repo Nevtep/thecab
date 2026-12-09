@@ -1,7 +1,7 @@
 "use client";
 
 import { CabImpactMetricCard, cabColors } from "@/design-system";
-import { formatCompactNumber, formatPercent, formatUsd } from "@/i18n/formatters";
+import { formatCompactNumber, formatUsd } from "@/i18n/formatters";
 import type { DepositsListSummary } from "@/features/deposits/deposits.types";
 import styles from "@/features/deposits/DepositsWorkspace.module.css";
 
@@ -13,8 +13,9 @@ type DepositsKpiStripProps = {
     totalDepositsValue: string;
     currentValue: string;
     totalRewards: string;
-    weightedAnnualizedReturn: string;
+    totalReturn: string;
     openPositions: string;
+    returnExcluded: string | null;
   };
 };
 
@@ -42,13 +43,12 @@ export function DepositsKpiStrip({ summary, locale, labels }: DepositsKpiStripPr
       series: [summary.totalRewardsUsd],
     },
     {
-      label: labels.weightedAnnualizedReturn,
-      value: summary.weightedAnnualizedReturnPct !== null
-        ? formatPercent(summary.weightedAnnualizedReturnPct, locale)
-        : "—",
+      label: labels.totalReturn,
+      value: summary.totalReturnUsd !== null ? formatUsd(summary.totalReturnUsd, locale) : "—",
       iconName: "activity" as const,
       accentColor: cabColors.brand.cabGold,
-      series: [summary.weightedAnnualizedReturnPct],
+      series: [summary.totalReturnUsd],
+      meta: labels.returnExcluded,
     },
     {
       label: labels.openPositions,
@@ -70,6 +70,7 @@ export function DepositsKpiStrip({ summary, locale, labels }: DepositsKpiStripPr
           iconName={card.iconName}
           accentColor={card.accentColor}
           series={card.series}
+          meta={"meta" in card ? card.meta : null}
         />
       ))}
     </div>

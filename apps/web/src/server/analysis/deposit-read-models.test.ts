@@ -1381,3 +1381,110 @@ test("buildDepositReadModelRows keeps post-withdrawal swaps in realized pnl only
   assert.equal((swapEvent?.metadataJson as Record<string, unknown>)?.realizedPnlUsd, 100);
   assert.equal((swapEvent?.metadataJson as Record<string, unknown>)?.realizedCostBasisUsd, 1350);
 });
+
+const LEGACY_MANAGER = "0x827922686190790b37229fd06084350e74485b72";
+const AERO_MANAGER = "0x4857db576ee0e45f10525ec59527bfd10beec60b";
+
+function buildCollisionDeposit(id: string, positionManagerAddress: string, poolId: string | null = "pool-1") {
+  return {
+    chainId: 8453,
+    id,
+    poolId: poolId as string,
+    walletAddress: "0xabc",
+    mintTxHash: null,
+    status: "open",
+    tokenId: "123",
+    createdAt: new Date("2026-05-20T00:00:00.000Z"),
+    metadataJson: {},
+    positionManagerAddress,
+    coverageStatus: "full",
+    updatedAt: new Date("2026-05-28T00:00:00.000Z"),
+  };
+}
+
+function buildCollisionRows(input: {
+  eligibleDeposits: ReturnType<typeof buildCollisionDeposit>[];
+  ownershipDeposits?: ReturnType<typeof buildCollisionDeposit>[];
+  rewardMetadata?: Record<string, unknown>;
+}) {
+  return buildDepositReadModelRows({
+    runId: "run-1",
+    walletAddress: "0xabc",
+    chainId: 8453,
+    startDayUtc: "2026-05-20",
+    endDayUtc: "2026-05-28",
+    capturedAt: new Date("2026-05-28T00:00:00.000Z"),
+    eligibleDeposits: input.eligibleDeposits,
+    ownershipDeposits: input.ownershipDeposits,
+    poolById: new Map(),
+    aggregates: new Map(),
+    rewardsByDepositId: new Map(),
+    mintLedgerEventByTxHash: new Map(),
+    mintOutflowsByLedgerEventId: new Map(),
+    priceByTokenDay: new Map(),
+    timelineRows: [],
+    lifecycleLedgerById: new Map(),
+    pricedLifecycleMovements: new Map(),
+    inferredActionIdByLedgerEventId: new Map(),
+    strategyIdByPoolId: new Map(),
+    resolvedRewardRows: [{
+      id: "reward-1",
+      depositOrStrategyId: null,
+      strategyExposureId: null,
+      txHash: "0xreward",
+      logIndex: 0,
+      rewardType: "reward_claim",
+      occurredAt: new Date("2026-05-25T00:00:00.000Z"),
+      resolutionStatus: "resolved",
+      resolutionReasonCodes: [],
+      reasonCodes: [],
+      resolvedAmountUsd: 10,
+      resolvedTokenDeltas: [],
+      priceSource: "event",
+      metadataJson: { targetTokenId: "123", ...input.rewardMetadata },
+    }] as unknown as Parameters<typeof buildDepositReadModelRows>[0]["resolvedRewardRows"],
+  }).summaryRows;
+}
+
+test("buildDepositReadModelRows does not attribute an orphan reward when two managers share the token id", () => {
+  const rows = buildCollisionRows({
+    eligibleDeposits: [
+      buildCollisionDeposit("deposit-legacy", LEGACY_MANAGER),
+      buildCollisionDeposit("deposit-aero", AERO_MANAGER),
+    ],
+  });
+
+  for (const row of rows) {
+    assert.equal(row.totalRewardsUsd, "0");
+    assert.ok(row.coverageReasonCodes.includes("ambiguous_position_manager_token_id"));
+    assert.notEqual(row.coverageStatus, "full");
+  }
+});
+
+test("buildDepositReadModelRows attributes an orphan reward to its named position manager only", () => {
+  const rows = buildCollisionRows({
+    eligibleDeposits: [
+      buildCollisionDeposit("deposit-legacy", LEGACY_MANAGER),
+      buildCollisionDeposit("deposit-aero", AERO_MANAGER),
+    ],
+    rewardMetadata: { targetPositionManagerAddress: AERO_MANAGER },
+  });
+
+  assert.deepEqual(rows.map((row) => row.totalRewardsUsd), ["0", "10"]);
+});
+
+test("buildDepositReadModelRows counts a pool-less deposit of another manager as a collision", () => {
+  const legacy = buildCollisionDeposit("deposit-legacy", LEGACY_MANAGER);
+  const rows = buildCollisionRows({
+    eligibleDeposits: [legacy],
+    ownershipDeposits: [legacy, buildCollisionDeposit("deposit-aero", AERO_MANAGER, null)],
+  });
+
+  assert.equal(rows[0]?.totalRewardsUsd, "0");
+});
+
+test("buildDepositReadModelRows keeps the single-manager orphan reward fallback", () => {
+  const rows = buildCollisionRows({ eligibleDeposits: [buildCollisionDeposit("deposit-legacy", LEGACY_MANAGER)] });
+
+  assert.equal(rows[0]?.totalRewardsUsd, "10");
+});

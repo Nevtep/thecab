@@ -4,16 +4,19 @@ import { useTranslation } from "react-i18next";
 
 import { CabBox, CabButton, CabErrorPanel, CabIcon, CabLoadingPanel, CabSectionHeader, CabStack, CabText } from "@/design-system";
 import { GovernanceEmptyState } from "@/features/governance/components/GovernanceEmptyState";
+import { observedWeekDate } from "@/features/governance/governance.labels";
 import { GovernanceEpochTimeline } from "@/features/governance/components/GovernanceEpochTimeline";
 import { GovernanceFiltersBar } from "@/features/governance/components/GovernanceFiltersBar";
 import { GovernanceKpiStrip } from "@/features/governance/components/GovernanceKpiStrip";
-import { GovernanceLockPanel } from "@/features/governance/components/GovernanceLockPanel";
+import { GovernanceLockLifecycle, GovernanceLockPanel, GovernanceSelectedLockHeader } from "@/features/governance/components/GovernanceLockPanel";
 import { GovernanceRewardBreakdown } from "@/features/governance/components/GovernanceRewardBreakdown";
 import { GovernanceRewardsTable } from "@/features/governance/components/GovernanceRewardsTable";
 import { SelectedGovernanceRail } from "@/features/governance/components/SelectedGovernanceRail";
 import type { GovernanceUrlState, GovernanceViewModel } from "@/features/governance/governance.types";
-import { formatDateTime, formatPercentPoints, formatTokenAmount, formatUsd } from "@/i18n/formatters";
+import { formatDateTime, formatUsdValue, formatDecimalAmount, formatPercentPoints } from "@/i18n/formatters";
 
+import { shownLockId } from "@/features/governance/governance.lockRegister";
+import { governanceKpiIds, governanceKpiMeta, governanceKpiValue } from "@/features/governance/governance.kpis";
 import styles from "@/features/governance/GovernanceWorkspace.module.css";
 
 type Props = {
@@ -29,55 +32,15 @@ type Props = {
   onOpenHref: (href: string) => void;
 };
 
-function parseNumeric(value: string | null | undefined) {
-  if (!value) return null;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function formatAmount(value: string | null | undefined, locale: string, unavailable: string, maximumFractionDigits = 4) {
-  const parsed = parseNumeric(value);
-  return parsed === null ? unavailable : formatTokenAmount(parsed, locale, { maximumFractionDigits });
-}
-
-function formatCurrency(value: string | null | undefined, locale: string, unavailable: string) {
-  const parsed = parseNumeric(value);
-  return parsed === null ? unavailable : formatUsd(parsed, locale);
-}
-
 function formatDate(value: string | null | undefined, locale: string, unavailable: string) {
   return value ? formatDateTime(value, locale) : unavailable;
 }
 
-function formatKpiValue(viewModel: GovernanceViewModel, id: keyof GovernanceViewModel["summary"] | "coverage", locale: string, unavailable: string) {
-  if (id === "coverage") {
-    return viewModel.summary.overallCoverage.coverageState;
-  }
-  if (id === "lockExpiry") {
-    const days = viewModel.summary.lockExpiry.remainingDays;
-    return days === null ? unavailable : formatTokenAmount(days, locale, { maximumFractionDigits: 0 });
-  }
-  if (id === "governanceRewardsClaimedUsd") {
-    return formatCurrency(viewModel.summary.governanceRewardsClaimedUsd.valueUsd, locale, unavailable);
-  }
-  if (id === "estimatedGovernanceReturn") {
-    const value = parseNumeric(viewModel.summary.estimatedGovernanceReturn.value);
-    return value === null ? unavailable : formatPercentPoints(value, locale);
-  }
-  if (id === "lockedAero") return formatAmount(viewModel.summary.lockedAero.value, locale, unavailable, 2);
-  if (id === "veAeroExposure") return formatAmount(viewModel.summary.veAeroExposure.value, locale, unavailable, 2);
-  return unavailable;
-}
-
-function kpiMeta(viewModel: GovernanceViewModel, id: keyof GovernanceViewModel["summary"] | "coverage", locale: string, unavailable: string) {
-  if (id === "lockedAero") return formatCurrency(viewModel.summary.lockedAero.valueUsd, locale, unavailable);
-  if (id === "lockExpiry") return viewModel.summary.lockExpiry.expiresAt ? formatDate(viewModel.summary.lockExpiry.expiresAt, locale, unavailable) : null;
-  if (id === "coverage") return viewModel.summary.overallCoverage.confidence;
-  if (id === "estimatedGovernanceReturn") return viewModel.summary.estimatedGovernanceReturn.reasonCodes[0] ?? null;
-  return null;
-}
-
 export function GovernanceComponent(input: Props) {
+  const epochText = (value: string) => {
+    const date = observedWeekDate(value);
+    return date ? t("governance:timeline.observedWeek", { date }) : value;
+  };
   const { i18n, t } = useTranslation(["governance", "coverage", "common", "errors"]);
   const unavailable = t("common:unavailable");
 
@@ -117,6 +80,7 @@ export function GovernanceComponent(input: Props) {
           state={input.urlState}
           viewModel={input.viewModel}
           labels={{
+            getEpochLabel: epochText,
             searchPlaceholder: t("governance:filters.searchPlaceholder"),
             datePreset: t("governance:filters.datePreset"),
             eventType: t("governance:filters.eventType"),
@@ -147,6 +111,47 @@ export function GovernanceComponent(input: Props) {
     );
   }
 
+  const selectedLockId = shownLockId(input.urlState, input.viewModel.locks.primaryLockId);
+  const lockLabels = {
+      title: t("governance:panels.lock"),
+      empty: t("governance:lock.empty"),
+      primary: t("governance:lock.primary"),
+      kind: t("governance:lock.kind"),
+      status: t("governance:lock.status"),
+      lockId: t("governance:lock.lockId"),
+      platform: t("governance:lock.platform"),
+      managedTokenId: t("governance:lock.managedTokenId"),
+      delegated: t("governance:lock.delegated"),
+      perpetual: t("governance:lock.perpetual"),
+      createdAt: t("governance:lock.createdAt"),
+      expiresAt: t("governance:lock.expiresAt"),
+      lockedAero: t("governance:lock.lockedAero"),
+      veAero: t("governance:lock.veAero"),
+      coverage: t("governance:lock.coverage"),
+      confidence: t("governance:lock.confidence"),
+      lifecycle: t("governance:lock.lifecycle"),
+      noLifecycle: t("governance:lock.noLifecycle"),
+      getKind: (value: string) => t(`governance:lock.kinds.${value}`, { defaultValue: value }),
+      getStatus: (value: string) => t(`governance:lock.statuses.${value}`, { defaultValue: value }),
+      getCoverage: (value: string) => t(`coverage:level.${value}`, { defaultValue: value }),
+      getConfidence: (value: string) => t(`governance:confidence.${value}`, { defaultValue: value }),
+      getEvent: (value: string) => t(`governance:events.${value}`, { defaultValue: value }),
+      amountDelta: (value: string) => t("governance:lock.amountDelta", { value }),
+      durationDelta: (days: number) => t("governance:lock.durationDelta", { count: days }),
+      unavailable,
+      formatDateTime: (value: string | null) => formatDate(value, i18n.language, unavailable),
+      formatAmount: (value: string | null) => formatDecimalAmount(value, i18n.language, unavailable, { maximumFractionDigits: 2 }),
+      formatUsd: (value: string | null) => formatUsdValue(value, i18n.language, unavailable),
+      relay: t("governance:register.relay"),
+      inRelay: t("governance:register.inRelay"),
+      lastActivity: t("governance:register.lastActivity"),
+      rewardsClaimed: t("governance:register.rewardsClaimed"),
+      claims: (count: number) => t("governance:register.claims", { count }),
+      remaining: (days: number) => t("governance:register.remainingDays", { count: days }),
+      selected: t("governance:register.selected"),
+      noMatches: t("governance:register.noMatches"),
+      getFilter: (value: string) => t(`governance:register.filters.${value}`),
+  };
   const selectedDetailIsLoading = Boolean(
     input.isRefreshing &&
     input.urlState.selectedGovernanceId &&
@@ -167,11 +172,11 @@ export function GovernanceComponent(input: Props) {
       />
 
       <GovernanceKpiStrip
-        summary={input.viewModel.summary}
+        ids={governanceKpiIds(input.viewModel)}
         labels={{
           getLabel: (key) => t(key),
-          formatValue: (id) => formatKpiValue(input.viewModel!, id, i18n.language, unavailable),
-          getMeta: (id) => kpiMeta(input.viewModel!, id, i18n.language, unavailable),
+          formatValue: (id) => governanceKpiValue(input.viewModel!, id, { locale: i18n.language, unavailable, t }),
+          getMeta: (id) => governanceKpiMeta(input.viewModel!, id, { locale: i18n.language, unavailable, t }),
         }}
       />
 
@@ -179,6 +184,7 @@ export function GovernanceComponent(input: Props) {
         state={input.urlState}
         viewModel={input.viewModel}
         labels={{
+            getEpochLabel: epochText,
           searchPlaceholder: t("governance:filters.searchPlaceholder"),
           datePreset: t("governance:filters.datePreset"),
           eventType: t("governance:filters.eventType"),
@@ -211,59 +217,36 @@ export function GovernanceComponent(input: Props) {
 
       <CabBox className={styles.dataView}>
         <CabStack className={styles.leftArea}>
-          <div className={styles.panelGrid}>
-            <GovernanceLockPanel
+          <GovernanceLockPanel
               locks={input.viewModel.locks}
-              selectedLockId={input.urlState.selectedKind === "lock"
-                ? input.urlState.selectedGovernanceId
-                : input.viewModel.locks.primaryLockId}
-              labels={{
-                title: t("governance:panels.lock"),
-                empty: t("governance:lock.empty"),
-                primary: t("governance:lock.primary", { defaultValue: "Primary" }),
-                kind: t("governance:lock.kind", { defaultValue: "Type" }),
-                status: t("governance:lock.status"),
-                lockId: t("governance:lock.lockId"),
-                managedTokenId: t("governance:lock.managedTokenId", { defaultValue: "Managed token" }),
-                createdAt: t("governance:lock.createdAt"),
-                expiresAt: t("governance:lock.expiresAt"),
-                lockedAero: t("governance:lock.lockedAero"),
-                veAero: t("governance:lock.veAero"),
-                coverage: t("governance:lock.coverage"),
-                confidence: t("governance:lock.confidence"),
-                lifecycle: t("governance:lock.lifecycle"),
-                noLifecycle: t("governance:lock.noLifecycle"),
-                getKind: (value) => t(`governance:lock.kinds.${value}`, {
-                  defaultValue:
-                    value === "direct"
-                      ? "Direct wallet lock"
-                      : value === "deposited_managed"
-                        ? "Deposited-managed lock"
-                        : value === "managed_or_relay"
-                          ? "Managed or relay lock"
-                          : value === "protocol_grant"
-                            ? "Protocol-grant lock"
-                            : "Unknown lock",
-                }),
-                getStatus: (value) => t(`governance:lock.statuses.${value}`, { defaultValue: value }),
-                getCoverage: (value) => t(`coverage:level.${value}`, { defaultValue: value }),
-                getConfidence: (value) => t(`governance:confidence.${value}`, { defaultValue: value }),
-                getEvent: (value) => t(`governance:events.${value}`, { defaultValue: value }),
-                unavailable,
-                formatDateTime: (value) => formatDate(value, i18n.language, unavailable),
-                formatAmount: (value) => formatAmount(value, i18n.language, unavailable, 2),
-                formatUsd: (value) => formatCurrency(value, i18n.language, unavailable),
-              }}
+              selectedLockId={selectedLockId}
+              labels={lockLabels}
               onSelectLock={(lockId) => input.onStateChange({
                 ...input.urlState,
                 selectedKind: "lock",
                 selectedGovernanceId: lockId,
+                lock: lockId,
+                page: 1,
               })}
+          />
+
+          <GovernanceSelectedLockHeader locks={input.viewModel.locks} selectedLockId={selectedLockId} labels={lockLabels} />
+
+          {input.urlState.lock && input.viewModel.epochTimeline.scopedToLock === false ? (
+            <CabText variant="caption">{t("governance:register.epochsNotScoped")}</CabText>
+          ) : null}
+
+          <div className={styles.panelGrid}>
+            <GovernanceLockLifecycle
+              locks={input.viewModel.locks}
+              selectedLockId={selectedLockId}
+              labels={lockLabels}
             />
             <GovernanceEpochTimeline
               epochs={input.viewModel.epochTimeline.epochs}
               selectedEpochId={input.urlState.selectedKind === "epoch" ? input.urlState.selectedGovernanceId : null}
               labels={{
+            getEpochLabel: epochText,
                 title: t("governance:panels.timeline"),
                 empty: t("governance:timeline.empty"),
                 votedPools: t("governance:timeline.votedPools"),
@@ -278,7 +261,8 @@ export function GovernanceComponent(input: Props) {
                 getRewardState: (value) => t(`governance:timeline.rewardStates.${value}`, { defaultValue: value }),
                 getResetState: (value) => t(`governance:timeline.resetStates.${value}`, { defaultValue: value }),
                 unavailable,
-                formatUsd: (value) => formatCurrency(value, i18n.language, unavailable),
+                formatUsd: (value) => formatUsdValue(value, i18n.language, unavailable),
+                formatPercent: (value) => formatPercentPoints(Number(value), i18n.language),
               }}
               onSelectEpoch={(epochId) => input.onStateChange({
                 ...input.urlState,
@@ -288,11 +272,21 @@ export function GovernanceComponent(input: Props) {
             />
           </div>
 
+          {input.urlState.lock ? (
+            <CabStack row alignItems="center" justifyContent="space-between" gap="$3">
+              <CabText variant="caption">{t("governance:lock.rewardsOfLock", { lock: input.urlState.lock.split(":").at(-1) })}</CabText>
+              <CabButton tone="ghost" controlSize="sm" onPress={() => input.onStateChange({ ...input.urlState, lock: null, page: 1 })}>
+                <CabText variant="caption">{t("governance:lock.showAllRewards")}</CabText>
+              </CabButton>
+            </CabStack>
+          ) : null}
+
           <GovernanceRewardsTable
             viewModel={input.viewModel}
             state={input.urlState}
             loading={input.isRefreshing}
             labels={{
+            getEpochLabel: epochText,
               title: t("governance:panels.rewards"),
               date: t("governance:table.date"),
               rewardType: t("governance:table.rewardType"),
@@ -315,8 +309,8 @@ export function GovernanceComponent(input: Props) {
               getConfidence: (value) => t(`governance:confidence.${value}`, { defaultValue: value }),
               unavailable,
               formatDateTime: (value) => formatDate(value, i18n.language, unavailable),
-              formatAmount: (value) => formatAmount(value, i18n.language, unavailable, 6),
-              formatUsd: (value) => formatCurrency(value, i18n.language, unavailable),
+              formatAmount: (value) => formatDecimalAmount(value, i18n.language, unavailable, { maximumFractionDigits: 6 }),
+              formatUsd: (value) => formatUsdValue(value, i18n.language, unavailable),
             }}
             onStateChange={input.onStateChange}
           />
@@ -329,8 +323,8 @@ export function GovernanceComponent(input: Props) {
               empty: t("governance:breakdown.empty"),
               total: t("governance:breakdown.total"),
               getRewardType: (value) => t(`governance:rewards.${value}`, { defaultValue: value }),
-              formatUsd: (value) => formatCurrency(value, i18n.language, unavailable),
-              formatPercent: (value) => value ? `${formatAmount(value, i18n.language, unavailable, 1)}%` : unavailable,
+              formatUsd: (value) => formatUsdValue(value, i18n.language, unavailable),
+              formatPercent: (value) => value ? `${formatDecimalAmount(value, i18n.language, unavailable, { maximumFractionDigits: 1 })}%` : unavailable,
             }}
           />
         </CabStack>
@@ -373,9 +367,9 @@ export function GovernanceComponent(input: Props) {
             getSurface: (value) => t(`governance:surfaces.${value}`, { defaultValue: value }),
             getCoverage: (value) => t(`coverage:level.${value}`, { defaultValue: value }),
             getConfidence: (value) => t(`governance:confidence.${value}`, { defaultValue: value }),
-            getReason: (value) => t(value, { defaultValue: t(`coverage:reasons.${value}`, { defaultValue: value }) }),
+            getReason: (value) => t(value, { defaultValue: t(`governance:evidence.${value}`, { defaultValue: t(`coverage:reasons.${value}`, { defaultValue: value }) }) }),
             formatDateTime: (value) => formatDate(value, i18n.language, unavailable),
-            formatUsd: (value) => formatCurrency(value, i18n.language, unavailable),
+            formatUsd: (value) => formatUsdValue(value, i18n.language, unavailable),
           }}
           onOpenHref={input.onOpenHref}
         />

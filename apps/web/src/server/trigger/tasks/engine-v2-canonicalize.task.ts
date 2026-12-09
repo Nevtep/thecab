@@ -1,9 +1,9 @@
+import { parseStoredHistoryPage } from "@/server/history-source";
 import { task, tasks } from "@trigger.dev/sdk/v3";
 
 import { updateAnalysisRunProgress } from "@/server/analysis/analysis-run.repository";
 import {
   dedupeDecodedTransactions,
-  parseMoralisDecodedHistoryPage,
   sortDecodedTransactionsChronologically,
 } from "@/server/analysis/engine-v2/collection";
 import {
@@ -14,12 +14,14 @@ import {
 } from "@/server/analysis/engine-v2/canonicalization";
 import { engineV2CollectionPagePayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { getDb } from "@/server/db/client";
-import { taskInfo, taskLog, taskWarn, withTaskLogging } from "@/server/trigger/tasks/task-logging";
+import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
+import { taskInfo, taskLog, taskWarn } from "@/server/trigger/tasks/task-logging";
 
 type EngineV2Db = ReturnType<typeof getDb>;
 
 type ProviderPageRow = {
   rawJson: unknown;
+  sourceProvider?: string;
 };
 
 export type EngineV2CanonicalizeTaskDeps = {
@@ -72,7 +74,7 @@ export async function runEngineV2CanonicalizeHistory(
   const pages = await loadProviderPages({ db, collectionRunId: payload.collectionRunId });
   const normalizedTransactions = sortDecodedTransactionsChronologically(
     dedupeDecodedTransactions(
-      pages.flatMap((page) => parseMoralisDecodedHistoryPage(page.rawJson).transactions),
+      pages.flatMap((page) => parseStoredHistoryPage(page.rawJson).transactions),
     ),
   );
   taskInfo("engine-v2-canonicalize-history", "loaded provider pages for canonicalization", {
@@ -86,6 +88,7 @@ export async function runEngineV2CanonicalizeHistory(
     });
   }
 
+  const sourceProvider = pages[0]?.sourceProvider ?? "unknown";
   let canonicalized = 0;
   for (const transaction of normalizedTransactions) {
     const canonical = await upsertCanonical({
@@ -93,6 +96,7 @@ export async function runEngineV2CanonicalizeHistory(
       chainId: payload.chainId,
       walletAddress: payload.walletAddress,
       transaction,
+      sourceProvider,
       sourceEndpoint: `/${payload.walletAddress}/verbose`,
       collectionRunId: payload.collectionRunId,
     });
@@ -142,7 +146,7 @@ export async function runEngineV2CanonicalizeHistory(
 
 export const engineV2CanonicalizeHistoryTask = task({
   id: "engine-v2-canonicalize-history",
-  run: async (rawPayload: unknown) => withTaskLogging(
+  run: async (rawPayload: unknown) => withPipelineTask(
     "engine-v2-canonicalize-history",
     rawPayload,
     () => runEngineV2CanonicalizeHistory(rawPayload),

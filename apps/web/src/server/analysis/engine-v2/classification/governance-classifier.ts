@@ -1,6 +1,7 @@
 import type { AbiRegistryEntry, Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 
 import { normalizeAddress } from "@/server/analysis/decoded-history/address";
+import { isGovernanceContractRole, lookupProtocolContract, resolveVotingEscrowAddress } from "@/server/protocols/registry";
 
 import { classifyBaseTransaction, type EngineV2Classification } from "./base-classifiers";
 import { decodeCanonicalTransactionCalls, type EngineV2DecodedCall } from "./canonical-call-decoder";
@@ -33,24 +34,65 @@ function flattenAddresses(value: unknown): string[] {
   return address ? [address] : [];
 }
 
-function votingEscrowAddressFromRegistry(registry: Map<Address, AbiRegistryEntry>) {
-  for (const [address, entry] of registry.entries()) {
-    if (entry.expectedKind === "governance-lock" || entry.label === "VotingEscrow" || entry.source?.contractName === "VotingEscrow") {
-      return address;
-    }
-  }
-  return null;
+/** Params of the escrow's only log with that name; null when there are none or several. */
+function soleEscrowLog(tx: MoralisDecodedTransaction, escrow: string, label: string) {
+  const logs = (tx.logs ?? []).filter((log) => normalizeAddress(log.address) === normalizeAddress(escrow) && log.decoded_event?.label === label);
+  if (logs.length !== 1) return null;
+  return new Map((logs[0]!.decoded_event!.params ?? []).map((param) => [param.name ?? "", String(param.value)]));
+}
+
+/** What the claimed distributors transferred to the wallet; other receipts of the transaction are not rewards. */
+function claimedItems(tx: MoralisDecodedTransaction, walletAddress: string, distributors: string[]) {
+  const from = new Set(distributors);
+  const wallet = normalizeAddress(walletAddress);
+  return (tx.logs ?? []).flatMap((log) => {
+    if (log.decoded_event?.label !== "Transfer") return [];
+    const params = new Map((log.decoded_event.params ?? []).map((param) => [param.name ?? "", String(param.value)]));
+    const amountRaw = params.get("amount") ?? params.get("value");
+    const tokenAddress = normalizeAddress(log.address);
+    return tokenAddress && amountRaw && normalizeAddress(params.get("to")) === wallet && from.has(normalizeAddress(params.get("from")) ?? "")
+      ? [{ tokenAddress, amountRaw }]
+      : [];
+  });
+}
+
+/** Pools of one lock's vote, as the voter's `Voted` logs name them; shares are of this vote's weight. */
+function votedPools(tx: MoralisDecodedTransaction, voter: string, tokenId: string | null) {
+  if (!tokenId) return [];
+  const votes = (tx.logs ?? []).flatMap((log) => {
+    if (log.decoded_event?.label !== "Voted" || normalizeAddress(log.address) !== normalizeAddress(voter)) return [];
+    const params = new Map((log.decoded_event.params ?? []).map((param) => [param.name ?? "", String(param.value)]));
+    const poolAddress = normalizeAddress(params.get("pool"));
+    const weight = params.get("weight");
+    return params.get("tokenId") === tokenId && poolAddress && weight ? [{ poolAddress, weight: BigInt(weight) }] : [];
+  });
+  const total = votes.reduce((sum, vote) => sum + vote.weight, 0n);
+  return votes.map((vote) => ({
+    poolAddress: vote.poolAddress,
+    weightPercent: total > 0n ? String(Number((vote.weight * 1_000_000n) / total) / 10_000) : null,
+  }));
 }
 
 function governanceClassificationFromCall(input: {
   call: EngineV2DecodedCall;
-  registry: Map<Address, AbiRegistryEntry>;
+  tx: MoralisDecodedTransaction;
+  walletAddress: string;
 }): EngineV2Classification | null {
   const functionName = input.call.functionName;
-  if (!functionName) return null;
+  const entry = input.call.entry;
+  if (!functionName || !entry) return null;
+
+  // Dispatch by address: a registered contract with another role (a migration
+  // contract also exposes `vote` and `claimFees`) is not a governance call.
+  const target = lookupProtocolContract(entry.chainId, input.call.targetAddress);
+  if (target && !isGovernanceContractRole(target.role)) return null;
 
   const tokenId = firstTokenId(input.call.args);
-  const votingEscrowAddress = votingEscrowAddressFromRegistry(input.registry);
+  const votingEscrowAddress = resolveVotingEscrowAddress({
+    chainId: entry.chainId,
+    targetAddress: input.call.targetAddress,
+    logAddresses: (input.tx.logs ?? []).map((log) => log.address),
+  });
   const evidence = {
     sourceClassifier: "engine-v2-governance",
     functionName,
@@ -62,6 +104,7 @@ function governanceClassificationFromCall(input: {
   } satisfies Record<string, unknown>;
 
   if (functionName === "vote") {
+    const pools = votedPools(input.tx, input.call.targetAddress, tokenId);
     return {
       eventType: "governance_vote",
       eventFamily: "governance",
@@ -73,13 +116,14 @@ function governanceClassificationFromCall(input: {
         tokenId,
         lockTokenId: tokenId,
         votingEscrowAddress,
+        ...(pools.length > 0 ? { votedPools: pools } : {}),
       },
     };
   }
 
-  if (functionName === "poke") {
+  if (functionName === "poke" || functionName === "reset") {
     return {
-      eventType: "governance_poke",
+      eventType: functionName === "poke" ? "governance_poke" : "governance_reset",
       eventFamily: "governance",
       coverageStatus: tokenId ? "full" : "partial",
       confidence: "high",
@@ -111,9 +155,30 @@ function governanceClassificationFromCall(input: {
     };
   }
 
+  if (functionName === "withdrawManaged") {
+    // The escrow says which managed lock it left and how much came back.
+    const out = votingEscrowAddress ? soleEscrowLog(input.tx, votingEscrowAddress, "WithdrawManaged") : null;
+    return {
+      eventType: "governance_managed_exit",
+      eventFamily: "governance",
+      coverageStatus: out ? "full" : "partial",
+      confidence: "high",
+      reasonCodes: out ? [] : ["missing_explicit_evidence"],
+      evidence,
+      metadataJson: {
+        tokenId,
+        lockTokenId: tokenId,
+        managedTokenId: out?.get("_mTokenId") ?? null,
+        lockTotalAmountRaw: out?.get("_weight") ?? null,
+        votingEscrowAddress,
+      },
+    };
+  }
+
   if (functionName === "claimBribes" || functionName === "claimFees") {
     const distributorAddresses = Array.from(new Set(input.call.args.flatMap((arg) => flattenAddresses(arg))));
     const distributorAddress = distributorAddresses[0] ?? null;
+    const rewardItems = claimedItems(input.tx, input.walletAddress, distributorAddresses);
     return {
       eventType: functionName === "claimBribes" ? "governance_bribe_claim" : "governance_fee_claim",
       eventFamily: "governance",
@@ -128,6 +193,7 @@ function governanceClassificationFromCall(input: {
         distributorAddress,
         distributorAddresses,
         sourceContract: distributorAddress,
+        ...(rewardItems.length > 0 ? { rewardItems } : {}),
       },
     };
   }
@@ -149,26 +215,39 @@ function governanceClassificationFromCall(input: {
   }
 
   if (input.call.entry?.expectedKind === "governance-lock") {
-    if (functionName === "createLock") {
+    if (functionName === "createLock" || functionName === "increaseAmount") {
+      // The escrow's own `Deposit` log says which lock got how much.
+      const deposit = soleEscrowLog(input.tx, input.call.entry.address, "Deposit");
+      const lockTokenId = deposit?.get("tokenId") ?? (functionName === "increaseAmount" ? tokenId : null);
+      const lockAmountRaw = deposit?.get("value") ?? null;
       return {
-        eventType: "governance_lock_created",
+        eventType: functionName === "createLock" ? "governance_lock_created" : "governance_lock_increase",
         eventFamily: "governance",
-        coverageStatus: "full",
+        coverageStatus: lockTokenId && lockAmountRaw ? "full" : "partial",
         confidence: "high",
-        reasonCodes: [],
+        reasonCodes: lockTokenId && lockAmountRaw ? [] : ["missing_explicit_evidence"],
         evidence,
-        metadataJson: { votingEscrowAddress: input.call.entry.address },
+        metadataJson: { tokenId: lockTokenId, lockTokenId, lockAmountRaw, votingEscrowAddress: input.call.entry.address },
       };
     }
-    if (functionName === "increaseAmount") {
+    if (functionName === "merge") {
+      const merge = soleEscrowLog(input.tx, input.call.entry.address, "Merge");
+      const lockTokenId = merge?.get("_to") ?? asString(input.call.args[1]);
       return {
-        eventType: "governance_lock_increase",
+        eventType: "governance_lock_merge",
         eventFamily: "governance",
-        coverageStatus: "full",
+        coverageStatus: merge ? "full" : "partial",
         confidence: "high",
-        reasonCodes: [],
+        reasonCodes: merge ? [] : ["missing_explicit_evidence"],
         evidence,
-        metadataJson: { votingEscrowAddress: input.call.entry.address },
+        metadataJson: {
+          tokenId: lockTokenId,
+          lockTokenId,
+          mergedLockTokenId: merge?.get("_from") ?? asString(input.call.args[0]),
+          mergedAmountRaw: merge?.get("_amountFrom") ?? null,
+          lockTotalAmountRaw: merge?.get("_amountFinal") ?? null,
+          votingEscrowAddress: input.call.entry.address,
+        },
       };
     }
     if (functionName === "increaseUnlockTime") {
@@ -221,7 +300,7 @@ export function classifyGovernanceTransaction(input: {
     registry: input.registry,
   });
   const nativeClassification = decodedCalls
-    .map((call) => governanceClassificationFromCall({ call, registry: input.registry }))
+    .map((call) => governanceClassificationFromCall({ call, tx: input.tx, walletAddress: input.walletAddress }))
     .find((classification): classification is EngineV2Classification => Boolean(classification));
   if (nativeClassification) {
     return nativeClassification;

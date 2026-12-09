@@ -1,0 +1,3545 @@
+{
+  "chainId": 8453,
+  "address": "0xd5e7843396308aeb6c6d790200923a18aeeb1fa0",
+  "label": "ProtocolRelay implementation",
+  "protocol": "aero",
+  "expectedKind": "relay",
+  "fetchedAt": "2026-12-07T08:34:07Z",
+  "sources": {
+    "sourcify": "https://sourcify.dev/server/v2/contract/8453/0xD5e7843396308aeB6C6D790200923a18AeEb1fA0"
+  },
+  "source": {
+    "contractName": "ProtocolRelay",
+    "compilerVersion": "0.8.36+commit.8a079791",
+    "optimizationUsed": "1",
+    "runs": "10000",
+    "constructorArguments": null,
+    "evmVersion": "prague",
+    "library": null,
+    "licenseType": null,
+    "proxy": false,
+    "implementation": null,
+    "swarmSource": null,
+    "verifiedAt": "2026-10-30T06:37:25Z",
+    "match": "exact_match"
+  },
+  "abi": [
+    {
+      "type": "constructor",
+      "inputs": [
+        {
+          "name": "_votingEscrow",
+          "type": "address",
+          "internalType": "contract IVotingEscrow"
+        },
+        {
+          "name": "_voter",
+          "type": "address",
+          "internalType": "contract IVoter"
+        },
+        {
+          "name": "_principalTokenImplementation",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "_yieldTokenImplementation",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "_wrappedNative",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "_maxRakePips",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "AlreadyInitialized",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "AlreadyVoted",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "BelowMinimumDeposit",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "BelowMinimumWithdrawal",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "DepositAlreadyProcessed",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "DepositNotFound",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "DepositRecordNotFound",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "EmptyAllocation",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "EmptyDepositIds",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "EntrypointNotBound",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "EntrypointNotProposed",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "EntrypointTimelockNotElapsed",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "EscrowedSharesLocked",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "EvacuationWindowNotElapsed",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "ExceedsRemainingSlice",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "HeadIsCovered",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "ImplementationNotAContract",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "InsufficientFreeShares",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "InsufficientFreeWeight",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "InvalidDestination",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "InvalidEntrypointRole",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "InvalidEntrypointTimelock",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "InvalidEvacuationWindow",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "InvalidKeeperWindow",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "InvalidRakeCeiling",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "InvalidRewardToken",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "InvalidSupport",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "KeeperWindowNotElapsed",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "LeafRecipientNotProposed",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "LeafRecipientOnRoot",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "LeafRecipientTimelockNotElapsed",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "LockWeeksMismatch",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "LockWeeksTooLong",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "MissingEntrypoint",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "ModuleNotAuthorized",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "NewOwnerIsZeroAddress",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "NoHandoverRequest",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "NoPendingDeposits",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "NoPendingRakes",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "NoPrincipalSupply",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "NoQueuedWithdrawal",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "NoSupply",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "NoValueOnRootClaim",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "NoVotingPower",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "NotAllowed",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "NotAuthorized",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "NotDepositHolder",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "NotFullStake",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "NotLevel2",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "NotPromotable",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "NotTokenOwner",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "NothingToClaim",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "NothingToEvacuate",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "OperatorNotProposed",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "OperatorTimelockNotElapsed",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "OwnershipRenounceDisabled",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "QueueFloorTooSmall",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "RakeAboveCeiling",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "RakeTimelockActive",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "RecipientNotSet",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "ReentrancyGuardReentrantCall",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "RelayClosed",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "RelayNotClosed",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "RewardExceedsBalance",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "RewardRegistryFull",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "RewardRegistryLocked",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "RewardTokenAlreadyAdded",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "RewardTokenNotAContract",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "RewardTokenPaid",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "RewardTooSmall",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "RoleRestricted",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "SatelliteNotInitialized",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "SeedTooSmall",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "SourceNotDrained",
+      "type": "error",
+      "inputs": [
+        {
+          "name": "tokenId",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ]
+    },
+    {
+      "name": "TransferableYieldTokenNotAllowed",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "Unauthorized",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "UnexpectedCastSelector",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "UnknownRewardToken",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "ZeroAddress",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "ZeroShares",
+      "type": "error",
+      "inputs": []
+    },
+    {
+      "name": "Allocated",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "caller",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "AllocatorFeesCollected",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "token",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "recipient",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "amount",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "AllowListSet",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "account",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "allowed",
+          "type": "bool",
+          "indexed": false,
+          "internalType": "bool"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "Closed",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "caller",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "Compounded",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "amount",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "DepositConsumed",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "relay",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "depositId",
+          "type": "uint256",
+          "indexed": true,
+          "internalType": "uint256"
+        },
+        {
+          "name": "holder",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "shares",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "DepositProcessed",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "tokenId",
+          "type": "uint256",
+          "indexed": true,
+          "internalType": "uint256"
+        },
+        {
+          "name": "recipient",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "amount",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        },
+        {
+          "name": "sharesMinted",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "DepositRecorded",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "relay",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "depositId",
+          "type": "uint256",
+          "indexed": true,
+          "internalType": "uint256"
+        },
+        {
+          "name": "holder",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "shares",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "DepositRequested",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "tokenId",
+          "type": "uint256",
+          "indexed": true,
+          "internalType": "uint256"
+        },
+        {
+          "name": "recipient",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "amount",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        },
+        {
+          "name": "id",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "EmergencyDeallocated",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "chainId",
+          "type": "uint256",
+          "indexed": true,
+          "internalType": "uint256"
+        },
+        {
+          "name": "caller",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "EntrypointProposed",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "role",
+          "type": "uint256",
+          "indexed": true,
+          "internalType": "uint256"
+        },
+        {
+          "name": "account",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "executableAt",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "EntrypointVetoed",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "role",
+          "type": "uint256",
+          "indexed": true,
+          "internalType": "uint256"
+        },
+        {
+          "name": "account",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "Evacuated",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "caller",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "GovernorSet",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "governor",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "voteAdapter",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "Kicked",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "account",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "shares",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "LeafRecipientProposalCancelled",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "chainId",
+          "type": "uint256",
+          "indexed": true,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "LeafRecipientProposed",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "chainId",
+          "type": "uint256",
+          "indexed": true,
+          "internalType": "uint256"
+        },
+        {
+          "name": "recipient",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "executableAt",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "LeafRecipientSet",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "chainId",
+          "type": "uint256",
+          "indexed": true,
+          "internalType": "uint256"
+        },
+        {
+          "name": "recipient",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "NameChanged",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "oldName",
+          "type": "string",
+          "indexed": false,
+          "internalType": "string"
+        },
+        {
+          "name": "newName",
+          "type": "string",
+          "indexed": false,
+          "internalType": "string"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "OperatorDispatched",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "chainId",
+          "type": "uint256",
+          "indexed": true,
+          "internalType": "uint256"
+        },
+        {
+          "name": "operator",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "OperatorProposalCancelled",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "chainId",
+          "type": "uint256",
+          "indexed": true,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "OperatorProposed",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "chainId",
+          "type": "uint256",
+          "indexed": true,
+          "internalType": "uint256"
+        },
+        {
+          "name": "operator",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "executableAt",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "OwnershipHandoverCanceled",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "pendingOwner",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "OwnershipHandoverRequested",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "pendingOwner",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "OwnershipTransferred",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "oldOwner",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "newOwner",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "PromotedToLevel2",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "admin",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "ProtocolFeesCollected",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "token",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "recipient",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "amount",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "Pulled",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "entrypoint",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "token",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "amount",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "RakeManagerAdminTransferred",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "previousAdmin",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "newAdmin",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "RakeManagerSet",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "account",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "enabled",
+          "type": "bool",
+          "indexed": false,
+          "internalType": "bool"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "RakeSkimmed",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "token",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "protocolFee",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        },
+        {
+          "name": "allocatorFee",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "RakesProposed",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "protocolPips",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        },
+        {
+          "name": "allocatorPips",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        },
+        {
+          "name": "executableAt",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "RakesSet",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "protocolPips",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        },
+        {
+          "name": "allocatorPips",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "RelayTokensDeployed",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "principalToken",
+          "type": "address",
+          "indexed": false,
+          "internalType": "address"
+        },
+        {
+          "name": "yieldToken",
+          "type": "address",
+          "indexed": false,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "RewardClaimed",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "holder",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "token",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "to",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "amount",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "RewardNotified",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "token",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "amount",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        },
+        {
+          "name": "newIndex",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "RewardTokenAdded",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "token",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "RewardTokenRemoved",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "token",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "RolesUpdated",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "user",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "roles",
+          "type": "uint256",
+          "indexed": true,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "TokenSwept",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "token",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "recipient",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "amount",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "VoteExpressed",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "proposalId",
+          "type": "uint256",
+          "indexed": true,
+          "internalType": "uint256"
+        },
+        {
+          "name": "holder",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "support",
+          "type": "uint8",
+          "indexed": false,
+          "internalType": "uint8"
+        },
+        {
+          "name": "weightUsed",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        },
+        {
+          "name": "params",
+          "type": "bytes",
+          "indexed": false,
+          "internalType": "bytes"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "VoterPaymentsModuleSet",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "vpm",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "WithdrawProcessed",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "holder",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "sharesBurnt",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        },
+        {
+          "name": "amount",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        },
+        {
+          "name": "destinationTokenId",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "WithdrawRegistered",
+      "type": "event",
+      "inputs": [
+        {
+          "name": "holder",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
+        },
+        {
+          "name": "shares",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        },
+        {
+          "name": "destination",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        },
+        {
+          "name": "id",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "name": "ACC_SCALE",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "COMPOUNDER",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "CONVERTER",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "ENTRYPOINT_VETOER",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "KEEPER",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "MAX_RAKE_PIPS",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "MAX_REWARD_TOKENS",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "MINT_SENTINEL",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "PRINCIPAL_TOKEN_IMPLEMENTATION",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "RAKE_MANAGER",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "RAKE_MANAGER_ADMIN",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "SWEEPER",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "TOKEN",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "VOTER",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "contract IVoter"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "VOTER_ROLE",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "VOTING_ESCROW",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "contract IVotingEscrow"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "WRAPPED_NATIVE",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "YIELD_TOKEN_IMPLEMENTATION",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "accountedBalance",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "token",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "accounted",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "addRewardToken",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_token",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "allocate",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_chainDispatches",
+          "type": "tuple[]",
+          "components": [
+            {
+              "name": "chainId",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "delta",
+              "type": "uint128",
+              "internalType": "uint128"
+            },
+            {
+              "name": "gasLimit",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "value",
+              "type": "uint256",
+              "internalType": "uint256"
+            }
+          ],
+          "internalType": "struct IVoter.ChainAllocationDispatch[]"
+        },
+        {
+          "name": "_gaugeDispatches",
+          "type": "tuple[]",
+          "components": [
+            {
+              "name": "chainId",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "gasLimit",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "value",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "gauges",
+              "type": "tuple[]",
+              "components": [
+                {
+                  "name": "gauge",
+                  "type": "address",
+                  "internalType": "address"
+                },
+                {
+                  "name": "allocated",
+                  "type": "uint128",
+                  "internalType": "uint128"
+                },
+                {
+                  "name": "data",
+                  "type": "bytes",
+                  "internalType": "bytes"
+                }
+              ],
+              "internalType": "struct IVoterCommon.GaugeAllocation[]"
+            }
+          ],
+          "internalType": "struct IVoter.GaugeAllocationDispatch[]"
+        },
+        {
+          "name": "_refundRecipient",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "payable"
+    },
+    {
+      "name": "allowList",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "account",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "isAllowed",
+          "type": "bool",
+          "internalType": "bool"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "cancelLeafRecipient",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_chainId",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "cancelOperator",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_chainId",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "cancelOwnershipHandover",
+      "type": "function",
+      "inputs": [],
+      "outputs": [],
+      "stateMutability": "payable"
+    },
+    {
+      "name": "claim",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_token",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "_to",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "_amount",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "claimRewards",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_chainId",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_gasLimit",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_feeClaims",
+          "type": "tuple[]",
+          "components": [
+            {
+              "name": "votingRewardsManager",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "maxCheckpoints",
+              "type": "uint256",
+              "internalType": "uint256"
+            }
+          ],
+          "internalType": "struct ILeafVoter.FeeClaim[]"
+        },
+        {
+          "name": "_incentiveClaims",
+          "type": "tuple[]",
+          "components": [
+            {
+              "name": "votingRewardsManager",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "programId",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "maxCheckpoints",
+              "type": "uint256",
+              "internalType": "uint256"
+            }
+          ],
+          "internalType": "struct ILeafVoter.IncentiveClaim[]"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "payable"
+    },
+    {
+      "name": "claimable",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_holder",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "_token",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "_amount",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "clearLeafRecipient",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_chainId",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "close",
+      "type": "function",
+      "inputs": [],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "closed",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "bool",
+          "internalType": "bool"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "collectAllocatorFees",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_tokens",
+          "type": "address[]",
+          "internalType": "address[]"
+        },
+        {
+          "name": "_recipient",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "collectProtocolFees",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_tokens",
+          "type": "address[]",
+          "internalType": "address[]"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "completeOwnershipHandover",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "pendingOwner",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "payable"
+    },
+    {
+      "name": "compound",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_amount",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "depositIdsOf",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "recipient",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "ids",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "depositList",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "head",
+          "type": "uint40",
+          "internalType": "uint40"
+        },
+        {
+          "name": "tail",
+          "type": "uint40",
+          "internalType": "uint40"
+        },
+        {
+          "name": "count",
+          "type": "uint40",
+          "internalType": "uint40"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "deposits",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "id",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "recipient",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "requestedAt",
+          "type": "uint48",
+          "internalType": "uint48"
+        },
+        {
+          "name": "tokenId",
+          "type": "uint128",
+          "internalType": "uint128"
+        },
+        {
+          "name": "amount",
+          "type": "uint128",
+          "internalType": "uint128"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "emergencyDeallocate",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_chainId",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_gasLimit",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_refundRecipient",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "payable"
+    },
+    {
+      "name": "entrypointProposedAt",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "role",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "account",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "proposedAt",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "escrowedShares",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "holder",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "shares",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "evacuate",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_chainId",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_gasLimit",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_refundRecipient",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "payable"
+    },
+    {
+      "name": "executeEntrypoint",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_role",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_account",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "executeLeafRecipient",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_chainId",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "executeOperator",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_chainId",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_gasLimit",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_refundRecipient",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "payable"
+    },
+    {
+      "name": "executeRakes",
+      "type": "function",
+      "inputs": [],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "expressVote",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_proposalId",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_support",
+          "type": "uint8",
+          "internalType": "uint8"
+        },
+        {
+          "name": "_params",
+          "type": "bytes",
+          "internalType": "bytes"
+        },
+        {
+          "name": "_reason",
+          "type": "string",
+          "internalType": "string"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "extendLock",
+      "type": "function",
+      "inputs": [],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "factory",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "feeAccrued",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "token",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "protocol",
+          "type": "uint128",
+          "internalType": "uint128"
+        },
+        {
+          "name": "allocator",
+          "type": "uint128",
+          "internalType": "uint128"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "governor",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "contract IGovernor"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "grantRoles",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_user",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "_roles",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "payable"
+    },
+    {
+      "name": "hasAllRoles",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "user",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "roles",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "",
+          "type": "bool",
+          "internalType": "bool"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "hasAnyRole",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "user",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "roles",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "",
+          "type": "bool",
+          "internalType": "bool"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "initialize",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_params",
+          "type": "tuple",
+          "components": [
+            {
+              "name": "admin",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "keeper",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "voter",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "compounder",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "converter",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "bootstrapOwner",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "rewardToken",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "entrypointVetoer",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "rakeManagerAdmin",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "protocolRakePips",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "allocatorRakePips",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "vpm",
+              "type": "address",
+              "internalType": "contract IVoterPaymentsModule"
+            },
+            {
+              "name": "governor",
+              "type": "address",
+              "internalType": "contract IGovernor"
+            },
+            {
+              "name": "voteAdapter",
+              "type": "address",
+              "internalType": "contract IRelayVoteAdapter"
+            },
+            {
+              "name": "startAsLevel2",
+              "type": "bool",
+              "internalType": "bool"
+            },
+            {
+              "name": "ytTransferable",
+              "type": "bool",
+              "internalType": "bool"
+            },
+            {
+              "name": "config",
+              "type": "tuple",
+              "components": [
+                {
+                  "name": "tokenId",
+                  "type": "uint256",
+                  "internalType": "uint256"
+                },
+                {
+                  "name": "minDeposit",
+                  "type": "uint256",
+                  "internalType": "uint256"
+                },
+                {
+                  "name": "keeperWindow",
+                  "type": "uint256",
+                  "internalType": "uint256"
+                },
+                {
+                  "name": "entrypointTimelock",
+                  "type": "uint256",
+                  "internalType": "uint256"
+                },
+                {
+                  "name": "lockWeeks",
+                  "type": "uint48",
+                  "internalType": "uint48"
+                },
+                {
+                  "name": "evacuationWindow",
+                  "type": "uint48",
+                  "internalType": "uint48"
+                },
+                {
+                  "name": "name",
+                  "type": "string",
+                  "internalType": "string"
+                },
+                {
+                  "name": "symbol",
+                  "type": "string",
+                  "internalType": "string"
+                }
+              ],
+              "internalType": "struct IRelay.RelayConfig"
+            }
+          ],
+          "internalType": "struct IRelay.InitParams"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "isLevel2",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "bool",
+          "internalType": "bool"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "isRewardToken",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_token",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "_registered",
+          "type": "bool",
+          "internalType": "bool"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "kick",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_depositId",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "leafRecipient",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "chainId",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "recipient",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "notifyReward",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_token",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "_amount",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "onRelayTokenTransfer",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_from",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "_to",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "_amount",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "owner",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "result",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "ownershipHandoverExpiresAt",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "pendingOwner",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "result",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "pendingLeafRecipient",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "chainId",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "recipient",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "proposedAt",
+          "type": "uint48",
+          "internalType": "uint48"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "pendingOperator",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "chainId",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "operator",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "proposedAt",
+          "type": "uint48",
+          "internalType": "uint48"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "pendingReward",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "holder",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "token",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "pending",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "pendingWithdrawalShares",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "principalToken",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "contract IRelayToken"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "processOverduePending",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_ids",
+          "type": "uint256[]",
+          "internalType": "uint256[]"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "processPending",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_maxEntries",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "processWithdrawals",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_maxEntries",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "promoteToLevel2",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_admin2",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "proposeEntrypoint",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_role",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_account",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "proposeLeafRecipient",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_chainId",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_recipient",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "proposeOperator",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_chainId",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_operator",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "proposeRakes",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_protocolPips",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_allocatorPips",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "pull",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_token",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "_amount",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "rakes",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "_rakeState",
+          "type": "tuple",
+          "components": [
+            {
+              "name": "protocolPips",
+              "type": "uint24",
+              "internalType": "uint24"
+            },
+            {
+              "name": "allocatorPips",
+              "type": "uint24",
+              "internalType": "uint24"
+            },
+            {
+              "name": "pendingProtocolPips",
+              "type": "uint24",
+              "internalType": "uint24"
+            },
+            {
+              "name": "pendingAllocatorPips",
+              "type": "uint24",
+              "internalType": "uint24"
+            },
+            {
+              "name": "executableAt",
+              "type": "uint48",
+              "internalType": "uint48"
+            }
+          ],
+          "internalType": "struct IRelay.RakeState"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "registerOnWithdrawQueue",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_depositId",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_destination",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "relayConfig",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "_config",
+          "type": "tuple",
+          "components": [
+            {
+              "name": "tokenId",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "minDeposit",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "keeperWindow",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "entrypointTimelock",
+              "type": "uint256",
+              "internalType": "uint256"
+            },
+            {
+              "name": "lockWeeks",
+              "type": "uint48",
+              "internalType": "uint48"
+            },
+            {
+              "name": "evacuationWindow",
+              "type": "uint48",
+              "internalType": "uint48"
+            },
+            {
+              "name": "name",
+              "type": "string",
+              "internalType": "string"
+            },
+            {
+              "name": "symbol",
+              "type": "string",
+              "internalType": "string"
+            }
+          ],
+          "internalType": "struct IRelay.RelayConfig"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "relayType",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "_relayType",
+          "type": "uint8",
+          "internalType": "enum IRelay.RelayType"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "removeRewardToken",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_token",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "renounceOwnership",
+      "type": "function",
+      "inputs": [],
+      "outputs": [],
+      "stateMutability": "payable"
+    },
+    {
+      "name": "renounceRoles",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_roles",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "payable"
+    },
+    {
+      "name": "requestDeposit",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_tokenId",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_amount",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_recipient",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "requestDeposit",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_tokenId",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_amount",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "requestOwnershipHandover",
+      "type": "function",
+      "inputs": [],
+      "outputs": [],
+      "stateMutability": "payable"
+    },
+    {
+      "name": "revokeEntrypoint",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_role",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_account",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "revokeOperator",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_chainId",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_gasLimit",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_refundRecipient",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "payable"
+    },
+    {
+      "name": "revokeRoles",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_user",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "_roles",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "payable"
+    },
+    {
+      "name": "rewardIndex",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "token",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "index",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "rewardTokens",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "_tokens",
+          "type": "address[]",
+          "internalType": "address[]"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "rolesOf",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "user",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "roles",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "setAllowList",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_account",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "_allowed",
+          "type": "bool",
+          "internalType": "bool"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "setGovernor",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_governor",
+          "type": "address",
+          "internalType": "contract IGovernor"
+        },
+        {
+          "name": "_voteAdapter",
+          "type": "address",
+          "internalType": "contract IRelayVoteAdapter"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "setName",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_name",
+          "type": "string",
+          "internalType": "string"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "setRakeManager",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_account",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "_enabled",
+          "type": "bool",
+          "internalType": "bool"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "setVoterPaymentsModule",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_vpm",
+          "type": "address",
+          "internalType": "contract IVoterPaymentsModule"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "sweep",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_legs",
+          "type": "tuple[]",
+          "components": [
+            {
+              "name": "token",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "recipient",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
+              "name": "amount",
+              "type": "uint256",
+              "internalType": "uint256"
+            }
+          ],
+          "internalType": "struct IRelay.ERC20Sweep[]"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "totalBacking",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "transferOwnership",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "newOwner",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "payable"
+    },
+    {
+      "name": "transferRakeManagerAdmin",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_newAdmin",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "transferVetoer",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_vetoer",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "usedGovernanceWeight",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "governor",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "proposalId",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "holder",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "used",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "userCheckpoint",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "holder",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "token",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "checkpoint",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "vetoEntrypoint",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_role",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_account",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "name": "voteAdapter",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "contract IRelayVoteAdapter"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "vpm",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "contract IVoterPaymentsModule"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "withdrawQueue",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "head",
+          "type": "uint40",
+          "internalType": "uint40"
+        },
+        {
+          "name": "tail",
+          "type": "uint40",
+          "internalType": "uint40"
+        },
+        {
+          "name": "count",
+          "type": "uint40",
+          "internalType": "uint40"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "withdrawals",
+      "type": "function",
+      "inputs": [
+        {
+          "name": "_id",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "_holder",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "_registeredAt",
+          "type": "uint48",
+          "internalType": "uint48"
+        },
+        {
+          "name": "_shares",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "_destination",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "name": "yieldToken",
+      "type": "function",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "address",
+          "internalType": "contract IRelayToken"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "receive",
+      "stateMutability": "payable"
+    }
+  ],
+  "warnings": []
+}

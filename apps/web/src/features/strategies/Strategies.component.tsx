@@ -137,12 +137,15 @@ export function StrategiesComponent(input: StrategiesComponentProps) {
             labels={{
               strategy: t("strategies:table.columns.strategy"),
               status: t("strategies:table.columns.status"),
+              statusValue: (status: string) => t(`strategies:filterValues.${status}`),
               currentValue: t("strategies:table.columns.currentValue"),
+              valueAsOf: (value) => t("strategies:valueAsOf", { value }),
               shares: t("strategies:table.columns.shares"),
               rewards: t("strategies:table.columns.claimedRewards"),
               result: t("strategies:table.columns.result"),
-              apr: t("strategies:table.columns.estimatedApr"),
+              returnPct: t("strategies:table.columns.returnPct"),
               coverage: t("strategies:table.columns.coverage"),
+              emptyTitle: t("strategies:states.emptyFilteredTitle"),
             }}
             getCoverageLabel={(coverage) => t(getStrategyCoverageLabelKey(coverage))}
             onSelect={input.onSelectStrategy}
@@ -175,6 +178,7 @@ export function StrategiesComponent(input: StrategiesComponentProps) {
             lifecycle: t("strategies:detail.lifecycle"),
             coverageNote: t("strategies:detail.coverageNote"),
             currentValue: t("strategies:detail.currentValue"),
+            valueAsOf: (value) => t("strategies:valueAsOf", { value }),
             shares: t("strategies:detail.currentShares"),
             totalReturn: t("strategies:detail.totalReturn"),
             deposited: t("strategies:detail.deposited"),

@@ -16,6 +16,7 @@ import {
   DataTableToolbar,
   DataTableValueCell,
 } from "@/design-system";
+import { CoverageCell } from "@/features/data-coverage/CoverageCell.component";
 import { REWARDS_PAGE_SIZE_OPTIONS } from "@/features/rewards/rewards.filters";
 import type { RewardEventRow, RewardsUrlState, RewardsViewModel } from "@/features/rewards/rewards.types";
 
@@ -36,6 +37,7 @@ type Props = {
     linkedEntity: string;
     pool: string;
     rewardType: string;
+    getRewardType: (value: string) => string;
     poolContribution: string;
     coverage: string;
     confidence: string;
@@ -48,9 +50,12 @@ type Props = {
     emptyTitle: string;
     emptyDescription: string;
     formatDateTime: (value: string) => string;
+    formatAmount: (value: string | null) => string;
+    formatUsd: (value: string | number | null) => string;
     getCoverage: (coverage: string) => string;
     getConfidence: (confidence: string) => string;
     getSource: (source: string) => string;
+    getContributionStatus: (status: string) => string;
   };
   loading?: boolean;
   onStateChange: (state: RewardsUrlState) => void;
@@ -142,13 +147,13 @@ export function RewardsEventsTable({ viewModel, state, labels, loading = false, 
           id: "amount",
           header: () => labels.amount,
           meta: { numeric: true },
-          cell: ({ getValue }) => <DataTableValueCell primary={getValue() ?? ""} />,
+          cell: ({ row }) => <DataTableValueCell primary={labels.formatAmount(row.original.money?.amount ?? null)} />,
         }),
         columnHelper.accessor("usdValueAtClaim", {
           id: "value",
           header: () => labels.value,
           meta: { numeric: true },
-          cell: ({ getValue }) => <DataTableValueCell primary={getValue() ?? ""} />,
+          cell: ({ row }) => <DataTableValueCell primary={labels.formatUsd(row.original.money?.usd ?? null)} />,
         }),
         columnHelper.display({
           id: "owner",
@@ -186,7 +191,7 @@ export function RewardsEventsTable({ viewModel, state, labels, loading = false, 
           enableSorting: false,
           cell: ({ getValue }) => (
             <CabText variant="data" fontSize={12}>
-              {getValue()}
+              {labels.getRewardType(getValue())}
             </CabText>
           ),
         }),
@@ -196,17 +201,19 @@ export function RewardsEventsTable({ viewModel, state, labels, loading = false, 
           enableSorting: false,
           cell: ({ row }) => (
             <CabBadge tone={row.original.poolContribution.status === "contributes" ? "success" : "neutral"} size="sm">
-              {row.original.poolContribution.status}
+              {labels.getContributionStatus(row.original.poolContribution.status)}
             </CabBadge>
           ),
         }),
         columnHelper.accessor("coverageState", {
           id: "coverage",
           header: () => labels.coverage,
-          cell: ({ getValue }) => (
-            <CabBadge tone={coverageTone(getValue())} size="sm">
-              {labels.getCoverage(getValue())}
-            </CabBadge>
+          cell: ({ row, getValue }) => (
+            <CoverageCell reasonCodes={row.original.resolutionReasonCodes}>
+              <CabBadge tone={coverageTone(getValue())} size="sm">
+                {labels.getCoverage(getValue())}
+              </CabBadge>
+            </CoverageCell>
           ),
         }),
         columnHelper.accessor("confidence", {

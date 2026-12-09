@@ -1,5 +1,6 @@
 "use client";
 
+import { hasReadableAnalysis, readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
@@ -45,8 +46,8 @@ export function PoolDetailContainer({ poolId }: { poolId: string }) {
   );
 
   const navigationItems = useMemo(
-    () => getOverviewNavigationItems((analysisStatusQuery.data?.status ?? "not_analyzed") as never),
-    [analysisStatusQuery.data?.status],
+    () => getOverviewNavigationItems((readableAnalysisStatus(analysisStatusQuery.data) ?? "not_analyzed") as never),
+    [analysisStatusQuery.data],
   );
   const viewModel = useMemo(
     () => (detailQuery.data ? mapPoolDetailResponseToViewModel(detailQuery.data, i18n.language) : null),
@@ -57,7 +58,7 @@ export function PoolDetailContainer({ poolId }: { poolId: string }) {
       return "loading" as const;
     }
 
-    if (analysisStatusQuery.data && analysisStatusQuery.data.status !== "ready" && analysisStatusQuery.data.status !== "stale") {
+    if (analysisStatusQuery.data && !hasReadableAnalysis(analysisStatusQuery.data)) {
       return "locked" as const;
     }
 

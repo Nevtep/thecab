@@ -1,5 +1,6 @@
 "use client";
 
+import { platformName } from "@/server/protocols/platform";
 import { createColumnHelper, type SortingState } from "@tanstack/react-table";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, type ReactNode } from "react";
@@ -14,7 +15,9 @@ import {
   DataTableValueCell,
 } from "@/design-system";
 import { formatDate, formatPercent, formatUsd } from "@/i18n/formatters";
+import { CoverageCell } from "@/features/data-coverage/CoverageCell.component";
 import {
+  formatDatedValue,
   getDepositConfidenceLabelKey,
   getDepositCoverageLabelKey,
   type DepositSummaryRowViewModel,
@@ -51,7 +54,7 @@ const SORT_FIELD_TO_COLUMN_ID: Record<DepositsSortField, string> = {
   currentValue: "currentValue",
   totalReturn: "totalReturn",
   totalRewards: "totalRewards",
-  estApr: "estApr",
+  returnPct: "returnPct",
 };
 
 const COLUMN_ID_TO_SORT_FIELD: Record<string, DepositsSortField> = {
@@ -59,7 +62,7 @@ const COLUMN_ID_TO_SORT_FIELD: Record<string, DepositsSortField> = {
   currentValue: "currentValue",
   totalReturn: "totalReturn",
   totalRewards: "totalRewards",
-  estApr: "estApr",
+  returnPct: "returnPct",
 };
 
 function sortFieldToColumnId(sort: DepositsSortField): string {
@@ -96,6 +99,7 @@ type DepositsTableProps = {
     columns: Record<DepositsTableColumnKey, string>;
     status: Record<DepositSummaryStatus, string>;
     transferIn: { badge: string; tooltip: string };
+    valueAsOf: (value: string) => string;
   };
   onSortChange: (sort: DepositsSortField, direction: DepositsSortDirection) => void;
   onSelectRow: (depositId: string) => void;
@@ -138,7 +142,10 @@ export function DepositsTable({
       columnHelper.accessor((row) => row.poolLabel, {
         id: "pool",
         header: () => labels.columns.pool,
-        cell: (info) => <span>{info.getValue()}</span>,
+        cell: (info) => {
+          const platform = platformName(info.row.original.depositId);
+          return <span>{platform ? `${info.getValue()} · ${platform}` : info.getValue()}</span>;
+        },
       }),
       columnHelper.accessor((row) => row.status, {
         id: "status",
@@ -174,7 +181,15 @@ export function DepositsTable({
       columnHelper.accessor((row) => row.currentValueUsd, {
         id: "currentValue",
         header: () => labels.columns.currentValue,
-        cell: (info) => <DataTableValueCell primary={formatUsd(info.getValue(), locale)} />,
+        cell: (info) => {
+          const datedValue = formatDatedValue(info.row.original, locale);
+          return (
+            <DataTableValueCell
+              primary={formatUsd(info.getValue(), locale)}
+              secondary={datedValue ? labels.valueAsOf(datedValue) : undefined}
+            />
+          );
+        },
       }),
       columnHelper.accessor((row) => row.totalRewardsUsd, {
         id: "totalRewards",
@@ -201,19 +216,21 @@ export function DepositsTable({
           />
         ),
       }),
-      columnHelper.accessor((row) => row.totalReturnUsd, {
+      columnHelper.accessor((row) => row.knownTotalReturnUsd, {
         id: "totalReturn",
         header: () => labels.columns.totalReturn,
-        cell: (info) => (
-          <DataTablePercentCell
-            value={formatUsd(info.getValue(), locale)}
-            tone={toneForReturn(info.getValue())}
-          />
-        ),
+        cell: (info) => {
+          const value = info.getValue();
+          return value === null ? (
+            <span>—</span>
+          ) : (
+            <DataTablePercentCell value={formatUsd(value, locale)} tone={toneForReturn(value)} />
+          );
+        },
       }),
-      columnHelper.accessor((row) => row.estimatedAnnualizedReturnPct, {
-        id: "estApr",
-        header: () => labels.columns.estApr,
+      columnHelper.accessor((row) => row.totalReturnPct, {
+        id: "returnPct",
+        header: () => labels.columns.returnPct,
         cell: (info) => {
           const value = info.getValue();
           return value === null ? (
@@ -227,10 +244,12 @@ export function DepositsTable({
         id: "coverage",
         header: () => labels.columns.coverage,
         cell: (info) => (
-          <CabCoverageBadge
-            state={info.getValue()}
-            label={t(getDepositCoverageLabelKey(info.getValue()), { defaultValue: info.getValue() })}
-          />
+          <CoverageCell reasonCodes={info.row.original.coverageReasonCodes}>
+            <CabCoverageBadge
+              state={info.getValue()}
+              label={t(getDepositCoverageLabelKey(info.getValue()), { defaultValue: info.getValue() })}
+            />
+          </CoverageCell>
         ),
       }),
       columnHelper.accessor((row) => row.confidence, {

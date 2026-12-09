@@ -6,10 +6,12 @@ import { useMemo } from "react";
 import {
   CabBadge,
   DataTable,
+  DataTableEmptyState,
   DataTablePercentCell,
   DataTableStatusCell,
   DataTableValueCell,
 } from "@/design-system";
+import { CoverageCell } from "@/features/data-coverage/CoverageCell.component";
 import { StrategyIdentityCell } from "@/features/strategies/components/StrategyIdentityCell";
 import type { StrategyRowViewModel } from "@/features/strategies/strategies.mappers";
 
@@ -21,12 +23,15 @@ type StrategiesTableProps = {
   labels: {
     strategy: string;
     status: string;
+    statusValue: (status: string) => string;
     currentValue: string;
+    valueAsOf: (value: string) => string;
     shares: string;
     rewards: string;
     result: string;
-    apr: string;
+    returnPct: string;
     coverage: string;
+    emptyTitle: string;
   };
   getCoverageLabel: (coverage: StrategyRowViewModel["coverageStatus"]) => string;
   onSelect: (strategyExposureId: string) => void;
@@ -53,7 +58,7 @@ export function StrategiesTable({ items, loading = false, labels, getCoverageLab
         cell: ({ row }) => (
           <DataTableStatusCell
             tone={row.original.status === "active" ? "success" : "neutral"}
-            label={row.original.status}
+            label={labels.statusValue(row.original.status)}
           />
         ),
       }),
@@ -61,7 +66,12 @@ export function StrategiesTable({ items, loading = false, labels, getCoverageLab
         id: "currentValue",
         header: () => labels.currentValue,
         meta: { numeric: true },
-        cell: ({ row }) => <DataTableValueCell primary={row.original.formattedCurrentValue} />,
+        cell: ({ row }) => (
+          <DataTableValueCell
+            primary={row.original.formattedCurrentValue}
+            secondary={row.original.formattedValueAsOf ? labels.valueAsOf(row.original.formattedValueAsOf) : undefined}
+          />
+        ),
       }),
       columnHelper.display({
         id: "shares",
@@ -90,14 +100,14 @@ export function StrategiesTable({ items, loading = false, labels, getCoverageLab
           />
         ),
       }),
-      columnHelper.accessor("estimatedAnnualizedReturnPct", {
-        id: "apr",
-        header: () => labels.apr,
+      columnHelper.accessor("totalReturnPct", {
+        id: "returnPct",
+        header: () => labels.returnPct,
         meta: { numeric: true },
         cell: ({ row }) => (
           <DataTablePercentCell
-            value={row.original.formattedApr}
-            tone={returnTone(row.original.totalReturnSign)}
+            value={row.original.formattedReturnPct}
+            tone={returnTone(row.original.returnPctSign)}
           />
         ),
       }),
@@ -105,9 +115,11 @@ export function StrategiesTable({ items, loading = false, labels, getCoverageLab
         id: "coverage",
         header: () => labels.coverage,
         cell: ({ row }) => (
-          <CabBadge size="sm" tone={row.original.coverageStatus === "full" ? "success" : "warning"}>
-            {getCoverageLabel(row.original.coverageStatus)}
-          </CabBadge>
+          <CoverageCell reasonCodes={row.original.coverageReasonCodes}>
+            <CabBadge size="sm" tone={row.original.coverageStatus === "full" ? "success" : "warning"}>
+              {getCoverageLabel(row.original.coverageStatus)}
+            </CabBadge>
+          </CoverageCell>
         ),
       }),
     ];
@@ -122,6 +134,7 @@ export function StrategiesTable({ items, loading = false, labels, getCoverageLab
       rowKey={(row) => row.strategyExposureId}
       selectedRowId={selectedRowId}
       onRowSelect={onSelect}
+      emptyState={<DataTableEmptyState title={labels.emptyTitle} />}
       stickyHeader
       loading={loading}
     />

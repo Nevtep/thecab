@@ -16,7 +16,11 @@
     "allHistory": "todo el historial",
     "estimated": "estimado",
     "unavailable": "no disponible",
-    "ofTotal": "del total"
+    "ofTotal": "del total",
+    "emissions": "Emisiones",
+    "tradingFees": "Comisiones de trading",
+    "governance": "Gobernanza",
+    "unidentified": "Sin identificar"
   },
   "filters": {
     "search": "Buscar",
@@ -56,7 +60,15 @@
     "mellow_reward": "Reward de estrategia",
     "governance_reward": "Gobernanza",
     "unknown_reward": "Desconocido",
-    "reward_accrual_snapshot": "Snapshot de acumulación"
+    "reward_accrual_snapshot": "Snapshot de acumulación",
+    "relay_reward": "Recompensa del relay",
+    "rebase": "Rebase",
+    "bribe": "Bribe",
+    "strategy_reward": "Recompensa de estrategia",
+    "manual_reward": "Recompensa manual",
+    "governance_bribe": "Bribe de gobernanza",
+    "governance_fee": "Comisión de gobernanza",
+    "unknown": "Desconocido"
   },
   "confidence": {
     "high": "Alta",
@@ -75,7 +87,8 @@
     "poolContribution": "Contribución al pool",
     "claimDetails": "Detalles del claim",
     "coverageNotes": "Notas de cobertura",
-    "unresolvedExcludedActivity": "Actividad no resuelta y excluida"
+    "unresolvedExcludedActivity": "Actividad no resuelta y excluida",
+    "fullCoverageShare": "Eventos con cobertura completa"
   },
   "table": {
     "columns": {
@@ -130,7 +143,12 @@
     "governance_unassociated_no_pool": "Reward de gobernanza visible; no se cuenta a nivel pool sin evidencia explícita.",
     "no_pool_contribution": "Sin contribución al pool.",
     "unresolved_owner": "No se cuenta hasta resolver dueño.",
-    "excluded_activity": "Excluido de totales económicos."
+    "excluded_activity": "Excluido de totales económicos.",
+    "explicit_pool_evidence": "Se cuenta una vez por evidencia explícita de la pool.",
+    "none": "No aporta a ninguna pool.",
+    "unresolved": "No se cuenta hasta resolver la pool.",
+    "excluded": "Excluida de los totales económicos.",
+    "unavailable": "El aporte a la pool no está disponible."
   },
   "notes": {
     "noDoubleCount": "La atribución evita doble conteo entre capas."
@@ -155,5 +173,39 @@
   },
   "a11y": {
     "rowsPerPage": "Filas por página"
+  },
+  "contributionStatus": {
+    "contributes": "Computada",
+    "none": "No computada",
+    "unresolved": "Sin resolver",
+    "excluded": "Excluida",
+    "unavailable": "No disponible"
+  },
+  "sourceSurfaces": {
+    "deposit": "Depósitos",
+    "strategy": "Estrategias",
+    "governance": "Gobernanza",
+    "wallet": "Wallet",
+    "pools": "Pools",
+    "governance_reward": "Gobernanza",
+    "engine_v2_reward": "Análisis",
+    "manual_deposit": "Depósitos",
+    "unresolved": "Sin resolver",
+    "excluded": "Excluida",
+    "unavailable": "No disponible"
+  },
+  "pending": {
+    "title": "Pendiente de cobro",
+    "unavailable": "No se pudieron leer los pendientes desde la cadena.",
+    "none": "No hay nada pendiente de cobro.",
+    "incomplete": "Algunas posiciones no se pudieron leer, así que estos montos están incompletos.",
+    "shared": "compartido por varias posiciones",
+    "asOf": "Leído de la cadena a las {{time}}",
+    "stale": "Última lectura correcta: {{time}}",
+    "kind": {
+      "emissions": "Emisiones",
+      "fees": "Comisiones de trading",
+      "relay": "Recompensas del relay"
+    }
   }
 }

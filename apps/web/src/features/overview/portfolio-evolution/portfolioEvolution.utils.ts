@@ -87,6 +87,11 @@ export function formatPortfolioEvolutionBucketTimestamp(timestamp: string, range
   });
 }
 
+/** The event type is already translated next to it, so a bare internal code adds nothing. */
+export function readableEventDetail(detail: string | null) {
+  return detail && !/^[a-z0-9]+(_[a-z0-9]+)*$/.test(detail) ? detail : null;
+}
+
 function buildMarkerBucketsFromChartEvents(
   events: OverviewViewModel["chart"]["events"],
 ) {
@@ -100,7 +105,7 @@ function buildMarkerBucketsFromChartEvents(
       occurredAt: event.occurredAt,
       capturedAt: event.capturedAt,
       classification: event.type,
-      detail: event.detail,
+      detail: readableEventDetail(event.detail),
       txHash: event.txHash,
     };
 
@@ -225,7 +230,7 @@ export function buildPortfolioEvolutionModel(input: {
         occurredAt: item.occurredAt,
         capturedAt,
         classification: item.classification,
-        detail: item.detail,
+        detail: readableEventDetail(item.detail),
         txHash: item.txHash,
       };
 
@@ -239,11 +244,14 @@ export function buildPortfolioEvolutionModel(input: {
     points.some((point) => point.rewardValueUsd !== null) ||
     explicitChartEvents.some((event) => event.rewardValueUsd !== null);
 
+  // Set when the server counted the analyzed rewards of the selected range; the points then hold them.
+  const rangeRewardsUsd = input.viewModel.chart.rangeRewardsUsd ?? null;
+
   let cumulativeRewardValueUsd = 0;
   const data: PortfolioEvolutionDatum[] = points.map((point) => {
     const fallbackRewardValueUsd = rewardValueByBucket.get(point.capturedAt) ?? null;
     const resolvedRewardValueUsd =
-      point.rewardValueUsd !== null && point.rewardValueUsd > 0
+      point.rewardValueUsd !== null && (point.rewardValueUsd > 0 || rangeRewardsUsd !== null)
         ? point.rewardValueUsd
         : fallbackRewardValueUsd;
     const rewardValueUsd = resolvedRewardValueUsd ?? (hasKnownRewardsSeries ? 0 : null);
@@ -281,9 +289,7 @@ export function buildPortfolioEvolutionModel(input: {
       ? absoluteChangeUsd / initialValueUsd
       : null;
   const derivedRewardsUsd = roundUsd(data.reduce((sum, point) => sum + (point.rewardValueUsd ?? 0), 0));
-  const accumulatedRewardsUsd = input.viewModel.metrics.estimatedRealizedRewardsUsd === null
-    ? derivedRewardsUsd
-    : roundUsd(Math.max(input.viewModel.metrics.estimatedRealizedRewardsUsd, derivedRewardsUsd));
+  const accumulatedRewardsUsd = rangeRewardsUsd === null ? derivedRewardsUsd : roundUsd(rangeRewardsUsd);
   const detectedRebalanceCount = data
     .flatMap((point) => point.events)
     .filter((event) => event.type === "rebalance").length;

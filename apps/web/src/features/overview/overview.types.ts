@@ -32,6 +32,9 @@ export type ProtocolPositionCoverageReasonCode =
   | "protocolValuationPartial"
   | "strategyShareLevelOnly"
   | "governanceValueUnavailable"
+  | "liveRewardsUnavailable"
+  | "liveStateUnavailable"
+  | "liveDiscoveryIncomplete"
   | "positionMetadataIncomplete";
 
 export type OverviewCoverageReasonCode =
@@ -60,8 +63,6 @@ export type TokenTrustStatus =
   | "unknown";
 
 export type TokenTrustReasonCode =
-  | "moralisPossibleSpam"
-  | "moralisVerifiedContract"
   | "alchemyMissingPrice"
   | "missingLogo"
   | "missingMetadata"
@@ -84,6 +85,7 @@ export type OverviewDistributionCompositionToken = {
   symbol: string;
   tokenAddress: string | null;
   amount: number | null;
+  valueUsd?: number | null;
 };
 
 export type OverviewDistributionCompositionEntry = {
@@ -127,6 +129,7 @@ export type OverviewViewModel = {
     idleValueUsd: number | null;
     changeOverSelectedPeriodPct: number | null;
     estimatedRealizedRewardsUsd: number | null;
+    realizedRewardsByKind?: { emissionsUsd: number; tradingFeesUsd: number; governanceUsd: number; unidentifiedUsd: number } | null;
     manualDepositsValueUsd: number | null;
     automatedStrategiesValueUsd: number | null;
     residualAttributedValueUsd: number | null;
@@ -139,6 +142,7 @@ export type OverviewViewModel = {
     coverageReasonCodes: OverviewCoverageReasonCode[] | null;
     range: OverviewRange;
     hasRewardMarkers: boolean;
+    rangeRewardsUsd?: number | null;
     points: Array<{
       capturedAt: string;
       totalValueUsd: number | null;
@@ -216,16 +220,30 @@ export type OverviewViewModel = {
       secondaryTokenAddress: string | null;
       primaryTokenAmount: number | null;
       secondaryTokenAmount: number | null;
+      /** USD of each asset at the price the position was valued with. */
+      primaryTokenValueUsd?: number | null;
+      secondaryTokenValueUsd?: number | null;
       poolLabel: string | null;
       strategyLabel: string | null;
       governanceLabel: string | null;
       tokenId: string | null;
+      pendingRewards?: Array<{
+        kind: "emissions" | "fees";
+        scope: "position" | "gauge";
+        tokenAddress: string;
+        tokenSymbol: string | null;
+        amount: number | null;
+        sharedPositionCount: number;
+      }>;
       metadata: {
         protocolSurface: string | null;
         wrapperAddress: string | null;
         positionContractAddress: string | null;
         poolAddress: string | null;
         lockEndAt: string | null;
+        /** Governance locks only. */
+        lockDelegated?: boolean;
+        lockPermanent?: boolean;
         feeTierLabel: string | null;
         rangeLowerTick: number | null;
         rangeUpperTick: number | null;
@@ -235,6 +253,7 @@ export type OverviewViewModel = {
         rangeUpperPrice: number | null;
         rangeQuoteTokenSymbol: string | null;
         rangeDisplayFractionDigits: number | null;
+        isFullRange?: boolean;
       };
     }>;
     summary: {

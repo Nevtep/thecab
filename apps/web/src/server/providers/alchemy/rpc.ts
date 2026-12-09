@@ -115,12 +115,37 @@ function resolveRpcCacheTtlMs(method: string, params: unknown[]) {
   return ALCHEMY_RPC_CACHE_TTL_MS;
 }
 
+async function alchemyRpcUncached<T>(method: string, params: unknown[]): Promise<T> {
+  const env = getEnv();
+  return withProviderRetry({
+    provider: "alchemy",
+    endpoint: `/rpc/${method}`,
+    run: async () => {
+      const response = await fetch(env.ALCHEMY_BASE_RPC_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method, params } satisfies JsonRpcPayload),
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        throw new Error(`ALCHEMY_RPC_HTTP_FAILED:${response.status}:${await response.text()}`);
+      }
+      const json = (await response.json()) as JsonRpcResponse<T>;
+      if (json.error) throw new Error(`ALCHEMY_RPC_FAILED:${json.error.code}:${json.error.message}`);
+      return json.result as T;
+    },
+  });
+}
+
 export async function alchemyRpc<T>(
   method: string,
   params: unknown[] = [],
-  options?: { chainId?: number },
+  options?: { chainId?: number; /** 0 bypasses every cache layer (live reads). */ cacheTtlMs?: number },
 ): Promise<T> {
   const chainId = options?.chainId ?? SUPPORTED_CHAIN_ID;
+  if (options?.cacheTtlMs === 0) {
+    return alchemyRpcUncached<T>(method, params);
+  }
   const cacheKey = buildRpcCacheKey(method, params, chainId);
   const cacheTtlMs = resolveRpcCacheTtlMs(method, params);
   const memoryCachedResponse = getMemoryCachedResponse<T>(cacheKey);

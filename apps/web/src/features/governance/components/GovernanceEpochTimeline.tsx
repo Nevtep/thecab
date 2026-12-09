@@ -9,6 +9,7 @@ type Props = {
   epochs: GovernanceViewModel["epochTimeline"]["epochs"];
   selectedEpochId: string | null;
   labels: {
+    getEpochLabel: (value: string) => string;
     title: string;
     empty: string;
     votedPools: string;
@@ -24,6 +25,7 @@ type Props = {
     getResetState: (value: string) => string;
     unavailable: string;
     formatUsd: (value: string | null) => string;
+    formatPercent: (value: string) => string;
   };
   onSelectEpoch: (epochId: string) => void;
 };
@@ -58,7 +60,7 @@ export function GovernanceEpochTimeline({ epochs, selectedEpochId, labels, onSel
               <CabCard density="compact" className={styles.epochCard}>
                 <CabStack gap="$2">
                   <CabStack row justifyContent="space-between" alignItems="center" gap="$2">
-                    <CabText variant="label">{epoch.epochLabel}</CabText>
+                    <CabText variant="label">{labels.getEpochLabel(epoch.epochLabel)}</CabText>
                     <CabBadge tone={toneForCoverage(epoch.coverageState)} size="sm">
                       {labels.getCoverage(epoch.coverageState)}
                     </CabBadge>
@@ -67,7 +69,9 @@ export function GovernanceEpochTimeline({ epochs, selectedEpochId, labels, onSel
                     <CabText variant="caption" color={cabColors.text.secondary}>{labels.votedPools}</CabText>
                     <CabText variant="body" fontSize={12}>
                       {epoch.votedPools.length > 0
-                        ? epoch.votedPools.slice(0, 3).map((pool) => pool.label).join(" · ")
+                        ? epoch.votedPools.slice(0, 3).map((pool) => (
+                            pool.weightPercent ? `${pool.label} ${labels.formatPercent(pool.weightPercent)}` : pool.label
+                          )).join(" · ")
                         : labels.unavailable}
                     </CabText>
                   </CabStack>

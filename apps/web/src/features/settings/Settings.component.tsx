@@ -139,7 +139,7 @@ export function SettingsComponent({
     return null;
   }
 
-  const navigationItems = getOverviewNavigationItems(viewModel.analysisSection.status);
+  const navigationItems = getOverviewNavigationItems(viewModel.analysisSection.navigationStatus);
   const unavailableValue = t("settings:states.unavailable");
   const analysisPrimaryAction = viewModel.analysisSection.primaryAction;
   const diagnosticsRows = buildSettingsDiagnosticsRows(viewModel.diagnosticsSection, t);

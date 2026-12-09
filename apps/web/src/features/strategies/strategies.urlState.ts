@@ -33,7 +33,7 @@ export type StrategiesListUrlState = {
 
 export function createDefaultStrategiesListUrlState(): StrategiesListUrlState {
   return {
-    status: "active",
+    status: "all",
     protocol: "mellow",
     poolId: null,
     coverage: "all",
@@ -108,7 +108,7 @@ export function buildStrategiesApiQueryString(input: {
 }): string {
   const params = new URLSearchParams();
   params.set("chainId", String(input.chainId));
-  if (input.state.status !== "active") params.set("status", input.state.status);
+  if (input.state.status !== "all") params.set("status", input.state.status);
   if (input.state.protocol !== "mellow") params.set("protocol", input.state.protocol);
   if (input.state.poolId) params.set("pool", input.state.poolId);
   if (input.state.coverage !== "all") params.set("coverage", input.state.coverage);

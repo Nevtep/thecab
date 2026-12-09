@@ -7,6 +7,8 @@ import {
 import { ENGINE_V2_VERSION } from "@/server/analysis/engine-v2/types";
 import { engineV2ClassifiedTransactions } from "@/server/db/schema";
 
+import type { EngineV2Classification } from "./base-classifiers";
+
 function toJsonSafeValue(value: unknown): unknown {
   if (typeof value === "bigint") return value.toString();
   if (Array.isArray(value)) return value.map((item) => toJsonSafeValue(item));
@@ -23,12 +25,22 @@ export function toClassifiedTransactionValues(input: {
   tx: MoralisDecodedTransaction;
   registry: Map<Address, AbiRegistryEntry>;
   sequenceIndex: number;
+  /**
+   * Classification of the third-party guard, when the wallet neither sent nor
+   * received the transaction. The decoded call belongs to someone else, so the
+   * stored row must carry the guarded outcome, not the call's classification.
+   */
+  thirdPartyClassification?: EngineV2Classification;
+  /** Outcome of a self-contained (Aero) classification, which the decoded call alone cannot express. */
+  operationClassification?: EngineV2Classification;
 }) {
   const snapshot = buildClassifiedDecodedTransaction({
     tx: input.tx,
     walletAddress: input.walletAddress,
     registry: input.registry,
+    chainId: input.chainId,
   });
+  const guarded = input.thirdPartyClassification ?? input.operationClassification;
 
   return {
     canonicalTransactionId: input.canonicalTransactionId,
@@ -50,11 +62,13 @@ export function toClassifiedTransactionValues(input: {
     inboundTransferCount: snapshot.inboundTransferCount,
     outboundTransferCount: snapshot.outboundTransferCount,
     approvalCount: snapshot.approvalCount,
-    classification: snapshot.classification,
+    classification: guarded ? guarded.eventType : snapshot.classification,
     classifierVersion: ENGINE_V2_VERSION,
-    confidence: snapshot.confidence,
-    reason: snapshot.reason,
-    needsResolution: snapshot.needsResolution,
+    confidence: guarded ? guarded.confidence : snapshot.confidence,
+    reason: guarded ? guarded.reasonCodes.join(",") : snapshot.reason,
+    needsResolution: guarded
+      ? guarded.coverageStatus === "unresolved" || guarded.coverageStatus === "partial"
+      : snapshot.needsResolution,
     updatedAt: new Date(),
   } satisfies typeof engineV2ClassifiedTransactions.$inferInsert;
 }

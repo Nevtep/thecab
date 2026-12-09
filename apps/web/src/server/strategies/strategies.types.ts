@@ -1,3 +1,4 @@
+import type { MoneyValue } from "@/server/money/money-value";
 import type {
   StrategiesAnalysisStatus,
   StrategiesCoverageFilter,
@@ -86,6 +87,9 @@ export type StrategySummaryView = {
   coverageStatus: StrategyCoverageStatus;
   confidence: StrategyConfidence;
   coverageReasonCodes: string[];
+  coveredEndDayUtc?: string | null;
+  /** When the shown current value was observed; dated on screen when it is not a current read. */
+  currentValueAsOf?: string | null;
 };
 
 export type StrategyRewardView = {
@@ -95,6 +99,7 @@ export type StrategyRewardView = {
   amountRaw: string | null;
   amountFormatted: string | null;
   amountUsd: number | null;
+  money?: MoneyValue;
   claimedAt: string | null;
   txHash: string | null;
   resolutionStatus: "resolved" | "unresolved";
@@ -108,6 +113,7 @@ export type StrategyLifecycleTokenDelta = {
   amountRaw: string;
   amountFormatted: string | null;
   usdValue: number | null;
+  money?: MoneyValue;
   priceSource: StrategyPriceSource | null;
 };
 
@@ -122,6 +128,8 @@ export type StrategyLifecycleEventView = {
   usdValue: number | null;
   shareDeltaRaw: string | null;
   tokenDeltas: StrategyLifecycleTokenDelta[];
+  /** What the position already held when it arrived by migration or share transfer. */
+  heldTokenDeltas?: Array<{ tokenAddress: string | null; amountFormatted: string | null }>;
   priceSource: StrategyPriceSource | null;
   confidence: StrategyConfidence;
   coverageStatus: StrategyCoverageStatus;
@@ -154,6 +162,8 @@ export type StrategyDetailView = StrategySummaryView & {
 };
 
 export type StrategiesListResponse = {
+  /** Every strategy of the wallet, whatever the filters match. */
+  totalStrategyCount: number;
   chainId: number;
   walletAddress: string;
   analysisStatus: StrategiesAnalysisStatus;

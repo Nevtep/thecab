@@ -1,5 +1,7 @@
 import { decodeFunctionData } from "viem";
 
+import { lookupProtocolContract } from "@/server/protocols/registry";
+
 import { normalizeAddress, normalizeTxHash, shortHash } from "./address";
 import { registryKind } from "./abi-registry";
 import { CORE_BASE_TOKENS } from "./constants";
@@ -57,6 +59,8 @@ export function classifyDecodedTransaction(input: {
   tx: MoralisDecodedTransaction;
   walletAddress: Address;
   registry: Map<Address, AbiRegistryEntry>;
+  /** Enables the protocol registry guards; without it no contract counts as a protocol one. */
+  chainId?: number;
 }): DecodedTransactionClassification {
   const tx = input.tx;
   const walletAddress = normalizeAddress(input.walletAddress);
@@ -142,7 +146,13 @@ export function classifyDecodedTransaction(input: {
     };
   }
 
-  if (initiatedByWallet && outboundTransfers.length > 0 && inboundTransfers.length === 0) {
+  // Tokens leaving through an Aero protocol call went into the protocol, so the
+  // outbound-only fallback must not report them as capital leaving the wallet.
+  const target = input.chainId === undefined ? null : lookupProtocolContract(input.chainId, to);
+  const aeroProtocolCall = target?.protocolVersion === "aero"
+    && target.role !== "aero_token" && target.role !== "emissions_receipt_token";
+
+  if (initiatedByWallet && outboundTransfers.length > 0 && inboundTransfers.length === 0 && !aeroProtocolCall) {
     return {
       classification: "cash_out_token_transfer",
       confidence: "medium",
@@ -152,6 +162,10 @@ export function classifyDecodedTransaction(input: {
   }
 
   if (decoded.entry) return classifyDecodedFunction(tx, decoded);
+
+  if (aeroProtocolCall) {
+    return done("protocol_contract_call_unmapped", "medium", `${target.label} ${decoded.selector}`, true);
+  }
 
   return {
     classification: "unclassified_transaction",
@@ -165,6 +179,7 @@ export function buildClassifiedDecodedTransaction(input: {
   tx: MoralisDecodedTransaction;
   walletAddress: Address;
   registry: Map<Address, AbiRegistryEntry>;
+  chainId?: number;
 }): ClassifiedDecodedTransaction {
   const decoded = decodeTransactionInput(input.tx, input.registry);
   const classification = classifyDecodedTransaction(input);

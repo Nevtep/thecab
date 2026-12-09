@@ -79,6 +79,7 @@ export type OverviewMetrics = OverviewBlockProvenance & {
   idleValueUsd: number | null;
   changeOverSelectedPeriodPct: number | null;
   estimatedRealizedRewardsUsd: number | null;
+  realizedRewardsByKind?: { emissionsUsd: number; tradingFeesUsd: number; governanceUsd: number; unidentifiedUsd: number } | null;
   manualDepositsValueUsd: number | null;
   automatedStrategiesValueUsd: number | null;
   residualAttributedValueUsd: number | null;
@@ -107,6 +108,7 @@ export type OverviewChartEvent = {
 export type OverviewChart = OverviewBlockProvenance & {
   range: OverviewRange;
   hasRewardMarkers: boolean;
+  rangeRewardsUsd?: number | null;
   points: OverviewChartPoint[];
   events: OverviewChartEvent[];
 };
@@ -115,6 +117,7 @@ export type OverviewDistributionCompositionToken = {
   symbol: string;
   tokenAddress: string | null;
   amount: number | null;
+  valueUsd?: number | null;
 };
 
 export type OverviewDistributionCompositionEntry = {

@@ -1,3 +1,4 @@
+import { filterGovernanceRewards, scopeEpochsToLock } from "@/server/governance/governance.repository";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -5,13 +6,17 @@ import {
   buildEmptyGovernanceSummary,
   buildLockedGovernanceResponse,
   buildReadyGovernanceResponse,
+  heldLockAmounts,
   createGovernanceActiveChips,
+  withLiveLockDetail,
+  withLockRegister,
 } from "@/server/governance/governance.service";
 import type {
   GovernanceAnalysisState,
   GovernanceEpochSummary,
   GovernanceLockPanel,
   GovernanceRequest,
+  GovernanceResponse,
   GovernanceRewardRow,
 } from "@/server/governance/governance.types";
 import type {
@@ -231,7 +236,7 @@ test("buildReadyGovernanceResponse assembles first-screen surfaces from reposito
   assert.equal(response.rewards.pagination.totalPages, 1);
 });
 
-test("buildReadyGovernanceResponse uses the primary direct lock for summary state", () => {
+test("buildReadyGovernanceResponse highlights the direct lock and totals every held lock", () => {
   const protocolGrantLock: GovernanceLockPanel = {
     ...lockPanel,
     lockExposureId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
@@ -253,7 +258,7 @@ test("buildReadyGovernanceResponse uses the primary direct lock for summary stat
   });
 
   assert.equal(response.locks.primaryLock?.lockId, "170");
-  assert.equal(response.summary.lockedAero.value, "2203.245");
+  assert.equal(response.summary.lockedAero.value, "2215.245");
   assert.deepEqual(response.locks.rows.map((row) => row.lockKind), ["protocol_grant", "direct"]);
 });
 
@@ -442,4 +447,179 @@ test("buildReadyGovernanceResponse falls back to empty selected detail when filt
   assert.equal(response.selectedDetail.selectionKind, "empty");
   assert.equal(response.rewards.pagination.totalRows, 0);
   assert.ok(response.filters.activeChips.some((chip) => chip.id === "search"));
+});
+
+test("a lock that only the live read knows can be selected", () => {
+  const liveLock: GovernanceLockPanel = { ...lockPanel, lockId: "999", lockExposureId: "8453:0xlive:999" };
+  const response = buildReadyGovernanceResponse({
+    request: request({ selectedKind: "lock", selectedGovernanceId: liveLock.lockExposureId }),
+    analysis: readyAnalysis,
+    repository: repository({
+      lockPanels: [lockPanel],
+      primaryLockId: lockPanel.lockExposureId,
+      selectedDetailTarget: { kind: "lock", lock: lockPanel },
+    }),
+  });
+  const overlaid = { ...response, locks: { ...response.locks, rows: [...response.locks.rows, liveLock] } };
+
+  for (const selectedKind of ["lock", null] as const) {
+    const selected = withLiveLockDetail(overlaid, request({ selectedKind, selectedGovernanceId: liveLock.lockExposureId }));
+    assert.equal(selected.selectedDetail.selectionId, liveLock.lockExposureId);
+  }
+});
+
+test("a lock read live is not reported as missing from the stored data", () => {
+  const panel = { lockExposureId: "lock:1", lockId: "1", lockedAeroAmount: "5", lockedAeroValueUsd: "2", veAeroExposure: null, coverageState: "partial", confidence: "high", reasonCodes: ["live_current_value"], lifecycle: [] };
+  const response = { locks: { rows: [panel] }, selectedDetail: { selectionKind: "lock", selectionId: "lock:1" } } as never;
+
+  const out = withLiveLockDetail(response, { selectedKind: "lock", selectedGovernanceId: "lock:1" });
+
+  assert.deepEqual(out.selectedDetail.coverageNotes.reasonCodes, ["live_current_value"]);
+});
+
+test("selecting a lock keeps only the rewards evidenced for it", () => {
+  const key = "8453:0xescrow:7";
+  const rows = [reward({ governanceRewardId: "a", lockExposureId: key }), reward({ governanceRewardId: "b", lockExposureId: "8453:0xescrow:8" }), reward({ governanceRewardId: "c", lockExposureId: null })];
+
+  assert.deepEqual(filterGovernanceRewards(rows, request({ lock: key })).map((row) => row.governanceRewardId), ["a"]);
+  assert.equal(filterGovernanceRewards(rows, request({ lock: null })).length, 3);
+});
+
+test("the lock register reports last activity and claimed rewards from the evidence of each lock", () => {
+  const key = "8453:0xescrow:7";
+  const panel: GovernanceLockPanel = {
+    ...lockPanel,
+    lockExposureId: key,
+    lifecycle: [
+      { eventId: "a", eventType: "lock_created", occurredAt: "2026-01-01T00:00:00.000Z", amountDelta: null, durationDeltaDays: null, coverageState: "full", confidence: "high" },
+      { eventId: "b", eventType: "vote_cast", occurredAt: "2026-03-01T00:00:00.000Z", amountDelta: null, durationDeltaDays: null, coverageState: "full", confidence: "high" },
+    ],
+  };
+  const rewards = [
+    reward({ governanceRewardId: "a", lockExposureId: key, valueUsdAtClaim: "0.1", claimedAt: "2026-04-01T00:00:00.000Z" }),
+    reward({ governanceRewardId: "b", lockExposureId: key, valueUsdAtClaim: "0.2" , claimedAt: "2026-02-01T00:00:00.000Z" }),
+    reward({ governanceRewardId: "c", lockExposureId: null, valueUsdAtClaim: "9" }),
+  ];
+
+  const response = buildReadyGovernanceResponse({
+    request: request(),
+    repository: repository({ lockPanels: [panel, { ...lockPanel, lockExposureId: "8453:0xescrow:8", lifecycle: [] }], allRewardRows: rewards }),
+    analysis: { status: "ready", runId: null, completedAt: null, isStale: false },
+  });
+
+  assert.deepEqual(
+    response.locks.rows.map((row) => [row.lastActivityAt, row.rewardsClaimedCount, row.rewardsClaimedUsd]),
+    [["2026-04-01T00:00:00.000Z", 2, "0.3"], [null, 0, null]],
+  );
+});
+
+test("a claim without a value leaves the lock total unavailable instead of partial", () => {
+  const key = "8453:0xescrow:7";
+  const response = buildReadyGovernanceResponse({
+    request: request(),
+    repository: repository({
+      lockPanels: [{ ...lockPanel, lockExposureId: key }],
+      allRewardRows: [reward({ lockExposureId: key }), reward({ governanceRewardId: "b", lockExposureId: key, valueUsdAtClaim: null })],
+    }),
+    analysis: { status: "ready", runId: null, completedAt: null, isStale: false },
+  });
+
+  assert.equal(response.locks.rows[0]?.rewardsClaimedCount, 2);
+  assert.equal(response.locks.rows[0]?.rewardsClaimedUsd, null);
+});
+
+test("selecting a lock shows its own epochs", () => {
+  const key = "8453:0xescrow:7";
+  const slice = { votedPools: [], voteMode: "manual" as const, resetState: "not_reset" as const, rewardState: "none" as const, feesUsd: null, bribesUsd: null, rebasesUsd: null, coverageState: "full" as const, confidence: "high" as const };
+  const epochs: GovernanceEpochSummary[] = [
+    { ...epoch170, epochId: "1", byLock: { [key]: slice } },
+    { ...epoch170, epochId: "2", byLock: { "8453:0xescrow:8": slice } },
+  ];
+
+  assert.deepEqual(scopeEpochsToLock(epochs, key).epochs.map((epoch) => [epoch.epochId, epoch.voteMode, "byLock" in epoch]), [["1", "manual", false]]);
+  assert.deepEqual(scopeEpochsToLock(epochs, null).epochs.map((epoch) => epoch.epochId), ["1", "2"]);
+  assert.equal(scopeEpochsToLock([epoch170], key).scopedToLock, false);
+});
+
+test("lock rows replaced by the live read keep their register facts", () => {
+  const key = "8453:0xescrow:7";
+  const live = { ...lockPanel, lockExposureId: key, lifecycle: [] };
+  const response = withLockRegister(
+    { locks: { rows: [live], primaryLockId: key, primaryLock: live } } as unknown as GovernanceResponse,
+    [reward({ lockExposureId: key, valueUsdAtClaim: "2", claimedAt: "2026-04-01T00:00:00.000Z" })],
+  );
+
+  assert.deepEqual([response.locks.rows[0]?.rewardsClaimedUsd, response.locks.primaryLock?.lastActivityAt], ["2", "2026-04-01T00:00:00.000Z"]);
+});
+
+test("the reward breakdown follows the selected lock", () => {
+  const key = "8453:0xescrow:7";
+  const rewards = [reward({ governanceRewardId: "a", lockExposureId: key, valueUsdAtClaim: "2" }), reward({ governanceRewardId: "b", lockExposureId: "other", valueUsdAtClaim: "9" })];
+  const response = buildReadyGovernanceResponse({
+    request: request({ lock: key }),
+    repository: repository({ allRewardRows: rewards }),
+    analysis: { status: "ready", runId: null, completedAt: null, isStale: false },
+  });
+
+  assert.equal(Number(response.rewardBreakdown.totalValueUsd), 2);
+  assert.equal(Number(response.summary.governanceRewardsClaimedUsd.valueUsd), 11);
+});
+
+test("stored figures add every active lock and count the register", () => {
+  const panel = (id: string, status: GovernanceLockPanel["status"], amount: string | null) => ({ ...lockPanel, lockExposureId: id, lockId: id, status, lockedAeroAmount: amount, veAeroExposure: amount, lockedAeroValueUsd: amount, managedTokenId: null, lockKind: "direct" as const });
+  const summaryOf = (panels: GovernanceLockPanel[]) => buildReadyGovernanceResponse({
+    request: request(),
+    repository: repository({ lockPanels: panels, primaryLockId: "a" }),
+    analysis: { status: "ready", runId: null, completedAt: null, isStale: false },
+  }).summary;
+
+  const summary = summaryOf([panel("a", "active", "0.1"), panel("b", "active", "0.2"), panel("c", "withdrawn", "5")]);
+  assert.deepEqual([summary.lockedAero.value, summary.veAeroExposure.value, summary.locks], ["0.3", "0.3", { active: 2, managed: 0, past: 1 }]);
+  assert.equal(summaryOf([panel("a", "active", "1"), panel("b", "active", null)]).lockedAero.value, null);
+});
+
+test("a held lock without its own history leaves the governance return without a basis", () => {
+  const escrow = "0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4";
+  const lock = (tokenId: string, lifecycle: GovernanceLockPanel["lifecycle"]) =>
+    ({ ...lockPanel, lockExposureId: `8453:${escrow}:${tokenId}`, lockId: tokenId, lockedAeroAmount: "5", lifecycle });
+  const created = { eventId: "e1", eventType: "lock_created" as const, occurredAt: "2026-01-01T00:00:00.000Z", amountDelta: "5", durationDeltaDays: null, coverageState: "full" as const, confidence: "high" as const };
+
+  assert.deepEqual(heldLockAmounts([lock("1", [created]), lock("2", [])], 8453).map((row) => row.amount), [5, null]);
+});
+
+test("the detail of an epoch describes the same lock as its card", () => {
+  const slice = { ...epoch170, votedPools: [], feesUsd: "1.00", bribesUsd: "2.00", rebasesUsd: null };
+  const wallet = { ...epoch170, byLock: { a: slice } };
+  const response = buildReadyGovernanceResponse({
+    request: request({ lock: "a" }),
+    repository: repository({ epochs: [wallet], selectedDetailTarget: { kind: "epoch", epoch: wallet } }),
+    analysis: readyAnalysis,
+  });
+  const whole = buildReadyGovernanceResponse({
+    request: request(),
+    repository: repository({ epochs: [wallet], selectedDetailTarget: { kind: "epoch", epoch: wallet } }),
+    analysis: readyAnalysis,
+  });
+
+  assert.notDeepEqual(response.selectedDetail, whole.selectedDetail);
+  assert.equal(JSON.stringify(response.selectedDetail).includes("USDC / cbBTC"), false);
+});
+
+test("a live lock balance its history does not explain gives the return no basis", () => {
+  const escrow = "0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4";
+  const created = { eventId: "e1", eventType: "lock_created" as const, occurredAt: "2026-01-01T00:00:00.000Z", amountDelta: "5", durationDeltaDays: null, coverageState: "full" as const, confidence: "high" as const };
+  const lock = { ...lockPanel, lockExposureId: `8453:${escrow}:1`, lockId: "1", lockedAeroAmount: "8", lifecycle: [created] };
+
+  assert.deepEqual(heldLockAmounts([lock], 8453).map((row) => row.amount), [null]);
+});
+
+test("an accounted open lock the live read no longer holds leaves the return without a basis", () => {
+  const escrow = "0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4";
+  const created = { eventId: "gone", eventType: "lock_created" as const, occurredAt: "2026-01-01T00:00:00.000Z", amountDelta: "5", durationDeltaDays: null, coverageState: "full" as const, confidence: "high" as const };
+  const gone = { ...lockPanel, lockExposureId: `8453:${escrow}:2`, lockId: "2", status: "active" as const, lifecycle: [created] };
+  const absorbing = { ...gone, lockExposureId: `8453:${escrow}:9`, lockId: "9", lockedAeroAmount: "5" };
+
+  assert.deepEqual(heldLockAmounts([], 8453, [gone]).map((row) => row.amount), [null]);
+  assert.deepEqual(heldLockAmounts([], 8453, [{ ...gone, status: "withdrawn" }]), []);
+  assert.deepEqual(heldLockAmounts([absorbing], 8453, [gone]).map((row) => row.amount), [5]);
 });

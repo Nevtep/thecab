@@ -1,3 +1,4 @@
+import { addDecimal } from "./money";
 import type { EngineV2ResidualInventoryProjection } from "./cash-residual-accounting";
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
 import type { EngineV2DepositProjection } from "./deposit-accounting";
@@ -13,12 +14,6 @@ export type EngineV2PoolProjection = {
   coverageStatus: string;
   reasonCodes: string[];
 };
-
-function addNumberString(left: string, right: string | null | undefined) {
-  if (!right) return left;
-  const total = Number(left) + Number(right);
-  return Number.isFinite(total) ? String(total) : left;
-}
 
 function poolLinks(links: EngineV2EntityLinkLike[], event: EngineV2DomainEventLike) {
   if (!event.id) return [];
@@ -52,20 +47,24 @@ export function accountPools(input: {
   for (const deposit of input.deposits ?? []) {
     if (!deposit.poolId) continue;
     const pool = upsertPool(pools, deposit.poolId);
-    pool.manualDepositValueUsd = addNumberString(pool.manualDepositValueUsd, deposit.currentOrCloseValueUsd ?? deposit.openedValueUsd);
+    pool.manualDepositValueUsd = addDecimal(pool.manualDepositValueUsd, deposit.currentOrCloseValueUsd ?? deposit.openedValueUsd);
   }
 
   for (const strategy of input.strategies ?? []) {
     if (!strategy.poolId) continue;
     const pool = upsertPool(pools, strategy.poolId);
-    pool.strategyValueUsd = addNumberString(pool.strategyValueUsd, strategy.depositedValueUsd);
+    pool.strategyValueUsd = addDecimal(pool.strategyValueUsd, strategy.depositedValueUsd);
   }
 
   for (const reward of input.rewards ?? []) {
     if (!reward.poolId || reward.poolContribution !== "contributes" || !reward.affectsTotals) continue;
     if (reward.ownerStatus !== "manual_deposit" && reward.ownerStatus !== "strategy") continue;
     const pool = upsertPool(pools, reward.poolId);
-    pool.rewardValueUsd = addNumberString(pool.rewardValueUsd, reward.amountUsd);
+    pool.rewardValueUsd = addDecimal(pool.rewardValueUsd, reward.amountUsd);
+    if (reward.priceUnavailable) {
+      if (pool.coverageStatus === "full") pool.coverageStatus = "partial";
+      pool.reasonCodes = [...new Set([...pool.reasonCodes, ...reward.reasonCodes])];
+    }
   }
 
   for (const event of input.events) {

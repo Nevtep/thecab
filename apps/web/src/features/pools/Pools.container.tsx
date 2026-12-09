@@ -1,5 +1,6 @@
 "use client";
 
+import { hasReadableAnalysis, readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { useQueryClient } from "@tanstack/react-query";
 import { startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -8,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { CabSidebar, CabSidebarNavItem, CabStack, CabText, CabTopNav, ConnectedShell } from "@/design-system";
 import { getOverviewNavigationItems } from "@/features/overview/overview.mappers";
 import { PoolsComponent } from "@/features/pools/Pools.component";
-import { mapPoolDetailResponseToViewModel, mapPoolsListResponseToViewModel } from "@/features/pools/pools.mappers";
+import { mapPoolDetailResponseToViewModel, mapPoolsListResponseToViewModel, hasNoPools } from "@/features/pools/pools.mappers";
 import { createDefaultPoolsListFilters } from "@/features/pools/pools.queries";
 import { buildDepositsPoolHref } from "@/features/deposits/deposits.navigation";
 import type { PoolDetailRange } from "@/features/pools/pools.types";
@@ -133,8 +134,8 @@ export function PoolsContainer({ selectedPoolId = null }: { selectedPoolId?: str
     : expandedPoolId;
 
   const navigationItems = useMemo(
-    () => getOverviewNavigationItems((analysisStatusQuery.data?.status ?? "not_analyzed") as never),
-    [analysisStatusQuery.data?.status],
+    () => getOverviewNavigationItems((readableAnalysisStatus(analysisStatusQuery.data) ?? "not_analyzed") as never),
+    [analysisStatusQuery.data],
   );
   const viewModel = useMemo(
     () => (poolsQuery.data ? mapPoolsListResponseToViewModel(poolsQuery.data, i18n.language) : null),
@@ -173,7 +174,7 @@ export function PoolsContainer({ selectedPoolId = null }: { selectedPoolId?: str
       return "loading" as const;
     }
 
-    if (analysisStatusQuery.data && analysisStatusQuery.data.status !== "ready" && analysisStatusQuery.data.status !== "stale") {
+    if (analysisStatusQuery.data && !hasReadableAnalysis(analysisStatusQuery.data)) {
       return "locked" as const;
     }
 
@@ -183,7 +184,7 @@ export function PoolsContainer({ selectedPoolId = null }: { selectedPoolId?: str
         : "error" as const;
     }
 
-    if (!poolsQuery.data || poolsQuery.data.items.length === 0) {
+    if (hasNoPools(poolsQuery.data)) {
       return "empty" as const;
     }
 
@@ -198,7 +199,7 @@ export function PoolsContainer({ selectedPoolId = null }: { selectedPoolId?: str
       return "loading" as const;
     }
 
-    if (analysisStatusQuery.data && analysisStatusQuery.data.status !== "ready" && analysisStatusQuery.data.status !== "stale") {
+    if (analysisStatusQuery.data && !hasReadableAnalysis(analysisStatusQuery.data)) {
       return "locked" as const;
     }
 

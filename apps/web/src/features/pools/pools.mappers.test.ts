@@ -1,3 +1,4 @@
+import { getPoolStatusColumnKey, hasNoPools } from "./pools.mappers";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -99,7 +100,7 @@ function createDetailResponse(): PoolDetailResponse {
     segments: {
       manual: { currentValueUsd: 3_000, coverageStatus: "full" },
       strategy: { currentValueUsd: 2_000, coverageStatus: "share_level" },
-      residual: { currentValueUsd: 0, coverageStatus: "full" },
+      residual: { currentValueUsd: 0, coverageStatus: "full", tokens: [] },
     },
     currentComposition: [],
     history: {
@@ -246,7 +247,7 @@ test("mapPoolsListResponseToViewModel handles zero-value summary safely", () => 
 test("mapPoolDetailResponseToViewModel formats header, segments, chart, and timeline", () => {
   const vm = mapPoolDetailResponseToViewModel(createDetailResponse(), "en-US");
   assert.match(vm.header.formattedCurrentAttributedValueUsd, /\$5,000/);
-  assert.equal(vm.header.formattedProtocolFamily, "Aerodrome");
+  assert.equal(vm.header.formattedProtocolFamily, "Aerodrome (legacy)");
   assert.equal(vm.header.formattedPoolType, "CL");
   assert.equal(vm.header.formattedTokenPair, "WETH / cbBTC");
   assert.match(vm.segments.manual.formattedCurrentValueUsd, /\$3,000/);
@@ -313,4 +314,49 @@ test("mapPoolDetailResponseToViewModel falls back to ticks when price range meta
   const vm = mapPoolDetailResponseToViewModel(response, "en-US");
 
   assert.match(vm.composition.manualDeposits[0]?.rangeDetail ?? "", /-120,000 -> -119,400/);
+});
+
+test("a closed pool shows its average capital instead of a zero value, and marks estimated APR", () => {
+  const response = createListResponse();
+  response.items[0] = {
+    ...response.items[0]!, status: "closed", currentAttributedValueUsd: 0, averageCapitalUsd: 2_500,
+    annualizedReturnPct: 12, coverageReasonCodes: ["pool_return_estimated"],
+  };
+
+  const [closed] = mapPoolsListResponseToViewModel(response, "en-US").items;
+
+  assert.equal(closed!.formattedAverageCapitalUsd, "≈ $2,500.00");
+  assert.match(closed!.formattedAnnualizedReturnPct!, /^≈ /);
+});
+
+test("pools of the same name carry their protocol in the list", () => {
+  const response = createListResponse();
+  const first = response.items[0]!;
+  response.items = [{ ...first, protocolFamily: "aero" }, { ...first, poolId: "pool-2", protocolFamily: "unknown" }];
+
+  const [aero, unknown] = mapPoolsListResponseToViewModel(response, "en-US").items;
+
+  assert.equal(aero!.formattedProtocol, "Aero");
+  assert.equal(unknown!.formattedProtocol, null);
+});
+
+test("a closed pool that still holds residual shows that value, not its average capital", () => {
+  const response = createListResponse();
+  response.items[0] = { ...response.items[0]!, status: "closed", currentAttributedValueUsd: 40, averageCapitalUsd: 2_500 };
+
+  assert.equal(mapPoolsListResponseToViewModel(response, "en-US").items[0]!.formattedAverageCapitalUsd, null);
+});
+
+test("a filter without matches is not an empty Pools screen", () => {
+  assert.equal(hasNoPools({ summary: { poolCount: 3 } }), false);
+  assert.equal(hasNoPools({ summary: { poolCount: 0 } }), true);
+  assert.equal(hasNoPools(undefined), true);
+});
+
+test("the status column never shows a raw status code", () => {
+  assert.equal(getPoolStatusColumnKey({ status: "closed", isInRange: null }), "pools:values.statusClosed");
+  assert.equal(getPoolStatusColumnKey({ status: "active", isInRange: null }), "pools:values.statusActive");
+  assert.equal(getPoolStatusColumnKey({ status: "active", isInRange: true }), "pools:table.inRange");
+  assert.equal(getPoolStatusColumnKey({ status: "inactive", isInRange: false }), "pools:table.outOfRange");
+  assert.equal(getPoolStatusColumnKey({ status: "something_new", isInRange: null }), "pools:values.statusUnknown");
 });

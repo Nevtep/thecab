@@ -5,7 +5,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { getAnalysisRunById } from "@/server/analysis/analysis-run.repository";
 import { runChronologicalAccounting } from "@/server/analysis/engine-v2/accounting";
-import { materializeAllDataViewRows, persistReadModelRows } from "@/server/analysis/engine-v2/materializers";
+import { loadPoolTokensByPoolId, materializeAllDataViewRows, persistReadModelRows } from "@/server/analysis/engine-v2/materializers";
 import { closeDb, getDb } from "@/server/db/client";
 import { engineV2DomainEventLinks, engineV2DomainEvents } from "@/server/db/schema";
 
@@ -41,7 +41,7 @@ async function loadAccountingInput(input: { chainId: number; walletAddress: stri
   const events = await db.select().from(engineV2DomainEvents).where(and(
     eq(engineV2DomainEvents.chainId, input.chainId),
     eq(engineV2DomainEvents.walletAddress, input.walletAddress.toLowerCase()),
-  )).orderBy(asc(engineV2DomainEvents.occurredAt), asc(engineV2DomainEvents.sequenceIndex));
+  )).orderBy(asc(engineV2DomainEvents.occurredAt), asc(engineV2DomainEvents.sequenceIndex), asc(engineV2DomainEvents.txEventIndex));
   const eventIds = events.map((event) => event.id);
   const links = eventIds.length > 0
     ? await db.select().from(engineV2DomainEventLinks).where(and(
@@ -50,7 +50,13 @@ async function loadAccountingInput(input: { chainId: number; walletAddress: stri
     ))
     : [];
 
+  const poolTokensByPoolId = await loadPoolTokensByPoolId({
+    chainId: input.chainId,
+    poolIds: Array.from(new Set(links.filter((link) => link.entityType === "pool").map((link) => link.entityId))),
+  });
+
   return {
+    poolTokensByPoolId,
     events: events.map((event) => ({
       id: event.id,
       chainId: event.chainId,

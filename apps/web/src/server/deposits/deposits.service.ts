@@ -1,3 +1,10 @@
+import { withDeltaMoney } from "@/server/money/money-value";
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
+import { knownValueChangeUsd } from "@/server/deposits/depositReturn";
+import { readableAnalysisStatus } from "@/analysis/analysisStatus";
+import { getLiveSnapshot } from "@/server/live/snapshot";
+import { depositPending, pendingContext } from "@/server/live/pending";
+import { applyLiveDepositValues } from "@/server/live/overlay";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import {
@@ -34,8 +41,9 @@ export function buildDepositsListResponse(input: {
   const allFiltered = input.rows.filter((row) => {
     if (input.request.status !== "all" && row.status !== input.request.status) return false;
     if (input.request.poolId && row.poolId !== input.request.poolId) return false;
-    if (input.request.returnSign === "positive" && row.totalReturnUsd < 0) return false;
-    if (input.request.returnSign === "negative" && row.totalReturnUsd >= 0) return false;
+    const valueChange = knownValueChangeUsd(row);
+    if (input.request.returnSign === "positive" && (valueChange === null || valueChange < 0)) return false;
+    if (input.request.returnSign === "negative" && (valueChange === null || valueChange >= 0)) return false;
     if (!matchesDateRange(row, input.request.startDayUtc, input.request.endDayUtc)) return false;
     return true;
   });
@@ -50,13 +58,13 @@ export function buildDepositsListResponse(input: {
         cmp = left.currentValueUsd - right.currentValueUsd;
         break;
       case "totalReturn":
-        cmp = left.totalReturnUsd - right.totalReturnUsd;
+        cmp = compareNullableNumber(knownValueChangeUsd(left), knownValueChangeUsd(right));
         break;
       case "totalRewards":
         cmp = left.totalRewardsUsd - right.totalRewardsUsd;
         break;
-      case "estApr":
-        cmp = compareNullableNumber(left.estimatedAnnualizedReturnPct, right.estimatedAnnualizedReturnPct);
+      case "returnPct":
+        cmp = compareNullableNumber(left.totalReturnPct, right.totalReturnPct);
         break;
     }
     if (cmp === 0) {
@@ -113,11 +121,13 @@ async function assertDepositsAccessible(input: { walletAddress: string; chainId:
     failedSliceCount: failedSlices,
   });
 
-  if (projected.status !== "ready" && projected.status !== "stale") {
+  const readable = readableAnalysisStatus({ status: projected.status, lastSuccessfulRunAt });
+
+  if (readable !== "ready" && readable !== "stale") {
     throw new Error("DEPOSITS_REQUEST_FAILED:ANALYSIS_REQUIRED");
   }
 
-  return { analysisStatus: projected.status as "ready" | "stale" };
+  return { analysisStatus: readable };
 }
 
 function aggregateSummary(items: DepositSummaryView[]): DepositsListSummary {
@@ -126,16 +136,16 @@ function aggregateSummary(items: DepositSummaryView[]): DepositsListSummary {
   let openActiveCount = 0;
   let openOutOfRangeCount = 0;
   let closedCount = 0;
-  let weightedReturnSum = 0;
-  let weightedDenominator = 0;
+  let evidencedReturnUsd = 0;
+  let evidencedReturnCount = 0;
   let capitalEnteredTotal = 0;
   let currentDeployed = 0;
   const reasonCodeSet = new Set<string>();
   let coverageStatus: DepositsListSummary["coverageStatus"] = "full";
 
   for (const item of items) {
-    totalRewardsUsd += item.totalRewardsUsd;
-    capitalEnteredTotal += item.capitalEnteredUsd;
+    totalRewardsUsd = sumUsd([totalRewardsUsd, item.totalRewardsUsd]);
+    capitalEnteredTotal = sumUsd([capitalEnteredTotal, item.capitalEnteredUsd]);
     if (item.status === "closed") closedCount += 1;
     else if (item.status === "open_out_of_range") openOutOfRangeCount += 1;
     else openActiveCount += 1;
@@ -145,13 +155,14 @@ function aggregateSummary(items: DepositSummaryView[]): DepositsListSummary {
     // carry their close-tx exit value in `currentValueUsd`, which would inflate
     // this aggregate if included.
     if (item.status !== "closed") {
-      currentValueUsd += item.currentValueUsd;
-      currentDeployed += item.currentValueUsd;
+      currentValueUsd = sumUsd([currentValueUsd, item.currentValueUsd]);
+      currentDeployed = sumUsd([currentDeployed, item.currentValueUsd]);
     }
 
-    if (item.estimatedAnnualizedReturnPct !== null && item.openedValueUsd > 0) {
-      weightedReturnSum += item.estimatedAnnualizedReturnPct * item.openedValueUsd;
-      weightedDenominator += item.openedValueUsd;
+    const valueChange = knownValueChangeUsd(item);
+    if (valueChange !== null) {
+      evidencedReturnUsd = sumUsd([evidencedReturnUsd, valueChange]);
+      evidencedReturnCount += 1;
     }
 
     for (const code of item.coverageReasonCodes) reasonCodeSet.add(code);
@@ -168,9 +179,8 @@ function aggregateSummary(items: DepositSummaryView[]): DepositsListSummary {
   const capitalDeployedPctOfManual = capitalEnteredTotal > 0
     ? currentDeployed / capitalEnteredTotal
     : null;
-  const weightedAnnualizedReturnPct = weightedDenominator > 0
-    ? weightedReturnSum / weightedDenominator
-    : null;
+  // Results add up across successive deposits; their capital does not, so there is no percentage here.
+  const totalReturnUsd = evidencedReturnCount > 0 ? evidencedReturnUsd : null;
 
   return {
     totalCount: items.length,
@@ -179,7 +189,8 @@ function aggregateSummary(items: DepositSummaryView[]): DepositsListSummary {
     closedCount,
     currentValueUsd,
     totalRewardsUsd,
-    weightedAnnualizedReturnPct,
+    totalReturnUsd,
+    returnExcludedCount: items.length - evidencedReturnCount,
     capitalDeployedPctOfManual,
     hasAutomatedExposure: false,
     coverageStatus,
@@ -320,7 +331,7 @@ function deriveValueChartGaps(lifecycle: DepositLifecycleEventView[]) {
 }
 
 function assertDepositReconciliation(input: { totalReturnUsd: number; components: number[] }) {
-  const reconstructed = input.components.reduce((sum, value) => sum + value, 0);
+  const reconstructed = sumUsd(input.components);
   if (Math.abs(input.totalReturnUsd - reconstructed) > 1e-9) {
     throw new Error("DEPOSITS_REQUEST_FAILED:RECONCILIATION_DRIFT");
   }
@@ -353,7 +364,7 @@ export function buildDepositDetailResponse(input: {
       startDayUtc: input.deposit.coveredStartDayUtc,
       endDayUtc: input.deposit.coveredEndDayUtc,
     },
-    deposit: input.deposit,
+    deposit: { ...input.deposit, lifecycle: input.deposit.lifecycle.map((event) => ({ ...event, signedTokenDeltas: event.signedTokenDeltas?.map(withDeltaMoney) })) },
     valueChart: {
       series: deriveValueChartSeries({ deposit: input.deposit }),
       gaps: deriveValueChartGaps(input.deposit.lifecycle),
@@ -378,12 +389,17 @@ export async function getDepositsList(input: DepositsListRequest): Promise<Depos
     }),
   ]);
 
+  const liveSnapshot = await getLiveSnapshot({
+    chainId: input.chainId,
+    walletAddress: input.walletAddress,
+  }).catch(() => null);
+
   return buildDepositsListResponse({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
     analysisStatus: access.analysisStatus,
     request: input,
-    rows,
+    rows: applyLiveDepositValues(rows, liveSnapshot),
     hasAutomatedExposure,
   });
 }
@@ -399,10 +415,21 @@ export async function getDepositDetail(input: DepositDetailRequest): Promise<Dep
     throw new Error("DEPOSITS_REQUEST_FAILED:DEPOSIT_NOT_FOUND");
   }
 
-  return buildDepositDetailResponse({
+  const liveSnapshot = await getLiveSnapshot({
+    chainId: input.chainId,
+    walletAddress: input.walletAddress,
+  }).catch(() => null);
+
+  // The chart is history, so it is built from the persisted deposit; only the returned
+  // deposit's current state is overlaid.
+  const response = buildDepositDetailResponse({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
     analysisStatus: access.analysisStatus,
     deposit,
   });
+  const current = applyLiveDepositValues([response.deposit], liveSnapshot)[0];
+  if (current.status === "closed") return { ...response, deposit: current };
+  const { metadata, aeroAddress } = await pendingContext(liveSnapshot, input.chainId);
+  return { ...response, deposit: current, pending: depositPending(liveSnapshot, current.depositId, metadata, aeroAddress) };
 }

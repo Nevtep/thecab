@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, or } from "drizzle-orm";
 
 import { getAnalysisRunById, mergeAnalysisRunMetadata } from "@/server/analysis/analysis-run.repository";
 import { listRunSlices, resolveRunSliceDayWindow } from "@/server/analysis/analysis-slice.repository";
@@ -36,6 +36,8 @@ function loadLocalEnvFile() {
 
 loadLocalEnvFile();
 
+const NATIVE_ASSET_SENTINEL = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+
 function parseWalletTokenSnapshots(value: unknown): WalletTokenSnapshot[] {
   if (!Array.isArray(value)) {
     return [];
@@ -44,7 +46,8 @@ function parseWalletTokenSnapshots(value: unknown): WalletTokenSnapshot[] {
   return value
     .filter((item): item is Record<string, unknown> => typeof item === "object" && item !== null)
     .map((item) => ({
-      tokenAddress: String(item.tokenAddress ?? item.token_address ?? "").toLowerCase(),
+      // Native ETH is stored without a contract address; it takes the app's native-asset sentinel.
+      tokenAddress: String(item.tokenAddress ?? item.token_address ?? (item.nativeToken === true || item.native_token === true ? NATIVE_ASSET_SENTINEL : "")).toLowerCase(),
       balanceRaw: String(item.balanceRaw ?? item.balance ?? "0"),
       decimals: typeof item.decimals === "number"
         ? item.decimals
@@ -93,8 +96,11 @@ async function loadFallbackWalletTokens(input: {
     .from(rawProviderRecords)
     .where(
       and(
-        eq(rawProviderRecords.provider, "moralis"),
-        eq(rawProviderRecords.endpoint, "/wallets/:walletAddress/tokens"),
+        // Stored wallet-token snapshots: legacy rows were written by the removed Moralis provider.
+        or(
+          and(eq(rawProviderRecords.provider, "alchemy"), eq(rawProviderRecords.endpoint, "/rpc/wallet-tokens")),
+          and(eq(rawProviderRecords.provider, "moralis"), eq(rawProviderRecords.endpoint, "/wallets/:walletAddress/tokens")),
+        ),
         eq(rawProviderRecords.chainId, input.chainId),
         eq(rawProviderRecords.walletAddress, input.walletAddress.toLowerCase()),
       ),

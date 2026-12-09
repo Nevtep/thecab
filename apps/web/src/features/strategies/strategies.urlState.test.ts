@@ -42,7 +42,7 @@ test("parseStrategiesListUrlState drops invalid query values", () => {
   ));
 
   assert.deepEqual(state, {
-    status: "active",
+    status: "all",
     protocol: "mellow",
     poolId: null,
     coverage: "all",
@@ -77,7 +77,7 @@ test("buildStrategiesApiQueryString emits explicit DB request controls", () => {
   const query = buildStrategiesApiQueryString({
     chainId: 8453,
     state: {
-      status: "all",
+      status: "closed",
       protocol: "all",
       poolId,
       coverage: "unknown",
@@ -92,6 +92,6 @@ test("buildStrategiesApiQueryString emits explicit DB request controls", () => {
 
   assert.equal(
     query,
-    `chainId=8453&status=all&protocol=all&pool=${encodedPoolId}&coverage=unknown&returnSign=positive&search=aero&sort=coverage_asc&page=3&pageSize=50&selectedStrategyId=${encodedSelectedStrategyId}`,
+    `chainId=8453&status=closed&protocol=all&pool=${encodedPoolId}&coverage=unknown&returnSign=positive&search=aero&sort=coverage_asc&page=3&pageSize=50&selectedStrategyId=${encodedSelectedStrategyId}`,
   );
 });

@@ -14,7 +14,7 @@ test("normalizeStrategiesListQueryParams applies defaults aliases and selected s
   ));
 
   assert.equal(normalized.chainId, 8453);
-  assert.equal(normalized.status, "active");
+  assert.equal(normalized.status, "all");
   assert.equal(normalized.protocol, "mellow");
   assert.equal(normalized.poolId, "123e4567-e89b-12d3-a456-426614174000");
   assert.equal(normalized.coverage, "share_level");

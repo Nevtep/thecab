@@ -1,3 +1,6 @@
+import { toMoneyValue } from "@/server/money/money-value";
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
+import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import { findActivity, readActivityAnalysisContext } from "@/server/activity/activity.repository";
 import type { ActivityEventRow, ActivityRequest, ActivityResponse, ActivitySummary } from "@/server/activity/activity.types";
@@ -37,18 +40,14 @@ export function buildActivitySummary(rows: ActivityEventRow[]): ActivitySummary 
   const unresolvedEvents = rows.filter((row) => row.coverage === "unresolved" || row.coverage === "unavailable").length;
   const fullEvents = rows.filter((row) => row.coverage === "full").length;
   const interpretedEvents = rows.length - excludedEvents - unresolvedEvents;
-  const totalValueUsd = rows
-    .filter((row) => row.coverage !== "excluded")
-    .reduce((sum, row) => sum + (asNumber(row.valueUsd) ?? 0), 0);
-  const walletCapitalInUsd = rows
-    .filter((row) => row.coverage !== "excluded" && row.action === "cash_in")
-    .reduce((sum, row) => sum + resolveDirectionalMovementValue(row, "in"), 0);
-  const walletCapitalOutUsd = rows
-    .filter((row) => row.coverage !== "excluded" && row.action === "cash_out")
-    .reduce((sum, row) => sum + resolveDirectionalMovementValue(row, "out"), 0);
-  const protocolVolumeUsd = rows
-    .filter((row) => row.coverage !== "excluded" && PROTOCOL_VOLUME_ACTIONS.has(row.action))
-    .reduce((sum, row) => sum + (asNumber(row.valueUsd) ?? 0), 0);
+  const totalValueUsd = sumUsd(rows
+    .filter((row) => row.coverage !== "excluded").map((row) => (asNumber(row.valueUsd) ?? 0)));
+  const walletCapitalInUsd = sumUsd(rows
+    .filter((row) => row.coverage !== "excluded" && row.action === "cash_in").map((row) => resolveDirectionalMovementValue(row, "in")));
+  const walletCapitalOutUsd = sumUsd(rows
+    .filter((row) => row.coverage !== "excluded" && row.action === "cash_out").map((row) => resolveDirectionalMovementValue(row, "out")));
+  const protocolVolumeUsd = sumUsd(rows
+    .filter((row) => row.coverage !== "excluded" && PROTOCOL_VOLUME_ACTIONS.has(row.action)).map((row) => (asNumber(row.valueUsd) ?? 0)));
 
   return {
     totalEvents: rows.length,
@@ -64,9 +63,8 @@ export function buildActivitySummary(rows: ActivityEventRow[]): ActivitySummary 
 }
 
 function resolveDirectionalMovementValue(row: ActivityEventRow, direction: "in" | "out") {
-  const movementValue = row.movements
-    .filter((movement) => movement.direction === direction)
-    .reduce((sum, movement) => sum + Math.abs(asNumber(movement.amountUsd) ?? 0), 0);
+  const movementValue = sumUsd(row.movements
+    .filter((movement) => movement.direction === direction).map((movement) => Math.abs(asNumber(movement.amountUsd) ?? 0)));
   return movementValue > 0 ? movementValue : asNumber(row.valueUsd) ?? 0;
 }
 
@@ -155,13 +153,13 @@ export function buildActivityCharts(rows: ActivityEventRow[]): ActivityResponse[
     if (row.movements.length === 0) {
       const existing = movementMap.get("none") ?? { count: 0, valueUsd: 0 };
       existing.count += 1;
-      existing.valueUsd += asNumber(row.valueUsd) ?? 0;
+      existing.valueUsd = sumUsd([existing.valueUsd, asNumber(row.valueUsd) ?? 0]);
       movementMap.set("none", existing);
     } else {
       for (const movement of row.movements) {
         const existing = movementMap.get(movement.direction) ?? { count: 0, valueUsd: 0 };
         existing.count += 1;
-        existing.valueUsd += Math.abs(asNumber(movement.amountUsd) ?? 0);
+        existing.valueUsd = sumUsd([existing.valueUsd, Math.abs(asNumber(movement.amountUsd) ?? 0)]);
         movementMap.set(movement.direction, existing);
       }
     }
@@ -244,9 +242,28 @@ export function buildLockedActivityResponse(input: ActivityRequest, analysis: Ac
   };
 }
 
+function withMovementMoney<T extends ActivityEventRow | null>(row: T): T {
+  if (!row) return row;
+  return {
+    ...row,
+    movements: row.movements.map((movement) => ({
+      ...movement,
+      money: toMoneyValue({
+        amountRaw: movement.amountRaw,
+        decimals: movement.tokenDecimals,
+        amount: movement.amountFormatted,
+        usd: movement.amountUsd,
+        assetType: movement.assetType,
+      }),
+    })),
+  };
+}
+
 export function buildReadyActivityResponse(input: {
   request: ActivityRequest;
   repository: {
+    /** Every row of the screen, before filters. */
+    summaryRows?: ActivityEventRow[];
     allRows: ActivityEventRow[];
     rows: ActivityEventRow[];
     totalRows: number;
@@ -254,7 +271,7 @@ export function buildReadyActivityResponse(input: {
   };
   analysis: ActivityResponse["analysis"];
 }): ActivityResponse {
-  const summary = buildActivitySummary(input.repository.allRows);
+  const summary = buildActivitySummary(input.repository.summaryRows ?? input.repository.allRows);
   const charts = buildActivityCharts(input.repository.allRows);
   const selectedActivity =
     input.repository.rows.find((row) => row.activityId === input.request.selectedActivityId) ??
@@ -271,7 +288,7 @@ export function buildReadyActivityResponse(input: {
     kpis: buildActivityKpis(summary),
     charts,
     events: {
-      rows: input.repository.rows,
+      rows: input.repository.rows.map(withMovementMoney),
       pagination: {
         page: input.request.page,
         pageSize: input.request.pageSize,
@@ -279,7 +296,7 @@ export function buildReadyActivityResponse(input: {
         totalPages: Math.ceil(input.repository.totalRows / input.request.pageSize),
       },
     },
-    selectedActivity,
+    selectedActivity: withMovementMoney(selectedActivity),
     availableFilters: input.repository.availableFilters,
     activeChips: createActivityActiveChips(input.request),
   };
@@ -301,10 +318,12 @@ export async function getActivityDataView(input: ActivityRequest): Promise<Activ
     coverageReasons: projectedStatus.coverageReasons,
   };
 
-  if (projectedStatus.status !== "ready" && projectedStatus.status !== "stale") {
+  const readable = readableAnalysisStatus({ status: projectedStatus.status, lastSuccessfulRunAt });
+
+  if (readable !== "ready" && readable !== "stale") {
     return buildLockedActivityResponse(input, analysis);
   }
 
   const result = await findActivity(input);
-  return buildReadyActivityResponse({ request: input, repository: result, analysis });
+  return buildReadyActivityResponse({ request: input, repository: result, analysis: { ...analysis, status: readable } });
 }

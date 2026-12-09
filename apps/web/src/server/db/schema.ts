@@ -374,31 +374,6 @@ export const strategyHistorySnapshots = pgTable(
   ],
 );
 
-export const pricePoints = pgTable(
-  "price_points",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    chainId: integer("chain_id").notNull(),
-    tokenAddress: varchar("token_address", { length: 42 }).notNull(),
-    pricedAt: timestamp("priced_at", { withTimezone: true }).notNull(),
-    source: varchar("source", { length: 24 }).notNull().default("alchemy"),
-    resolution: varchar("resolution", { length: 24 }).notNull().default("spot"),
-    confidence: varchar("confidence", { length: 16 }).notNull().default("high"),
-    priceUsd: numeric("price_usd", { precision: 38, scale: 18 }).notNull(),
-    metadataJson: jsonb("metadata_json").$type<Record<string, unknown>>().notNull().default({}),
-    createdAt: timestamp("created_at", { withTimezone: true }).$defaultFn(now).notNull(),
-  },
-  (table) => [
-    uniqueIndex("price_points_identity_uidx").on(
-      table.chainId,
-      table.tokenAddress,
-      table.pricedAt,
-      table.source,
-      table.resolution,
-    ),
-  ],
-);
-
 export const coverageReports = pgTable(
   "coverage_reports",
   {
@@ -1187,7 +1162,7 @@ export const engineV2CollectionRuns = pgTable(
     analysisRunId: uuid("analysis_run_id").references(() => analysisRuns.id, { onDelete: "cascade" }),
     chainId: integer("chain_id").notNull(),
     walletAddress: varchar("wallet_address", { length: 42 }).notNull(),
-    sourceProvider: varchar("source_provider", { length: 32 }).notNull().default("moralis"),
+    sourceProvider: varchar("source_provider", { length: 32 }).notNull(),
     sourceEndpoint: text("source_endpoint").notNull(),
     sourceQueryJson: jsonb("source_query_json").$type<Record<string, unknown>>().notNull().default({}),
     status: varchar("status", { length: 24 }).notNull().default("queued"),
@@ -1257,7 +1232,7 @@ export const canonicalTransactions = pgTable(
     gasUsed: numeric("gas_used", { precision: 38, scale: 0 }),
     transactionFeeNative: numeric("transaction_fee_native", { precision: 38, scale: 18 }),
     decodedCallJson: jsonb("decoded_call_json").$type<Record<string, unknown> | null>(),
-    sourceProvider: varchar("source_provider", { length: 32 }).notNull().default("moralis"),
+    sourceProvider: varchar("source_provider", { length: 32 }).notNull(),
     sourceEndpoint: text("source_endpoint").notNull(),
     sourceCursor: text("source_cursor"),
     providerPageId: uuid("provider_page_id").references(() => engineV2ProviderPages.id, { onDelete: "set null" }),
@@ -1489,11 +1464,13 @@ export const engineV2PricePoints = pgTable(
     sourceProvider: varchar("source_provider", { length: 32 }).notNull(),
     resolution: varchar("resolution", { length: 32 }).notNull().default("historical"),
     status: varchar("status", { length: 24 }).notNull().default("resolved"),
+    // Null when the provider gave none.
+    confidence: varchar("confidence", { length: 16 }),
     metadataJson: jsonb("metadata_json").$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).$defaultFn(now).notNull(),
   },
   (table) => [
-    uniqueIndex("engine_v2_price_points_uidx").on(table.chainId, table.tokenAddress, table.blockNumber, table.sourceProvider, table.resolution),
+    uniqueIndex("engine_v2_price_points_identity_uidx").on(table.chainId, table.tokenAddress, table.pricedAt, table.sourceProvider, table.resolution),
     index("engine_v2_price_points_time_idx").on(table.chainId, table.tokenAddress, table.pricedAt),
   ],
 );
@@ -1563,7 +1540,10 @@ export const engineV2DomainEvents = pgTable(
     eventFamily: varchar("event_family", { length: 32 }).notNull(),
     occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
     txHash: varchar("tx_hash", { length: 66 }).notNull(),
+    /** Chronological position of the transaction in the wallet history; ordering only, it shifts when history grows. */
     sequenceIndex: integer("sequence_index").notNull(),
+    /** Position of the event inside its transaction (a Metarouter `execute` can yield several); stable identity. */
+    txEventIndex: integer("tx_event_index").notNull().default(0),
     coverageStatus: varchar("coverage_status", { length: 24 }).notNull().default("unknown"),
     confidence: varchar("confidence", { length: 16 }).notNull().default("unknown"),
     reasonCodes: text("reason_codes").array().notNull().default(sql`'{}'::text[]`),
@@ -1573,7 +1553,7 @@ export const engineV2DomainEvents = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).$defaultFn(now).notNull(),
   },
   (table) => [
-    uniqueIndex("engine_v2_domain_events_identity_uidx").on(table.chainId, table.walletAddress, table.txHash, table.sequenceIndex),
+    uniqueIndex("engine_v2_domain_events_tx_identity_uidx").on(table.chainId, table.walletAddress, table.txHash, table.txEventIndex),
     index("engine_v2_domain_events_wallet_idx").on(table.chainId, table.walletAddress, table.occurredAt),
     index("engine_v2_domain_events_parent_idx").on(table.parentEventId),
   ],

@@ -1,5 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 
+import { sumDecimals } from "@/server/analysis/engine-v2/accounting/money";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
 import { engineV2ReadModelsEnabled, readEngineV2SurfaceRows } from "@/server/analysis/engine-v2/materializers";
 import { getDb } from "@/server/db/client";
@@ -18,6 +19,7 @@ import {
   sortGovernanceLockPanels,
 } from "@/server/governance/governance-locks";
 import type {
+  GovernanceEpochLockSlice,
   GovernanceConfidence,
   GovernanceCoverageState,
   GovernanceEpochSummary,
@@ -78,6 +80,10 @@ const EVENT_TYPES = new Set([
   "lock_extended",
   "lock_relocked",
   "lock_withdrawn",
+  "lock_migrated",
+  "lock_merged",
+  "lock_received",
+  "lock_sent",
   "vote_cast",
   "vote_reset",
   "relay_joined",
@@ -184,7 +190,8 @@ function mapLifecycleItem(value: Record<string, unknown>): GovernanceLockLifecyc
     eventId,
     eventType: normalizeEventType(eventType),
     occurredAt,
-    amountDelta: asString(value.amountDelta) ?? asString(value.amountDeltaRaw),
+    amountDelta: asString(value.amountDelta),
+    txHash: asString(value.txHash),
     durationDeltaDays: typeof value.durationDeltaDays === "number" ? value.durationDeltaDays : null,
     coverageState: normalizeCoverage(asString(value.coverageState) ?? asString(value.coverageStatus)),
     confidence: normalizeConfidence(asString(value.confidence)),
@@ -234,7 +241,7 @@ function mapEpoch(row: typeof governanceEpochSummaries.$inferSelect): Governance
       return {
         poolId,
         label: asString(pool.label) ?? shortId(poolId, "Pool"),
-        weightPercent: asString(pool.weightPercent) ?? asString(pool.weight),
+        weightPercent: asString(pool.weightPercent),
       };
     }),
     voteMode: row.voteMode === "manual" || row.voteMode === "relay" || row.voteMode === "mixed" ? row.voteMode : "unknown",
@@ -275,7 +282,7 @@ function mapReward(row: typeof governanceRewardRows.$inferSelect): GovernanceRew
       symbol: row.tokenSymbol ?? (row.tokenAddress ? shortId(row.tokenAddress, "Token") : "n/a"),
       iconUrl: asString(context.tokenIconUrl),
     },
-    amount: row.amountDecimal ?? row.amountRaw,
+    amount: row.amountDecimal,
     valueUsdAtClaim: row.valueUsdAtClaim,
     epochId: row.epochId,
     pool: row.poolId
@@ -357,12 +364,14 @@ function normalizeEngineV2GovernanceEvent(row: Record<string, unknown>): Governa
   };
 }
 
-function normalizeEngineV2LockPanel(row: Record<string, unknown>): GovernanceLockPanel | null {
+export function normalizeEngineV2LockPanel(row: Record<string, unknown>): GovernanceLockPanel | null {
   const nested = asRecord(row.lockPanel);
   const source = Object.keys(nested).length > 0 ? nested : asString(row.kind) === "lock" ? row : null;
   if (!source) return null;
   const lockId = asString(source.lockId) ?? asString(source.tokenId) ?? asString(row.tokenId) ?? asString(row.lockId);
   const managedTokenId = asString(source.managedTokenId) ?? asString(row.managedTokenId);
+  // A migrated lock continues in its successor, which carries the whole history.
+  if (asString(source.supersededByLockExposureId)) return null;
   return {
     lockExposureId: asString(source.lockExposureId) ?? asString(source.lockKey) ?? asString(row.lockKey),
     lockId,
@@ -391,6 +400,7 @@ function normalizeEngineV2LockPanel(row: Record<string, unknown>): GovernanceLoc
     coverageState: normalizeCoverage(asString(source.coverageState) ?? asString(source.coverageStatus) ?? asString(row.coverageStatus)),
     confidence: normalizeConfidence(asString(source.confidence) ?? asString(row.confidence)),
     reasonCodes: asStringArray(source.reasonCodes ?? row.reasonCodes),
+    relayAddresses: asStringArray(source.relayAddresses),
     lifecycle: asObjectArray(source.lifecycle)
       .map(mapLifecycleItem)
       .filter((item): item is GovernanceLockLifecycleItem => Boolean(item)),
@@ -418,6 +428,85 @@ function sortRewards(rows: GovernanceRewardRow[], input: GovernanceRequest) {
   });
 }
 
+/** Epochs as the selected lock saw them. Stored epochs without that detail stay whole. */
+export function scopeEpochsToLock(epochs: GovernanceEpochSummary[], lock: string | null | undefined) {
+  const scopedToLock = Boolean(lock) && epochs.some((epoch) => epoch.byLock);
+  return {
+    scopedToLock,
+    epochs: epochs.flatMap(({ byLock, ...epoch }) => {
+      if (!scopedToLock) return [epoch];
+      const slice = byLock?.[lock!];
+      return slice ? [{ ...epoch, ...slice }] : [];
+    }),
+  };
+}
+
+/** A migrated lock is listed only as its successor, so what it did is grouped there too. */
+function currentLockResolver(rows: Array<{ lockPanel?: unknown }>) {
+  const successors = new Map(rows.flatMap((row) => {
+    const panel = asRecord(row.lockPanel);
+    const from = asString(panel.lockExposureId);
+    const to = asString(panel.supersededByLockExposureId);
+    return from && to ? [[from, to] as const] : [];
+  }));
+  /** The lock that continues this one, and how many migrations away it is. */
+  return (lockExposureId: string) => {
+    let lock = lockExposureId;
+    const seen = new Set<string>();
+    while (successors.has(lock) && !seen.has(lock)) {
+      seen.add(lock);
+      lock = successors.get(lock)!;
+    }
+    return { lock, hops: seen.size };
+  };
+}
+
+export function rewardsUnderCurrentLock(rewards: GovernanceRewardRow[], rows: Array<{ lockPanel?: unknown }>) {
+  const currentLock = currentLockResolver(rows);
+  return rewards.map((reward) => {
+    const lock = reward.lockExposureId && currentLock(reward.lockExposureId).lock;
+    return lock === reward.lockExposureId ? reward : { ...reward, lockExposureId: lock };
+  });
+}
+
+const addAmounts = (a: string | null, b: string | null) => (a === null ? b : b === null ? a : sumDecimals([a, b]));
+const COVERAGE_WORST_FIRST: GovernanceEpochLockSlice["coverageState"][] = ["unresolved", "partial", "unsupported", "excluded", "full"];
+const CONFIDENCE_WORST_FIRST: GovernanceEpochLockSlice["confidence"][] = ["none", "low", "medium", "high"];
+const worstOf = <T>(order: T[], a: T, b: T) => order.find((value) => value === a || value === b) ?? a;
+
+/** One week of a lock and its predecessor. The vote of `later`, the successor, prevails. */
+function mergeEpochSlices(earlier: GovernanceEpochLockSlice, later: GovernanceEpochLockSlice): GovernanceEpochLockSlice {
+  const modes = [earlier.voteMode, later.voteMode].filter((mode) => mode !== "unknown");
+  const states = [earlier.rewardState, later.rewardState].filter((state) => state !== "none");
+  return {
+    // A reset leaves an empty ballot on purpose: it must not fall back to the earlier one.
+    votedPools: later.votedPools.length > 0 || later.resetState === "reset" ? later.votedPools : earlier.votedPools,
+    voteMode: modes.length === 0 ? "unknown" : modes.every((mode) => mode === modes[0]) ? modes[0]! : "mixed",
+    resetState: earlier.resetState === "reset" || later.resetState === "reset" ? "reset" : later.resetState,
+    rewardState: states.length === 0 ? "none" : states.find((state) => state !== "claimed") ?? "claimed",
+    feesUsd: addAmounts(earlier.feesUsd, later.feesUsd),
+    bribesUsd: addAmounts(earlier.bribesUsd, later.bribesUsd),
+    rebasesUsd: addAmounts(earlier.rebasesUsd, later.rebasesUsd),
+    coverageState: worstOf(COVERAGE_WORST_FIRST, earlier.coverageState, later.coverageState),
+    confidence: worstOf(CONFIDENCE_WORST_FIRST, earlier.confidence, later.confidence),
+  };
+}
+
+export function epochsUnderCurrentLock(epochs: GovernanceEpochSummary[], rows: Array<{ lockPanel?: unknown }>) {
+  const currentLock = currentLockResolver(rows);
+  return epochs.map((epoch) => {
+    if (!epoch.byLock) return epoch;
+    const byLock: Record<string, GovernanceEpochLockSlice> = {};
+    // Oldest first, so each merge takes the newer lock's slice as the later one.
+    const entries = Object.entries(epoch.byLock).sort(([a], [b]) => currentLock(b).hops - currentLock(a).hops);
+    for (const [id, slice] of entries) {
+      const { lock } = currentLock(id);
+      byLock[lock] = byLock[lock] ? mergeEpochSlices(byLock[lock], slice) : slice;
+    }
+    return { ...epoch, byLock };
+  });
+}
+
 export function filterGovernanceRewards(rows: GovernanceRewardRow[], input: GovernanceRequest) {
   return rows.filter((row) => {
     if (!isInsideDatePreset(row.claimedAt, input)) return false;
@@ -436,6 +525,7 @@ export function filterGovernanceRewards(rows: GovernanceRewardRow[], input: Gove
         "reward_distributor";
       if (rewardSurface !== input.protocolSurface) return false;
     }
+    if (input.lock && row.lockExposureId !== input.lock) return false;
     if (input.rewardType !== "all" && row.rewardType !== input.rewardType) return false;
     if (input.epochId && row.epochId !== input.epochId) return false;
     if (input.poolId && row.pool?.poolId !== input.poolId) return false;
@@ -562,11 +652,17 @@ export async function findGovernanceDataView(input: GovernanceRequest): Promise<
     surface: "governance",
   });
   if (engineV2Rows) {
-    const rewardRows = engineV2Rows.map((row) => row.reward).filter((row): row is GovernanceRewardRow => Boolean(row));
+    const rewardRows = rewardsUnderCurrentLock(
+      engineV2Rows.map((row) => row.reward).filter((row): row is GovernanceRewardRow => Boolean(row)),
+      engineV2Rows,
+    );
     const eventRows = engineV2Rows
       .map((row) => normalizeEngineV2GovernanceEvent(row as Record<string, unknown>))
       .filter((row): row is GovernanceRepositoryEventRow => Boolean(row));
-    const epochRows = engineV2Rows.map((row) => row.epoch).filter((row): row is GovernanceEpochSummary => Boolean(row));
+    const epochRows = epochsUnderCurrentLock(
+      engineV2Rows.map((row) => row.epoch).filter((row): row is GovernanceEpochSummary => Boolean(row)),
+      engineV2Rows,
+    );
     const lockPanels = sortGovernanceLockPanels(engineV2Rows
       .map((row) => normalizeEngineV2LockPanel(row as Record<string, unknown>))
       .filter((row): row is GovernanceLockPanel => Boolean(row)));

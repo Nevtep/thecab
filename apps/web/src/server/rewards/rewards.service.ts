@@ -1,3 +1,9 @@
+import { toMoneyValue } from "@/server/money/money-value";
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
+import { pendingContext, walletPending } from "@/server/live/pending";
+import { getLiveSnapshot } from "@/server/live/snapshot";
+import { collectedByKind } from "@/server/rewards/rewardKinds";
+import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import {
   findRewards,
@@ -62,7 +68,7 @@ function calculateEstimatedRewardReturn(input: {
     row.owner.status !== "excluded" &&
     row.owner.status !== "unavailable"
   );
-  const rewardValueUsd = valuedResolvedRewards.reduce((sum, row) => sum + (asNumber(row.usdValueAtClaim) ?? 0), 0);
+  const rewardValueUsd = sumUsd(valuedResolvedRewards.map((row) => (asNumber(row.usdValueAtClaim) ?? 0)));
   const capitalPoints = input.historicalCapital
     .filter((point) => {
       if (input.bucketStart && point.dayUtc < input.bucketStart.slice(0, 10)) return false;
@@ -83,7 +89,7 @@ function calculateEstimatedRewardReturn(input: {
     };
   }
 
-  const averageCapitalUsd = capitalPoints.reduce((sum, point) => sum + point.value, 0) / capitalPoints.length;
+  const averageCapitalUsd = sumUsd(capitalPoints.map((point) => point.value)) / capitalPoints.length;
   const firstDay = input.bucketStart ?? capitalPoints[0]?.dayUtc ?? null;
   const lastDay = input.bucketEnd ?? capitalPoints[capitalPoints.length - 1]?.dayUtc ?? firstDay;
   const daySpan = firstDay && lastDay
@@ -114,20 +120,21 @@ function calculateEstimatedRewardReturn(input: {
 }
 
 export function buildRewardsSummary(rows: RewardEventRow[], historicalCapital: HistoricalCapitalPoint[] = []): RewardsSummary {
-  const total = rows.reduce((sum, row) => sum + (asNumber(row.usdValueAtClaim) ?? 0), 0);
+  const total = sumUsd(rows.map((row) => (asNumber(row.usdValueAtClaim) ?? 0)));
   const resolvedRows = rows.filter((row) => row.owner.status !== "unresolved" && row.owner.status !== "excluded" && row.owner.status !== "unavailable");
-  const resolved = resolvedRows.reduce((sum, row) => sum + (asNumber(row.usdValueAtClaim) ?? 0), 0);
+  const resolved = sumUsd(resolvedRows.map((row) => (asNumber(row.usdValueAtClaim) ?? 0)));
   const unresolvedExcluded = Math.max(0, total - resolved);
   const fullRows = rows.filter((row) => row.coverageState === "full").length;
   const coveragePercent = rows.length > 0 ? (fullRows / rows.length) * 100 : 100;
   const hasMissingValuation = rows.some((row) => row.usdValueAtClaim === null);
   const hasUnresolved = rows.some((row) => row.owner.status === "unresolved" || row.owner.status === "unavailable");
   const hasExcluded = rows.some((row) => row.owner.status === "excluded");
+  const claimTimes = rows.map((row) => row.occurredAt).sort();
   const returnMetric = calculateEstimatedRewardReturn({
     rows,
     historicalCapital,
-    bucketStart: rows[rows.length - 1]?.occurredAt ?? null,
-    bucketEnd: rows[0]?.occurredAt ?? null,
+    bucketStart: claimTimes[0] ?? null,
+    bucketEnd: claimTimes.at(-1) ?? null,
   });
   return {
     totalClaimedRewardsUsd: toFixedString(total),
@@ -149,7 +156,8 @@ export function buildRewardsSummary(rows: RewardEventRow[], historicalCapital: H
   };
 }
 
-function buildKpis(summary: RewardsSummary) {
+function buildKpis(summary: RewardsSummary, rows: RewardEventRow[]) {
+  const kinds = collectedByKind(rows);
   return [
     {
       id: "totalClaimedRewards",
@@ -157,6 +165,12 @@ function buildKpis(summary: RewardsSummary) {
       value: summary.totalClaimedRewardsUsd,
       valueKind: "currency" as const,
       context: { labelKey: "rewards:kpis.coverage", value: summary.coveragePercent },
+      breakdown: [
+        { labelKey: "rewards:kpis.emissions", value: kinds.emissionsUsd },
+        { labelKey: "rewards:kpis.tradingFees", value: kinds.tradingFeesUsd },
+        { labelKey: "rewards:kpis.governance", value: kinds.governanceUsd },
+        ...(kinds.unidentifiedUsd > 0 ? [{ labelKey: "rewards:kpis.unidentified", value: kinds.unidentifiedUsd }] : []),
+      ],
       coverageState: summary.coverageState,
     },
     {
@@ -202,7 +216,7 @@ function buildDistribution(
   rows: RewardEventRow[],
   group: (row: RewardEventRow) => { id: string; label: string; labelKey: string | null; filterTarget: Record<string, unknown> },
 ): RewardsDistribution {
-  const total = rows.reduce((sum, row) => sum + (asNumber(row.usdValueAtClaim) ?? 0), 0);
+  const total = sumUsd(rows.map((row) => (asNumber(row.usdValueAtClaim) ?? 0)));
   const map = new Map<string, { label: string; labelKey: string | null; value: number; count: number; filterTarget: Record<string, unknown> }>();
   for (const row of rows) {
     const key = group(row);
@@ -210,6 +224,14 @@ function buildDistribution(
     existing.value += asNumber(row.usdValueAtClaim) ?? 0;
     existing.count += 1;
     map.set(key.id, existing);
+  }
+  // Two tokens can share a symbol; their rows carry the short address to stay apart.
+  const labelUses = new Map<string, number>();
+  for (const item of map.values()) labelUses.set(item.label, (labelUses.get(item.label) ?? 0) + 1);
+  for (const [id, item] of map) {
+    if ((labelUses.get(item.label) ?? 0) > 1 && /^0x[0-9a-fA-F]{40}$/.test(id)) {
+      item.label = `${item.label} (${id.slice(0, 6)}…${id.slice(-4)})`;
+    }
   }
   return {
     totalUsd: toFixedString(total),
@@ -243,12 +265,11 @@ function buildOverTime(rows: RewardEventRow[], historicalCapital: HistoricalCapi
       bucketStart: day,
       bucketEnd: day,
     });
-    const totalValue = bucketRows.reduce((sum, row) => sum + (asNumber(row.usdValueAtClaim) ?? 0), 0);
-    const resolvedValue = bucketRows
-      .filter((row) => row.owner.status !== "unresolved" && row.owner.status !== "excluded" && row.owner.status !== "unavailable")
-      .reduce((sum, row) => sum + (asNumber(row.usdValueAtClaim) ?? 0), 0);
+    const totalValue = sumUsd(bucketRows.map((row) => (asNumber(row.usdValueAtClaim) ?? 0)));
+    const resolvedValue = sumUsd(bucketRows
+      .filter((row) => row.owner.status !== "unresolved" && row.owner.status !== "excluded" && row.owner.status !== "unavailable").map((row) => (asNumber(row.usdValueAtClaim) ?? 0)));
     const unresolvedExcludedValue = Math.max(0, totalValue - resolvedValue);
-    cumulativeClaimedValueUsd += totalValue;
+    cumulativeClaimedValueUsd = sumUsd([cumulativeClaimedValueUsd, totalValue]);
 
     return {
       bucketStart: day,
@@ -282,6 +303,7 @@ function buildSelectedReward(row: RewardEventRow | null, contextRows: RewardEven
       rewardTypeLabelKey: `rewards:rewardTypes.${row.rewardType}`,
       tokenAmount: row.tokenAmount,
       usdValueAtClaim: row.usdValueAtClaim,
+      money: rewardMoney(row),
       ownerStatus: row.owner.status,
       coverageState: row.coverageState,
       confidence: row.confidence,
@@ -326,6 +348,15 @@ function buildSelectedReward(row: RewardEventRow | null, contextRows: RewardEven
   };
 }
 
+function rewardMoney(row: RewardEventRow) {
+  return toMoneyValue({
+    amountRaw: row.tokenAmountRaw,
+    decimals: row.token.decimals,
+    amount: row.tokenAmountFormatted,
+    usd: row.usdValueAtClaim,
+  });
+}
+
 export function buildReadyResponse(input: {
   request: RewardsRequest;
   repository: RewardsRepositoryResult;
@@ -359,7 +390,7 @@ export function buildReadyResponse(input: {
       activeChips: createActiveChips(input.request),
     },
     summary,
-    kpis: buildKpis(summary),
+    kpis: buildKpis(summary, summaryRows),
     overTime: {
       grouping: "daily",
       coveragePercent: summary.coveragePercent,
@@ -388,7 +419,7 @@ export function buildReadyResponse(input: {
       })),
     },
     events: {
-      rows: input.repository.rows,
+      rows: input.repository.rows.map((row) => ({ ...row, money: rewardMoney(row) })),
       pagination: {
         page: input.request.page,
         pageSize: input.request.pageSize,
@@ -468,7 +499,9 @@ export async function getRewardsDataView(input: RewardsRequest): Promise<Rewards
     failedSliceCount: failedSlices,
   });
 
-  if (projected.status !== "ready" && projected.status !== "stale") {
+  const readable = readableAnalysisStatus({ status: projected.status, lastSuccessfulRunAt });
+
+  if (readable !== "ready" && readable !== "stale") {
     return buildLockedRewardsResponse({
       request: input,
       runId: run?.id ?? null,
@@ -476,12 +509,17 @@ export async function getRewardsDataView(input: RewardsRequest): Promise<Rewards
     });
   }
 
-  const repository = await findRewards(input);
-  return buildReadyResponse({
+  const [repository, liveSnapshot] = await Promise.all([
+    findRewards(input),
+    getLiveSnapshot({ chainId: input.chainId, walletAddress: input.walletAddress }).catch(() => null),
+  ]);
+  const { metadata, aeroAddress } = await pendingContext(liveSnapshot, input.chainId);
+  const response = buildReadyResponse({
     request: input,
     repository,
-    analysisStatus: projected.status,
+    analysisStatus: readable,
     runId: run?.id ?? null,
     completedAt: lastSuccessfulRunAt?.toISOString() ?? null,
   });
+  return { ...response, pending: walletPending(liveSnapshot, metadata, aeroAddress) };
 }

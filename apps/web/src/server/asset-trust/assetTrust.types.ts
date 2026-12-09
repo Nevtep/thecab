@@ -14,8 +14,6 @@ export const TOKEN_TRUST_STATUSES = [
 export type TokenTrustStatus = (typeof TOKEN_TRUST_STATUSES)[number];
 
 export const TOKEN_TRUST_REASON_CODES = [
-  "moralisPossibleSpam",
-  "moralisVerifiedContract",
   "alchemyMissingPrice",
   "missingLogo",
   "missingMetadata",
@@ -57,8 +55,6 @@ export type AssetTrustClassifierInput = {
   balanceFormatted: string;
   valueUsd: number | null;
   hasReliableAlchemyPrice: boolean;
-  moralisPossibleSpam: boolean | null;
-  moralisVerifiedContract: boolean | null;
   hasLogo: boolean;
   hasMetadata: boolean;
   isKnownProtocolAsset: boolean;

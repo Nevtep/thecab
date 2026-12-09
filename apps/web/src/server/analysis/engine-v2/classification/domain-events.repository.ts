@@ -10,9 +10,20 @@ export type EngineV2DomainEventInput = {
   parentEventId?: string | null;
   txHash: string;
   occurredAt: Date;
+  /** Chronological position of the transaction in the wallet history (ordering only). */
   sequenceIndex: number;
+  /** Position of the event inside its transaction; with txHash it is the event's stable identity. */
+  txEventIndex?: number;
   classification: EngineV2Classification;
 };
+
+/** Conflict target of domain-event upserts; it must match the table's unique identity index. */
+export const DOMAIN_EVENT_IDENTITY_COLUMNS = [
+  engineV2DomainEvents.chainId,
+  engineV2DomainEvents.walletAddress,
+  engineV2DomainEvents.txHash,
+  engineV2DomainEvents.txEventIndex,
+];
 
 export type EngineV2DomainEventLinkInput = {
   domainEventId: string;
@@ -36,6 +47,7 @@ export function toDomainEventValues(input: EngineV2DomainEventInput): typeof eng
     occurredAt: input.occurredAt,
     txHash: input.txHash.toLowerCase(),
     sequenceIndex: input.sequenceIndex,
+    txEventIndex: input.txEventIndex ?? 0,
     coverageStatus: input.classification.coverageStatus,
     confidence: input.classification.confidence,
     reasonCodes: input.classification.reasonCodes,

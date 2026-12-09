@@ -13,7 +13,7 @@
     "currentValue": "Valor actual de estrategias",
     "activeCount": "Estrategias activas",
     "claimedRewards": "Recompensas reclamadas",
-    "totalReturn": "Retorno total",
+    "totalReturn": "Variación de valor",
     "protocolCoverage": "Cobertura del protocolo",
     "unavailable": "No disponible"
   },
@@ -23,7 +23,7 @@
     "protocol": "Protocolo",
     "pool": "Pool",
     "coverage": "Cobertura",
-    "returnSign": "Retorno",
+    "returnSign": "Variación de valor",
     "sort": "Orden",
     "shareLevel": "Nivel de shares",
     "partial": "Parcial"
@@ -41,7 +41,8 @@
     "returnDesc": "Retorno alto",
     "returnAsc": "Retorno bajo",
     "coverageDesc": "Cobertura alta",
-    "coverageAsc": "Cobertura baja"
+    "coverageAsc": "Cobertura baja",
+    "unknown": "Desconocida"
   },
   "table": {
     "title": "Exposiciones detectadas",
@@ -53,7 +54,7 @@
       "shares": "Shares",
       "claimedRewards": "Recompensas reclamadas",
       "result": "Resultado",
-      "estimatedApr": "APR estimado",
+      "returnPct": "Variación de valor %",
       "coverage": "Cobertura",
       "confidence": "Confianza"
     }
@@ -69,7 +70,7 @@
     "sharesRedeemed": "Shares redimidas",
     "currentShares": "Shares actuales",
     "currentValue": "Valor estimado actual",
-    "totalReturn": "Retorno total",
+    "totalReturn": "Variación de valor",
     "transaction": "Transacción",
     "status": "Estado",
     "poolUnavailable": "Pool subyacente no disponible",
@@ -144,5 +145,6 @@
     "selectedMissingTitle": "La estrategia seleccionada ya no está visible",
     "lockedTitle": "Se requiere análisis",
     "loadingTitle": "Cargando estrategias"
-  }
+  },
+  "valueAsOf": "Al {{value}}"
 }

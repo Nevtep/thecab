@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { runChronologicalAccounting } from "@/server/analysis/engine-v2/accounting";
 
-import { materializeDepositRows, materializePoolRows, materializeResidualRows, materializeStrategyRows } from "./dataview-materializers";
+import { latestVotedPools, materializeDepositRows, materializePoolRows, materializeResidualRows, materializeStrategyRows } from "./dataview-materializers";
 import { materializeAllDataViewRows } from "./index";
 import {
   collectMaterializationPoolIds,
@@ -151,6 +151,7 @@ test("materializePoolRows applies same-pool rebalances as capital delta in histo
     reasonCodes: [],
   };
   const accounting = runChronologicalAccounting({
+    poolTokensByPoolId: new Map([[poolId, [token0, token1]]]),
     events: [
       {
         ...baseEvent,
@@ -202,18 +203,102 @@ test("materializePoolRows applies same-pool rebalances as capital delta in histo
 
   const [poolRow] = materializePoolRows(accounting, buildContext());
   const pool = poolRow?.rowJson as {
-    history?: { points?: Array<{ dayUtc: string; deployedValueUsd: number; capitalOutUsd: number }> };
+    history?: { points?: Array<{ dayUtc: string; deployedValueUsd: number; residualValueUsd: number; totalValueUsd: number; capitalOutUsd: number }> };
     timeline?: { items?: Array<{ eventType: string; metadataJson?: Record<string, unknown> }> };
   };
 
+  // Between the withdrawal and the redeposit the value is idle in the pool, not gone.
   assert.deepEqual(
-    pool.history?.points?.map((point) => [point.dayUtc, point.deployedValueUsd, point.capitalOutUsd]),
+    pool.history?.points?.map((point) => [point.dayUtc, point.deployedValueUsd, point.residualValueUsd, point.totalValueUsd, point.capitalOutUsd]),
     [
-      ["2026-01-01", 100, 0],
-      ["2026-01-03", 90, 10],
+      ["2026-01-01", 100, 0, 100, 0],
+      ["2026-01-02", 0, 90, 90, 0],
+      ["2026-01-03", 90, 0, 90, 10],
     ],
   );
   assert.ok(pool.timeline?.items?.some((item) => item.eventType === "rebalance_same_pool"));
+});
+
+test("materializePoolRows keeps the part of a rebalanced flow that was not reused", () => {
+  const poolId = "8453:0xpool";
+  const token0 = "0x00000000000000000000000000000000000000aa";
+  const token1 = "0x00000000000000000000000000000000000000bb";
+  const baseEvent = {
+    chainId: 8453,
+    walletAddress: "0x0000000000000000000000000000000000000001",
+    eventFamily: "deposit",
+    coverageStatus: "full",
+    confidence: "high",
+    reasonCodes: [],
+  };
+  const accounting = runChronologicalAccounting({
+    poolTokensByPoolId: new Map([[poolId, [token0, token1]]]),
+    events: [
+      {
+        ...baseEvent,
+        id: "initial-deposit",
+        eventType: "manual_position_created",
+        occurredAt: new Date("2026-01-01T00:00:00.000Z"),
+        txHash: "0xinitial",
+        sequenceIndex: 0,
+        metadataJson: { depositId: "dep-1", tokenId: "1", poolId, valueUsd: "100" },
+        evidenceJson: { movements: [{ direction: "out", tokenAddress: token0, amountRaw: "100", amountUsd: "100" }] },
+      },
+      {
+        ...baseEvent,
+        id: "withdraw-1",
+        eventType: "manual_position_withdraw",
+        occurredAt: new Date("2026-01-02T00:00:00.000Z"),
+        txHash: "0xwithdraw",
+        sequenceIndex: 1,
+        metadataJson: { depositId: "dep-1", tokenId: "1", poolId, valueUsd: "100" },
+        evidenceJson: { movements: [{ direction: "in", tokenAddress: token0, amountRaw: "100", amountUsd: "100" }] },
+      },
+      {
+        ...baseEvent,
+        id: "swap-1",
+        eventType: "swap",
+        eventFamily: "swap",
+        occurredAt: new Date("2026-01-02T00:01:00.000Z"),
+        txHash: "0xswap",
+        sequenceIndex: 2,
+        evidenceJson: {
+          movements: [
+            { direction: "out", tokenAddress: token0, amountRaw: "100", amountUsd: "100" },
+            { direction: "in", tokenAddress: token1, amountRaw: "90", amountUsd: "90" },
+          ],
+        },
+      },
+      {
+        ...baseEvent,
+        id: "redeposit-1",
+        eventType: "manual_position_created",
+        occurredAt: new Date("2026-01-03T00:00:00.000Z"),
+        txHash: "0xredeposit",
+        sequenceIndex: 3,
+        metadataJson: { depositId: "dep-2", tokenId: "2", poolId, valueUsd: "140" },
+        evidenceJson: { movements: [{ direction: "out", tokenAddress: token1, amountRaw: "90", amountUsd: "90" }] },
+      },
+    ],
+  });
+
+  const [poolRow] = materializePoolRows(accounting, buildContext());
+  const pool = poolRow?.rowJson as {
+    history?: { points?: Array<{ dayUtc: string; deployedValueUsd: number; residualValueUsd: number; totalValueUsd: number; capitalOutUsd: number }> };
+    timeline?: { items?: Array<{ eventType: string; metadataJson?: Record<string, unknown> }> };
+  };
+
+  // Between the withdrawal and the redeposit the value is idle in the pool, not gone.
+  assert.deepEqual(
+    pool.history?.points?.map((point) => [point.dayUtc, point.deployedValueUsd, point.residualValueUsd, point.totalValueUsd, point.capitalOutUsd]),
+    [
+      ["2026-01-01", 100, 0, 100, 0],
+      ["2026-01-02", 0, 90, 90, 0],
+      ["2026-01-03", 140, 0, 140, 10],
+    ],
+  );
+  // 90 came from the idle balance; the other 50 is new capital.
+  assert.equal((pool.history?.points?.at(-1) as { capitalInUsd?: number }).capitalInUsd, 50);
 });
 
 test("materializeResidualRows keeps same withdrawal token lots unique by source event", () => {
@@ -335,9 +420,9 @@ test("materializeDepositRows derives closed deposit APR from opened value, rewar
       openedAt: new Date("2026-01-01T00:00:00.000Z"),
       closedAt: new Date("2026-01-11T00:00:00.000Z"),
       openedValueUsd: "1000",
-      currentOrCloseValueUsd: "900",
+      currentOrCloseValueUsd: "1000",
       capitalInUsd: "1000",
-      capitalOutUsd: "900",
+      capitalOutUsd: "1000",
       rewardsUsd: "100",
       lifecycle: [{
         eventId: "deposit-open",
@@ -411,7 +496,6 @@ test("materializeStrategyRows uses close value for closed strategies and annuali
       sharesRedeemedRaw: "100",
       depositedValueUsd: "1000",
       withdrawnValueUsd: "900",
-      rewardsUsd: "120",
       lifecycle: [
         {
           eventId: "strategy-open",
@@ -459,11 +543,13 @@ test("materializeStrategyRows uses close value for closed strategies and annuali
   const strategy = row?.rowJson as Record<string, unknown>;
 
   assert.equal(strategy.status, "closed");
+  // B-12: claimed rewards and total return are different figures.
+  assert.equal(strategy.totalRewardsUsd, 120);
   assert.equal(strategy.currentEstimatedValueUsd, 900);
   assert.equal(strategy.closeValueUsd, 900);
   assert.equal(strategy.displayValueUsd, 900);
-  assert.equal(strategy.totalReturnUsd, 20);
-  assert.equal(strategy.totalReturnPct, 0.02);
+  assert.equal(strategy.totalReturnUsd, -100);
+  assert.equal(strategy.totalReturnPct, -0.1);
   assert.equal(strategy.investedDays, 10);
   assert.equal(strategy.estimatedAnnualizedReturnPct, 4.38);
 });
@@ -912,6 +998,10 @@ test("materializeAllDataViewRows enriches strategy rows from pool context and ow
   assert.equal(rowJson?.poolLabel, "WETH / USDC 100");
   assert.equal(rowJson?.shareSymbol, "MVS:WETH-USDC-100");
   assert.equal(rowJson?.currentEstimatedValueUsd, 135);
+  // B-2: the pool counts what the shares are worth now, not what was paid for them.
+  const b2Pool = materializeAllDataViewRows(accounting, context).find((row) => row.surface === "pools");
+  assert.equal((b2Pool?.rowJson as Record<string, unknown> | undefined)?.currentStrategyValueUsd, 135);
+  assert.notEqual(rowJson?.depositedValueUsd, 135);
   assert.equal(rowJson?.resolvedRewardCount, 1);
   assert.equal(rowJson?.unresolvedRewardCount, 0);
   assert.equal(lifecycle[1]?.eventType, "strategy_claim");
@@ -968,7 +1058,7 @@ test("materializeAllDataViewRows keeps closed manual deposits in pool detail pos
         id: "deposit-close",
         chainId: 8453,
         walletAddress,
-        eventType: "manual_position_close",
+        eventType: "manual_position_withdraw",
         eventFamily: "deposit",
         occurredAt: new Date("2026-01-02T00:00:00.000Z"),
         txHash: "0xdeposit-close",
@@ -1203,7 +1293,7 @@ test("materializeAllDataViewRows enriches governance rows from persisted lock me
   const metricSnapshot = (metricRow?.rowJson as { metricSnapshot: { summary: Record<string, unknown> } }).metricSnapshot;
   const eventMetadata = governanceEvent.metadata as Record<string, unknown>;
 
-  assert.equal(lockPanel.lockedAeroAmount, "2203245000000000000000");
+  assert.equal(lockPanel.lockedAeroAmount, "2203.245");
   assert.equal(lockPanel.lockedAeroValueUsd, "48264.31");
   assert.equal(lockPanel.veAeroExposure, "1845.771");
   assert.equal(lockPanel.lockKind, "direct");
@@ -1217,7 +1307,7 @@ test("materializeAllDataViewRows enriches governance rows from persisted lock me
   assert.equal((((governanceReward.pool as Record<string, unknown>).label)), "WETH / USDC 100");
   assert.equal(governanceEpoch.epochStartAt, "2026-01-02T00:00:00.000Z");
   assert.equal(governanceEpoch.epochEndAt, "2026-01-09T00:00:00.000Z");
-  assert.equal(metricSnapshot.summary.lockedAero, "2203245000000000000000");
+  assert.equal(metricSnapshot.summary.lockedAero, "2203.245");
   assert.equal(metricSnapshot.summary.veAeroExposure, "1845.771");
 });
 
@@ -1300,6 +1390,37 @@ test("materializeAllDataViewRows preserves observed governance epoch buckets wit
     eventIds: ["gov-vote-without-epoch", "gov-fee-without-epoch"],
     reasonCodes: ["derivedEpochFromEventTimestamp"],
   });
+});
+
+test("a governance epoch card lists the pools of the lock's latest vote", () => {
+  const votingEscrowAddress = "0x00000000000000000000000000000000000000aa";
+  const lockKey = `8453:${votingEscrowAddress}:110971`;
+  const poolA = "0x00000000000000000000000000000000000000a1";
+  const poolB = "0x00000000000000000000000000000000000000b2";
+  const vote = (id: string, minute: number, poolAddress: string) => ({
+    id,
+    chainId: 8453,
+    walletAddress,
+    eventType: "governance_vote",
+    eventFamily: "governance",
+    occurredAt: new Date(`2026-05-29T21:0${minute}:00.000Z`),
+    txHash: `0x${id}`,
+    sequenceIndex: minute,
+    coverageStatus: "full" as const,
+    confidence: "high" as const,
+    reasonCodes: [],
+    metadataJson: { lockTokenId: "110971", tokenId: "110971", votingEscrowAddress, votedPools: [{ poolAddress, weightPercent: "100" }] },
+  });
+  const accounting = runChronologicalAccounting({
+    events: [vote("first-vote", 1, poolA), vote("second-vote", 2, poolB)],
+    links: ["first-vote", "second-vote"].map((domainEventId) => ({ domainEventId, entityType: "governance_lock", entityId: lockKey })),
+  });
+
+  const epochRow = materializeAllDataViewRows(accounting, buildContext())
+    .find((row) => row.surface === "governance" && (row.rowJson as Record<string, unknown>)?.kind === "epoch");
+  const epoch = (epochRow?.rowJson as { epoch: { votedPools: Array<{ poolId: string; weightPercent: string | null }> } }).epoch;
+
+  assert.deepEqual(epoch.votedPools.map((pool) => [pool.poolId, pool.weightPercent]), [[`8453:${poolB}`, "100"]]);
 });
 
 test("materializeAllDataViewRows uses the primary direct lock in governance summary metrics when multiple locks exist", () => {
@@ -1387,6 +1508,559 @@ test("materializeAllDataViewRows uses the primary direct lock in governance summ
   const metricRow = rows.find((row) => (row.rowJson as Record<string, unknown>)?.kind === "metric");
   const metricSnapshot = (metricRow?.rowJson as { metricSnapshot: { summary: Record<string, unknown> } }).metricSnapshot;
 
-  assert.equal(metricSnapshot.summary.lockedAero, "2203245000000000000000");
+  assert.equal(metricSnapshot.summary.lockedAero, "2203.245");
   assert.equal(metricSnapshot.summary.veAeroExposure, "1845.771");
+});
+
+test("materializeStrategyRows keeps a redeemed exposure closed despite an older stored value", () => {
+  const wrapperAddress = "0x00000000000000000000000000000000000000dd";
+  const base = { chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "strategy", coverageStatus: "full", confidence: "high", reasonCodes: [] };
+  const metadataJson = { strategyExposureId: "strategy-1", poolId: "8453:0xpool", wrapperAddress, sharesRaw: "1000", valueUsd: "1250" };
+  const accounting = runChronologicalAccounting({
+    events: [
+      { ...base, id: "open", eventType: "strategy_deposit", occurredAt: new Date("2026-01-02T00:00:00.000Z"), txHash: "0xa", sequenceIndex: 0, metadataJson },
+      { ...base, id: "close", eventType: "strategy_withdraw", occurredAt: new Date("2026-02-02T00:00:00.000Z"), txHash: "0xb", sequenceIndex: 1, metadataJson },
+    ],
+    links: [],
+  });
+  const context = buildContext();
+  context.strategyStateByExposureId.set("strategy-1", {
+    strategyExposureId: "strategy-1", wrapperAddress, underlyingPoolAddress: null, currentSharesRaw: "1000", currentEstimatedValueUsd: 45659,
+  });
+
+  const [row] = materializeStrategyRows(accounting, context);
+
+  assert.equal((row?.rowJson as { status?: string }).status, "closed");
+  assert.equal((row?.rowJson as { currentEstimatedValueUsd?: number }).currentEstimatedValueUsd, 1250);
+});
+
+test("materializePoolRows annualizes rewards over time-weighted capital, not over entered minus withdrawn", () => {
+  const poolId = "8453:0xpool";
+  const base = { chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "deposit", coverageStatus: "full", confidence: "high", reasonCodes: [] };
+  const event = (id: string, eventType: string, day: string, depositId: string, valueUsd: string) => ({
+    ...base, id, eventType, occurredAt: new Date(`${day}T00:00:00.000Z`), txHash: `0x${id}`, sequenceIndex: 0,
+    metadataJson: { depositId, tokenId: depositId, poolId, valueUsd },
+  });
+  // The same 1000 USD rolls through two positions of ten days each.
+  const accounting = runChronologicalAccounting({
+    events: [
+      event("a1", "manual_position_created", "2026-01-01", "1", "1000"),
+      event("a2", "manual_position_withdraw", "2026-01-11", "1", "999"),
+      event("b1", "manual_position_created", "2026-01-11", "2", "1000"),
+      event("b2", "manual_position_withdraw", "2026-01-21", "2", "999"),
+    ],
+  });
+  accounting.pools[0]!.rewardValueUsd = "10";
+
+  const [row] = materializePoolRows(accounting, buildContext());
+  const pool = row?.rowJson as { totalReturnPct?: number; annualizedReturnPct?: number };
+
+  assert.equal(pool.totalReturnPct?.toFixed(4), "1.0000");
+  assert.equal(pool.annualizedReturnPct?.toFixed(2), "18.25");
+});
+
+const HELD_WETH = "0x00000000000000000000000000000000000000aa";
+const HELD_USDC = "0x00000000000000000000000000000000000000bb";
+
+test("materializeDepositRows exposes the quantities carried into a migrated position", () => {
+  const base = { chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "deposit", coverageStatus: "full", confidence: "high", reasonCodes: [] };
+  const accounting = runChronologicalAccounting({
+    events: [{
+      ...base, id: "migrated", eventType: "lp_migrated", occurredAt: new Date("2026-01-02T00:00:00.000Z"), txHash: "0xa", sequenceIndex: 0,
+      metadataJson: {
+        depositId: "deposit-2", tokenId: "2", poolId: "8453:0xpool", migrationSide: "destination",
+        carriedQuantities: [{ tokenAddress: HELD_WETH, amountRaw: "2000000000000000000" }, { tokenAddress: HELD_USDC, amountRaw: "5000000" }],
+      },
+    }],
+    links: [],
+  });
+
+  const [row] = materializeDepositRows(accounting, buildContext());
+  const lifecycle = (row?.rowJson as { lifecycle: Array<{ eventType: string; heldTokenDeltas?: unknown }> }).lifecycle;
+
+  assert.equal(lifecycle[0]?.eventType, "transfer_in");
+  assert.deepEqual(lifecycle[0]?.heldTokenDeltas, [
+    { tokenAddress: HELD_WETH, amountFormatted: "2" },
+    { tokenAddress: HELD_USDC, amountFormatted: "5" },
+  ]);
+});
+
+test("materializeStrategyRows exposes what transferred shares held when they arrived", () => {
+  const wrapperAddress = "0x00000000000000000000000000000000000000dd";
+  const accounting = runChronologicalAccounting({
+    events: [{
+      chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "cashflow", coverageStatus: "full", confidence: "high", reasonCodes: [],
+      id: "received", eventType: "cash_in_token_transfer", occurredAt: new Date("2026-01-02T00:00:00.000Z"), txHash: "0xa", sequenceIndex: 0, metadataJson: {},
+      evidenceJson: { movements: [{ assetType: "erc20", direction: "in", amountRaw: "30", tokenAddress: wrapperAddress, movementKind: "transfer" }] },
+    }, {
+      chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "strategy", coverageStatus: "full", confidence: "high", reasonCodes: [],
+      id: "withdraw", eventType: "strategy_withdraw", occurredAt: new Date("2026-02-02T00:00:00.000Z"), txHash: "0xb", sequenceIndex: 1,
+      metadataJson: { strategyExposureId: `8453:${wrapperAddress}`, wrapperAddress, sharesRaw: "30" },
+      evidenceJson: { movements: [{ assetType: "erc20", direction: "out", amountRaw: "30", tokenAddress: wrapperAddress, movementKind: "transfer" }] },
+    }],
+    links: [],
+  });
+  const context = buildContext();
+  context.shareContentsByEventId = new Map([[`received:${wrapperAddress}`, [{ tokenAddress: HELD_USDC, amountRaw: "7000000" }]]]);
+
+  const [row] = materializeStrategyRows(accounting, context);
+  const lifecycle = (row?.rowJson as { lifecycle: Array<{ eventType: string; heldTokenDeltas?: unknown }> }).lifecycle;
+
+  assert.deepEqual(
+    lifecycle.map((event) => [event.eventType, event.heldTokenDeltas]),
+    [
+      ["strategy_baseline_transfer_in", [{ tokenAddress: HELD_USDC, amountFormatted: "7" }]],
+      ["strategy_withdraw", undefined],
+    ],
+  );
+});
+
+test("a strategy whose shares arrived by transfer shows no return: their cost is unknown", () => {
+  const event = (eventType: string, day: number, valueUsd: string | null) => ({ eventId: eventType, eventType, txHash: eventType, occurredAt: new Date(Date.UTC(2026, 0, day)), valueUsd });
+  const [row] = materializeStrategyRows({
+    events: [{ chainId: 8453, walletAddress }],
+    strategies: [{
+      strategyExposureId: "s", strategyId: "s", wrapperAddress: null, poolId: null,
+      currentSharesRaw: "0", sharesReceivedRaw: "5", sharesRedeemedRaw: "5",
+      depositedValueUsd: "0", withdrawnValueUsd: "14464",
+      lifecycle: [event("strategy_share_transfer_in", 1, null), event("strategy_withdraw", 2, "14464")],
+      coverageStatus: "partial", confidence: "high", reasonCodes: [],
+    }],
+    rewards: [], deposits: [], pools: [], residualInventory: [],
+  } as unknown as Parameters<typeof materializeStrategyRows>[0]);
+  const json = row.rowJson as Record<string, unknown>;
+  assert.equal(json.totalReturnUsd, null);
+  assert.equal(json.totalReturnPct, null);
+  assert.deepEqual(json.coverageReasonCodes, ["strategy_share_cost_unknown"]);
+});
+
+test("materializePoolRows gives no return for a pool without full coverage", () => {
+  const accounting = runChronologicalAccounting({
+    events: [{
+      chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", id: "a1", eventFamily: "deposit",
+      eventType: "manual_position_created", occurredAt: new Date("2026-01-01T00:00:00.000Z"), txHash: "0xa1", sequenceIndex: 0,
+      coverageStatus: "full", confidence: "high", reasonCodes: [], metadataJson: { depositId: "1", tokenId: "1", poolId: "8453:0xpool", valueUsd: "1000" },
+    }],
+  });
+  accounting.pools[0]!.rewardValueUsd = "10";
+  accounting.pools[0]!.coverageStatus = "partial";
+
+  const [row] = materializePoolRows(accounting, buildContext());
+  const pool = row?.rowJson as { totalReturnPct?: number | null; annualizedReturnPct?: number | null; capitalDaysUsd?: number | null };
+
+  assert.equal(pool.totalReturnPct, null);
+  assert.equal(pool.annualizedReturnPct, null);
+  assert.equal(pool.capitalDaysUsd, null);
+});
+
+test("a pool with one open and five closed deposits is worth the open one only", () => {
+  const base = { chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "deposit", coverageStatus: "full", confidence: "high", reasonCodes: [] };
+  const event = (depositId: string, eventType: string, day: string, valueUsd: string) => ({
+    ...base, id: `${depositId}-${day}`, eventType, occurredAt: new Date(`${day}T00:00:00.000Z`), txHash: `0x${depositId}${day}`, sequenceIndex: 0,
+    metadataJson: { depositId, tokenId: depositId, poolId: "8453:0xpool", valueUsd },
+  });
+  const accounting = runChronologicalAccounting({
+    events: [
+      ...["1", "2", "3", "4", "5"].flatMap((id) => [
+        event(id, "manual_position_created", "2026-01-01", "1000"),
+        event(id, "manual_position_withdraw", "2026-01-02", "1100"),
+      ]),
+      event("6", "manual_position_created", "2026-01-03", "700"),
+    ],
+  });
+
+  const [row] = materializePoolRows(accounting, buildContext());
+
+  assert.equal((row?.rowJson as { currentAttributedValueUsd?: number }).currentAttributedValueUsd, 700);
+});
+
+test("a migration keeps the capital-days spent before it", () => {
+  const base = { chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "deposit", coverageStatus: "full", confidence: "high", reasonCodes: [] };
+  const accounting = runChronologicalAccounting({
+    events: [{
+      ...base, id: "a", eventType: "manual_position_created", occurredAt: new Date("2026-01-01T00:00:00.000Z"), txHash: "0xa", sequenceIndex: 0,
+      metadataJson: { depositId: "1", tokenId: "1", poolId: "8453:0xpool", valueUsd: "1000" },
+    }],
+  });
+  const source = accounting.deposits[0]!;
+  // The shape a linked migration leaves: the basis moves to the successor on day 11.
+  const moved = new Date("2026-01-11T00:00:00.000Z");
+  source.lifecycle.push({ eventId: "m1", eventType: "lp_migrated", txHash: "0xm", occurredAt: moved, valueUsd: null, coverageStatus: "full", reasonCodes: [], basisDeltaUsd: "-1000" });
+  accounting.deposits.push({
+    ...source, depositId: "2", tokenId: "2", migratedFromDepositId: "1", status: "closed", closedAt: new Date("2026-01-21T00:00:00.000Z"),
+    lifecycle: [{ eventId: "m2", eventType: "lp_migrated", txHash: "0xm", occurredAt: moved, valueUsd: null, coverageStatus: "full", reasonCodes: [], basisDeltaUsd: "1000" }],
+  });
+  source.migratedToDepositId = "2";
+  source.status = "closed";
+  source.closedAt = moved;
+
+  const successor = materializeDepositRows(accounting, buildContext()).find((row) => row.rowKey === "2")?.rowJson as { averageCapitalUsd?: number };
+
+  assert.equal(successor.averageCapitalUsd, 1000);
+});
+
+test("an unpriced capital movement leaves no deposit return and no pool return", () => {
+  const base = { chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "deposit", coverageStatus: "full", confidence: "high", reasonCodes: [] };
+  const metadataJson = { depositId: "1", tokenId: "1", poolId: "8453:0xpool" };
+  const accounting = runChronologicalAccounting({
+    events: [
+      { ...base, id: "a", eventType: "manual_position_created", occurredAt: new Date("2026-01-01T00:00:00.000Z"), txHash: "0xa", sequenceIndex: 0, metadataJson },
+      { ...base, id: "b", eventType: "manual_position_increase", occurredAt: new Date("2026-01-02T00:00:00.000Z"), txHash: "0xb", sequenceIndex: 0, metadataJson: { ...metadataJson, valueUsd: "100" } },
+    ],
+  });
+
+  const deposit = materializeDepositRows(accounting, buildContext())[0]?.rowJson as { totalReturnPct?: number | null };
+  const pool = materializePoolRows(accounting, buildContext())[0]?.rowJson as { annualizedReturnPct?: number | null };
+
+  assert.equal(deposit.totalReturnPct, null);
+  // Flagged on the row, so the live overlay does not rebuild the return.
+  assert.equal((deposit as { coverageStatus?: string }).coverageStatus, "partial");
+  assert.equal(pool.annualizedReturnPct, null);
+});
+
+test("a migrated lock is marked superseded and a Relay join names its Relay", () => {
+  const escrow = "0x00000000000000000000000000000000000000aa";
+  const successorEscrow = "0x00000000000000000000000000000000000000ab";
+  const event = (id: string, eventType: string, day: string, metadataJson: Record<string, unknown>) => ({
+    id, chainId: 8453, walletAddress, eventType, eventFamily: "governance", occurredAt: new Date(`${day}T00:00:00.000Z`),
+    txHash: `0x${id}`, sequenceIndex: 0, coverageStatus: "full" as const, confidence: "high" as const, reasonCodes: [], metadataJson,
+  });
+  const accounting = runChronologicalAccounting({
+    events: [
+      event("create", "governance_create_lock", "2026-01-01", { votingEscrowAddress: escrow, lockTokenId: "1", amountRaw: "1000000000000000000" }),
+      event("successor", "governance_create_lock", "2026-01-02", { votingEscrowAddress: successorEscrow, lockTokenId: "2", amountRaw: "1000000000000000000" }),
+      event("join", "governance_relay_join", "2026-01-03", { votingEscrowAddress: successorEscrow, lockTokenId: "2", relayAddress: "0xRELAY" }),
+    ],
+    links: [
+      { domainEventId: "create", entityType: "governance_lock", entityId: `8453:${escrow}:1` },
+      { domainEventId: "successor", entityType: "governance_lock", entityId: `8453:${successorEscrow}:2` },
+      { domainEventId: "join", entityType: "governance_lock", entityId: `8453:${successorEscrow}:2` },
+    ],
+  });
+  const [source, successor] = ["1", "2"].map((id) => accounting.governance.locks.find((lock) => lock.tokenId === id)!);
+  successor!.migratedFromLockKey = source!.lockKey;
+
+  const panels = materializeAllDataViewRows(accounting)
+    .map((row) => (row.rowJson as { lockPanel?: Record<string, unknown> }).lockPanel)
+    .filter((panel): panel is Record<string, unknown> => Boolean(panel));
+  const panelOf = (id: string) => panels.find((panel) => panel.lockId === id)!;
+
+  assert.equal(panelOf("1").supersededByLockExposureId, successor!.lockKey);
+  assert.equal(panelOf("2").supersededByLockExposureId, null);
+  assert.deepEqual(panelOf("2").relayAddresses, ["0xrelay"]);
+});
+
+test("transferred shares take their arrival value as an estimated cost", () => {
+  const event = (eventType: string, day: number, valueUsd: string | null) => ({ eventId: eventType, eventType, txHash: eventType, occurredAt: new Date(Date.UTC(2026, 0, day)), valueUsd });
+  const strategies = (lifecycle: ReturnType<typeof event>[]) => ({
+    events: [{ chainId: 8453, walletAddress }],
+    strategies: [{
+      strategyExposureId: "s", strategyId: "s", wrapperAddress: null, poolId: null,
+      currentSharesRaw: "0", sharesReceivedRaw: "5", sharesRedeemedRaw: "5",
+      depositedValueUsd: "100", withdrawnValueUsd: "1200",
+      lifecycle, coverageStatus: "partial", confidence: "high", reasonCodes: [],
+    }],
+    rewards: [], deposits: [], pools: [], residualInventory: [],
+  } as unknown as Parameters<typeof materializeStrategyRows>[0]);
+  const context = { ...buildContext(), shareArrivalValueUsdByKey: new Map([["strategy_share_transfer_in:", "1000"]]) };
+  const jsonOf = (lifecycle: ReturnType<typeof event>[]) =>
+    materializeStrategyRows(strategies(lifecycle), context)[0]!.rowJson as Record<string, unknown>;
+
+  const json = jsonOf([event("strategy_share_transfer_in", 1, null), event("strategy_withdraw", 11, "1200")]);
+  assert.equal(json.depositedValueUsd, 1100);
+  assert.equal(json.totalReturnUsd, 100);
+  assert.deepEqual(json.coverageReasonCodes, ["strategy_share_cost_estimated"]);
+  assert.equal((json.lifecycle as Array<{ usdValue: number }>)[0]!.usdValue, 1000);
+
+  // Shares that left by transfer have no estimate: the return stays unavailable.
+  const out = jsonOf([event("strategy_share_transfer_in", 1, null), event("strategy_share_redeem_transfer", 5, null)]);
+  assert.equal(out.totalReturnUsd, null);
+  assert.equal(out.depositedValueUsd, 100);
+  assert.deepEqual(out.coverageReasonCodes, ["strategy_share_cost_unknown"]);
+});
+
+function strategyOnlyPool(input: { closeDay: number; coverageStatus?: string; reasonCodes?: string[]; arrival?: boolean; factoryAddress?: string | null }) {
+  const event = (eventType: string, day: number, valueUsd: string | null) => ({ eventId: eventType, eventType, txHash: eventType, occurredAt: new Date(Date.UTC(2026, 0, day)), valueUsd });
+  const entry = input.arrival ? event("strategy_share_transfer_in", 1, null) : event("strategy_deposit", 1, "1000");
+  const coverage = input.coverageStatus ?? "full";
+  const reasonCodes = input.reasonCodes ?? [];
+  const context = { ...buildContext(), shareArrivalValueUsdByKey: new Map([["strategy_share_transfer_in:", "1000"]]) };
+  context.poolStateByPoolId.set("8453:0xpool", {
+    poolId: "8453:0xpool", poolAddress: "0xpool", token0Address: null, token1Address: null,
+    tickSpacing: 100, feeTierBps: null, factoryAddress: input.factoryAddress,
+  });
+  const [row] = materializePoolRows({
+    events: [{ chainId: 8453, walletAddress }],
+    pools: [{ poolId: "8453:0xpool", rewardValueUsd: "10", coverageStatus: coverage, reasonCodes }],
+    strategies: [{
+      strategyExposureId: "s", strategyId: "s", wrapperAddress: null, poolId: "8453:0xpool",
+      currentSharesRaw: "0", sharesReceivedRaw: "5", sharesRedeemedRaw: "5",
+      depositedValueUsd: "1000", withdrawnValueUsd: "1000",
+      lifecycle: [entry, event("strategy_withdraw", input.closeDay, "1000")],
+      coverageStatus: coverage, confidence: "high", reasonCodes,
+    }],
+    rewards: [], deposits: [], residualInventory: [], rebalances: [],
+  } as unknown as Parameters<typeof materializePoolRows>[0], context);
+  return row!.rowJson as Record<string, unknown> & { annualizedReturnPct: number | null; averageCapitalUsd: number | null; coverageReasonCodes: string[] };
+}
+
+test("a pool reports its time-weighted average capital, not the sum of what entered", () => {
+  const pool = strategyOnlyPool({ closeDay: 11 });
+  assert.equal(pool.averageCapitalUsd, 1000);
+  assert.equal(Math.round(pool.annualizedReturnPct! * 10), 365);
+});
+
+test("a pool invested for less than seven days is not annualized", () => {
+  const pool = strategyOnlyPool({ closeDay: 4 });
+  assert.equal(pool.annualizedReturnPct, null);
+  assert.equal(pool.averageCapitalUsd, 1000);
+});
+
+test("a strategy-only pool with a valued entry and exit gets an estimated APR", () => {
+  const pool = strategyOnlyPool({ closeDay: 11, coverageStatus: "partial", reasonCodes: ["missing_explicit_evidence"], arrival: true });
+  assert.equal(Math.round(pool.annualizedReturnPct! * 10), 365);
+  assert.deepEqual(pool.coverageReasonCodes, ["missing_explicit_evidence", "pool_return_estimated"]);
+  // Estimated pools stay out of the complete-coverage average.
+  assert.equal(pool.capitalDaysUsd, null);
+});
+
+test("a pool with any other gap keeps its return unavailable", () => {
+  const pool = strategyOnlyPool({ closeDay: 11, coverageStatus: "partial", reasonCodes: ["position_token_unresolved"] });
+  assert.equal(pool.annualizedReturnPct, null);
+  assert.deepEqual(pool.coverageReasonCodes, ["position_token_unresolved"]);
+});
+
+test("a pool says which protocol its factory belongs to", () => {
+  const familyFor = (factoryAddress: string | null) => strategyOnlyPool({ closeDay: 11, factoryAddress }).protocolFamily;
+
+  assert.equal(familyFor("0x9cb220581b91b0c83223012fe69688b92ad07a76"), "aero");
+  assert.equal(familyFor("0x5e7bb104d84c7cb9b682aac2f3d509f5f406809a"), "aerodrome");
+  assert.equal(familyFor("0x00000000000000000000000000000000000000aa"), "unknown");
+  assert.equal(familyFor(null), "unknown");
+});
+
+test("pool average and seven-day minimum count only the days with capital in the pool", () => {
+  const event = (eventType: string, day: number) => ({ eventId: `${eventType}${day}`, eventType, txHash: `${eventType}${day}`, occurredAt: new Date(Date.UTC(2026, 0, day)), valueUsd: "1000" });
+  const exposure = (id: string, from: number, to: number) => ({
+    strategyExposureId: id, strategyId: id, wrapperAddress: null, poolId: "8453:0xpool",
+    currentSharesRaw: "0", sharesReceivedRaw: "5", sharesRedeemedRaw: "5",
+    depositedValueUsd: "1000", withdrawnValueUsd: "1000",
+    lifecycle: [event("strategy_deposit", from), event("strategy_withdraw", to)],
+    coverageStatus: "full", confidence: "high", reasonCodes: [],
+  });
+  const poolOf = (...strategies: ReturnType<typeof exposure>[]) => materializePoolRows({
+    events: [{ chainId: 8453, walletAddress }],
+    pools: [{ poolId: "8453:0xpool", rewardValueUsd: "20", coverageStatus: "full", reasonCodes: [] }],
+    strategies, rewards: [], deposits: [], residualInventory: [], rebalances: [],
+  } as unknown as Parameters<typeof materializePoolRows>[0], buildContext())[0]!.rowJson as Record<string, unknown>;
+
+  const short = poolOf(exposure("a", 1, 2), exposure("b", 30, 31));
+  assert.equal(short.investedDays, 2);
+  assert.equal(short.averageCapitalUsd, 1000);
+  assert.equal(short.totalReturnPct, 2);
+  assert.equal(short.annualizedReturnPct, null);
+
+  const overlapping = poolOf(exposure("a", 1, 11), exposure("b", 6, 11));
+  assert.equal(overlapping.averageCapitalUsd, 1500);
+});
+
+test("a closed strategy stops holding capital at its exit, even after a loss and a later claim", () => {
+  const event = (eventType: string, day: number, valueUsd: string | null) => ({ eventId: eventType, eventType, txHash: eventType, occurredAt: new Date(Date.UTC(2026, 0, day)), valueUsd });
+  const [row] = materializePoolRows({
+    events: [{ chainId: 8453, walletAddress }],
+    pools: [{ poolId: "8453:0xpool", rewardValueUsd: "20", coverageStatus: "full", reasonCodes: [] }],
+    strategies: [{
+      strategyExposureId: "s", strategyId: "s", wrapperAddress: null, poolId: "8453:0xpool",
+      currentSharesRaw: "0", sharesReceivedRaw: "5", sharesRedeemedRaw: "5",
+      depositedValueUsd: "1000", withdrawnValueUsd: "900",
+      lifecycle: [event("strategy_deposit", 1, "1000"), event("strategy_withdraw", 2, "900"), event("strategy_reward_claim", 11, "20")],
+      coverageStatus: "full", confidence: "high", reasonCodes: [],
+    }],
+    rewards: [], deposits: [], residualInventory: [], rebalances: [],
+  } as unknown as Parameters<typeof materializePoolRows>[0], buildContext());
+  const pool = row!.rowJson as Record<string, unknown>;
+
+  assert.equal(pool.averageCapitalUsd, 1000);
+  assert.equal(pool.totalReturnPct, 2);
+  assert.equal(pool.annualizedReturnPct, null);
+});
+
+function closedDepositPool(
+  lifecycle: Array<[string, number, string | null]>,
+  reasonCodes = ["missing_explicit_evidence"],
+  pool: { coverageStatus: string; poolReasonCodes: string[] } = { coverageStatus: "partial", poolReasonCodes: reasonCodes },
+  extra: { depositId?: string; events?: unknown[]; shareValues?: Map<string, string>; episodes?: number } = {},
+) {
+  const [row] = materializePoolRows({
+    events: [{ chainId: 8453, walletAddress }, ...extra.events ?? []],
+    pools: [{ poolId: "8453:0xpool", rewardValueUsd: "10", coverageStatus: pool.coverageStatus, reasonCodes: pool.poolReasonCodes }],
+    deposits: Array.from({ length: extra.episodes ?? 1 }, (_, episode) => ({
+      depositId: `${extra.depositId ?? "d"}${episode ? `:${episode}` : ""}`, tokenId: "1", poolId: "8453:0xpool", status: "closed", coverageStatus: "partial", reasonCodes,
+      openedValueUsd: "1000", capitalInUsd: "1000", capitalOutUsd: "1000", currentOrCloseValueUsd: "1000",
+      openedAt: new Date(Date.UTC(2026, 0, 1)), closedAt: new Date(Date.UTC(2026, 0, 11)),
+      lifecycle: lifecycle.map(([eventType, day, valueUsd]) => ({ eventId: `${eventType}${day}`, eventType, txHash: `${eventType}${day}`, occurredAt: new Date(Date.UTC(2026, 0, day)), valueUsd })),
+    })),
+    strategies: [], rewards: [], residualInventory: [], rebalances: [],
+  } as unknown as Parameters<typeof materializePoolRows>[0], { ...buildContext(), shareArrivalValueUsdByKey: extra.shareValues });
+  return row!.rowJson as { annualizedReturnPct: number | null; coverageReasonCodes: string[] };
+}
+
+test("a closed pool with unresolved deposits but valued entries and exits gets an estimated APR", () => {
+  const pool = closedDepositPool([["manual_position_created", 1, "1000"], ["manual_gauge_stake", 1, null], ["manual_position_withdraw", 11, "1000"]]);
+  assert.equal(Math.round(pool.annualizedReturnPct! * 10), 365);
+  assert.deepEqual(pool.coverageReasonCodes, ["missing_explicit_evidence", "pool_return_estimated"]);
+});
+
+test("liquidity staked before any recorded entry leaves the pool without an estimate", () => {
+  const pool = closedDepositPool([["manual_gauge_stake", 1, null], ["manual_position_created", 5, "1000"], ["manual_position_withdraw", 11, "3000"]]);
+  assert.equal(pool.annualizedReturnPct, null);
+});
+
+test("a fully covered closed pool with one unresolved deposit is estimated too", () => {
+  const lifecycle: Array<[string, number, string | null]> = [["manual_position_created", 1, "1000"], ["manual_position_withdraw", 11, "1000"]];
+  const pool = closedDepositPool(lifecycle, ["missing_explicit_evidence"], { coverageStatus: "full", poolReasonCodes: [] });
+  assert.equal(Math.round(pool.annualizedReturnPct! * 10), 365);
+  assert.deepEqual(pool.coverageReasonCodes, ["pool_return_estimated"]);
+
+  const other = closedDepositPool(lifecycle, ["position_token_unresolved"], { coverageStatus: "full", poolReasonCodes: [] });
+  assert.equal(other.annualizedReturnPct, null);
+});
+
+const lpTransfer = (direction: "in" | "out", day: number) => ({
+  id: `lp-${direction}`, chainId: 8453, walletAddress, eventType: `cash_${direction}_token_transfer`,
+  txHash: `lp-${direction}`, occurredAt: new Date(Date.UTC(2026, 0, day)),
+  evidenceJson: { movements: [{ assetType: "erc20", direction, tokenAddress: "0xpool", amountRaw: "5" }] },
+});
+const basicLifecycle: Array<[string, number, string | null]> = [["manual_gauge_stake", 1, null], ["manual_position_withdraw", 11, "1000"]];
+const basicPool = (events: unknown[], shareValues?: Map<string, string>) => closedDepositPool(
+  basicLifecycle, undefined, undefined, { depositId: "8453:basic_amm:0xpool", events, shareValues },
+);
+
+test("pool shares received by transfer count at their arrival value, as an estimate", () => {
+  const pool = basicPool([lpTransfer("in", 1)], new Map([["lp-in:0xpool", "1000"]]));
+  assert.equal(Math.round(pool.annualizedReturnPct! * 10), 365);
+  assert.deepEqual(pool.coverageReasonCodes, ["missing_explicit_evidence", "pool_return_estimated"]);
+});
+
+test("pool shares moved by transfer without a value leave the pool without a return", () => {
+  assert.equal(basicPool([lpTransfer("in", 1)]).annualizedReturnPct, null);
+  assert.equal(basicPool([lpTransfer("in", 1), lpTransfer("out", 5)], new Map([["lp-in:0xpool", "1000"]])).annualizedReturnPct, null);
+});
+
+test("shares transferred in a pool with two deposits leave the pool without a return", () => {
+  const lifecycle: Array<[string, number, string | null]> = [["manual_position_created", 1, "1000"], ["manual_position_withdraw", 11, "1000"]];
+  const priced = (events: unknown[]) => closedDepositPool(
+    lifecycle, undefined, undefined, { depositId: "8453:basic_amm:0xpool", events, episodes: 2 },
+  );
+
+  assert.notEqual(priced([]).annualizedReturnPct, null);
+  assert.equal(priced([lpTransfer("in", 5)]).annualizedReturnPct, null);
+});
+
+test("the pool history counts the capital of transferred strategy shares at their arrival value", () => {
+  const pool = strategyOnlyPool({ closeDay: 11, arrival: true });
+  const points = (pool.history as { points: Array<{ deployedValueUsd: number }> }).points;
+
+  assert.deepEqual(points.map((point) => point.deployedValueUsd), [1000, 0]);
+});
+
+test("a pool's tick spacing is not shown as its fee", () => {
+  const accounting = runChronologicalAccounting({
+    events: [{
+      chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", eventFamily: "deposit", coverageStatus: "full", confidence: "high", reasonCodes: [],
+      id: "a", eventType: "manual_position_created", occurredAt: new Date("2026-01-01T00:00:00.000Z"), txHash: "0xa", sequenceIndex: 0,
+      metadataJson: { depositId: "1", tokenId: "1", poolId: "8453:0xpool", valueUsd: "1000" },
+    }],
+  });
+  const context = buildContext();
+  context.poolStateByPoolId.set("8453:0xpool", {
+    poolId: "8453:0xpool", poolAddress: "0xpool", token0Address: null, token1Address: null, tickSpacing: 50, feeTierBps: null,
+  });
+
+  const [row] = materializeDepositRows(accounting, context);
+
+  assert.equal((row!.rowJson as { feeTierBps: number | null }).feeTierBps, null);
+});
+
+test("a later vote or reset without allocation evidence never revives an older ballot", () => {
+  const vote = (eventType: string, day: number, pools?: string[]) => ({
+    eventType,
+    occurredAt: new Date(Date.UTC(2026, 0, day)),
+    metadataJson: {
+      votingEscrowAddress: "0xve",
+      lockTokenId: "1",
+      ...(pools ? { votedPools: pools.map((poolAddress) => ({ poolAddress, weightPercent: "100" })) } : {}),
+    },
+  });
+  const first = vote("governance_vote", 1, ["0xaaa"]);
+  const ballot = (...events: Array<ReturnType<typeof vote>>) => latestVotedPools(events, 8453, buildContext()).length;
+
+  assert.equal(ballot(first), 1);
+  assert.equal(ballot(first, vote("governance_poke", 2)), 1);
+  assert.equal(ballot(first, vote("governance_vote", 2)), 0);
+  assert.equal(ballot(vote("governance_reset", 2), first), 0);
+});
+
+test("pool evidence comes only from each lock's latest vote", () => {
+  const event = (eventType: string, day: number, lockTokenId: string, extra: object = {}) => ({
+    eventType,
+    occurredAt: new Date(Date.UTC(2026, 0, day)),
+    metadataJson: { votingEscrowAddress: "0xve", lockTokenId, ...extra },
+  });
+  const voted = { votedPools: [{ poolAddress: "0xaaa", weightPercent: "100" }] };
+  const ballot = (...events: Array<ReturnType<typeof event>>) =>
+    latestVotedPools(events, 8453, buildContext()).map((pool) => [pool.poolId, pool.weightPercent]);
+
+  // A second lock whose allocation is unknown makes the epoch shares unknown.
+  assert.deepEqual(ballot(event("governance_vote", 1, "1", voted), event("governance_vote", 2, "2")), [["8453:0xaaa", null]]);
+  // Fee claims and replaced votes are not allocation evidence.
+  assert.deepEqual(ballot(event("governance_fee_claim", 1, "1", { poolId: "8453:0xbbb" })), []);
+  assert.deepEqual(ballot(event("governance_vote", 1, "1", { poolId: "8453:0xbbb" }), event("governance_reset", 2, "1")), []);
+  // A vote recorded with a single pool id keeps it.
+  assert.deepEqual(ballot(event("governance_vote", 1, "1", { poolId: "8453:0xbbb" })), [["8453:0xbbb", null]]);
+});
+
+test("one position's profitable exit does not eat another position's capital in the pool history", () => {
+  const event = (id: string, eventType: string, day: number, valueUsd: string | null) =>
+    ({ eventId: id, eventType, txHash: id, occurredAt: new Date(Date.UTC(2026, 0, day)), valueUsd });
+  const strategy = (strategyExposureId: string, lifecycle: unknown[], currentSharesRaw: string) => ({
+    strategyExposureId, strategyId: strategyExposureId, wrapperAddress: null, poolId: "8453:0xpool",
+    currentSharesRaw, sharesReceivedRaw: "5", sharesRedeemedRaw: currentSharesRaw === "0" ? "5" : "0",
+    depositedValueUsd: "100", withdrawnValueUsd: "0", lifecycle, coverageStatus: "full", confidence: "high", reasonCodes: [],
+  });
+  const [row] = materializePoolRows({
+    events: [{ chainId: 8453, walletAddress }],
+    pools: [{ poolId: "8453:0xpool", rewardValueUsd: "0", coverageStatus: "full", reasonCodes: [] }],
+    strategies: [
+      strategy("gain", [event("a", "strategy_deposit", 1, "100"), event("b", "strategy_withdraw", 2, "150")], "0"),
+      strategy("kept", [event("c", "strategy_deposit", 1, "100")], "5"),
+    ],
+    rewards: [], deposits: [], residualInventory: [], rebalances: [],
+  } as unknown as Parameters<typeof materializePoolRows>[0], buildContext());
+  const points = (row!.rowJson as { history: { points: Array<{ strategyValueUsd: number }> } }).history.points;
+
+  assert.deepEqual(points.map((point) => point.strategyValueUsd), [200, 100]);
+});
+
+test("a pool's capital includes every liquidity increase of its deposits", () => {
+  const poolId = "8453:0xpool";
+  const token = "0x00000000000000000000000000000000000000aa";
+  const step = (id: string, day: number, eventType: string, direction: "in" | "out", usd: string) => ({
+    id, eventType, eventFamily: "deposit", chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001",
+    occurredAt: new Date(Date.UTC(2026, 0, day)), txHash: `0x${id}`, sequenceIndex: day,
+    coverageStatus: "full", confidence: "high", reasonCodes: [],
+    metadataJson: { depositId: "dep-1", tokenId: "1", poolId, valueUsd: usd },
+    evidenceJson: { movements: [{ direction, tokenAddress: token, amountRaw: usd, amountUsd: usd }] },
+  });
+  const accounting = runChronologicalAccounting({
+    events: [
+      step("mint", 1, "manual_position_created", "out", "100"),
+      step("increase", 2, "manual_position_increase", "out", "50"),
+      step("exit", 3, "manual_position_withdraw", "in", "150"),
+    ],
+  });
+
+  const [row] = materializePoolRows(accounting, buildContext());
+
+  assert.equal((row?.rowJson as { capitalEnteredUsd?: number }).capitalEnteredUsd, 150);
 });

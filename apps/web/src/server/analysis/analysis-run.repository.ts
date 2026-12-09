@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, ne, not, sql } from "drizzle-orm";
 
 import type { AnalysisSliceProgressRow } from "@/server/analysis/analysis-slice.repository";
+import { ANALYSIS_RUN_ABANDONED_AFTER_MS, isAbandonedAnalysisRun } from "@/server/analysis/start-policy";
 import { getDb } from "@/server/db/client";
 import { analysisRuns, analysisSlices, walletContexts } from "@/server/db/schema";
 
@@ -36,6 +37,55 @@ type AnalysisRunInput = {
 
 function toUtcDayBucket(date: Date) {
   return date.toISOString().slice(0, 10);
+}
+
+// Read paths report an abandoned run as cancelled; the row is only written on the next start.
+function withEffectiveStatus<T extends { status: string; stage: string; updatedAt: Date }>(run: T): T {
+  return isAbandonedAnalysisRun(run, new Date()) ? { ...run, status: "cancelled", stage: "cancelled" } : run;
+}
+
+// SQL form of isAbandonedAnalysisRun, so writes can check it in the same statement.
+function abandonedRunCondition(now: Date) {
+  return and(
+    inArray(analysisRuns.status, ["queued", "running"]),
+    lt(analysisRuns.updatedAt, new Date(now.getTime() - ANALYSIS_RUN_ABANDONED_AFTER_MS)),
+  )!;
+}
+
+function abandonedRunValues(now: Date) {
+  return {
+    status: "cancelled",
+    stage: "cancelled",
+    cancelledAt: now,
+    cancelledReason: "abandoned",
+    updatedAt: now,
+  };
+}
+
+export async function cancelAbandonedAnalysisRuns(input: { walletAddress: string; chainId: number; now: Date }) {
+  const db = getDb();
+  return db
+    .update(analysisRuns)
+    .set(abandonedRunValues(input.now))
+    .where(
+      and(
+        eq(analysisRuns.walletAddress, input.walletAddress.toLowerCase()),
+        eq(analysisRuns.chainId, input.chainId),
+        abandonedRunCondition(input.now),
+      ),
+    )
+    .returning();
+}
+
+// Pipeline admission: a worker that resumes an abandoned run cancels it before doing any work.
+export async function admitAnalysisRun(runId: string, now = new Date()) {
+  const db = getDb();
+  await db
+    .update(analysisRuns)
+    .set(abandonedRunValues(now))
+    .where(and(eq(analysisRuns.id, runId), abandonedRunCondition(now)));
+
+  return getAnalysisRunById(runId);
 }
 
 export async function createAnalysisRun(input: AnalysisRunInput) {
@@ -125,6 +175,14 @@ export async function findActiveAnalysisRun(walletAddress: string, chainId: numb
   return rows[0] ?? null;
 }
 
+/** Latest run plus when the last successful one finished, which may be an older run. */
+export async function getLatestAnalysisRunWithLastSuccess(walletAddress: string, chainId: number) {
+  const latest = await getLatestAnalysisRun(walletAddress, chainId);
+  if (!latest) return latest;
+  const completed = latest.status === "complete" ? latest : await findLatestCompletedAnalysisRun(walletAddress, chainId);
+  return { ...latest, lastCompletedAt: completed?.completedAt ?? null };
+}
+
 export async function getLatestAnalysisRun(walletAddress: string, chainId: number) {
   const db = getDb();
   const rows = await db
@@ -139,7 +197,7 @@ export async function getLatestAnalysisRun(walletAddress: string, chainId: numbe
     .orderBy(desc(analysisRuns.createdAt))
     .limit(1);
 
-  return rows[0] ?? null;
+  return rows[0] ? withEffectiveStatus(rows[0]) : null;
 }
 
 export async function readAnalysisStatusContext(input: {
@@ -271,7 +329,7 @@ export async function readAnalysisStatusContext(input: {
 
   const firstRow = rows[0];
   const run: AnalysisStatusContextRun | null = firstRow?.runId
-    ? {
+    ? withEffectiveStatus({
         id: firstRow.runId,
         walletAddress: firstRow.runWalletAddress,
         chainId: firstRow.runChainId,
@@ -284,12 +342,17 @@ export async function readAnalysisStatusContext(input: {
         updatedAt: firstRow.runUpdatedAt,
         coverageReasonsJson: firstRow.runCoverageReasonsJson ?? [],
         lastError: firstRow.runLastError,
-      }
+      })
+    : null;
+  // The wallet context columns are not written by the pipeline, so while a newer run is pending or
+  // failed the last successful analysis comes from the completed run itself.
+  const completed = run && run.status !== "complete"
+    ? await findLatestCompletedAnalysisRun(normalizedWalletAddress, input.chainId)
     : null;
   const freshness: AnalysisStatusContextFreshness | null = firstRow
     ? {
-        lastAnalyzedAt: firstRow.freshnessLastAnalyzedAt,
-        lastSuccessfulRunId: firstRow.freshnessLastSuccessfulRunId,
+        lastAnalyzedAt: completed?.completedAt ?? firstRow.freshnessLastAnalyzedAt,
+        lastSuccessfulRunId: completed?.id ?? firstRow.freshnessLastSuccessfulRunId,
       }
     : null;
 
@@ -348,7 +411,11 @@ export async function updateAnalysisRunProgress(
             : undefined,
       updatedAt: new Date(),
     })
-    .where(eq(analysisRuns.id, runId))
+    .where(and(
+      eq(analysisRuns.id, runId),
+      ne(analysisRuns.status, "cancelled"),
+      not(abandonedRunCondition(new Date())),
+    ))
     .returning();
 
   return row;
@@ -364,11 +431,11 @@ export async function mergeAnalysisRunMetadata(runId: string, metadataPatch: Rec
   const [row] = await db
     .update(analysisRuns)
     .set({
+      // Metadata is not progress: updatedAt stays untouched so it cannot revive an idle run.
       metadataJson: {
         ...(existing.metadataJson ?? {}),
         ...metadataPatch,
       },
-      updatedAt: new Date(),
     })
     .where(eq(analysisRuns.id, runId))
     .returning();
@@ -431,11 +498,28 @@ export async function finalizeAnalysisRun(input: {
   const now = new Date();
 
   const row = await db.transaction(async (tx) => {
-    if (status === "complete") {
-      const current = await tx.query.analysisRuns.findFirst({
-        where: eq(analysisRuns.id, input.runId),
-      });
+    const [current] = await tx
+      .select()
+      .from(analysisRuns)
+      .where(eq(analysisRuns.id, input.runId))
+      .limit(1)
+      .for("update");
 
+    if (current?.status === "cancelled") {
+      return current;
+    }
+
+    if (current && isAbandonedAnalysisRun(current, now)) {
+      const [cancelled] = await tx
+        .update(analysisRuns)
+        .set(abandonedRunValues(now))
+        .where(eq(analysisRuns.id, input.runId))
+        .returning();
+
+      return cancelled;
+    }
+
+    if (status === "complete") {
       if (current) {
         await tx
           .update(analysisRuns)

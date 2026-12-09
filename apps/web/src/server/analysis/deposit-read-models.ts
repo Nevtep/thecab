@@ -20,8 +20,13 @@
  * is enforced trivially here because we compute totalReturn as the sum.
  */
 
-import { and, asc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
+import {
+  AMBIGUOUS_TOKEN_ID_REASON,
+  knownPositionManager,
+} from "@/server/analysis/engine-v2/accounting/deposit-identity";
+import { matchDepositByTokenId } from "@/server/protocols/aerodrome/token-id-identity";
 import { getDb } from "@/server/db/client";
 import { hydrateHistoricalPriceLookup, resolveHistoricalUsdBackfill } from "@/server/analysis/computeSnapshots";
 import {
@@ -33,13 +38,13 @@ import {
   inferredActions,
   ledgerEvents,
   pools,
-  pricePoints,
   protocolContracts,
   poolTimelineEvents,
   rewardEvents,
   strategies,
   strategyExposures,
 } from "@/server/db/schema";
+import { readPrices } from "@/server/prices/price-store";
 
 export type MaterializeDepositReadModelsInput = {
   runId: string;
@@ -374,7 +379,7 @@ function extractSyntheticRewardTokenId(input: unknown) {
 
 function resolvePersistedLifecycleTokenIdForTx(input: {
   txHash: string;
-  deposits: Array<DepositRow & { poolId: string }>;
+  deposits: DepositRow[];
 }) {
   const normalizedTxHash = input.txHash.toLowerCase();
   const tokenIds = Array.from(new Set(
@@ -391,7 +396,7 @@ function resolvePersistedLifecycleTokenIdForTx(input: {
 export function resolveSyntheticGaugeClaimDepositId(input: {
   metadataJson: Record<string, unknown> | null;
   txHash: string;
-  deposits: Array<DepositRow & { poolId: string }>;
+  deposits: DepositRow[];
 }) {
   const targetTokenId = extractSyntheticRewardTokenId(input.metadataJson)
     ?? resolvePersistedLifecycleTokenIdForTx({ txHash: input.txHash, deposits: input.deposits });
@@ -491,25 +496,53 @@ function mapPersistedLifecycleActionToEventType(input: {
   }
 }
 
+type DepositOwnershipRow = Pick<DepositRow, "id" | "tokenId" | "positionManagerAddress">;
+
+/** Resolves a reward that only carries a token id against every deposit of the wallet. */
+function matchOrphanRewardDeposit(input: {
+  chainId: number;
+  reward: Pick<RewardLikeRow, "metadataJson">;
+  tokenId: string;
+  deposits: DepositOwnershipRow[];
+}) {
+  const metadata = asRecord(input.reward.metadataJson);
+  return matchDepositByTokenId({
+    chainId: input.chainId,
+    matches: input.deposits.filter((deposit) => deposit.tokenId === input.tokenId),
+    managerAddressOf: (deposit) => deposit.positionManagerAddress,
+    positionManagerAddress: metadata.targetPositionManagerAddress ?? metadata.positionManagerAddress,
+  });
+}
+
 function rewardMatchesDeposit(input: {
+  chainId: number;
   reward: Pick<RewardLikeRow, "depositOrStrategyId" | "metadataJson" | "strategyExposureId">;
-  depositTokenId: string | null;
-  depositId: string;
+  deposit: DepositOwnershipRow;
+  deposits: DepositOwnershipRow[];
 }) {
   if (input.reward.strategyExposureId) {
-    return false;
+    return { matches: false, reasonCode: null };
   }
 
   if (input.reward.depositOrStrategyId) {
-    return input.reward.depositOrStrategyId === input.depositId;
+    return { matches: input.reward.depositOrStrategyId === input.deposit.id, reasonCode: null };
   }
 
-  if (!input.depositTokenId) {
-    return false;
+  const tokenId = input.deposit.tokenId;
+  if (!tokenId || asString(asRecord(input.reward.metadataJson).targetTokenId) !== tokenId) {
+    return { matches: false, reasonCode: null };
   }
 
-  const rewardTargetTokenId = asString(asRecord(input.reward.metadataJson).targetTokenId);
-  return rewardTargetTokenId === input.depositTokenId;
+  const resolution = matchOrphanRewardDeposit({ ...input, tokenId });
+  return { matches: resolution.match?.id === input.deposit.id, reasonCode: resolution.reasonCode };
+}
+
+/**
+ * Deposits that take part in token id ownership: the ones being materialized,
+ * plus pool-less rows only when their position manager is a registered one.
+ */
+function selectOwnershipDeposits(chainId: number, deposits: DepositRow[]) {
+  return deposits.filter((deposit) => deposit.poolId || knownPositionManager(chainId, deposit.positionManagerAddress));
 }
 
 type LifecycleLedgerRow = {
@@ -1103,6 +1136,8 @@ export function buildDepositReadModelRows(input: {
   endDayUtc: string;
   capturedAt: Date;
   eligibleDeposits: Array<DepositRow & { poolId: string }>;
+  /** Every deposit that can own a token id; defaults to `eligibleDeposits`. */
+  ownershipDeposits?: DepositOwnershipRow[];
   poolById: Map<string, PoolRow>;
   aggregates: Map<string, DepositTimelineAggregate>;
   rewardsByDepositId: Map<string, number>;
@@ -1375,13 +1410,18 @@ export function buildDepositReadModelRows(input: {
     // deposit_or_strategy_id and the metadata.targetTokenId fallback. The
     // persisted lifecycle "collect" entries are display-only — they may have
     // zero priced movement if the underlying ledger event wasn't linked.
-    const depositRewardRows = input.resolvedRewardRows.filter((row) => (
-      rewardMatchesDeposit({
+    // An ambiguous token id is flagged on every candidate deposit instead of picking one.
+    const tokenIdReasonCodes = new Set<string>();
+    const depositRewardRows = input.resolvedRewardRows.filter((row) => {
+      const { matches, reasonCode } = rewardMatchesDeposit({
+        chainId: input.chainId,
         reward: row,
-        depositTokenId: deposit.tokenId,
-        depositId: deposit.id,
-      })
-    ));
+        deposit,
+        deposits: input.ownershipDeposits ?? input.eligibleDeposits,
+      });
+      if (reasonCode === AMBIGUOUS_TOKEN_ID_REASON) tokenIdReasonCodes.add(reasonCode);
+      return matches;
+    });
     for (const row of depositRewardRows) {
       const rewardCoverageReasonCodes = row.resolutionStatus === "resolved"
         ? row.reasonCodes
@@ -1528,7 +1568,7 @@ export function buildDepositReadModelRows(input: {
       baseReasonCodes.push("rangeUnavailable");
     }
 
-    const provisionalReasonCodes = mergeReasonCodes(baseReasonCodes, lifecycleReasonCodes);
+    const provisionalReasonCodes = mergeReasonCodes(baseReasonCodes, lifecycleReasonCodes, [...tokenIdReasonCodes]);
 
     const decomposition = deriveDepositPerformanceDecomposition({
       lifecycleCandidates,
@@ -1759,6 +1799,7 @@ export async function materializeDepositReadModels(
     );
 
   const eligibleDeposits = depositRows.filter((row): row is DepositRow & { poolId: string } => Boolean(row.poolId));
+  const ownershipDeposits = selectOwnershipDeposits(input.chainId, depositRows);
   if (eligibleDeposits.length === 0) {
     return { summariesWritten: 0, lifecycleEventsWritten: 0, decompositionsWritten: 0 };
   }
@@ -1850,21 +1891,12 @@ export async function materializeDepositReadModels(
 
   const pricePointRows =
     priceTokenAddresses.size > 0 && earliestMintOccurredAt && latestMintOccurredAtExclusive
-      ? await db
-        .select({
-          tokenAddress: pricePoints.tokenAddress,
-          pricedAt: pricePoints.pricedAt,
-          priceUsd: pricePoints.priceUsd,
-        })
-        .from(pricePoints)
-        .where(
-          and(
-            eq(pricePoints.chainId, input.chainId),
-            inArray(pricePoints.tokenAddress, Array.from(priceTokenAddresses)),
-            gte(pricePoints.pricedAt, earliestMintOccurredAt),
-            lt(pricePoints.pricedAt, latestMintOccurredAtExclusive),
-          ),
-        )
+      ? await readPrices({
+        chainId: input.chainId,
+        tokenAddresses: Array.from(priceTokenAddresses),
+        startAt: earliestMintOccurredAt,
+        endAt: new Date(latestMintOccurredAtExclusive.getTime() - 1),
+      })
       : [];
 
   const priceByTokenDay = hydrateHistoricalPriceLookup({
@@ -2071,7 +2103,7 @@ export async function materializeDepositReadModels(
         const depositId = resolveSyntheticGaugeClaimDepositId({
           metadataJson: row.metadataJson,
           txHash: row.txHash,
-          deposits: eligibleDeposits,
+          deposits: ownershipDeposits,
         });
         if (!depositId) {
           return [];
@@ -2321,21 +2353,12 @@ export async function materializeDepositReadModels(
 
   const extendedPricePointRows =
     priceTokenAddresses.size > 0 && earliestPriceOccurredAt && latestPriceOccurredAtExclusive
-      ? await db
-        .select({
-          tokenAddress: pricePoints.tokenAddress,
-          pricedAt: pricePoints.pricedAt,
-          priceUsd: pricePoints.priceUsd,
-        })
-        .from(pricePoints)
-        .where(
-          and(
-            eq(pricePoints.chainId, input.chainId),
-            inArray(pricePoints.tokenAddress, Array.from(priceTokenAddresses)),
-            gte(pricePoints.pricedAt, earliestPriceOccurredAt),
-            lt(pricePoints.pricedAt, latestPriceOccurredAtExclusive),
-          ),
-        )
+      ? await readPrices({
+        chainId: input.chainId,
+        tokenAddresses: Array.from(priceTokenAddresses),
+        startAt: earliestPriceOccurredAt,
+        endAt: new Date(latestPriceOccurredAtExclusive.getTime() - 1),
+      })
       : [];
 
   hydrateHistoricalPriceLookup({
@@ -2500,6 +2523,7 @@ export async function materializeDepositReadModels(
     endDayUtc: input.endDayUtc,
     capturedAt: input.capturedAt,
     eligibleDeposits,
+    ownershipDeposits,
     poolById,
     aggregates,
     rewardsByDepositId,

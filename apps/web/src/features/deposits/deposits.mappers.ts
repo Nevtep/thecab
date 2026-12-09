@@ -1,3 +1,5 @@
+import { platformName } from "@/server/protocols/platform";
+import { knownValueChangeUsd } from "@/server/deposits/depositReturn";
 import type {
   DepositConfidence,
   DepositCoverageStatus,
@@ -11,6 +13,8 @@ import type {
 } from "@/features/deposits/deposits.types";
 import {
   formatDate,
+  formatDateParts,
+  formatDateTime,
   formatDayRange,
   formatPercent,
   formatSignedPercent,
@@ -19,7 +23,20 @@ import {
   formatUsd,
 } from "@/i18n/formatters";
 
+/** When the shown value is not a current read, the formatted moment it was observed; else `null`. */
+export function formatDatedValue(
+  deposit: Pick<DepositSummaryView, "currentValueAsOf" | "coverageReasonCodes">,
+  locale: string,
+) {
+  const asOf = deposit.currentValueAsOf;
+  const dated = deposit.coverageReasonCodes.some((code) => code === "live_value_stale" || code === "live_value_unavailable");
+  if (!asOf || !dated) return null;
+  // A plain day (last analyzed) is formatted in UTC so it does not shift with the viewer's timezone.
+  return asOf.length > 10 ? formatDateTime(asOf, locale) : formatDateParts(asOf, locale, { dateStyle: "medium", timeZone: "UTC" });
+}
+
 export type DepositSummaryRowViewModel = DepositSummaryView & {
+  knownTotalReturnUsd: number | null;
   totalReturnSign: "positive" | "negative" | "neutral";
 };
 
@@ -96,8 +113,8 @@ export type DepositPerformanceDecompositionViewModel = {
   capitalWithdrawnTooltipLabel: string | null;
   totalReturnLabel: string;
   totalReturnValue: string;
-  estAnnualizedReturnLabel: string;
-  estAnnualizedReturnValue: string;
+  returnPctLabel: string;
+  returnPctValue: string;
   rows: DepositDecompositionRowViewModel[];
 };
 
@@ -115,6 +132,7 @@ export type DepositDetailViewModel = {
   kpis: {
     currentValueLabel: string;
     currentValueValue: string;
+    currentValueMeta: string | null;
     totalReturnLabel: string;
     totalReturnValue: string;
     totalReturnMeta: string | null;
@@ -282,8 +300,8 @@ function mapDepositLifecycleMovementViewModel(
     key: `${movement.tokenAddress ?? "unknown"}:${movement.direction}:${movement.amountRaw}`,
     tokenLabel: movement.symbol ?? movement.tokenAddress ?? "—",
     directionLabel: movement.direction === "in" ? "In" : "Out",
-    amountLabel: movement.amountFormatted ?? movement.amountRaw,
-    usdValueLabel: movement.usdValue === null ? "—" : formatSignedUsd(movement.usdValue, locale),
+    amountLabel: movement.money?.amount ?? "—",
+    usdValueLabel: movement.money?.usd ? formatSignedUsd(Number(movement.money.usd), locale) : "—",
     priceSourceLabel: movement.priceSource
       ? translate(`deposits:detail.movements.priceSourceValues.${movement.priceSource}`, {
           defaultValue: movement.priceSource,
@@ -423,12 +441,13 @@ export function mapDepositDecompositionToViewModel(input: {
     ["unrealizedPnlUsd", decomposition.unrealizedPnlUsd],
     ["unattributedUsd", decomposition.unattributedUsd],
   ] as const;
+  const valueChange = knownValueChangeUsd(input.deposit);
   const maxMagnitude = Math.max(
     1,
-    Math.abs(decomposition.totalReturnUsd),
+    Math.abs(valueChange ?? 0),
     ...rows.map(([, value]) => Math.abs(value)),
   );
-  const totalReturnAbs = Math.abs(decomposition.totalReturnUsd);
+  const valueChangeAbs = Math.abs(valueChange ?? 0);
   const unattributedReasonLabels = mapDepositUnattributedReasonLabels({
     reasonCodes: decomposition.unattributedReasonCodes,
     translate: input.translate,
@@ -475,15 +494,15 @@ export function mapDepositDecompositionToViewModel(input: {
     capitalWithdrawnValue: formatUsd(input.deposit.capitalWithdrawnUsd, input.locale),
     capitalWithdrawnTooltipLabel,
     totalReturnLabel: input.translate("deposits:detail.decomposition.totalReturn", {
-      defaultValue: "Total return",
+      defaultValue: "Value change",
     }),
-    totalReturnValue: formatSignedUsd(decomposition.totalReturnUsd, input.locale),
-    estAnnualizedReturnLabel: input.translate("deposits:detail.decomposition.estAnnualizedReturn", {
-      defaultValue: "Est. annualized return",
+    totalReturnValue: valueChange === null ? "—" : formatSignedUsd(valueChange, input.locale),
+    returnPctLabel: input.translate("deposits:detail.decomposition.returnPct", {
+      defaultValue: "Rewards on capital",
     }),
-    estAnnualizedReturnValue: input.deposit.estimatedAnnualizedReturnPct === null
+    returnPctValue: input.deposit.totalReturnPct === null
       ? "—"
-      : formatSignedPercent(input.deposit.estimatedAnnualizedReturnPct, input.locale),
+      : formatSignedPercent(input.deposit.totalReturnPct, input.locale),
     rows: rows.map(([key, value]) => ({
       key,
       label: input.translate(`deposits:detail.decomposition.components.${key.replace(/Usd$/, "")}`, {
@@ -491,7 +510,10 @@ export function mapDepositDecompositionToViewModel(input: {
       }),
       valueUsd: value,
       valueLabel: formatSignedUsd(value, input.locale),
-      shareLabel: totalReturnAbs === 0 ? "—" : formatPercent(Math.abs(value) / totalReturnAbs, input.locale),
+      // Rewards and fees are income, not a share of the value change.
+      shareLabel: key === "rewardsUsd" || key === "feesUsd" || valueChangeAbs === 0
+        ? "—"
+        : formatPercent(Math.abs(value) / valueChangeAbs, input.locale),
       barPercent: (Math.abs(value) / maxMagnitude) * 100,
       tone: toneForDecompositionValue(key, value),
       tooltipLabel: key === "rebalanceEffectUsd"
@@ -532,13 +554,6 @@ export function mapDepositSecondaryStatsToViewModel(input: {
 }) {
   return [
     {
-      key: "estApr",
-      label: input.translate("deposits:detail.secondary.estApr", { defaultValue: "Est. APR" }),
-      value: input.deposit.estimatedAnnualizedReturnPct === null
-        ? "—"
-        : formatSignedPercent(input.deposit.estimatedAnnualizedReturnPct, input.locale),
-    },
-    {
       key: "totalRewards",
       label: input.translate("deposits:detail.secondary.totalRewards", { defaultValue: "Total rewards" }),
       value: formatSignedUsd(input.deposit.totalRewardsUsd, input.locale),
@@ -577,15 +592,16 @@ export function mapDepositSecondaryStatsToViewModel(input: {
 export function mapDepositDetailResponseToViewModel(input: {
   response: DepositDetailResponse;
   locale: string;
-  translate: (key: string, options?: { defaultValue?: string }) => string;
+  translate: (key: string, options?: { defaultValue?: string; value?: string }) => string;
 }): DepositDetailViewModel {
   const response = input.response;
   const deposit = response.deposit;
+  const datedValue = formatDatedValue(deposit, input.locale);
 
   return {
     header: {
       title: deposit.positionLabel,
-      subtitle: deposit.poolLabel,
+      subtitle: [deposit.poolLabel, platformName(deposit.depositId)].filter(Boolean).join(" · "),
       statusLabel: input.translate(`deposits:status.${deposit.status}`, { defaultValue: deposit.status }),
       tokenIdLabel: deposit.tokenId ? `#${deposit.tokenId}` : null,
     },
@@ -598,9 +614,12 @@ export function mapDepositDetailResponseToViewModel(input: {
     kpis: {
       currentValueLabel: input.translate("deposits:detail.currentValue", { defaultValue: "Current value" }),
       currentValueValue: formatUsd(deposit.currentValueUsd, input.locale),
-      totalReturnLabel: input.translate("deposits:detail.totalReturn", { defaultValue: "Total return" }),
-      totalReturnValue: formatSignedUsd(deposit.totalReturnUsd, input.locale),
-      totalReturnMeta: deposit.totalReturnPct === null ? null : formatSignedPercent(deposit.totalReturnPct, input.locale),
+      currentValueMeta: datedValue ? input.translate("deposits:list.valueAsOf", { value: datedValue }) : null,
+      totalReturnLabel: input.translate("deposits:detail.totalReturn", { defaultValue: "Value change" }),
+      totalReturnValue: valueChangeLabel(deposit, input.locale),
+      totalReturnMeta: deposit.totalReturnPct === null
+        ? null
+        : `${input.translate("deposits:detail.rewardsReturn", { defaultValue: "Rewards return" })} ${formatPercent(deposit.totalReturnPct, input.locale)}`,
     },
     secondaryStatsTitle: input.translate("deposits:detail.secondary.title", { defaultValue: "Secondary stats" }),
     secondaryStats: mapDepositSecondaryStatsToViewModel({
@@ -666,6 +685,11 @@ export function mapDepositDetailResponseToViewModel(input: {
   };
 }
 
+function valueChangeLabel(deposit: Parameters<typeof knownValueChangeUsd>[0], locale: string) {
+  const valueChange = knownValueChangeUsd(deposit);
+  return valueChange === null ? "—" : formatSignedUsd(valueChange, locale);
+}
+
 export function mapDepositsListResponseToViewModel(
   response: DepositsListResponse,
 ): DepositsListViewModel {
@@ -676,7 +700,8 @@ export function mapDepositsListResponseToViewModel(
     page: response.page,
     items: response.items.map((item) => ({
       ...item,
-      totalReturnSign: resolveSign(item.totalReturnUsd),
+      totalReturnSign: resolveSign(knownValueChangeUsd(item) ?? 0),
+      knownTotalReturnUsd: knownValueChangeUsd(item),
     })),
   };
 }

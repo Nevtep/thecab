@@ -2,6 +2,9 @@ import { task, tasks } from "@trigger.dev/sdk/v3";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { decodeFunctionResult, encodeFunctionData, parseAbi } from "viem";
 
+import { strategyExitEmissions } from "@/server/analysis/engine-v2/accounting/reward-accounting";
+import { backfillWalletDailyPrices } from "@/server/analysis/backfill-wallet-daily-prices";
+import { resolveTransferredPoolShareContents, resolveTransferredShareContents, shareContentsKey } from "@/server/analysis/resolve-transferred-share-contents";
 import { finalizeAnalysisRun, updateAnalysisRunProgress, type AnalysisRunCoverage } from "@/server/analysis/analysis-run.repository";
 import { strategyStateSnapshot } from "@/server/analysis/engine-v2/enrichment";
 import { materializeDepositReadModels } from "@/server/analysis/deposit-read-models";
@@ -15,25 +18,31 @@ import {
   type EngineV2DomainEventLike,
   type EngineV2EntityLinkLike,
 } from "@/server/analysis/engine-v2/accounting";
-import { loadMaterializationContext, materializeAllDataViewRows, persistReadModelRows } from "@/server/analysis/engine-v2/materializers";
+import {
+  DATAVIEW_SURFACES, loadMaterializationContext, loadPoolTokensByPoolId, materializeAllDataViewRows, persistReadModelRows,
+} from "@/server/analysis/engine-v2/materializers";
 import { engineV2MaterializationPayloadSchema, engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { materializePoolReadModels } from "@/server/analysis/pool-read-models";
 import { alchemyRpc, getCurrentTokenPricesByAddress } from "@/server/providers/alchemy";
 import { materializeStrategyReadModels } from "@/server/analysis/strategy-read-models";
 import { getDb } from "@/server/db/client";
 import {
+  canonicalTransactions,
   engineV2ClassifiedTransactions,
   engineV2DomainEventLinks,
   engineV2DomainEvents,
-  engineV2PricePoints,
   engineV2ProtocolStateSnapshots,
   engineV2ReadModelRows,
   engineV2TokenMetadata,
   protocolContracts,
 } from "@/server/db/schema";
-import { taskInfo, taskWarn, withTaskLogging } from "@/server/trigger/tasks/task-logging";
+import { closestPrice, closestToLatestEarlier } from "@/server/prices/closest-price";
+import { readPrices } from "@/server/prices/price-store";
+import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
+import { taskInfo, taskWarn } from "@/server/trigger/tasks/task-logging";
 
 export type EngineV2MaterializationDeps = {
+  backfillPrices?: typeof backfillWalletDailyPrices;
   loadAccountingInput?: (input: { chainId: number; walletAddress: string }) => Promise<EngineV2AccountingInput>;
   loadMaterializationContext?: typeof loadMaterializationContext;
   loadMaterializedRowStats?: typeof loadMaterializedRowStatsFromDb;
@@ -42,6 +51,7 @@ export type EngineV2MaterializationDeps = {
   materializePools?: typeof materializePoolReadModels;
   persistAccounting?: typeof persistAccountingOutputs;
   persistRows?: typeof persistReadModelRows;
+  resolveShareContents?: typeof resolveWalletShareContents;
   trigger?: (taskId: string, payload: Record<string, unknown>, options: { idempotencyKey: string }) => Promise<unknown>;
   updateRunProgress?: typeof updateAnalysisRunProgress;
   finalizeRun?: typeof finalizeAnalysisRun;
@@ -59,6 +69,13 @@ type EngineV2PersistedPricePoint = {
 };
 
 const HISTORICAL_PRICE_MATCH_WINDOW_MS = 60 * 60 * 1000;
+const LEGACY_AERO_ADDRESS = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+const NEW_AERO_ADDRESS = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
+// Native ETH movements are valued with the WETH price.
+const BASE_WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
+/** Deposit and strategy events that move principal; custody moves (stake, approval) do not. */
+const CAPITAL_EVENT_PATTERN = /deposit|withdraw|increase|decrease|created/;
+const CUSTODY_EVENT_PATTERN = /stake|gauge|approval/;
 
 const MELLOW_WRAPPER_ABI = parseAbi([
   "function token0() view returns (address)",
@@ -181,6 +198,7 @@ async function ethCall(input: {
   address: string;
   functionName: "token0" | "token1" | "previewMint" | "pool";
   args?: readonly [bigint];
+  blockNumber?: bigint;
 }) {
   const data = input.functionName === "previewMint"
     ? (() => {
@@ -200,7 +218,7 @@ async function ethCall(input: {
 
   const result = await alchemyRpc<`0x${string}`>(
     "eth_call",
-    [{ to: input.address, data }, "latest"],
+    [{ to: input.address, data }, input.blockNumber === undefined ? "latest" : `0x${input.blockNumber.toString(16)}`],
     { chainId: input.chainId },
   );
 
@@ -209,6 +227,138 @@ async function ethCall(input: {
     functionName: input.functionName,
     data: result,
   });
+}
+
+function walletBlockNumberReader(payload: { chainId: number; walletAddress: string }) {
+  return async (txHashes: string[]) => {
+      const rows = await getDb()
+        .select({ txHash: canonicalTransactions.txHash, blockNumber: canonicalTransactions.blockNumber })
+        .from(canonicalTransactions)
+        .where(and(
+          eq(canonicalTransactions.chainId, payload.chainId),
+          eq(canonicalTransactions.walletAddress, payload.walletAddress.toLowerCase()),
+          inArray(canonicalTransactions.txHash, txHashes),
+        ));
+      return new Map(rows.map((row) => [row.txHash, BigInt(row.blockNumber)]));
+  };
+}
+
+async function resolveWalletPoolShareContents(
+  payload: { chainId: number; walletAddress: string },
+  accounting: ReturnType<typeof runChronologicalAccounting>,
+) {
+  const abi = parseAbi([
+    "function token0() view returns (address)",
+    "function token1() view returns (address)",
+    "function getReserves() view returns (uint256, uint256, uint256)",
+    "function totalSupply() view returns (uint256)",
+  ]);
+  return resolveTransferredPoolShareContents({
+    events: accounting.events,
+    deposits: accounting.deposits,
+    readBlockNumbers: walletBlockNumberReader(payload),
+    readContents: async ({ poolAddress, sharesRaw, blockNumber }) => {
+      const read = async (functionName: "token0" | "token1" | "getReserves" | "totalSupply") => decodeFunctionResult({
+        abi,
+        functionName,
+        data: await alchemyRpc<`0x${string}`>(
+          "eth_call",
+          [{ to: poolAddress, data: encodeFunctionData({ abi, functionName }) }, `0x${blockNumber.toString(16)}`],
+          { chainId: payload.chainId },
+        ),
+      });
+      const [token0, token1, reserves, supply] = await Promise.all([read("token0"), read("token1"), read("getReserves"), read("totalSupply")]);
+      const [reserve0, reserve1] = reserves as readonly [bigint, bigint, bigint];
+      return [
+        { tokenAddress: String(token0).toLowerCase(), amountRaw: (reserve0 * BigInt(sharesRaw) / (supply as bigint)).toString() },
+        { tokenAddress: String(token1).toLowerCase(), amountRaw: (reserve1 * BigInt(sharesRaw) / (supply as bigint)).toString() },
+      ];
+    },
+  });
+}
+
+async function resolveWalletShareContents(
+  payload: { chainId: number; walletAddress: string },
+  accounting: ReturnType<typeof runChronologicalAccounting>,
+) {
+  return resolveTransferredShareContents({
+    events: accounting.events,
+    strategies: accounting.strategies,
+    readBlockNumbers: walletBlockNumberReader(payload),
+    readContents: async ({ wrapperAddress, sharesRaw, blockNumber }) => {
+      const call = { chainId: payload.chainId, address: wrapperAddress, blockNumber };
+      const [token0, token1, amounts] = await Promise.all([
+        ethCall({ ...call, functionName: "token0" }),
+        ethCall({ ...call, functionName: "token1" }),
+        ethCall({ ...call, functionName: "previewMint", args: [BigInt(sharesRaw)] }),
+      ]);
+      const [amount0, amount1] = amounts as unknown as readonly [bigint, bigint];
+      return [
+        { tokenAddress: String(token0).toLowerCase(), amountRaw: amount0.toString() },
+        { tokenAddress: String(token1).toLowerCase(), amountRaw: amount1.toString() },
+      ];
+    },
+  });
+}
+
+/** A pool whose factory cannot be read is shown without a protocol. */
+async function resolvePoolFactories(chainId: number, context: Awaited<ReturnType<typeof loadMaterializationContext>>) {
+  const abi = parseAbi(["function factory() view returns (address)"]);
+  await Promise.all(Array.from(context.poolStateByPoolId.values(), async (pool) => {
+    try {
+      const data = await alchemyRpc<`0x${string}`>(
+        "eth_call",
+        [{ to: pool.poolAddress, data: encodeFunctionData({ abi, functionName: "factory" }) }, "latest"],
+        { chainId },
+      );
+      pool.factoryAddress = decodeFunctionResult({ abi, functionName: "factory", data }).toLowerCase();
+    } catch (error) {
+      taskWarn("engine-v2-materialization", "pool factory unavailable", {
+        poolAddress: pool.poolAddress,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }));
+}
+
+async function buildMaterializationContext(
+  payload: { chainId: number; walletAddress: string },
+  accounting: ReturnType<typeof runChronologicalAccounting>,
+  deps: EngineV2MaterializationDeps,
+) {
+  const context = await (deps.loadMaterializationContext ?? loadMaterializationContext)({
+    chainId: payload.chainId,
+    accounting,
+  });
+  // Injected dependencies run without a chain.
+  if (!deps.persistRows && !deps.loadMaterializationContext) await resolvePoolFactories(payload.chainId, context);
+  const resolveShareContents = deps.resolveShareContents ?? (deps.persistRows ? null : resolveWalletShareContents);
+  try {
+    context.shareContentsByEventId = await resolveShareContents?.(payload, accounting);
+    // Injected resolvers run without a database.
+    if (!deps.resolveShareContents && context.shareContentsByEventId) {
+      context.shareArrivalValueUsdByKey = await loadShareArrivalValuesUsd(payload.chainId, strategyShareArrivedAt(accounting), context.shareContentsByEventId);
+    }
+  } catch (error) {
+    // The history of those shares stays unknown; the run itself does not fail.
+    taskWarn("engine-v2-materialization", "transferred share contents unavailable", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  // Injected dependencies run without a chain.
+  if (!deps.persistRows && !deps.loadMaterializationContext) {
+    try {
+      const { contents, arrivedAtByKey } = await resolveWalletPoolShareContents(payload, accounting);
+      const values = await loadShareArrivalValuesUsd(payload.chainId, arrivedAtByKey, contents);
+      context.shareArrivalValueUsdByKey = new Map([...context.shareArrivalValueUsdByKey ?? [], ...values]);
+    } catch (error) {
+      // Unvalued transfers leave their pool without a return; the run itself does not fail.
+      taskWarn("engine-v2-materialization", "transferred pool share contents unavailable", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return context;
 }
 
 function dividePow10(rawAmount: string, decimals: number) {
@@ -469,37 +619,43 @@ function buildPricePointsByToken(rows: EngineV2PersistedPricePoint[]) {
   return byToken;
 }
 
-function findNearestHistoricalPrice(input: {
+/**
+ * Price of a token at the time of an event. The new AERO has no provider price
+ * in its first hours: once the wallet has migrated (one to one, proved on-chain)
+ * the legacy AERO price stands in for it, only when its own is missing.
+ */
+function priceAtEvent(input: {
+  tokenAddress: string;
   occurredAt: Date;
-  rows: Array<{ pricedAt: Date; priceUsd: number }>;
+  migratedAt: Date | null;
+  pricePointsByToken: Map<string, Array<{ pricedAt: Date; priceUsd: number }>>;
 }) {
-  let best: { pricedAt: Date; priceUsd: number } | null = null;
-  let bestDelta = Number.POSITIVE_INFINITY;
-  for (const row of input.rows) {
-    const delta = Math.abs(row.pricedAt.getTime() - input.occurredAt.getTime());
-    if (delta > HISTORICAL_PRICE_MATCH_WINDOW_MS || delta >= bestDelta) continue;
-    best = row;
-    bestDelta = delta;
-  }
-  return best;
+  // The price at the time of the transaction; without one, the rule of every price reader.
+  const priceOf = (tokenAddress: string) => {
+    const rows = input.pricePointsByToken.get(tokenAddress) ?? [];
+    return closestPrice(rows, input.occurredAt, HISTORICAL_PRICE_MATCH_WINDOW_MS)
+      ?? closestToLatestEarlier(rows, input.occurredAt);
+  };
+  const own = priceOf(input.tokenAddress);
+  if (own || input.tokenAddress !== NEW_AERO_ADDRESS) return own;
+  return input.migratedAt && input.occurredAt >= input.migratedAt ? priceOf(LEGACY_AERO_ADDRESS) : null;
 }
 
 function movementUsdValue(input: {
   movement: Record<string, unknown>;
   occurredAt: Date;
+  migratedAt: Date | null;
   tokenDecimalsByAddress: Map<string, number | null>;
   pricePointsByToken: Map<string, Array<{ pricedAt: Date; priceUsd: number }>>;
 }) {
   const direction = asString(input.movement.direction);
   const assetType = asString(input.movement.assetType);
-  if ((direction !== "in" && direction !== "out") || assetType !== "erc20") return null;
-  const tokenAddress = normalizeAddress(input.movement.tokenAddress);
+  const native = assetType === "native";
+  if ((direction !== "in" && direction !== "out") || (assetType !== "erc20" && !native)) return null;
+  const tokenAddress = native ? BASE_WETH_ADDRESS : normalizeAddress(input.movement.tokenAddress);
   const amountRaw = asString(input.movement.amountRaw);
-  const decimals = tokenAddress ? input.tokenDecimalsByAddress.get(tokenAddress) ?? null : null;
-  const pricePoint = tokenAddress ? findNearestHistoricalPrice({
-    occurredAt: input.occurredAt,
-    rows: input.pricePointsByToken.get(tokenAddress) ?? [],
-  }) : null;
+  const decimals = native ? 18 : tokenAddress ? input.tokenDecimalsByAddress.get(tokenAddress) ?? null : null;
+  const pricePoint = tokenAddress ? priceAtEvent({ ...input, tokenAddress }) : null;
   if (!tokenAddress || !amountRaw || decimals === null || decimals < 0 || !pricePoint) return null;
   const tokenAmount = dividePow10(amountRaw, decimals);
   if (!Number.isFinite(tokenAmount) || tokenAmount === 0) return null;
@@ -509,20 +665,67 @@ function movementUsdValue(input: {
 function metadataTokenUsdValue(input: {
   metadata: Record<string, unknown>;
   occurredAt: Date;
+  migratedAt: Date | null;
   tokenDecimalsByAddress: Map<string, number | null>;
   pricePointsByToken: Map<string, Array<{ pricedAt: Date; priceUsd: number }>>;
 }) {
   const tokenAddress = normalizeAddress(input.metadata.tokenAddress);
   const amountRaw = asString(input.metadata.amountRaw);
   const decimals = tokenAddress ? input.tokenDecimalsByAddress.get(tokenAddress) ?? null : null;
-  const pricePoint = tokenAddress ? findNearestHistoricalPrice({
-    occurredAt: input.occurredAt,
-    rows: input.pricePointsByToken.get(tokenAddress) ?? [],
-  }) : null;
+  const pricePoint = tokenAddress ? priceAtEvent({ ...input, tokenAddress }) : null;
   if (!tokenAddress || !amountRaw || decimals === null || decimals < 0 || !pricePoint) return null;
   const tokenAmount = dividePow10(amountRaw, decimals);
   if (!Number.isFinite(tokenAmount) || tokenAmount === 0) return null;
   return toDecimalString(Math.abs(tokenAmount * pricePoint.priceUsd));
+}
+
+/** What transferred shares held, priced on the day they arrived. A leg without a price leaves no value. */
+export function shareArrivalValuesUsd(input: {
+  contents: Map<string, Array<{ tokenAddress: string; amountRaw: string }>>;
+  arrivedAtByKey: Map<string, Date>;
+  tokenMetadataRows: EngineV2PersistedTokenMetadata[];
+  pricePointRows: EngineV2PersistedPricePoint[];
+}) {
+  const tokenDecimalsByAddress = new Map(input.tokenMetadataRows.map((row) => [row.tokenAddress.toLowerCase(), row.decimals]));
+  const pricePointsByToken = buildPricePointsByToken(input.pricePointRows);
+  return new Map([...input.contents].flatMap(([key, quantities]) => {
+    const occurredAt = input.arrivedAtByKey.get(key);
+    if (!occurredAt || quantities.length === 0) return [];
+    const values = quantities.map((quantity) => quantity.amountRaw === "0" ? "0" : movementUsdValue({
+      movement: { direction: "in", assetType: "erc20", ...quantity },
+      occurredAt,
+      migratedAt: null,
+      tokenDecimalsByAddress,
+      pricePointsByToken,
+    }));
+    return values.some((value) => value === null)
+      ? []
+      : [[key, toDecimalString(values.reduce((sum, value) => sum + Number(value), 0)) ?? "0"] as const];
+  }));
+}
+
+function strategyShareArrivedAt(accounting: ReturnType<typeof runChronologicalAccounting>) {
+  return new Map(accounting.strategies.flatMap((strategy) => strategy.lifecycle.flatMap((event) => (
+    event.eventType === "strategy_share_transfer_in" && event.eventId
+      ? [[shareContentsKey(event.eventId, strategy.wrapperAddress?.toLowerCase() ?? "", event.eventType), event.occurredAt] as const]
+      : []
+  ))));
+}
+
+async function loadShareArrivalValuesUsd(
+  chainId: number,
+  arrivedAtByKey: Map<string, Date>,
+  contents: Map<string, Array<{ tokenAddress: string; amountRaw: string }>>,
+) {
+  const tokenAddresses = [...new Set([...contents.values()].flat().map((quantity) => quantity.tokenAddress.toLowerCase()))];
+  if (arrivedAtByKey.size === 0 || tokenAddresses.length === 0) return new Map<string, string>();
+  const [tokenMetadataRows, pricePointRows] = await Promise.all([
+    getDb().select({ tokenAddress: engineV2TokenMetadata.tokenAddress, decimals: engineV2TokenMetadata.decimals })
+      .from(engineV2TokenMetadata)
+      .where(and(eq(engineV2TokenMetadata.chainId, chainId), inArray(engineV2TokenMetadata.tokenAddress, tokenAddresses))),
+    readPrices({ chainId, tokenAddresses }),
+  ]);
+  return shareArrivalValuesUsd({ contents, arrivedAtByKey, tokenMetadataRows, pricePointRows });
 }
 
 export function hydrateAccountingInputWithPersistedPrices(input: {
@@ -534,6 +737,10 @@ export function hydrateAccountingInputWithPersistedPrices(input: {
     input.tokenMetadataRows.map((row) => [row.tokenAddress.toLowerCase(), row.decimals] as const),
   );
   const pricePointsByToken = buildPricePointsByToken(input.pricePointRows);
+  const migratedAt = input.accountingInput.events
+    .filter((event) => event.eventType === "liquid_migrated")
+    .map((event) => event.occurredAt)
+    .sort((left, right) => left.getTime() - right.getTime())[0] ?? null;
 
   return {
     ...input.accountingInput,
@@ -545,34 +752,61 @@ export function hydrateAccountingInputWithPersistedPrices(input: {
         const valueUsdAtEvent = movementUsdValue({
           movement,
           occurredAt: event.occurredAt,
+          migratedAt,
           tokenDecimalsByAddress,
           pricePointsByToken,
         });
         return valueUsdAtEvent ? { ...movement, valueUsdAtEvent } : movement;
       });
 
+      // Emissions paid on a strategy exit are a reward, not withdrawn capital.
+      const exitRewards = new Set<unknown>(strategyExitEmissions({ eventType: event.eventType, evidenceJson: { movements: hydratedMovements } }));
       const movementValuesByDirection = hydratedMovements.reduce<Record<string, Array<string | null>>>((acc, movement) => {
         const direction = asString(movement.direction);
-        if (direction === "in" || direction === "out") {
+        if ((direction === "in" || direction === "out") && !exitRewards.has(movement)) {
           acc[direction] ??= [];
           acc[direction].push(asString(movement.valueUsdAtEvent));
         }
         return acc;
       }, {});
 
-      const derivedEventValueUsd = sumDecimalStrings(
-        preferredMovementDirectionsForEvent(event)
-          .flatMap((direction) => movementValuesByDirection[direction] ?? []),
-      );
-      const derivedRewardUsd = sumDecimalStrings(movementValuesByDirection.in ?? [])
-        ?? metadataTokenUsdValue({
-          metadata,
-          occurredAt: event.occurredAt,
-          tokenDecimalsByAddress,
-          pricePointsByToken,
-        });
+      // A reward that names its token is worth that token and amount only: the
+      // same transaction can also return principal or other assets.
+      const namesRewardToken = isRewardLikeEvent(event)
+        && normalizeAddress(metadata.tokenAddress) !== null
+        && asString(metadata.amountRaw) !== null;
+      const ownTokenUsd = metadataTokenUsdValue({
+        metadata,
+        occurredAt: event.occurredAt,
+        migratedAt,
+        tokenDecimalsByAddress,
+        pricePointsByToken,
+      });
+      const derivedRewardUsd = namesRewardToken
+        ? ownTokenUsd
+        : sumDecimalStrings(movementValuesByDirection.in ?? []) ?? ownTokenUsd;
+      const derivedEventValueUsd = namesRewardToken
+        ? derivedRewardUsd
+        : sumDecimalStrings(
+          preferredMovementDirectionsForEvent(event)
+            .flatMap((direction) => movementValuesByDirection[direction] ?? []),
+        );
 
       const nextMetadata = { ...metadata };
+      // Listed reward items are priced like the wallet movements they are.
+      if (Array.isArray(metadata.rewardItems)) {
+        nextMetadata.rewardItems = movementRecords(metadata.rewardItems).map((item) => {
+          if (asString(item.valueUsdAtEvent)) return item;
+          const valueUsdAtEvent = movementUsdValue({
+            movement: { ...item, direction: "in", assetType: "erc20" },
+            occurredAt: event.occurredAt,
+            migratedAt,
+            tokenDecimalsByAddress,
+            pricePointsByToken,
+          });
+          return valueUsdAtEvent ? { ...item, valueUsdAtEvent } : item;
+        });
+      }
       if (!asString(nextMetadata.valueUsd) && derivedEventValueUsd) {
         nextMetadata.valueUsd = derivedEventValueUsd;
       }
@@ -589,8 +823,22 @@ export function hydrateAccountingInputWithPersistedPrices(input: {
         nextMetadata.valueUsdAtEvent = derivedRewardUsd;
       }
 
+      // A total that skips a leg is shown, but never as if it were complete.
+      const capitalLegs = (event.eventFamily === "deposit" || event.eventFamily === "strategy")
+        && CAPITAL_EVENT_PATTERN.test(event.eventType)
+        && !CUSTODY_EVENT_PATTERN.test(event.eventType)
+        ? hydratedMovements.filter((movement) => movement.assetType === "erc20"
+          && preferredMovementDirectionsForEvent(event).some((direction) => direction === movement.direction))
+        : [];
+      const pricedLegs = capitalLegs.filter((movement) => asString(movement.valueUsdAtEvent)).length;
+      const incomplete = pricedLegs > 0 && pricedLegs < capitalLegs.length;
+
       return {
         ...event,
+        ...(incomplete ? {
+          coverageStatus: event.coverageStatus === "full" ? "partial" as const : event.coverageStatus,
+          reasonCodes: [...new Set([...event.reasonCodes, "capital_value_incomplete"])],
+        } : {}),
         metadataJson: nextMetadata,
         evidenceJson: {
           ...evidence,
@@ -606,7 +854,7 @@ async function loadAccountingInputFromDb(input: { chainId: number; walletAddress
   const events = await db.select().from(engineV2DomainEvents).where(and(
     eq(engineV2DomainEvents.chainId, input.chainId),
     eq(engineV2DomainEvents.walletAddress, input.walletAddress.toLowerCase()),
-  )).orderBy(asc(engineV2DomainEvents.occurredAt), asc(engineV2DomainEvents.sequenceIndex));
+  )).orderBy(asc(engineV2DomainEvents.occurredAt), asc(engineV2DomainEvents.sequenceIndex), asc(engineV2DomainEvents.txEventIndex));
   const eventIds = events.map((event) => event.id);
   const links = eventIds.length > 0
     ? await db.select().from(engineV2DomainEventLinks).where(and(
@@ -704,6 +952,13 @@ async function loadAccountingInputFromDb(input: { chainId: number; walletAddress
   });
 
   accountingInput.gaugePoolIdByGaugeAddress = gaugePoolIdByGaugeAddress;
+  accountingInput.poolTokensByPoolId = await loadPoolTokensByPoolId({
+    chainId: input.chainId,
+    poolIds: Array.from(new Set([
+      ...(accountingInput.links ?? []).filter((link) => link.entityType === "pool").map((link) => link.entityId),
+      ...accountingInput.events.flatMap((event) => asString(asRecord(event.metadataJson).poolId) ?? []),
+    ])),
+  });
 
   const tokenAddresses = Array.from(new Set(
     accountingInput.events.flatMap((event) => {
@@ -711,7 +966,10 @@ async function loadAccountingInputFromDb(input: { chainId: number; walletAddress
       const evidence = asRecord(event.evidenceJson);
       return [
         normalizeAddress(metadata.tokenAddress),
-        ...movementRecords(evidence.movements).map((movement) => normalizeAddress(movement.tokenAddress)),
+        ...movementRecords(evidence.movements).map((movement) => (
+          movement.assetType === "native" ? BASE_WETH_ADDRESS : normalizeAddress(movement.tokenAddress)
+        )),
+        ...movementRecords(metadata.rewardItems).map((item) => normalizeAddress(item.tokenAddress)),
       ].filter((value): value is string => Boolean(value));
     }),
   ));
@@ -728,16 +986,12 @@ async function loadAccountingInputFromDb(input: { chainId: number; walletAddress
       eq(engineV2TokenMetadata.chainId, input.chainId),
       inArray(engineV2TokenMetadata.tokenAddress, tokenAddresses),
     )),
-    db.select({
-      tokenAddress: engineV2PricePoints.tokenAddress,
-      pricedAt: engineV2PricePoints.pricedAt,
-      priceUsd: engineV2PricePoints.priceUsd,
-    }).from(engineV2PricePoints).where(and(
-      eq(engineV2PricePoints.chainId, input.chainId),
-      eq(engineV2PricePoints.resolution, "historical"),
-      eq(engineV2PricePoints.status, "resolved"),
-      inArray(engineV2PricePoints.tokenAddress, tokenAddresses),
-    )),
+    readPrices({
+      chainId: input.chainId,
+      tokenAddresses: tokenAddresses.includes(NEW_AERO_ADDRESS)
+        ? [...tokenAddresses, LEGACY_AERO_ADDRESS]
+        : tokenAddresses,
+    }),
   ]);
 
   return hydrateAccountingInputWithPersistedPrices({
@@ -793,6 +1047,18 @@ function deriveReadModelWindow(events: EngineV2AccountingInput["events"]) {
     endDayUtc: new Date(maxTime).toISOString().slice(0, 10),
     capturedAt: new Date(),
   };
+}
+
+/**
+ * Accounting reads every stored event of the wallet, so each surface was rebuilt
+ * and an empty one must be cleared. A run that loaded nothing clears nothing.
+ */
+function recomputedReadModels(
+  payload: { chainId: number; walletAddress: string },
+  accounting: { events: unknown[] },
+) {
+  if (accounting.events.length === 0) return undefined;
+  return { chainId: payload.chainId, walletAddress: payload.walletAddress, surfaces: DATAVIEW_SURFACES };
 }
 
 async function materializeLegacySummaryTables(input: {
@@ -916,18 +1182,28 @@ export async function runEngineV2AccountChronological(rawPayload: unknown, deps:
     chainId: payload.chainId,
     accounting,
   });
-  const materializationContext = await (deps.loadMaterializationContext?.({
-    chainId: payload.chainId,
-    accounting,
-  }) ?? loadMaterializationContext({
-    chainId: payload.chainId,
-    accounting,
-  }));
+  const materializationContext = await buildMaterializationContext(payload, accounting, deps);
   const rows = materializeAllDataViewRows(accounting, materializationContext);
+  const recomputed = recomputedReadModels(payload, accounting);
   if (deps.persistRows) {
-    await deps.persistRows({ db: undefined as never, rows });
+    await deps.persistRows({ db: undefined as never, rows, recomputed });
   } else {
-    await persistReadModelRows({ db: getDb(), rows });
+    await persistReadModelRows({ db: getDb(), rows, recomputed });
+  }
+  // History only: a provider failure leaves days unpriced and never fails the run.
+  const backfillPrices = deps.backfillPrices ?? (deps.persistRows ? null : backfillWalletDailyPrices);
+  try {
+    const backfill = await backfillPrices?.({ chainId: payload.chainId, walletAddress: payload.walletAddress });
+    if (backfill) {
+      taskInfo("engine-v2-account-chronological", "backfilled daily prices", {
+        storedCount: backfill.storedCount,
+        failedTokenCount: backfill.failedTokenAddresses.length,
+      });
+    }
+  } catch (error) {
+    taskWarn("engine-v2-account-chronological", "daily price backfill failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
   taskInfo("engine-v2-account-chronological", "persisted read model rows and queueing final materialization step", {
     rowCount: rows.length,
@@ -983,18 +1259,13 @@ export async function runEngineV2MaterializeReadModels(rawPayload: unknown, deps
         chainId: payload.chainId,
         accounting,
       });
-      const materializationContext = await (deps.loadMaterializationContext?.({
-        chainId: payload.chainId,
-        accounting,
-      }) ?? loadMaterializationContext({
-        chainId: payload.chainId,
-        accounting,
-      }));
+      const materializationContext = await buildMaterializationContext(payload, accounting, deps);
       const rows = materializeAllDataViewRows(accounting, materializationContext);
+      const recomputed = recomputedReadModels(payload, accounting);
       if (deps.persistRows) {
-        await deps.persistRows({ db: undefined as never, rows });
+        await deps.persistRows({ db: undefined as never, rows, recomputed });
       } else {
-        await persistReadModelRows({ db: getDb(), rows });
+        await persistReadModelRows({ db: getDb(), rows, recomputed });
       }
       return {
         rowCount: rows.length,
@@ -1059,7 +1330,7 @@ function eventToDomainLike(
 
 export const engineV2AccountChronologicalTask = task({
   id: "engine-v2-account-chronological",
-  run: async (payload: unknown) => withTaskLogging(
+  run: async (payload: unknown) => withPipelineTask(
     "engine-v2-account-chronological",
     payload,
     () => runEngineV2AccountChronological(payload),
@@ -1068,7 +1339,7 @@ export const engineV2AccountChronologicalTask = task({
 
 export const engineV2MaterializeReadModelsTask = task({
   id: "engine-v2-materialize-read-models",
-  run: async (payload: unknown) => withTaskLogging(
+  run: async (payload: unknown) => withPipelineTask(
     "engine-v2-materialize-read-models",
     payload,
     () => runEngineV2MaterializeReadModels(payload),

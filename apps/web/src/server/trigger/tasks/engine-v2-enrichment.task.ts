@@ -10,25 +10,29 @@ import {
   planEnrichmentNeedsForClassification,
   persistTokenMetadataBatch,
   poolDefinitionSnapshot,
-  toPricePointValues,
   type EngineV2EnrichmentNeedInput,
 } from "@/server/analysis/engine-v2/enrichment";
 import { engineV2EnrichmentBatchPayloadSchema, engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { getHistoricalTokenPricesByAddress, alchemyRpc } from "@/server/providers/alchemy";
-import { moralisGet } from "@/server/providers/moralis/client";
+import { getAlchemyTokenMetadata } from "@/server/providers/alchemy/getTokenMetadata";
+import { getHistorySource } from "@/server/history-source";
+import { loadAeroCatalog, resolveAeroFacts } from "@/server/protocols/aero/catalog";
+import { aeroCatalogDbStore } from "@/server/protocols/aero/catalogStore";
 import { getDb } from "@/server/db/client";
 import {
   canonicalTransactionLogs,
+  canonicalTransactions,
   engineV2DistributorPoolLinks,
   engineV2DomainEvents,
   engineV2EnrichmentNeeds,
   engineV2GovernanceLocks,
-  engineV2PricePoints,
   engineV2ProtocolKnownAddresses,
   engineV2ProtocolStateSnapshots,
   engineV2TokenMetadata,
 } from "@/server/db/schema";
-import { taskError, taskInfo, taskLog, taskWarn, withTaskLogging } from "@/server/trigger/tasks/task-logging";
+import { findStoredPriceNear, storePrice } from "@/server/prices/price-store";
+import { withPipelineTask } from "@/server/trigger/tasks/pipeline-task";
+import { taskError, taskInfo, taskLog, taskWarn } from "@/server/trigger/tasks/task-logging";
 
 export type EngineV2EnrichmentDeps = {
   planNeeds?: (input: { chainId: number; walletAddress: string }) => Promise<EngineV2EnrichmentNeedInput[]>;
@@ -38,21 +42,7 @@ export type EngineV2EnrichmentDeps = {
   trigger?: (taskId: string, payload: Record<string, unknown>, options: { idempotencyKey: string }) => Promise<unknown>;
 };
 
-type MoralisTokenMetadataRecord = {
-  address?: string;
-  symbol?: string;
-  name?: string;
-  decimals?: number | string;
-  possible_spam?: boolean;
-  possibleSpam?: boolean;
-  verified_contract?: boolean;
-  verifiedContract?: boolean;
-  category?: string;
-  rawJson?: Record<string, unknown>;
-};
-
-type MoralisNftTransferRecord = Record<string, unknown>;
-
+const BASE_WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
 const AERODROME_POOL_ABI = parseAbi([
   "function token0() view returns (address)",
   "function token1() view returns (address)",
@@ -183,8 +173,18 @@ async function planNeedsFromDomainEvents(input: { chainId: number; walletAddress
     eq(engineV2DomainEvents.chainId, input.chainId),
     eq(engineV2DomainEvents.walletAddress, input.walletAddress.toLowerCase()),
   ));
+  return planNeedsFromDomainEventRows(rows);
+}
+
+/**
+ * Enrichment needs of stored domain events. Excluded events stay visible in
+ * Activity but are out of accounting, so they never spend provider quota on
+ * metadata, prices, pools or locks (same rule as the classification planner).
+ */
+export function planNeedsFromDomainEventRows(rows: Array<typeof engineV2DomainEvents.$inferSelect>) {
   const needs = new Map<string, EngineV2EnrichmentNeedInput>();
   for (const event of rows) {
+    if (event.coverageStatus === "excluded") continue;
     for (const planned of planEnrichmentNeedsForClassification({
       chainId: event.chainId,
       walletAddress: event.walletAddress,
@@ -206,6 +206,19 @@ async function planNeedsFromDomainEvents(input: { chainId: number; walletAddress
     const metadata = asRecord(event.metadataJson);
     const evidence = asRecord(event.evidenceJson);
     const movements = movementRecords(evidence.movements);
+    if (movements.some((movement) => movement.assetType === "native")) {
+      // Native ETH is priced as WETH.
+      appendNeed(needs, {
+        chainId: event.chainId,
+        walletAddress: event.walletAddress,
+        sourceDomainEventId: event.id,
+        needType: "historical_price",
+        targetType: "token",
+        targetId: `${BASE_WETH_ADDRESS}:${event.txHash}`,
+        reasonCodes: ["missing_historical_price"],
+        requestJson: { tokenAddress: BASE_WETH_ADDRESS, txHash: event.txHash, occurredAt: event.occurredAt.toISOString() },
+      });
+    }
     for (const tokenAddress of new Set([
       asString(metadata.tokenAddress),
       ...movements.map((movement) => asString(movement.tokenAddress)),
@@ -252,17 +265,21 @@ async function planNeedsFromDomainEvents(input: { chainId: number; walletAddress
 
     const lockTokenId = asString(metadata.lockTokenId) ?? asString(metadata.tokenId);
     if (event.eventFamily === "governance" && lockTokenId) {
+      // Token ids repeat across voting escrows, so a need is identified by chainId:escrow:tokenId.
+      const votingEscrowAddress = asString(metadata.votingEscrowAddress);
       appendNeed(needs, {
         chainId: event.chainId,
         walletAddress: event.walletAddress,
         sourceDomainEventId: event.id,
         needType: "lock_identity",
         targetType: "governance_lock",
-        targetId: lockTokenId,
+        targetId: votingEscrowAddress
+          ? `${event.chainId}:${votingEscrowAddress.toLowerCase()}:${lockTokenId}`
+          : lockTokenId,
         reasonCodes: ["missing_lock_identity"],
         requestJson: {
           lockTokenId,
-          votingEscrowAddress: asString(metadata.votingEscrowAddress),
+          votingEscrowAddress,
           txHash: event.txHash,
         },
       });
@@ -370,14 +387,8 @@ async function resolveTokenMetadataNeed(need: EngineV2EnrichmentNeedInput & { id
     });
   }
 
-  const payload = await moralisGet<MoralisTokenMetadataRecord[] | { result?: MoralisTokenMetadataRecord[] }>(
-    "/erc20/metadata",
-    need.chainId,
-    { addresses: tokenAddress },
-  );
-  const metadataRows = Array.isArray(payload) ? payload : Array.isArray(payload.result) ? payload.result : [];
-  const matched = metadataRows.find((row) => normalizeAddress(row.address) === tokenAddress) ?? metadataRows[0];
-  if (!matched) {
+  const metadata = await getAlchemyTokenMetadata(tokenAddress, need.chainId);
+  if (!metadata || (metadata.symbol === null && metadata.name === null && metadata.decimals === null)) {
     return markNeedUnresolved(need);
   }
 
@@ -386,24 +397,23 @@ async function resolveTokenMetadataNeed(need: EngineV2EnrichmentNeedInput & { id
     chainId: need.chainId,
     metadata: [{
       tokenAddress,
-      symbol: matched.symbol ?? null,
-      name: matched.name ?? null,
-      decimals: asInteger(matched.decimals),
-      category: matched.category ?? null,
-      verified: matched.verified_contract ?? matched.verifiedContract ?? false,
-      possibleSpam: matched.possible_spam ?? matched.possibleSpam ?? false,
-      rawJson: matched.rawJson ?? matched as Record<string, unknown>,
+      symbol: metadata.symbol ?? null,
+      name: metadata.name ?? null,
+      decimals: asInteger(metadata.decimals),
+      // Alchemy exposes no verification or spam signal; leave them at the
+      // schema default and record that they were not assessed.
+      rawJson: { ...metadata, verifiedSignal: "unavailable", spamSignal: "unavailable" },
+      sourceProvider: "alchemy",
     }],
   });
 
   return markNeedResolved(need, {
-    resolver: "moralis_token_metadata",
+    resolver: "alchemy_token_metadata",
     tokenAddress,
   });
 }
 
 async function resolveHistoricalPriceNeed(need: EngineV2EnrichmentNeedInput & { id?: string }) {
-  const db = getDb();
   const request = asRecord(need.requestJson);
   const tokenAddress = extractTokenAddressFromNeed(need);
   const occurredAt = asDate(request.occurredAt);
@@ -411,15 +421,8 @@ async function resolveHistoricalPriceNeed(need: EngineV2EnrichmentNeedInput & { 
     return markNeedUnresolved(need);
   }
 
-  const existingRows = await db.select().from(engineV2PricePoints).where(and(
-    eq(engineV2PricePoints.chainId, need.chainId),
-    eq(engineV2PricePoints.tokenAddress, tokenAddress),
-    eq(engineV2PricePoints.resolution, "historical"),
-  )).orderBy(desc(engineV2PricePoints.pricedAt)).limit(24);
-  const existing = existingRows
-    .filter((row) => row.pricedAt instanceof Date)
-    .sort((left, right) => Math.abs((left.pricedAt?.getTime() ?? 0) - occurredAt.getTime()) - Math.abs((right.pricedAt?.getTime() ?? 0) - occurredAt.getTime()))[0];
-  if (existing && existing.pricedAt && Math.abs(existing.pricedAt.getTime() - occurredAt.getTime()) <= 60 * 60 * 1000) {
+  const existing = await findStoredPriceNear({ chainId: need.chainId, tokenAddress, at: occurredAt, maxDistanceMs: 60 * 60 * 1000 });
+  if (existing) {
     return markNeedResolved(need, {
       resolver: "db_historical_price",
       tokenAddress,
@@ -438,20 +441,14 @@ async function resolveHistoricalPriceNeed(need: EngineV2EnrichmentNeedInput & { 
   const pricedAt = asDate(nearest?.timestamp) ?? occurredAt;
   const priceUsd = nearest?.value ?? null;
 
-  await db.insert(engineV2PricePoints).values([
-    toPricePointValues({
-      chainId: need.chainId,
-      tokenAddress,
-      pricedAt,
-      priceUsd,
-      sourceProvider: "alchemy",
-      resolution: "historical",
-      status: priceUsd ? "resolved" : "unavailable",
-      metadataJson: {
-        requestOccurredAt: occurredAt.toISOString(),
-      },
-    }),
-  ]).onConflictDoNothing();
+  await storePrice({
+    chainId: need.chainId,
+    tokenAddress,
+    pricedAt,
+    priceUsd,
+    resolution: "historical",
+    metadataJson: { requestOccurredAt: occurredAt.toISOString() },
+  });
 
   return markNeedResolved(need, {
     resolver: "alchemy_historical_price",
@@ -459,6 +456,39 @@ async function resolveHistoricalPriceNeed(need: EngineV2EnrichmentNeedInput & { 
     status: priceUsd ? "resolved" : "unavailable",
     pricedAt: pricedAt.toISOString(),
   });
+}
+
+/** The block of a stored transaction, or null when it is not known. */
+async function storedBlockNumber(chainId: number, txHash: string | null) {
+  if (!txHash) return null;
+  const [row] = await getDb().select({ blockNumber: canonicalTransactions.blockNumber }).from(canonicalTransactions).where(and(
+    eq(canonicalTransactions.chainId, chainId),
+    eq(canonicalTransactions.txHash, txHash),
+  )).limit(1);
+  return row ? BigInt(row.blockNumber) : null;
+}
+
+/**
+ * A liquidity add names no pool, so classification cannot ask for a pool newer
+ * than the catalog: the same early refresh rule applies here, with the block of
+ * the transaction that raised the need.
+ */
+async function aeroBasicPoolType(chainId: number, poolAddress: string, txHash: string | null) {
+  const store = aeroCatalogDbStore;
+  const catalog = await loadAeroCatalog({
+    chainId,
+    store,
+    findLogs: (request) => getHistorySource().findContractLogs(request),
+    references: [{ address: poolAddress, blockNumber: await storedBlockNumber(chainId, txHash) }],
+  });
+  const facts = await resolveAeroFacts({
+    chainId,
+    catalog,
+    touched: [poolAddress],
+    ethCall: (callChainId, to, data) => alchemyRpc<`0x${string}`>("eth_call", [{ to, data }, "latest"], { chainId: callChainId }),
+    store,
+  });
+  return facts.pools.get(poolAddress) ?? null;
 }
 
 async function resolvePoolDefinitionNeed(need: EngineV2EnrichmentNeedInput & { id?: string }) {
@@ -497,7 +527,11 @@ async function resolvePoolDefinitionNeed(need: EngineV2EnrichmentNeedInput & { i
   const stable = typeof stableHex === "string"
     ? decodeFunctionResult({ abi: AERODROME_POOL_ABI, functionName: "stable", data: stableHex as `0x${string}` })
     : null;
-  const poolType = stable === true ? "stable" : stable === false ? "volatile" : null;
+  // Aero basic pools have neither `stable()` nor `tickSpacing()`: a verified one says its type.
+  const poolType = stable === true ? "stable" : stable === false ? "volatile"
+    : tickSpacing === null
+      ? await aeroBasicPoolType(need.chainId, poolAddress, asString(asRecord(need.requestJson).txHash))
+      : null;
   if (!token0 || !token1 || (!Number.isFinite(tickSpacing ?? Number.NaN) && !poolType)) {
     return markNeedUnresolved(need);
   }
@@ -600,21 +634,21 @@ async function resolveLockIdentityNeed(need: EngineV2EnrichmentNeedInput & { id?
     });
   }
 
-  const transferPayload = await moralisGet<{ result?: MoralisNftTransferRecord[] }>(
-    `/nft/${votingEscrowAddress}/${lockTokenId}/transfers`,
-    need.chainId,
-    { limit: 100 },
-  );
   const walletAddress = need.walletAddress.toLowerCase();
-  const transfers = Array.isArray(transferPayload.result) ? transferPayload.result : [];
+  const transfers = await getHistorySource().findNftTransfers({
+    chainId: need.chainId,
+    contractAddress: votingEscrowAddress,
+    tokenId: lockTokenId,
+  });
+  // The ERC-721 log carries no operator; only from/to feed the known-address match.
   const matchingTransfer = transfers
     .map((transfer) => ({
       transfer,
-      blockTimestamp: asDate(transfer.block_timestamp),
-      toAddress: normalizeAddress(transfer.to_address),
-      fromAddress: normalizeAddress(transfer.from_address),
-      operator: normalizeAddress(transfer.operator),
-      txHash: asString(transfer.transaction_hash)?.toLowerCase() ?? null,
+      blockTimestamp: asDate(transfer.blockTimestamp),
+      toAddress: normalizeAddress(transfer.toAddress),
+      fromAddress: normalizeAddress(transfer.fromAddress),
+      operator: null as string | null,
+      txHash: transfer.transactionHash,
     }))
     .filter((transfer) => transfer.toAddress === walletAddress && transfer.txHash)
     .sort((left, right) => (left.blockTimestamp?.getTime() ?? Number.MAX_SAFE_INTEGER) - (right.blockTimestamp?.getTime() ?? Number.MAX_SAFE_INTEGER))[0];
@@ -652,7 +686,7 @@ async function resolveLockIdentityNeed(need: EngineV2EnrichmentNeedInput & { id?
   ]).onConflictDoNothing();
 
   return markNeedResolved(need, {
-    resolver: "moralis_nft_transfer_history",
+    resolver: "history_source_nft_transfers",
     lockTokenId,
     originTxHash: matchingTransfer.txHash,
     provenance,
@@ -837,7 +871,7 @@ export async function runEngineV2RunEnrichmentBatch(rawPayload: unknown, deps: E
 
 export const engineV2PlanEnrichmentTask = task({
   id: "engine-v2-plan-enrichment",
-  run: async (payload: unknown) => withTaskLogging(
+  run: async (payload: unknown) => withPipelineTask(
     "engine-v2-plan-enrichment",
     payload,
     () => runEngineV2PlanEnrichment(payload),
@@ -846,7 +880,7 @@ export const engineV2PlanEnrichmentTask = task({
 
 export const engineV2RunEnrichmentBatchTask = task({
   id: "engine-v2-run-enrichment-batch",
-  run: async (payload: unknown) => withTaskLogging(
+  run: async (payload: unknown) => withPipelineTask(
     "engine-v2-run-enrichment-batch",
     payload,
     () => runEngineV2RunEnrichmentBatch(payload),

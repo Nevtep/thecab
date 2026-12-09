@@ -29,14 +29,6 @@ function buildReasonCodes(
     reasonCodes.push("unrecognizedContract");
   }
 
-  if (input.moralisPossibleSpam === true) {
-    reasonCodes.push("moralisPossibleSpam");
-  }
-
-  if (input.moralisVerifiedContract === true) {
-    reasonCodes.push("moralisVerifiedContract");
-  }
-
   if (!input.hasReliableAlchemyPrice) {
     reasonCodes.push("alchemyMissingPrice");
   }
@@ -67,7 +59,6 @@ function buildReasonCodes(
 
   if (
     !input.isKnownProtocolAsset &&
-    input.moralisVerifiedContract !== true &&
     input.hasReliableAlchemyPrice !== true
   ) {
     reasonCodes.push("unrecognizedContract");
@@ -82,8 +73,6 @@ function getStatusAndVisibility(
 ): Pick<TokenTrustClassification, "trustStatus" | "isHiddenByDefault"> {
   const suspiciousMetadata = hasSuspiciousMetadata(input);
   const metadataWeak = !input.hasMetadata || suspiciousMetadata;
-  const noProviderTrustSignal =
-    input.moralisPossibleSpam === null && input.moralisVerifiedContract === null;
 
   if (options.isBlockedByPolicy) {
     return {
@@ -92,23 +81,9 @@ function getStatusAndVisibility(
     };
   }
 
-  if (input.moralisPossibleSpam === true) {
-    return {
-      trustStatus: "possible_spam",
-      isHiddenByDefault: true,
-    };
-  }
-
   if (input.isKnownProtocolAsset) {
     return {
       trustStatus: "known_protocol",
-      isHiddenByDefault: false,
-    };
-  }
-
-  if (input.moralisVerifiedContract === true && input.hasReliableAlchemyPrice) {
-    return {
-      trustStatus: "verified",
       isHiddenByDefault: false,
     };
   }
@@ -134,7 +109,9 @@ function getStatusAndVisibility(
     };
   }
 
-  if (noProviderTrustSignal && !input.hasReliableAlchemyPrice) {
+  // No provider supplies a spam/verification signal: an unpriced asset with usable metadata is
+  // "not assessed" (unknown) rather than trusted or flagged.
+  if (!input.hasReliableAlchemyPrice) {
     return {
       trustStatus: "unknown",
       isHiddenByDefault: false,
@@ -142,7 +119,7 @@ function getStatusAndVisibility(
   }
 
   return {
-    trustStatus: input.moralisVerifiedContract === true ? "verified" : "trusted",
+    trustStatus: "trusted",
     isHiddenByDefault: false,
   };
 }

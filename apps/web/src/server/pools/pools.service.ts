@@ -1,11 +1,12 @@
+import { toMoneyValue } from "@/server/money/money-value";
+import { displayedPoolValueUsd, summarizePools } from "@/server/pools/poolsSummary";
+import { applyLivePoolValues } from "@/server/live/overlay";
+import { getLiveSnapshot } from "@/server/live/snapshot";
+import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import { listPoolSummaries, readPoolHistory, readPoolPositions, readPoolSummarySeries, readPoolTimeline } from "@/server/pools/pools.repository";
-import type { PoolDetailRequest, PoolDetailResponse, PoolsListRequest, PoolsListResponse } from "@/server/pools/pools.types";
-
-function dedupe(values: string[]) {
-  return Array.from(new Set(values));
-}
+import type { PoolDetailRequest, PoolDetailResponse, PoolPositions, PoolsListRequest, PoolsListResponse } from "@/server/pools/pools.types";
 
 function compareNullableNumber(left: number | null, right: number | null) {
   if (left === right) {
@@ -37,13 +38,34 @@ async function assertPoolsAccessible(input: {
     failedSliceCount: failedSlices,
   });
 
-  if (projected.status !== "ready" && projected.status !== "stale") {
+  const readable = readableAnalysisStatus({ status: projected.status, lastSuccessfulRunAt });
+
+  if (readable !== "ready" && readable !== "stale") {
     throw new Error("POOLS_REQUEST_FAILED:ANALYSIS_REQUIRED");
   }
 
   return {
-    analysisStatus: projected.status,
+    analysisStatus: readable,
   };
+}
+
+/** The listed positions take the values already overlaid on the pool row. */
+function withCurrentValues(positions: PoolPositions, summary: { positions?: { manualDeposits?: unknown[]; automatedStrategies?: unknown[] } }): PoolPositions {
+  const deposits = new Map(((summary.positions?.manualDeposits ?? []) as PoolPositions["manualDeposits"]).map((item) => [item.depositId, item]));
+  const strategies = new Map(((summary.positions?.automatedStrategies ?? []) as PoolPositions["automatedStrategies"]).map((item) => [item.exposureId, item]));
+  return {
+    manualDeposits: positions.manualDeposits.map((item) => deposits.get(item.depositId) ?? item),
+    automatedStrategies: positions.automatedStrategies.map((item) => strategies.get(item.exposureId) ?? item),
+  };
+}
+
+/** Persisted pool rows with their current value, range and status read live. */
+async function listCurrentPoolSummaries(input: { walletAddress: string; chainId: number }) {
+  const [rows, liveSnapshot] = await Promise.all([
+    listPoolSummaries(input),
+    getLiveSnapshot(input).catch(() => null),
+  ]);
+  return applyLivePoolValues(rows, liveSnapshot);
 }
 
 export async function getPoolsList(input: PoolsListRequest): Promise<PoolsListResponse> {
@@ -51,7 +73,7 @@ export async function getPoolsList(input: PoolsListRequest): Promise<PoolsListRe
     walletAddress: input.walletAddress,
     chainId: input.chainId,
   });
-  const summaryRows = await listPoolSummaries({
+  const summaryRows = await listCurrentPoolSummaries({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
   });
@@ -91,7 +113,7 @@ export async function getPoolsList(input: PoolsListRequest): Promise<PoolsListRe
     let result = 0;
     switch (input.sort) {
       case "currentValue":
-        result = left.currentAttributedValueUsd - right.currentAttributedValueUsd;
+        result = displayedPoolValueUsd(left) - displayedPoolValueUsd(right);
         break;
       case "rewards":
         result = left.totalRewardsUsd - right.totalRewardsUsd;
@@ -113,20 +135,14 @@ export async function getPoolsList(input: PoolsListRequest): Promise<PoolsListRe
   const summarySeries = await readPoolSummarySeries({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
-    poolIds: filtered.map((row) => row.poolId),
+    poolIds: summaryRows.map((row) => row.poolId),
   });
-  const weightedReturnValues = filtered
-    .map((row) => row.annualizedReturnPct)
-    .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
   const coveredStartDays = filtered
     .map((row) => row.coveredStartDayUtc)
     .filter((value): value is string => typeof value === "string" && value.length > 0);
   const coveredEndDays = filtered
     .map((row) => row.coveredEndDayUtc)
     .filter((value): value is string => typeof value === "string" && value.length > 0);
-  const weightedAnnualizedReturnPct = weightedReturnValues.length > 0
-    ? weightedReturnValues.reduce((sum, value) => sum + value, 0) / weightedReturnValues.length
-    : summarySeries.estimatedAnnualizedReturnPct.at(-1) ?? null;
 
   return {
     walletAddress: input.walletAddress,
@@ -140,23 +156,8 @@ export async function getPoolsList(input: PoolsListRequest): Promise<PoolsListRe
         ? coveredEndDays.reduce((max, value) => value > max ? value : max)
         : null,
     },
-    summary: {
-      poolCount: filtered.length,
-      activePoolCount: filtered.filter((row) => row.status === "active").length,
-      activeInRangePoolCount: filtered.filter((row) => row.isInRange === true).length,
-      currentAttributedValueUsd: filtered.reduce((sum, row) => sum + row.currentAttributedValueUsd, 0),
-      totalRewardsUsd: filtered.reduce((sum, row) => sum + row.totalRewardsUsd, 0),
-      weightedAnnualizedReturnPct,
-      series: summarySeries,
-      coverageStatus: filtered.some((row) => row.coverageStatus === "partial")
-        ? "partial"
-        : filtered.some((row) => row.coverageStatus === "share_level")
-          ? "share_level"
-          : filtered.some((row) => row.coverageStatus === "full")
-            ? "full"
-            : "unknown",
-      coverageReasonCodes: dedupe(filtered.flatMap((row) => row.coverageReasonCodes)),
-    },
+    // KPIs describe the whole screen: filters only change the rows.
+    summary: { ...summarizePools(summaryRows), series: summarySeries },
     items,
     page: {
       nextCursor: nextOffset < filtered.length ? String(nextOffset) : null,
@@ -170,7 +171,7 @@ export async function getPoolDetail(input: PoolDetailRequest): Promise<PoolDetai
     walletAddress: input.walletAddress,
     chainId: input.chainId,
   });
-  const summaryRows = await listPoolSummaries({
+  const summaryRows = await listCurrentPoolSummaries({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
   });
@@ -229,9 +230,12 @@ export async function getPoolDetail(input: PoolDetailRequest): Promise<PoolDetai
       status: summary.status,
       currentAttributedValueUsd: summary.currentAttributedValueUsd,
       capitalInvestedUsd: summary.capitalInvestedUsd,
+      averageCapitalUsd: summary.averageCapitalUsd ?? null,
       capitalEnteredUsd: summary.capitalEnteredUsd,
       capitalWithdrawnUsd: summary.capitalWithdrawnUsd,
       totalRewardsUsd: summary.totalRewardsUsd,
+      valueChangeUsd: summary.valueChangeUsd ?? null,
+      impermanentLossUsd: summary.impermanentLossUsd ?? null,
       investedDays: summary.investedDays,
       totalReturnPct: summary.totalReturnPct,
       realizedPnlUsd: summary.realizedPnlUsd,
@@ -242,11 +246,16 @@ export async function getPoolDetail(input: PoolDetailRequest): Promise<PoolDetai
       coverageReasonCodes: summary.coverageReasonCodes,
       strategyLabels: summary.strategyLabels,
       metricsEstimated: summary.metricsEstimated,
+      currentValueAsOf: summary.currentValueAsOf,
     },
     segments: {
       manual: { currentValueUsd: summary.currentManualValueUsd, coverageStatus: summary.coverageStatus },
       strategy: { currentValueUsd: summary.currentStrategyValueUsd, coverageStatus: summary.coverageStatus },
-      residual: { currentValueUsd: summary.currentResidualValueUsd, coverageStatus: summary.coverageStatus },
+      residual: {
+        currentValueUsd: summary.currentResidualValueUsd,
+        coverageStatus: summary.coverageStatus,
+        tokens: (summary.residualTokens ?? []).map((token) => ({ ...token, money: toMoneyValue({ amount: token.amountFormatted, usd: token.valueUsd }) })),
+      },
     },
     currentComposition: [
       {
@@ -261,7 +270,8 @@ export async function getPoolDetail(input: PoolDetailRequest): Promise<PoolDetai
         dayUtc: row.dayUtc,
         totalValueUsd: row.totalValueUsd,
         deployedValueUsd: row.deployedValueUsd,
-        residualValueUsd: row.residualValueUsd,
+        // An unpriced movement leaves the idle balance unknown from then on, never at a partial figure.
+        residualValueUsd: row.metadata.residualValueMissing ? null : row.residualValueUsd,
         manualValueUsd: row.manualValueUsd,
         strategyValueUsd: row.strategyValueUsd,
         rewardValueUsd: row.rewardValueUsd,
@@ -288,7 +298,7 @@ export async function getPoolDetail(input: PoolDetailRequest): Promise<PoolDetai
       nextCursor: nextOffset < timelineRows.length ? String(nextOffset) : null,
       hasMore: nextOffset < timelineRows.length,
     },
-    positions,
+    positions: withCurrentValues(positions, summary),
     related: {
       deposits: timelineItems
         .filter((row) => row.relatedDepositId)

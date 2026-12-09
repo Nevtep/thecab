@@ -16,11 +16,15 @@ import {
   CabText,
 } from "@/design-system";
 import { cabColors } from "@/design-system/tokens";
+import { coverageStatement } from "@/features/data-coverage/coverageStatement";
 import { PoolExposureBar } from "@/features/pools/components/PoolExposureBar";
 import { PoolHistoryChart } from "@/features/pools/components/PoolHistoryChart";
+import { PoolIdleBalances } from "@/features/pools/components/PoolIdleBalances";
 import { PoolMetadataFooter } from "@/features/pools/components/PoolMetadataFooter";
 import { PoolTimeline } from "@/features/pools/components/PoolTimeline";
 import { getPoolsCoverageLabelKey } from "@/features/pools/pools.mappers";
+import { tokenOptionLabel } from "@/features/rewards/rewardsKpi";
+import { formatMoney } from "@/i18n/formatters";
 import type { PoolDetailRange, PoolDetailViewModel } from "@/features/pools/pools.types";
 
 import styles from "@/features/pools/PoolDetail.module.css";
@@ -50,7 +54,7 @@ function toneForStatus(status: PoolDetailViewModel["header"]["status"]) {
 }
 
 export function PoolDetailComponent(input: PoolDetailComponentProps) {
-  const { t } = useTranslation(["pools", "coverage"]);
+  const { t, i18n } = useTranslation(["pools", "coverage"]);
 
   if (input.screenState === "loading") {
     return <CabLoadingPanel label={t("pools:states.loadingDetail")} />;
@@ -141,7 +145,9 @@ export function PoolDetailComponent(input: PoolDetailComponentProps) {
             {rangeStatusLabel ? <CabBadge tone={header.isInRange ? "success" : "warning"} size="sm">{rangeStatusLabel}</CabBadge> : null}
           </div>
           {detailReasonLabels.length > 0 ? (
-            <CabText variant="caption" color={cabColors.text.secondary}>{detailReasonLabels.join(" • ")}</CabText>
+            <CabText variant="caption" color={cabColors.text.secondary}>
+              {coverageStatement(header.coverageStatus, t(getPoolsCoverageLabelKey(header.coverageStatus)), detailReasonLabels).text}
+            </CabText>
           ) : null}
           {header.strategyLabels.length > 0 ? (
             <CabText variant="caption" color={cabColors.text.secondary}>
@@ -175,8 +181,11 @@ export function PoolDetailComponent(input: PoolDetailComponentProps) {
       </CabStack>
       <div className={styles.summaryGrid}>
         <CabImpactMetricCard
-          label={t("pools:metrics.currentValue")}
-          value={header.formattedCurrentAttributedValueUsd}
+          label={header.status === "closed" ? t("pools:table.averageCapital") : t("pools:metrics.currentValue")}
+          value={header.status === "closed"
+            ? header.formattedAverageCapitalUsd ?? t("pools:values.unavailable")
+            : header.formattedCurrentAttributedValueUsd}
+          meta={header.formattedValueAsOf ? t("pools:valueAsOf", { value: header.formattedValueAsOf }) : null}
           iconName="dashboard"
           accentColor={cabColors.brand.electricBlue}
           size="compact"
@@ -186,6 +195,21 @@ export function PoolDetailComponent(input: PoolDetailComponentProps) {
           value={header.formattedTotalRewardsUsd}
           iconName="rewards"
           accentColor={cabColors.dataViz.mint}
+          size="compact"
+        />
+        <CabImpactMetricCard
+          label={t("pools:metrics.valueChange")}
+          value={header.formattedValueChangeUsd ?? t("pools:values.unavailable")}
+          meta={t("pools:metrics.valueChangeBasis")}
+          iconName="dashboard"
+          accentColor={cabColors.brand.electricBlue}
+          size="compact"
+        />
+        <CabImpactMetricCard
+          label={t("pools:metrics.impermanentLoss")}
+          value={header.formattedImpermanentLossUsd ?? t("pools:values.unavailable")}
+          iconName="warning"
+          accentColor={cabColors.semantic.warning}
           size="compact"
         />
         <CabImpactMetricCard
@@ -233,11 +257,21 @@ export function PoolDetailComponent(input: PoolDetailComponentProps) {
           },
         ]}
       />
+      <PoolIdleBalances
+        title={t("pools:sections.idleBalances")}
+        rows={input.viewModel.segments.residual.tokens.map((token) => ({
+          key: token.tokenAddress,
+          token: tokenOptionLabel(token, input.viewModel!.segments.residual.tokens),
+          amount: formatMoney(token.money, i18n.language, t("pools:values.unavailable")).amount,
+          value: formatMoney(token.money, i18n.language, t("pools:values.unavailable")).usd,
+        }))}
+      />
       <PoolHistoryChart data={input.viewModel.chart} title={t("pools:sections.performance")} />
       <PoolTimeline
         title={t("pools:sections.events")}
         emptyLabel={t("pools:messages.noRelevantEvents")}
         items={input.viewModel.timeline}
+        confidenceLabel={(confidence) => t(`coverage:confidence.${confidence}`, { defaultValue: confidence })}
       />
       <PoolMetadataFooter
         title={t("pools:sections.metadata")}

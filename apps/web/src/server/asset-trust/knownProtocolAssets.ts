@@ -1,4 +1,5 @@
 import type { AssetTrustKnownProtocolMatch } from "@/server/asset-trust/assetTrust.types";
+import { listProtocolContracts } from "@/server/protocols/registry";
 
 const BASE_CHAIN_ID = 8453;
 
@@ -10,6 +11,16 @@ const KNOWN_PROTOCOL_ASSET_REFERENCES: AssetTrustKnownProtocolMatch[] = [
     reasonCode: "knownAerodromeToken",
     source: "chain_bootstrap",
   },
+  // The Aero-generation AERO token is its own asset, listed from the protocol registry.
+  ...listProtocolContracts({ chainId: BASE_CHAIN_ID, role: "aero_token", protocolVersion: "aero" }).map(
+    (contract): AssetTrustKnownProtocolMatch => ({
+      chainId: contract.chainId,
+      tokenAddress: contract.address,
+      protocol: "aero",
+      reasonCode: "knownProtocolContract",
+      source: "chain_bootstrap",
+    }),
+  ),
 ];
 
 type ProtocolContractCandidate = {

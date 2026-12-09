@@ -2,6 +2,7 @@
   "title": "Pools",
   "subtitle": "Participación histórica en pools, recompensas y continuidad.",
   "sections": {
+    "idleBalances": "Saldos sin depositar",
     "detail": "Detalle del pool",
     "history": "Evolución del valor del pool",
     "performance": "Rendimiento del pool",
@@ -13,6 +14,7 @@
     "timeline": "Línea de tiempo"
   },
   "metrics": {
+    "valueChange": "Variación de valor",
     "poolsWithPosition": "Pools con posición",
     "currentValue": "Valor actual",
     "impermanentLoss": "Pérdida impermanente",
@@ -21,10 +23,11 @@
     "capitalWithdrawn": "Capital retirado",
     "timeInvested": "Tiempo invertido",
     "totalRewards": "Recompensas totales",
-    "totalReturn": "Retorno total",
+    "totalReturn": "Retorno por recompensas",
     "apr": "APR",
-    "estimatedReturn": "Estimación APY promedio",
-    "activeInRange": "Pools en rango activo"
+    "estimatedReturn": "APR por recompensas (pools con cobertura completa)",
+    "activeInRange": "Pools en rango activo",
+    "valueChangeBasis": "Capital según el último análisis"
   },
   "filters": {
     "searchPlaceholder": "Buscar pools",
@@ -45,6 +48,7 @@
     "collapseRow": "Contraer fila"
   },
   "table": {
+    "averageCapital": "Capital promedio",
     "value": "Valor",
     "portfolioShare": "% de portafolio",
     "performance": "Rendimiento APR",
@@ -56,7 +60,8 @@
     "exposure": "Exposición",
     "latestActivity": "Última actividad",
     "inRange": "En rango",
-    "outOfRange": "Fuera de rango"
+    "outOfRange": "Fuera de rango",
+    "estimatedMetrics": "Métricas estimadas"
   },
   "states": {
     "loading": "Cargando Pools",
@@ -82,7 +87,8 @@
     "estimatedMetrics": "Algunas métricas de Pools se estiman a partir de la composición actual y de la línea de tiempo analizada de eventos.",
     "confidence": "Confianza",
     "activeInRangeMeta": "{{active}} de {{total}} pools activas en rango",
-    "noRelevantEvents": "No hay eventos recientes de alta señal en este pool."
+    "noRelevantEvents": "No hay eventos recientes de alta señal en este pool.",
+    "poolsInHistory": "{{total}} pools en el historial"
   },
   "detail": {
     "protocolLabel": "Protocolo",
@@ -131,6 +137,13 @@
     "rewards": "Recompensas",
     "capitalIn": "Capital entrante",
     "deposit": "Depósito",
-    "strategy": "Estrategia"
+    "strategy": "Estrategia",
+    "idleValueAmount": "Libre: {{value}}"
+  },
+  "valueAsOf": "Al {{value}}",
+  "chart": {
+    "idleValue": "Saldo sin depositar",
+    "deployedValue": "Valor desplegado",
+    "cumulativeRewards": "Recompensas acumuladas"
   }
 }

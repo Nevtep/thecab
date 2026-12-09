@@ -1,0 +1,219 @@
+import type { Address } from "viem";
+
+import { getRedisClient } from "@/server/cache/redis";
+import { listProtocolContracts } from "@/server/protocols/registry";
+
+import { readLiveLocks, type LiveLock, type LiveLocksResult, type LiveRelayReward } from "./locks";
+import { readLatestBlock } from "./multicall";
+import { createDurableLastGoodStore } from "./persistedStore";
+import { readLivePositions, type LiveGaugeEmissions, type LivePosition, type LivePositionsResult } from "./positions";
+import { loadTokenInfo, unvaluedReasonCodes, valuePositions, type PositionValuation, type TokenInfo } from "./valuation";
+import { readLiveBasicPositions, type LiveBasicPosition, type LiveBasicPositionsResult } from "./basicPools";
+
+export const LIVE_SNAPSHOT_TTL_MS = 45_000;
+const LAST_GOOD_TTL_SECONDS = 24 * 60 * 60;
+/** How long a fallback copy is protected from a read that fails in ways it did not. */
+export const LAST_GOOD_PROTECT_MS = 60 * 60 * 1000;
+
+export type LiveSnapshot = {
+  chainId: number;
+  walletAddress: string;
+  blockNumber: string;
+  blockTimestamp: string | null;
+  capturedAt: string;
+  positions: Array<LivePosition & { valuation: PositionValuation }>;
+  locks: LiveLock[];
+  gaugeEmissions?: LiveGaugeEmissions[];
+  /** Claimable Autopilot Relay rewards. */
+  relayRewards?: LiveRelayReward[];
+  /** Tokens needed to value pending amounts, keyed by lowercase address. */
+  tokenInfo?: Record<string, TokenInfo>;
+  /** Absent in fallbacks persisted before basic positions were part of the snapshot. */
+  basicPositions?: LiveBasicPosition[];
+  coverage: "full" | "partial";
+  reasonCodes: string[];
+};
+
+export type LiveSnapshotResult =
+  | { status: "ok"; source: "live" | "cache"; snapshot: LiveSnapshot; ageSeconds: number }
+  | { status: "stale"; source: "last_good"; snapshot: LiveSnapshot; ageSeconds: number; error: string }
+  | { status: "unavailable"; error: string };
+
+type StoredSnapshot = { storedAt: number; snapshot: LiveSnapshot };
+
+export type SnapshotStore = {
+  get(key: string): Promise<StoredSnapshot | null>;
+  set(key: string, value: StoredSnapshot): Promise<void>;
+};
+
+export type LiveSnapshotDeps = {
+  now?: () => number;
+  ttlMs?: number;
+  /** Fresh-snapshot cache (short TTL). */
+  cache?: SnapshotStore;
+  /** Last successfully computed snapshot (long TTL), used when the RPC fails. */
+  lastGood?: SnapshotStore;
+  readBlock?: (chainId: number) => Promise<{ number: bigint; timestamp: Date | null }>;
+  readPositions?: (input: { chainId: number; walletAddress: string; block: bigint }) => Promise<LivePositionsResult>;
+  readLocks?: (input: { chainId: number; walletAddress: string; block: bigint }) => Promise<LiveLocksResult>;
+  loadInfo?: typeof loadTokenInfo;
+  readBasicPositions?: (input: { chainId: number; walletAddress: string; block: bigint }) => Promise<LiveBasicPositionsResult>;
+};
+
+/** Process-local copies, expired with their store's TTL and capped so wallets do not accumulate. */
+const memory = new Map<string, { entry: StoredSnapshot; expiresAt: number }>();
+export const MAX_LOCAL_SNAPSHOTS = 500;
+
+function readLocal(key: string) {
+  const local = memory.get(key);
+  if (!local) return null;
+  if (local.expiresAt > Date.now()) return local.entry;
+  memory.delete(key);
+  return null;
+}
+
+function writeLocal(key: string, entry: StoredSnapshot, ttlSeconds: number) {
+  memory.delete(key);
+  const now = Date.now();
+  for (const [other, local] of memory) if (local.expiresAt <= now) memory.delete(other);
+  while (memory.size >= MAX_LOCAL_SNAPSHOTS) memory.delete(memory.keys().next().value!);
+  memory.set(key, { entry, expiresAt: now + ttlSeconds * 1000 });
+}
+const inFlight = new Map<string, Promise<LiveSnapshotResult>>();
+
+/** Memory-first store; Redis is best effort, a dead Redis never fails a read. */
+export function createDefaultStore(prefix: string, ttlSeconds: number): SnapshotStore {
+  return {
+    async get(key) {
+      const local = readLocal(`${prefix}:${key}`);
+      if (local) return local;
+      try {
+        const redis = getRedisClient();
+        const remote = redis ? await redis.get<StoredSnapshot>(`live:${prefix}:${key}`) : null;
+        return remote ?? null;
+      } catch {
+        return null;
+      }
+    },
+    async set(key, value) {
+      writeLocal(`${prefix}:${key}`, value, ttlSeconds);
+      try {
+        const redis = getRedisClient();
+        if (redis) await redis.set(`live:${prefix}:${key}`, value, { ex: ttlSeconds });
+      } catch {
+        // best effort
+      }
+    },
+  };
+}
+
+export function clearLiveSnapshotMemoryForTests() {
+  memory.clear();
+  inFlight.clear();
+}
+
+async function compute(input: { chainId: number; walletAddress: string }, deps: LiveSnapshotDeps, nowMs: number): Promise<LiveSnapshot> {
+  const readBlock = deps.readBlock ?? readLatestBlock;
+  const { number: block, timestamp } = await readBlock(input.chainId);
+  const args = { chainId: input.chainId, walletAddress: input.walletAddress, block };
+  // One pinned block for the whole snapshot keeps positions, locks and prices consistent.
+  // Injected readers mean no live environment, so nothing else is read behind the caller's back.
+  const readBasic = deps.readBasicPositions
+    ?? (deps.readPositions ? async () => ({ positions: [], reasonCodes: [] }) : readLiveBasicPositions);
+  const [positions, locks, basic] = await Promise.all([
+    (deps.readPositions ?? readLivePositions)(args),
+    (deps.readLocks ?? readLiveLocks)(args),
+    readBasic(args),
+  ]);
+  // Pool tokens plus what pending emissions and lock balances are denominated in (each protocol
+  // version has its own AERO, priced separately: FR-009).
+  const lockTokens = new Map(
+    listProtocolContracts({ chainId: input.chainId })
+      .filter((entry) => entry.role === "aero_token" && (locks.locks.some((lock) => lock.protocolVersion === entry.protocolVersion)
+        // Basic gauges pay the new AERO.
+        || (basic.positions.length > 0 && entry.protocolVersion === "aero")))
+      .map((entry) => [entry.protocolVersion as string, entry.address as Address]),
+  );
+  const relayRewards = locks.relayRewards ?? [];
+  const rewardTokens = [
+    ...positions.positions.flatMap((p) => (p.rewardToken ? [p.rewardToken] : [])),
+    ...relayRewards.map((reward) => reward.token),
+  ];
+  const basicTokens = basic.positions.flatMap((p) => [p.token0, p.token1]);
+  const tokens = [...new Set([...positions.positions.flatMap((p) => [p.token0, p.token1]), ...basicTokens, ...rewardTokens, ...lockTokens.values()])];
+  const info = await (deps.loadInfo ?? loadTokenInfo)({ chainId: input.chainId, tokens, block });
+  const valuations = valuePositions(positions.positions, info);
+  const rewards = [
+    ...positions.positions.flatMap((p) => (p.rewardToken && p.pendingEmissionsRaw !== null ? [{ token: p.rewardToken, amountRaw: p.pendingEmissionsRaw }] : [])),
+    ...(positions.gaugeEmissions ?? []).flatMap((e) => (e.rewardToken ? [{ token: e.rewardToken, amountRaw: e.amountRaw }] : [])),
+    ...relayRewards,
+  ];
+  const valuationCodes = [
+    ...valuations.flatMap((v) => v.reasonCodes),
+    ...unvaluedReasonCodes({ locks: locks.locks, lockTokens, rewards, infoByToken: info }),
+  ];
+  const reasonCodes = new Set([...positions.reasonCodes, ...locks.reasonCodes, ...basic.reasonCodes, ...valuationCodes]);
+
+  return {
+    chainId: input.chainId,
+    walletAddress: input.walletAddress.toLowerCase(),
+    blockNumber: block.toString(),
+    blockTimestamp: timestamp ? timestamp.toISOString() : null,
+    capturedAt: new Date(nowMs).toISOString(),
+    positions: positions.positions.map((p, i) => ({ ...p, valuation: valuations[i] })),
+    locks: locks.locks,
+    gaugeEmissions: positions.gaugeEmissions ?? [],
+    relayRewards,
+    tokenInfo: Object.fromEntries(info),
+    basicPositions: basic.positions,
+    coverage: positions.coverage === "full" && locks.coverage === "full" && basic.reasonCodes.length === 0 && valuationCodes.length === 0 ? "full" : "partial",
+    reasonCodes: [...reasonCodes].sort(),
+  };
+}
+
+/**
+ * Current on-chain state of a wallet. Fresh results are cached ~45 s per wallet/chain and concurrent
+ * callers share one computation. If the RPC fails, the last good snapshot is returned flagged `stale`
+ * with its age; with none, the result is `unavailable` — values are never fabricated.
+ */
+export async function getLiveSnapshot(input: { chainId: number; walletAddress: string }, deps: LiveSnapshotDeps = {}): Promise<LiveSnapshotResult> {
+  const now = deps.now ?? Date.now;
+  const ttlMs = deps.ttlMs ?? LIVE_SNAPSHOT_TTL_MS;
+  const cache = deps.cache ?? createDefaultStore("fresh", Math.ceil(ttlMs / 1000));
+  const lastGood = deps.lastGood ?? createDurableLastGoodStore(createDefaultStore("good", LAST_GOOD_TTL_SECONDS));
+  const key = `${input.chainId}:${input.walletAddress.toLowerCase()}`;
+
+  const cached = await cache.get(key);
+  if (cached && now() - cached.storedAt < ttlMs) {
+    return { status: "ok", source: "cache", snapshot: cached.snapshot, ageSeconds: Math.round((now() - cached.storedAt) / 1000) };
+  }
+
+  const pending = inFlight.get(key);
+  if (pending) return pending;
+
+  const run = (async (): Promise<LiveSnapshotResult> => {
+    try {
+      const snapshot = await compute(input, deps, now());
+      const stored = { storedAt: now(), snapshot };
+      // A read can succeed with sections missing; it must not replace a more complete fallback.
+      // The protection is time-bound so the fallback cannot drift arbitrarily far from reality.
+      const previous = await lastGood.get(key);
+      const degraded = previous !== null
+        && stored.storedAt - previous.storedAt < LAST_GOOD_PROTECT_MS
+        && snapshot.reasonCodes.some((code) => !(previous.snapshot.reasonCodes ?? []).includes(code));
+      await Promise.all([cache.set(key, stored), degraded ? null : lastGood.set(key, stored)]);
+      return { status: "ok", source: "live", snapshot, ageSeconds: 0 };
+    } catch (error) {
+      const message = error instanceof Error ? error.message.slice(0, 120) : "live_read_failed";
+      const previous = await lastGood.get(key);
+      if (previous) {
+        return { status: "stale", source: "last_good", snapshot: previous.snapshot, ageSeconds: Math.round((now() - previous.storedAt) / 1000), error: message };
+      }
+      return { status: "unavailable", error: message };
+    } finally {
+      inFlight.delete(key);
+    }
+  })();
+  inFlight.set(key, run);
+  return run;
+}

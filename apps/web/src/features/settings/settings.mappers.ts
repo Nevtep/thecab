@@ -1,3 +1,4 @@
+import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { formatDateTime, formatRelativeTime } from "@/i18n/formatters";
 import { formatWalletAddressLabel, getOverviewNavigationItems } from "@/features/overview/overview.mappers";
 import { SUPPORTED_CHAIN_ID } from "@/wallet/supportedChains";
@@ -43,6 +44,7 @@ export function mapSettingsResponseToViewModel(
     },
     analysisSection: {
       status: analysisStatus,
+      navigationStatus: readableAnalysisStatus(response.diagnostics.analysis) ?? analysisStatus,
       statusLabel: t(`analysis:status.${analysisStatus}`),
       message: t(getAnalysisBannerKey(analysisStatus), {
         chain: response.chainId === SUPPORTED_CHAIN_ID ? "Base" : String(response.chainId),

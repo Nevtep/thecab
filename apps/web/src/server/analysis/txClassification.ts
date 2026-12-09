@@ -89,8 +89,8 @@ export const CANDIDATE_SCHEMA_VERSION = 2 as const;
  * candidate is generated.
  *
  * Only the provider's explicit airdrop tag is honored here. Token-signal-only
- * spam detection (`possibleSpam`, `verifiedContract === false`) is performed
- * downstream by `classifyRunLedgerEvents`, so this early gate stays
+ * spam detection (`possibleSpam`, `verifiedContract === false`) is not part
+ * of this early gate, which stays
  * conservative and cannot drop a legitimate reward inflow that happens to
  * have a not-yet-verified token registry entry.
  *

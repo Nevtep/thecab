@@ -1,5 +1,9 @@
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
+import { addLockValuesToPoints, lockQuantityHistory } from "@/server/overview/lockSeries";
+import { SUPPORTED_CHAIN_ID } from "@/chains/chains";
 import { assertSupportedChain } from "@/server/chains";
-import { getLatestAnalysisRun } from "@/server/analysis/analysis-run.repository";
+import { hasReadableAnalysis } from "@/analysis/analysisStatus";
+import { getLatestAnalysisRunWithLastSuccess } from "@/server/analysis/analysis-run.repository";
 import { readEngineV2SurfaceRows } from "@/server/analysis/engine-v2/materializers";
 import {
   ASSET_TRUST_CLASSIFIER_VERSION,
@@ -8,18 +12,18 @@ import {
 } from "@/server/asset-trust/assetTrust.types";
 import { classifyWalletAssetTrust } from "@/server/asset-trust/classifyWalletAssetTrust";
 import { resolveKnownProtocolAssetMatch } from "@/server/asset-trust/knownProtocolAssets";
+import { closestToLatestEarlier } from "@/server/prices/closest-price";
 import {
   getCurrentTokenPricesByAddress,
-  getHistoricalTokenPricesByAddress,
 } from "@/server/providers/alchemy";
+import { lookupProtocolContract } from "@/server/protocols/registry";
 import { buildHistoricalComponentValueLookup } from "@/server/valuation/historicalValueLookup";
-import { getWalletDefiPositions, getWalletHistory, getWalletTokens } from "@/server/providers/moralis";
+import { getAlchemyWalletTokens } from "@/server/providers/alchemy/getWalletTokens";
 import { detectProtocolPositions } from "@/server/protocol-positions/detectProtocolPositions";
 import {
   getLatestOverviewPortfolioSnapshot,
   readLatestOverviewPricePoints,
   readKnownProtocolContracts,
-  readOverviewActiveAerodromePositionTokenIds,
   readOverviewAnalyzedPortfolioSnapshots,
   readOverviewChartHistoryStartAt,
   readRecentOverviewAnalyzedActivity,
@@ -34,6 +38,10 @@ import {
   upsertOverviewPricePoint,
 } from "@/server/overview/overview.repository";
 import { buildRewardValueLookup, buildSnapshotValueLookup, toBucketTimestamp } from "@/server/overview/chart-snapshots";
+import {
+  calculateNetPortfolioValueUsd,
+  sumProtocolReportedDeployedValueUsd,
+} from "@/server/overview/net-portfolio-value";
 import type {
   OverviewChartPoint,
   OverviewCoverageReasonCode,
@@ -42,6 +50,8 @@ import type {
   OverviewRequest,
   OverviewResponse,
 } from "@/server/overview/overview.types";
+import { collectedByKind } from "@/server/rewards/rewardKinds";
+import { pendingAnalysisReasons } from "./analysis-pending";
 
 export const DEFAULT_OVERVIEW_RANGE: OverviewRange = "30d";
 
@@ -93,22 +103,23 @@ const BASE_WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
 const BASE_CBBTC_ADDRESS = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
 const BASE_AERO_ADDRESS = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
 const BASE_USDC_ADDRESS = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
-const HISTORICAL_PRICE_BATCH_SIZE = 8;
 const CURRENT_PRICE_CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_ALCHEMY_CURRENT_PRICE_ADDRESSES_PER_REQUEST = 25;
-const MAX_ALCHEMY_HISTORICAL_ADDRESSES_PER_REQUEST = 24;
 const DUST_VALUE_THRESHOLD_USD = 1;
 
-type MoralisTokenRecord = Record<string, unknown>;
+type WalletTokenRecord = Record<string, unknown>;
 
 type TrustHydratedAssetRow = {
   assetRow: OverviewResponse["assets"]["rows"][number];
   trustInput: AssetTrustClassifierInput;
-  knownProtocolConflict: boolean;
 };
 
-function canUseAnalyzedOverviewActivity(status: OverviewResponse["analysis"]["status"]) {
-  return status === "ready" || status === "stale";
+function isWalletTokenReadIncomplete(read: { truncated: boolean; failedBalanceCount: number }) {
+  return read.truncated || read.failedBalanceCount > 0;
+}
+
+function canUseAnalyzedOverviewActivity(analysis: OverviewResponse["analysis"]) {
+  return hasReadableAnalysis(analysis);
 }
 
 type OverviewDepositActivityContext = NonNullable<
@@ -168,9 +179,7 @@ function sumMovementUsd(
 }
 
 type OverviewRewardPriceState = {
-  latestPriceByToken: Map<string, number>;
-  earliestBucketByToken: Map<string, string>;
-  priceByTokenAndBucket: Map<string, Map<string, number>>;
+  pricesByToken: Map<string, Array<{ pricedAt: Date; priceUsd: number }>>;
 };
 
 function resolveOverviewKnownTokenDecimals(input: {
@@ -222,20 +231,11 @@ function parseOverviewTokenAmount(rawAmount: string, decimals: number | null) {
 
 function resolveOverviewRewardTokenPrice(input: {
   tokenAddress: string;
-  bucketTimestamp: string;
+  occurredAt: Date;
   priceState: OverviewRewardPriceState;
 }) {
-  const bucketPrice = input.priceState.priceByTokenAndBucket.get(input.tokenAddress)?.get(input.bucketTimestamp);
-  if (typeof bucketPrice === "number") {
-    return bucketPrice;
-  }
-
-  const earliestBucketTimestamp = input.priceState.earliestBucketByToken.get(input.tokenAddress);
-  if (earliestBucketTimestamp && input.bucketTimestamp < earliestBucketTimestamp) {
-    return 0;
-  }
-
-  return input.priceState.latestPriceByToken.get(input.tokenAddress) ?? 0;
+  const rows = input.priceState.pricesByToken.get(input.tokenAddress) ?? [];
+  return closestToLatestEarlier(rows, input.occurredAt)?.priceUsd ?? 0;
 }
 
 function normalizeOverviewRewardPricingAddress(input: {
@@ -254,64 +254,32 @@ function normalizeOverviewRewardPricingAddress(input: {
 }
 
 export function buildOverviewRewardPriceState(input: {
-  granularity: "hour" | "day";
-  tokenAddresses: string[];
-  currentPriceLookup: Map<string, { priceUsd: number; pricedAt: string | null; confidence: "high" | "medium" }>;
   priceRows: Array<{
     tokenAddress: string;
     pricedAt: Date;
     priceUsd: string | number;
   }>;
 }) {
-  const latestPriceByToken = new Map<string, number>();
-  const earliestBucketByToken = new Map<string, string>();
-  const priceByTokenAndBucket = new Map<string, Map<string, number>>();
+  const pricesByToken: OverviewRewardPriceState["pricesByToken"] = new Map();
 
-  for (const tokenAddress of input.tokenAddresses) {
-    const normalizedAddress = tokenAddress.toLowerCase();
-    const currentPriceEntry = input.currentPriceLookup.get(normalizedAddress);
-    if (currentPriceEntry) {
-      latestPriceByToken.set(normalizedAddress, currentPriceEntry.priceUsd);
-    }
-  }
-
-  for (const row of input.priceRows) {
-    const tokenAddress = row.tokenAddress.toLowerCase();
+  for (const row of [...input.priceRows].sort((left, right) => left.pricedAt.getTime() - right.pricedAt.getTime())) {
     const priceUsd = asNumber(row.priceUsd);
     if (priceUsd === null || priceUsd <= 0) {
       continue;
     }
 
-    const bucketTimestamp = toBucketTimestamp(row.pricedAt.toISOString(), input.granularity);
-    const priceByBucket = priceByTokenAndBucket.get(tokenAddress) ?? new Map<string, number>();
-    if (!priceByTokenAndBucket.has(tokenAddress)) {
-      priceByTokenAndBucket.set(tokenAddress, priceByBucket);
-    }
-    if (!priceByBucket.has(bucketTimestamp)) {
-      priceByBucket.set(bucketTimestamp, priceUsd);
-    }
-
-    if (!latestPriceByToken.has(tokenAddress)) {
-      latestPriceByToken.set(tokenAddress, priceUsd);
-    }
-
-    const earliestBucketTimestamp = earliestBucketByToken.get(tokenAddress);
-    if (!earliestBucketTimestamp || bucketTimestamp < earliestBucketTimestamp) {
-      earliestBucketByToken.set(tokenAddress, bucketTimestamp);
-    }
+    const tokenAddress = row.tokenAddress.toLowerCase();
+    const rows = pricesByToken.get(tokenAddress) ?? [];
+    rows.push({ pricedAt: row.pricedAt, priceUsd });
+    pricesByToken.set(tokenAddress, rows);
   }
 
-  return {
-    latestPriceByToken,
-    earliestBucketByToken,
-    priceByTokenAndBucket,
-  } satisfies OverviewRewardPriceState;
+  return { pricesByToken } satisfies OverviewRewardPriceState;
 }
 
 export function resolveOverviewClaimRewardValueUsd(input: {
   chainId: number;
   occurredAt: Date;
-  granularity: "hour" | "day";
   movements: Array<{
     tokenAddress: string | null;
     amountRaw?: string | null;
@@ -321,8 +289,6 @@ export function resolveOverviewClaimRewardValueUsd(input: {
   }>;
   priceState: OverviewRewardPriceState;
 }) {
-  const bucketTimestamp = toBucketTimestamp(input.occurredAt.toISOString(), input.granularity);
-
   const rewardValueUsd = input.movements.reduce((sum, movement) => {
     if (!movement.directionIn) {
       return sum;
@@ -359,7 +325,7 @@ export function resolveOverviewClaimRewardValueUsd(input: {
 
     const priceUsd = resolveOverviewRewardTokenPrice({
       tokenAddress: pricingAddress,
-      bucketTimestamp,
+      occurredAt: input.occurredAt,
       priceState: input.priceState,
     });
 
@@ -531,6 +497,8 @@ function getOverviewActivityLabelKey(classification: string) {
       return "overview:activity.classifications.claim";
     case "governance":
       return "overview:activity.classifications.governance";
+    case "migration":
+      return "overview:activity.classifications.migration";
     default:
       return "overview:activity.classifications.other";
   }
@@ -667,6 +635,69 @@ function buildOverviewActivityFromAnalyzedRows(input: {
   };
 }
 
+export function mapEngineV2ActionToActivityClassification(action: string | null | undefined) {
+  const normalized = action?.toLowerCase() ?? "";
+  // The governance namespace goes first: lock increases and withdrawals are not pool liquidity.
+  if (normalized.startsWith("governance_")) return normalized.endsWith("_claim") ? "claim" : "governance";
+  // Migrations move a holding to its new contract: known neutral transfers (`lock_migrated` stays governance).
+  if (normalized === "lp_migrated" || normalized === "liquid_migrated") return "migration";
+  if (normalized === "manual_position_created") return "deposit";
+  if (normalized.includes("rebalance")) return "rebalance";
+  if (normalized.includes("reward") || normalized.includes("claim") || normalized.includes("fee")) return "claim";
+  if (normalized.includes("unstake")) return "unstake";
+  if (normalized.includes("stake")) return "stake";
+  if (normalized.includes("withdraw") || normalized.includes("remove") || normalized.includes("decrease")) return "withdraw";
+  if (normalized.includes("deposit") || normalized.includes("mint") || normalized.includes("increase")) return "deposit";
+  if (normalized.includes("swap")) return "swap";
+  if (normalized.includes("approv")) return "approve";
+  if (normalized.includes("govern") || normalized.includes("vote") || normalized.includes("lock")) return "governance";
+  return "other";
+}
+
+/**
+ * Activity block from the Engine V2 `activity` read-model surface (DB-only). Used when the legacy
+ * ledger has no rows for the wallet, e.g. wallets analyzed only by Engine V2.
+ */
+export function buildOverviewActivityFromEngineV2Rows(input: {
+  response: OverviewResponse;
+  rows: OverviewEngineV2ActivityChartRow[];
+  startAt?: Date | null;
+}) {
+  const items = input.rows
+    .flatMap((row) => {
+      const occurredAt = row.occurredAt ? new Date(row.occurredAt) : null;
+      if (!occurredAt || Number.isNaN(occurredAt.getTime())) return [];
+      if (input.startAt && occurredAt < input.startAt) return [];
+      return [{ row, occurredAt }];
+    })
+    .sort((left, right) => right.occurredAt.getTime() - left.occurredAt.getTime())
+    .slice(0, 10)
+    .map(({ row, occurredAt }, index) => {
+      const classification = mapEngineV2ActionToActivityClassification(row.action);
+      return {
+        id: row.activityId ?? row.txHash ?? `engine-v2-${index}`,
+        occurredAt: occurredAt.toISOString(),
+        eventType: row.action ?? "unclassified",
+        classification,
+        labelKey: getOverviewActivityLabelKey(classification),
+        // Engine V2 uses the event type as its summary: the translated label already says it.
+        detail: [row.summary, row.selectedDetail?.actionSummary].find((text) => text && text !== row.action) ?? null,
+        txHash: row.txHash ?? null,
+        confidence: null,
+        isUnclassified: classification === "other",
+      } satisfies OverviewResponse["activity"]["items"][number];
+    });
+
+  input.response.activity = {
+    ...input.response.activity,
+    source: "analyzed_history",
+    coverageStatus: items.some((item) => item.isUnclassified) ? "partial" : "recent",
+    coverageReasonCodes: null,
+    items,
+  };
+  return items.length;
+}
+
 function mapOverviewActivityItemToChartEventType(input: {
   classification: string | null;
   eventType: string;
@@ -796,6 +827,10 @@ type OverviewEngineV2ActivityChartRow = {
 function mapEngineV2OverviewChartEventType(action: string | null | undefined): OverviewResponse["chart"]["events"][number]["type"] | null {
   const normalized = action?.toLowerCase() ?? "";
 
+  if (normalized.startsWith("governance_")) {
+    if (normalized.endsWith("_claim")) return "claim";
+    return normalized === "governance_vote" || normalized === "governance_poke" ? "vote" : "lock";
+  }
   if (normalized === "rebalance_same_pool" || normalized.includes("rebalance")) {
     return "rebalance";
   }
@@ -808,11 +843,12 @@ function mapEngineV2OverviewChartEventType(action: string | null | undefined): O
   if (normalized === "swap") {
     return "swap";
   }
-  if (normalized.includes("created") || normalized.includes("deposit") || normalized.includes("stake")) {
-    return "redeploy";
-  }
+  // Checked before deposits because "unstake" contains "stake".
   if (normalized.includes("withdraw") || normalized.includes("unstake")) {
     return "move_to_idle";
+  }
+  if (normalized.includes("created") || normalized.includes("deposit") || normalized.includes("stake")) {
+    return "redeploy";
   }
   if (normalized.includes("lock")) {
     return "lock";
@@ -928,7 +964,6 @@ export function buildOverviewChartEvents(input: {
             ? resolveOverviewClaimRewardValueUsd({
                 chainId: input.chainId,
                 occurredAt: row.occurredAt,
-                granularity,
                 movements: row.movements,
                 priceState: input.rewardPriceState,
               })
@@ -976,7 +1011,7 @@ function buildDistributionCompositionLabel(
   return row.strategyLabel ?? row.poolLabel ?? row.governanceLabel ?? row.label;
 }
 
-function buildDistributionSliceComposition(
+export function buildDistributionSliceComposition(
   rows: OverviewResponse["protocolPositions"]["rows"],
   family: OverviewResponse["protocolPositions"]["rows"][number]["family"],
 ): NonNullable<OverviewResponse["distribution"]["slices"][number]["composition"]> | null {
@@ -992,6 +1027,7 @@ function buildDistributionSliceComposition(
               symbol: row.primaryTokenSymbol,
               tokenAddress: row.primaryTokenAddress,
               amount: row.primaryTokenAmount,
+              valueUsd: row.primaryTokenValueUsd ?? null,
             }
           : null,
         row.secondaryTokenSymbol
@@ -999,9 +1035,10 @@ function buildDistributionSliceComposition(
               symbol: row.secondaryTokenSymbol,
               tokenAddress: row.secondaryTokenAddress,
               amount: row.secondaryTokenAmount,
+              valueUsd: row.secondaryTokenValueUsd ?? null,
             }
           : null,
-      ].filter((token): token is { symbol: string; tokenAddress: string | null; amount: number | null } => token !== null),
+      ].filter((token) => token !== null),
     }))
     .filter((entry) => entry.label.length > 0 || entry.tokens.length > 0 || entry.valueUsd !== null)
     .sort((left, right) => {
@@ -1130,10 +1167,10 @@ export function createEmptyRecentOverviewResponse(input: OverviewRequest): Overv
 }
 
 function createOverviewAnalysisState(input: {
-  latestRun: Awaited<ReturnType<typeof getLatestAnalysisRun>>;
+  latestRun: Awaited<ReturnType<typeof getLatestAnalysisRunWithLastSuccess>>;
   freshness: Awaited<ReturnType<typeof readOverviewFreshness>>;
 }) {
-  const priorAnalyzedAt = input.freshness?.lastAnalyzedAt ?? input.latestRun?.completedAt ?? null;
+  const priorAnalyzedAt = input.latestRun?.lastCompletedAt ?? input.freshness?.lastAnalyzedAt ?? null;
   const analysisStatus = input.latestRun?.status === "queued" || input.latestRun?.status === "running"
     ? input.latestRun.status
     : input.latestRun?.status === "failed"
@@ -1160,7 +1197,7 @@ function createOverviewAnalysisState(input: {
 
 function buildOverviewActivityBlock(input: {
   response: OverviewResponse;
-  history: MoralisHistoryRecord[];
+  history: Record<string, unknown>[];
   historyFulfilled: boolean;
   now: Date;
   walletAddress: string;
@@ -1169,8 +1206,8 @@ function buildOverviewActivityBlock(input: {
     ...input.response.activity,
     coverageStatus: input.historyFulfilled ? "recent" : "partial",
     coverageReasonCodes:
-      input.historyFulfilled ? ["analysisPending"] : ["providerPartial", "analysisPending"],
-    items: input.history.slice(0, 10).map((item: MoralisHistoryRecord, index) => ({
+      [...(input.historyFulfilled ? [] : ["providerPartial" as const]), ...pendingAnalysisReasons(input.response.analysis)],
+    items: input.history.slice(0, 10).map((item: Record<string, unknown>, index) => ({
       id:
         asString(item.transaction_hash) ??
         asString(item.hash) ??
@@ -1194,7 +1231,7 @@ function buildOverviewActivityBlock(input: {
 export async function getRecentOverviewShell(input: OverviewRequest): Promise<OverviewResponse> {
   const response = createEmptyRecentOverviewResponse(input);
   const [latestRun, freshness, latestSnapshot] = await Promise.all([
-    getLatestAnalysisRun(input.walletAddress, input.chainId),
+    getLatestAnalysisRunWithLastSuccess(input.walletAddress, input.chainId),
     readOverviewFreshness(input),
     getLatestOverviewPortfolioSnapshot(input),
   ]);
@@ -1225,9 +1262,7 @@ export async function getRecentOverviewShell(input: OverviewRequest): Promise<Ov
     ...response.metrics,
     coverageStatus,
     coverageReasonCodes,
-    netPortfolioValueUsd: asNumber(latestSnapshot?.totalValueUsd),
-    deployedValueUsd: asNumber(latestSnapshot?.deployedValueUsd),
-    idleValueUsd: asNumber(latestSnapshot?.idleValueUsd),
+    ...buildOverviewSnapshotMetrics(latestSnapshot),
   };
 
   return response;
@@ -1235,21 +1270,19 @@ export async function getRecentOverviewShell(input: OverviewRequest): Promise<Ov
 
 export async function getRecentOverviewActivity(input: OverviewRequest): Promise<OverviewResponse> {
   const response = createEmptyRecentOverviewResponse(input);
-  const [historyResult, latestRun, freshness] = await Promise.all([
-    getWalletHistory(input.walletAddress, input.chainId, 50).then(
-      (value) => ({ status: "fulfilled" as const, value }),
-      (error) => ({ status: "rejected" as const, reason: sanitizeProviderError(error) }),
-    ),
-    getLatestAnalysisRun(input.walletAddress, input.chainId),
+  const [latestRun, freshness] = await Promise.all([
+    getLatestAnalysisRunWithLastSuccess(input.walletAddress, input.chainId),
     readOverviewFreshness(input),
   ]);
 
   const now = new Date();
-  const historyFulfilled = historyResult.status === "fulfilled";
-  const history = historyFulfilled ? (historyResult.value.result ?? []) : [];
+  // Activity is history, and history is DB-only (analysis read models). There is no request-time
+  // provider history: until an analysis has completed the block stays empty and partial.
+  const historyFulfilled = false;
+  const history: Array<Record<string, unknown>> = [];
   response.analysis = createOverviewAnalysisState({ latestRun, freshness });
 
-  if (canUseAnalyzedOverviewActivity(response.analysis.status)) {
+  if (canUseAnalyzedOverviewActivity(response.analysis)) {
     const analyzedActivityRows = await readRecentOverviewAnalyzedActivity({
       ...buildOverviewAnalyzedActivityReadInput({
         surface: "activity",
@@ -1267,10 +1300,19 @@ export async function getRecentOverviewActivity(input: OverviewRequest): Promise
 
       return response;
     }
+
+    const engineV2ActivityRows = await readEngineV2SurfaceRows<OverviewEngineV2ActivityChartRow>({
+      chainId: input.chainId,
+      walletAddress: input.walletAddress,
+      surface: "activity",
+    });
+    if (engineV2ActivityRows && buildOverviewActivityFromEngineV2Rows({ response, rows: engineV2ActivityRows }) > 0) {
+      return response;
+    }
   }
 
   if (!historyFulfilled) {
-    const coverageReasonCodes = buildProviderPartialReasonCodes(response.coverage.reasonCodes);
+    const coverageReasonCodes = buildProviderPartialReasonCodes(response);
     response.coverage = {
       ...response.coverage,
       status: "partial",
@@ -1290,20 +1332,6 @@ export async function getRecentOverviewActivity(input: OverviewRequest): Promise
     lastRefreshedAt: historyFulfilled ? now.toISOString() : response.summary.lastRefreshedAt,
   };
 
-  if (historyFulfilled) {
-    await insertOverviewRawProviderRecord({
-      walletAddress: input.walletAddress,
-      chainId: input.chainId,
-      provider: "moralis",
-      endpoint: "/wallets/:walletAddress/history",
-      requestJson: { walletAddress: input.walletAddress, chainId: input.chainId, limit: 50 },
-      responseJson: {
-        resultCount: history.length,
-        items: history.slice(0, 20).map((item) => sanitizeMoralisHistoryForPersistence(item as MoralisHistoryRecord)),
-      },
-    });
-  }
-
   buildOverviewActivityBlock({
     response,
     history,
@@ -1317,105 +1345,35 @@ export async function getRecentOverviewActivity(input: OverviewRequest): Promise
 
 export async function getRecentOverviewProtocolPositions(input: OverviewRequest): Promise<OverviewResponse> {
   const response = createEmptyRecentOverviewResponse(input);
-  const [tokensResult, historyResult, defiPositionsResult, latestRun, freshness, protocolMetadata, activeAerodromeTokenIds] = await Promise.all([
-    getWalletTokens(input.walletAddress, input.chainId).then(
+  const [tokensResult, latestRun, freshness] = await Promise.all([
+    getAlchemyWalletTokens(input.walletAddress, input.chainId).then(
       (value) => ({ status: "fulfilled" as const, value }),
       (error) => ({ status: "rejected" as const, reason: sanitizeProviderError(error) }),
     ),
-    getWalletHistory(input.walletAddress, input.chainId, 50).then(
-      (value) => ({ status: "fulfilled" as const, value }),
-      (error) => ({ status: "rejected" as const, reason: sanitizeProviderError(error) }),
-    ),
-    getWalletDefiPositions(input.walletAddress, input.chainId).then(
-      (value) => ({ status: "fulfilled" as const, value }),
-      (error) => ({ status: "rejected" as const, reason: sanitizeProviderError(error) }),
-    ),
-    getLatestAnalysisRun(input.walletAddress, input.chainId),
+    getLatestAnalysisRunWithLastSuccess(input.walletAddress, input.chainId),
     readOverviewFreshness(input),
-    readKnownProtocolContracts({ chainId: input.chainId }),
-    readOverviewActiveAerodromePositionTokenIds(input),
   ]);
-
-  if (
-    tokensResult.status === "rejected" &&
-    historyResult.status === "rejected" &&
-    defiPositionsResult.status === "rejected"
-  ) {
-    const coverageReasonCodes = buildProviderPartialReasonCodes(response.coverage.reasonCodes);
-    const now = new Date().toISOString();
-
-    response.analysis = createOverviewAnalysisState({ latestRun, freshness });
-    response.coverage = {
-      ...response.coverage,
-      status: "partial",
-      confidence: "medium",
-      reasonCodes: coverageReasonCodes,
-    };
-    response.summary = {
-      ...response.summary,
-      coverageStatus: "partial",
-      coverageReasonCodes,
-      lastRefreshedAt: response.summary.lastRefreshedAt ?? now,
-    };
-    response.protocolPositions = {
-      ...response.protocolPositions,
-      source: "partial_fallback",
-      coverageStatus: "partial",
-      coverageReasonCodes: null,
-    };
-
-    return response;
-  }
 
   const now = new Date();
   const tokens = tokensResult.status === "fulfilled" ? (tokensResult.value.result ?? []) : [];
-  const history = historyResult.status === "fulfilled" ? (historyResult.value.result ?? []) : [];
-  const defiPositions = defiPositionsResult.status === "fulfilled" ? defiPositionsResult.value : [];
 
   response.analysis = createOverviewAnalysisState({ latestRun, freshness });
   response.summary = {
     ...response.summary,
     lastRefreshedAt: now.toISOString(),
   };
+  const walletTokensIncomplete = tokensResult.status !== "fulfilled" || isWalletTokenReadIncomplete(tokensResult.value);
 
   if (tokensResult.status === "fulfilled") {
     await insertOverviewRawProviderRecord({
       walletAddress: input.walletAddress,
       chainId: input.chainId,
-      provider: "moralis",
-      endpoint: "/wallets/:walletAddress/tokens",
+      provider: "alchemy",
+      endpoint: "/rpc/wallet-tokens",
       requestJson: { walletAddress: input.walletAddress, chainId: input.chainId },
       responseJson: {
         resultCount: tokens.length,
-        tokens: tokens.map((token) => sanitizeMoralisTokenForPersistence(token as MoralisTokenRecord)),
-      },
-    });
-  }
-
-  if (historyResult.status === "fulfilled") {
-    await insertOverviewRawProviderRecord({
-      walletAddress: input.walletAddress,
-      chainId: input.chainId,
-      provider: "moralis",
-      endpoint: "/wallets/:walletAddress/history",
-      requestJson: { walletAddress: input.walletAddress, chainId: input.chainId, limit: 50 },
-      responseJson: {
-        resultCount: history.length,
-        items: history.slice(0, 20).map((item) => sanitizeMoralisHistoryForPersistence(item as MoralisHistoryRecord)),
-      },
-    });
-  }
-
-  if (defiPositionsResult.status === "fulfilled") {
-    await insertOverviewRawProviderRecord({
-      walletAddress: input.walletAddress,
-      chainId: input.chainId,
-      provider: "moralis",
-      endpoint: "/wallets/:walletAddress/defi/positions",
-      requestJson: { walletAddress: input.walletAddress, chainId: input.chainId },
-      responseJson: {
-        resultCount: defiPositions.length,
-        items: defiPositions.slice(0, 20).map((position) => sanitizeMoralisDefiPositionForPersistence(position)),
+        tokens: tokens.map((token) => sanitizeWalletTokenForPersistence(token as WalletTokenRecord)),
       },
     });
   }
@@ -1423,11 +1381,6 @@ export async function getRecentOverviewProtocolPositions(input: OverviewRequest)
   const protocolPositions = await detectProtocolPositions({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
-    protocolContracts: protocolMetadata,
-    walletTokens: tokens,
-    defiPositions,
-    history,
-    manualPositionTokenIds: activeAerodromeTokenIds,
     now,
   });
 
@@ -1445,31 +1398,18 @@ export async function getRecentOverviewProtocolPositions(input: OverviewRequest)
     });
   }
 
-  if (protocolPositions.artifacts.mellowCurrentState) {
-    await insertOverviewRawProviderRecord({
-      walletAddress: input.walletAddress,
-      chainId: input.chainId,
-      provider: "alchemy",
-      endpoint: "/rpc/mellow/strategy-wrappers",
-      requestJson: {
-        walletAddress: input.walletAddress,
-        chainId: input.chainId,
-      },
-      responseJson: protocolPositions.artifacts.mellowCurrentState,
-    });
-  }
-
   response.protocolPositions = protocolPositions.block;
+  const shellCoverageStatus = walletTokensIncomplete ? "partial" : toRequiredOverviewCoverageStatus(protocolPositions.block.coverageStatus);
   response.coverage = {
     ...response.coverage,
-    status: toRequiredOverviewCoverageStatus(protocolPositions.block.coverageStatus),
-    confidence: protocolPositions.block.coverageStatus === "full" ? "high" : "medium",
-    reasonCodes: protocolPositions.block.coverageReasonCodes ?? [],
+    status: shellCoverageStatus,
+    confidence: shellCoverageStatus === "recent" ? "high" : "medium",
+    reasonCodes: [...(protocolPositions.block.coverageReasonCodes ?? []), ...(walletTokensIncomplete ? ["providerPartial" as const] : [])],
   };
   response.summary = {
     ...response.summary,
-    coverageStatus: toRequiredOverviewCoverageStatus(protocolPositions.block.coverageStatus),
-    coverageReasonCodes: protocolPositions.block.coverageReasonCodes,
+    coverageStatus: shellCoverageStatus,
+    coverageReasonCodes: response.coverage.reasonCodes,
   };
 
   return response;
@@ -1499,7 +1439,6 @@ export async function getRecentOverviewCurrentState(input: OverviewRequest): Pro
   }
 }
 
-type MoralisHistoryRecord = Record<string, unknown>;
 function asString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
@@ -1538,7 +1477,12 @@ function formatBalance(balanceRaw: string | null, decimals: number | null) {
     return "0";
   }
 
-  const safeDecimals = Math.max(0, decimals ?? 0);
+  // Without the token decimals the raw units are not a balance.
+  if (decimals === null) {
+    return "";
+  }
+
+  const safeDecimals = Math.max(0, decimals);
   const raw = BigInt(balanceRaw);
   const divisor = BigInt(10) ** BigInt(safeDecimals);
   const whole = raw / divisor;
@@ -1669,7 +1613,7 @@ function buildChartPoints(
 
 function sanitizeProviderError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
-  if (message.startsWith("MORALIS_REQUEST_FAILED") || message.startsWith("ALCHEMY_")) {
+  if (message.startsWith("ALCHEMY_")) {
     return new Error("PROVIDER_REQUEST_FAILED");
   }
 
@@ -1709,44 +1653,6 @@ function buildBucketTimestamps(range: OverviewRange, referenceDate: Date, startA
     const offset = bucketCount - index - 1;
     return new Date(alignedEndDate.getTime() - offset * bucketMs).toISOString();
   });
-}
-
-function fillMissingBucketPrices(
-  bucketTimestamps: string[],
-  priceSeriesByBucket: Map<string, number>,
-  fallbackPriceUsd: number | null,
-) {
-  let lastSeenPriceUsd: number | null = null;
-
-  for (const bucketTimestamp of bucketTimestamps) {
-    const nextPriceUsd = priceSeriesByBucket.get(bucketTimestamp);
-    if (nextPriceUsd !== undefined) {
-      lastSeenPriceUsd = nextPriceUsd;
-      continue;
-    }
-
-    if (lastSeenPriceUsd !== null) {
-      priceSeriesByBucket.set(bucketTimestamp, lastSeenPriceUsd);
-    }
-  }
-
-  let nextSeenPriceUsd: number | null = null;
-  for (const bucketTimestamp of [...bucketTimestamps].reverse()) {
-    const previousPriceUsd = priceSeriesByBucket.get(bucketTimestamp);
-    if (previousPriceUsd !== undefined) {
-      nextSeenPriceUsd = previousPriceUsd;
-      continue;
-    }
-
-    if (nextSeenPriceUsd !== null) {
-      priceSeriesByBucket.set(bucketTimestamp, nextSeenPriceUsd);
-      continue;
-    }
-
-    if (fallbackPriceUsd !== null) {
-      priceSeriesByBucket.set(bucketTimestamp, fallbackPriceUsd);
-    }
-  }
 }
 
 async function hydrateCurrentPriceLookup(input: {
@@ -1877,16 +1783,49 @@ async function hydrateCurrentPriceLookup(input: {
   return priceFetchFailed || missingAddresses.some((address) => !input.priceLookup.has(address));
 }
 
-async function hydrateHistoricalPriceLookup(input: {
-  walletAddress: string;
+/**
+ * Stored prices as one value per bucket, or null when they hold no series of the
+ * range's resolution: isolated prices are never spread across the range.
+ */
+export function buildCachedBucketSeries(input: {
+  rows: Array<{ pricedAt: Date; priceUsd: string; resolution: string }>;
+  bucketTimestamps: string[];
+  granularity: "hour" | "day";
+  cacheResolution: string;
+}) {
+  if (!input.rows.some((row) => row.resolution === input.cacheResolution)) return null;
+
+  const rows = input.rows
+    .map((row) => ({ pricedAt: row.pricedAt, priceUsd: Number(row.priceUsd) }))
+    .filter((row) => Number.isFinite(row.priceUsd))
+    .sort((left, right) => left.pricedAt.getTime() - right.pricedAt.getTime());
+  const latest = rows[rows.length - 1];
+  if (!latest) return null;
+
+  const bucketMs = (input.granularity === "day" ? 24 : 1) * 60 * 60 * 1000;
+  // Before its first price an asset had no quote, so it is worth nothing.
+  const priceSeriesByBucket = new Map(input.bucketTimestamps.map((bucketTimestamp) => [
+    bucketTimestamp,
+    closestToLatestEarlier(rows, new Date(Date.parse(bucketTimestamp) + bucketMs))?.priceUsd ?? 0,
+  ]));
+  return {
+    priceSeriesByBucket,
+    latestHistoricalPoint: { priceUsd: latest.priceUsd, pricedAt: latest.pricedAt.toISOString() },
+  };
+}
+
+/**
+ * Historical values of a chart come from stored prices only: workers fill them
+ * and a request never asks the provider. Returns true when a token has no
+ * series for the range.
+ */
+export async function hydrateHistoricalPriceLookup(input: {
   chainId: number;
-  range: OverviewRange;
   bucketTimestamps: string[];
   granularity: "hour" | "day";
   addresses: string[];
   historicalPriceLookup: Map<string, Map<string, number>>;
   latestHistoricalPriceLookup: Map<string, { priceUsd: number; pricedAt: string | null }>;
-  currentPriceLookup: Map<string, { priceUsd: number; pricedAt: string | null; confidence: "high" | "medium" }>;
 }) {
   const normalizedAddresses = Array.from(
     new Set(
@@ -1901,174 +1840,40 @@ async function hydrateHistoricalPriceLookup(input: {
     return false;
   }
 
-  const startTime = input.bucketTimestamps[0] ?? new Date().toISOString();
   const endTime = input.bucketTimestamps[input.bucketTimestamps.length - 1] ?? new Date().toISOString();
-  const providerInterval = input.granularity === "hour" ? "1h" : "1d";
-  const cacheResolution = input.granularity === "hour" ? "hourly" : "daily";
   const cachedPriceRows = await readOverviewPricePointsInRange({
     chainId: input.chainId,
     tokenAddresses: normalizedAddresses,
-    startAt: new Date(startTime),
+    // Earlier prices value the first buckets of the range.
+    startAt: new Date(0),
     endAt: new Date(endTime),
-    resolution: cacheResolution,
   });
   const cachedRowsByAddress = new Map<string, typeof cachedPriceRows>();
 
   for (const cachedPriceRow of cachedPriceRows) {
     const address = cachedPriceRow.tokenAddress.toLowerCase();
-    const existingRows = cachedRowsByAddress.get(address);
-    if (existingRows) {
-      existingRows.push(cachedPriceRow);
-      continue;
-    }
-
-    cachedRowsByAddress.set(address, [cachedPriceRow]);
+    cachedRowsByAddress.set(address, [...(cachedRowsByAddress.get(address) ?? []), cachedPriceRow]);
   }
 
-  const addressesNeedingRemoteLookup: string[] = [];
-
+  let hasMissingSeries = false;
   for (const address of normalizedAddresses) {
-    const priceSeriesByBucket = new Map<string, number>();
-    let latestHistoricalPoint: { priceUsd: number; pricedAt: string | null } | null = null;
+    const cached = buildCachedBucketSeries({
+      rows: cachedRowsByAddress.get(address) ?? [],
+      bucketTimestamps: input.bucketTimestamps,
+      granularity: input.granularity,
+      cacheResolution: input.granularity === "hour" ? "hourly" : "daily",
+    });
 
-    for (const cachedPriceRow of cachedRowsByAddress.get(address) ?? []) {
-      const priceUsd = Number(cachedPriceRow.priceUsd);
-      if (!Number.isFinite(priceUsd)) {
-        continue;
-      }
-
-      if (
-        !latestHistoricalPoint ||
-        cachedPriceRow.pricedAt.getTime() > new Date(latestHistoricalPoint.pricedAt ?? 0).getTime()
-      ) {
-        latestHistoricalPoint = {
-          priceUsd,
-          pricedAt: cachedPriceRow.pricedAt.toISOString(),
-        };
-      }
-
-      const bucketTimestamp = toBucketTimestamp(cachedPriceRow.pricedAt.toISOString(), input.granularity);
-      if (!priceSeriesByBucket.has(bucketTimestamp)) {
-        priceSeriesByBucket.set(bucketTimestamp, priceUsd);
-      }
-    }
-
-    fillMissingBucketPrices(
-      input.bucketTimestamps,
-      priceSeriesByBucket,
-      latestHistoricalPoint?.priceUsd ?? null,
-    );
-
-    if (priceSeriesByBucket.size > 0) {
-      input.historicalPriceLookup.set(address, priceSeriesByBucket);
-
-      if (latestHistoricalPoint) {
-        input.latestHistoricalPriceLookup.set(address, latestHistoricalPoint);
-      }
-
+    if (!cached) {
+      hasMissingSeries = true;
       continue;
     }
 
-    addressesNeedingRemoteLookup.push(address);
+    input.historicalPriceLookup.set(address, cached.priceSeriesByBucket);
+    input.latestHistoricalPriceLookup.set(address, cached.latestHistoricalPoint);
   }
 
-  if (addressesNeedingRemoteLookup.length === 0) {
-    return false;
-  }
-
-  const boundedAddresses = addressesNeedingRemoteLookup.slice(0, MAX_ALCHEMY_HISTORICAL_ADDRESSES_PER_REQUEST);
-  const skippedAddressCount = addressesNeedingRemoteLookup.length - boundedAddresses.length;
-  const historicalPriceResults: PromiseSettledResult<void>[] = [];
-
-  for (let batchStart = 0; batchStart < boundedAddresses.length; batchStart += HISTORICAL_PRICE_BATCH_SIZE) {
-    const batchAddresses = boundedAddresses.slice(batchStart, batchStart + HISTORICAL_PRICE_BATCH_SIZE);
-    const batchResults = await Promise.allSettled(
-      batchAddresses.map(async (address) => {
-        const priceSeriesByBucket = new Map<string, number>();
-        let latestHistoricalPoint: { priceUsd: number; pricedAt: string | null } | null = null;
-
-        try {
-          const historicalPrices = await getHistoricalTokenPricesByAddress(input.chainId, {
-            address,
-            startTime,
-            endTime,
-            interval: providerInterval,
-          });
-
-          await insertOverviewRawProviderRecord({
-            walletAddress: input.walletAddress,
-            chainId: input.chainId,
-            provider: "alchemy",
-            endpoint: "/prices/v1/tokens/historical",
-            requestJson: {
-              chainId: input.chainId,
-              address,
-              startTime,
-              endTime,
-              interval: providerInterval,
-              range: input.range,
-              maxAddressesPerRequest: MAX_ALCHEMY_HISTORICAL_ADDRESSES_PER_REQUEST,
-              skippedAddressCount,
-            },
-            responseJson: { resultCount: historicalPrices.data?.length ?? 0 },
-          });
-
-          for (const pricePoint of historicalPrices.data ?? []) {
-            const priceUsd = Number(pricePoint.value);
-            if (!Number.isFinite(priceUsd)) {
-              continue;
-            }
-
-            if (
-              !latestHistoricalPoint ||
-              new Date(pricePoint.timestamp).getTime() > new Date(latestHistoricalPoint.pricedAt ?? 0).getTime()
-            ) {
-              latestHistoricalPoint = {
-                priceUsd,
-                pricedAt: pricePoint.timestamp,
-              };
-            }
-
-            const bucketTimestamp = toBucketTimestamp(pricePoint.timestamp, input.granularity);
-            priceSeriesByBucket.set(bucketTimestamp, priceUsd);
-
-            await upsertOverviewPricePoint({
-              walletAddress: input.walletAddress,
-              chainId: input.chainId,
-              tokenAddress: address,
-              pricedAt: new Date(pricePoint.timestamp),
-              priceUsd: String(priceUsd),
-              resolution: cacheResolution,
-              metadataJson: {
-                provider: "alchemy",
-                range: input.range,
-              },
-            });
-          }
-        } catch (error) {
-          throw error;
-        }
-
-        fillMissingBucketPrices(
-          input.bucketTimestamps,
-          priceSeriesByBucket,
-          latestHistoricalPoint?.priceUsd ?? null,
-        );
-
-        if (priceSeriesByBucket.size > 0) {
-          input.historicalPriceLookup.set(address, priceSeriesByBucket);
-        }
-
-        if (latestHistoricalPoint) {
-          input.latestHistoricalPriceLookup.set(address, latestHistoricalPoint);
-        }
-      }),
-    );
-
-    historicalPriceResults.push(...batchResults);
-  }
-
-  return skippedAddressCount > 0 || historicalPriceResults.some((result) => result.status === "rejected");
+  return hasMissingSeries;
 }
 
 function buildHistoricalProtocolValueLookup(input: {
@@ -2078,23 +1883,15 @@ function buildHistoricalProtocolValueLookup(input: {
   manualArtifacts: {
     positions: Array<{
       tokenId: string;
-      token0Address: string;
-      token1Address: string;
-    }>;
-  } | null;
-  mellowArtifacts: {
-    wrappers: Array<{
-      wrapperAddress: string;
+      positionManagerAddress: string;
       token0Address: string;
       token1Address: string;
     }>;
   } | null;
 }) {
-  const manualArtifactByTokenId = new Map(
-    (input.manualArtifacts?.positions ?? []).map((position) => [position.tokenId, position] as const),
-  );
-  const mellowArtifactByWrapperAddress = new Map(
-    (input.mellowArtifacts?.wrappers ?? []).map((wrapper) => [wrapper.wrapperAddress.toLowerCase(), wrapper] as const),
+  const manualArtifactByIdentity = new Map(
+    // Token IDs repeat across position managers, so both identify a position.
+    (input.manualArtifacts?.positions ?? []).map((position) => [`${position.positionManagerAddress}:${position.tokenId}`, position] as const),
   );
   const pricedComponents: Array<{
     token0Address: string;
@@ -2116,7 +1913,7 @@ function buildHistoricalProtocolValueLookup(input: {
         continue;
       }
 
-      const artifact = manualArtifactByTokenId.get(row.tokenId);
+      const artifact = manualArtifactByIdentity.get(`${row.metadata.positionContractAddress}:${row.tokenId}`);
       if (!artifact) {
         hasPartialHistory = true;
         continue;
@@ -2129,27 +1926,6 @@ function buildHistoricalProtocolValueLookup(input: {
         token1Amount: row.secondaryTokenAmount,
       });
       continue;
-    }
-
-    if (row.family === "strategy_exposure") {
-      const wrapperAddress = row.metadata.wrapperAddress?.toLowerCase() ?? null;
-      if (!wrapperAddress) {
-        hasPartialHistory = true;
-        continue;
-      }
-
-      const artifact = mellowArtifactByWrapperAddress.get(wrapperAddress);
-      if (!artifact) {
-        hasPartialHistory = true;
-        continue;
-      }
-
-      pricedComponents.push({
-        token0Address: artifact.token0Address.toLowerCase(),
-        token1Address: artifact.token1Address.toLowerCase(),
-        token0Amount: row.primaryTokenAmount,
-        token1Amount: row.secondaryTokenAmount,
-      });
     }
   }
 
@@ -2231,7 +2007,83 @@ function sumCurrentDeployedTokenBalancesUsd(
   return hasPricedBalance ? totalValueUsd : null;
 }
 
-function revalueAnalyzedSnapshotRows(input: {
+/**
+ * Live basic pool positions count in the cards, the distribution and the current
+ * chart point. The estimated series before it leaves them out.
+ */
+export function splitOverviewDeployedValues(
+  chainId: number,
+  rows: OverviewResponse["protocolPositions"]["rows"],
+  priceLookup: Parameters<typeof sumCurrentDeployedTokenBalancesUsd>[1],
+) {
+  const valueOf = (selected: typeof rows) =>
+    sumCurrentDeployedTokenBalancesUsd(buildCurrentDeployedTokenBalances(chainId, selected), priceLookup)
+    ?? sumProtocolReportedDeployedValueUsd(selected);
+  const chartRows = rows.filter((row) => !row.metadata.isFullRange);
+  const basicRows = rows.filter((row) => row.metadata.isFullRange);
+  const basicValueUsd = basicRows.length > 0 ? valueOf(basicRows) : null;
+  const chartDeployedValueUsd = valueOf(chartRows);
+  const readBasicRows = basicRows.filter(
+    (row) => typeof row.primaryTokenAmount === "number" && typeof row.secondaryTokenAmount === "number",
+  );
+
+  return {
+    lastDayTokenBalances: buildCurrentDeployedTokenBalances(chainId, [...chartRows, ...readBasicRows]),
+    liveBasicPoolAddresses: readBasicRows.flatMap((row) => row.metadata.poolAddress ?? []),
+    chartRows,
+    chartDeployedValueUsd,
+    basicValueUsd,
+    deployedValueUsd: sumNullableUsd([chartDeployedValueUsd, basicValueUsd]),
+  };
+}
+
+/** A failed or missing position read must not be drawn as a drop. Locks are added apart. */
+export function isOverviewLiveReadComplete(
+  block: Pick<OverviewResponse["protocolPositions"], "rows" | "coverageReasonCodes">,
+  providerPartial: boolean,
+) {
+  const codes: readonly string[] = block.coverageReasonCodes ?? [];
+  if (codes.includes("liveDiscoveryIncomplete") || codes.includes("liveStateUnavailable")) return false;
+  if (block.rows.length === 0) return !providerPartial;
+
+  return block.rows.every((row) => row.family === "governance_lock" || row.valueUsd !== null);
+}
+
+/** The current chart point is what the cards show; earlier points are history. */
+export function applyOverviewLivePoint(
+  points: OverviewChartPoint[],
+  currentBucketTimestamp: string,
+  live: { deployedValueUsd: number | null; idleValueUsd: number | null } | null,
+) {
+  if (!live) return points;
+
+  return points.map((point) => point.capturedAt === currentBucketTimestamp
+    ? { ...point, ...live, totalValueUsd: sumNullableUsd([live.idleValueUsd, live.deployedValueUsd]) }
+    : point);
+}
+
+/** Card values from a persisted snapshot, whose series columns leave basic positions out. */
+export function buildOverviewSnapshotMetrics(snapshot: {
+  totalValueUsd: string | null;
+  deployedValueUsd: string | null;
+  idleValueUsd: string | null;
+  metadataJson: unknown;
+} | null | undefined) {
+  const metadata = snapshot?.metadataJson as Record<string, unknown> | null | undefined;
+  const basicValueUsd = asNumber(metadata?.basicValueUsd);
+
+  return {
+    netPortfolioValueUsd: sumNullableUsd([
+      asNumber(snapshot?.totalValueUsd),
+      asNumber(metadata?.governanceValueUsd),
+      basicValueUsd,
+    ]),
+    deployedValueUsd: sumNullableUsd([asNumber(snapshot?.deployedValueUsd), basicValueUsd]),
+    idleValueUsd: asNumber(snapshot?.idleValueUsd),
+  };
+}
+
+export function revalueAnalyzedSnapshotRows(input: {
   chainId: number;
   currentBucketTimestamp: string;
   rows: Array<{
@@ -2279,11 +2131,8 @@ function revalueAnalyzedSnapshotRows(input: {
         const priceUsd = isCurrentBucket
           ? currentPriceUsd ?? historicalPriceUsd
           : historicalPriceUsd;
-        if (priceUsd === null) {
-          continue;
-        }
-
-        deployedValueUsd += amount * priceUsd;
+        // Without a series here, keep the value the snapshot was built with.
+        deployedValueUsd += priceUsd === null ? asNumber(balance.valueUsd) ?? 0 : amount * priceUsd;
       }
     }
 
@@ -2310,11 +2159,8 @@ function revalueAnalyzedSnapshotRows(input: {
         const priceUsd = isCurrentBucket
           ? currentPriceUsd ?? historicalPriceUsd
           : historicalPriceUsd;
-        if (priceUsd === null) {
-          continue;
-        }
-
-        idleValueUsd += amount * priceUsd;
+        // Without a series here, keep the value the snapshot was built with.
+        idleValueUsd += priceUsd === null ? asNumber(token.valueUsd) ?? 0 : amount * priceUsd;
       }
     }
 
@@ -2348,13 +2194,13 @@ function hasTokenMetadata(symbol: string | null, name: string | null, decimals: 
   return Boolean(symbol && name && decimals !== null);
 }
 
-function hasTokenLogo(token: MoralisTokenRecord) {
+function hasTokenLogo(token: WalletTokenRecord) {
   return Boolean(
     asString(token.logo) ?? asString(token.logo_url) ?? asString(token.thumbnail),
   );
 }
 
-function sanitizeMoralisTokenForPersistence(token: MoralisTokenRecord) {
+function sanitizeWalletTokenForPersistence(token: WalletTokenRecord) {
   return {
     tokenAddress: asString(token.token_address)?.toLowerCase() ?? null,
     symbol: asString(token.symbol),
@@ -2362,39 +2208,8 @@ function sanitizeMoralisTokenForPersistence(token: MoralisTokenRecord) {
     balanceRaw: asString(token.balance),
     balanceFormatted: asString(token.balance_formatted),
     decimals: asNumber(token.decimals),
-    possibleSpam: asBooleanOrNull(token.possible_spam),
-    verifiedContract: asBooleanOrNull(token.verified_contract),
     nativeToken: asBoolean(token.native_token),
     hasLogo: hasTokenLogo(token),
-  };
-}
-
-function sanitizeMoralisHistoryForPersistence(record: MoralisHistoryRecord) {
-  return {
-    hash: asString(record.hash) ?? asString(record.transaction_hash),
-    category: asString(record.category),
-    methodLabel: asString(record.method_label),
-    summary: asString(record.summary),
-    fromAddress: asString(record.from_address)?.toLowerCase() ?? null,
-    toAddress: asString(record.to_address)?.toLowerCase() ?? null,
-    fromAddressLabel: asString(record.from_address_label),
-    toAddressLabel: asString(record.to_address_label),
-    nftTransferCount: Array.isArray(record.nft_transfers) ? record.nft_transfers.length : 0,
-    erc20TransferCount: Array.isArray(record.erc20_transfers) ? record.erc20_transfers.length : 0,
-    blockTimestamp: asString(record.block_timestamp) ?? asString(record.block_time),
-  };
-}
-
-function sanitizeMoralisDefiPositionForPersistence(position: Record<string, unknown>) {
-  const keys = Object.keys(position).slice(0, 24);
-  const labels = keys
-    .map((key) => (typeof position[key] === "string" ? asString(position[key]) : null))
-    .filter((value): value is string => Boolean(value))
-    .slice(0, 8);
-
-  return {
-    keys,
-    labels,
   };
 }
 
@@ -2404,11 +2219,11 @@ function sumNullableUsd(values: Array<number | null>) {
     return null;
   }
 
-  return pricedValues.reduce((sum, value) => sum + value, 0);
+  return sumUsd(pricedValues.map((value) => value));
 }
 
 function sumRewardEventValueUsd(values: Array<{ amountUsd: string | number | null }>) {
-  return values.reduce((sum, row) => sum + (asNumber(row.amountUsd) ?? 0), 0);
+  return sumUsd(values.map((row) => (asNumber(row.amountUsd) ?? 0)));
 }
 
 type OverviewAnalyzedRewardTotalRow = {
@@ -2420,35 +2235,84 @@ type OverviewAnalyzedRewardTotalRow = {
   } | null;
 };
 
+function isOverviewRealizedReward(row: OverviewAnalyzedRewardTotalRow) {
+  const ownerStatus = row.owner?.status ?? row.sourceSurface ?? null;
+  return ownerStatus === "manual_deposit" || ownerStatus === "strategy" || ownerStatus === "governance";
+}
+
+// Same kinds as the Rewards screen, limited to the rewards the Overview total holds.
+export function splitAnalyzedOverviewRewards(rows: OverviewAnalyzedRewardTotalRow[] | null) {
+  if (!rows || rows.length === 0) {
+    return null;
+  }
+
+  const kinds = collectedByKind(
+    rows.filter(isOverviewRealizedReward).map((row) => ({
+      rewardType: row.rewardType,
+      owner: { status: row.owner?.status ?? row.sourceSurface ?? "" },
+      usdValueAtClaim: row.usdValueAtClaim ?? null,
+    })),
+  );
+  return kinds;
+}
+
 export function sumAnalyzedOverviewRewardTotals(rows: OverviewAnalyzedRewardTotalRow[] | null) {
   const normalizedRows = rows ?? [];
   if (normalizedRows.length === 0) {
     return null;
   }
 
-  return normalizedRows.reduce((sum, row) => {
-    const ownerStatus = row.owner?.status ?? row.sourceSurface ?? null;
-    if (ownerStatus !== "manual_deposit" && ownerStatus !== "strategy") {
-      return sum;
-    }
-    if ((row.rewardType ?? "").includes("fee")) {
-      return sum;
-    }
-    return sum + (asNumber(row.usdValueAtClaim) ?? 0);
-  }, 0);
+  return sumUsd(normalizedRows
+    .filter(isOverviewRealizedReward).map((row) => (asNumber(row.usdValueAtClaim) ?? 0)));
 }
 
-async function readOverviewAnalyzedAccumulatedRewardsUsd(input: {
+// Same rewards as the lifetime total, limited to the selected range. Null when none were analyzed.
+export function buildOverviewRangeRewards(input: {
+  rows: Array<OverviewAnalyzedRewardTotalRow & { occurredAt?: string | null }> | null;
+  startAt: Date;
+  endAt: Date;
+}) {
+  const rows = input.rows ?? [];
+  if (rows.length === 0) {
+    return null;
+  }
+
+  const rewardRows = rows.filter(isOverviewRealizedReward).flatMap((row) => {
+    const occurredAt = row.occurredAt ? new Date(row.occurredAt) : null;
+    if (!occurredAt || !(occurredAt >= input.startAt && occurredAt <= input.endAt)) {
+      return [];
+    }
+    return [{ occurredAt, amountUsd: row.usdValueAtClaim ?? null }];
+  });
+
+  return {
+    rewardRows,
+    totalUsd: sumUsd(rewardRows.map((row) => (asNumber(row.amountUsd) ?? 0))),
+  };
+}
+
+function applyOverviewRangeRewards(
+  points: OverviewChartPoint[],
+  rangeRewards: ReturnType<typeof buildOverviewRangeRewards>,
+  granularity: "hour" | "day",
+) {
+  if (!rangeRewards) {
+    return points;
+  }
+
+  const valuesByBucket = buildRewardValueLookup({ granularity, rewardRows: rangeRewards.rewardRows });
+  return points.map((point) => ({ ...point, rewardValueUsd: valuesByBucket.get(point.capturedAt) ?? 0 }));
+}
+
+async function readOverviewAnalyzedRewardRows(input: {
   walletAddress: string;
   chainId: number;
 }) {
-  const rewardRows = await readEngineV2SurfaceRows<OverviewAnalyzedRewardTotalRow>({
+  return readEngineV2SurfaceRows<OverviewAnalyzedRewardTotalRow & { occurredAt?: string | null }>({
     chainId: input.chainId,
     walletAddress: input.walletAddress,
     surface: "rewards",
   });
-
-  return sumAnalyzedOverviewRewardTotals(rewardRows);
 }
 
 function toOverviewCoverageStatus(
@@ -2527,12 +2391,13 @@ function buildCoverageReasonCodes(
     providerPartial: boolean;
     chartPartial: boolean;
     hasRecentActivity: boolean;
+    analysis: OverviewResponse["analysis"];
   },
 ): OverviewCoverageReasonCode[] {
   const hiddenRows = rows.filter((row) => row.assetRow.isHiddenByDefault);
   const visibleRows = rows.filter((row) => !row.assetRow.isHiddenByDefault);
   const visibleUnpricedRows = visibleRows.filter((row) => row.assetRow.valueUsd === null);
-  const reasonCodes: OverviewCoverageReasonCode[] = ["analysisPending"];
+  const reasonCodes: OverviewCoverageReasonCode[] = pendingAnalysisReasons(input.analysis);
 
   if (input.providerPartial) {
     reasonCodes.push("providerPartial");
@@ -2558,21 +2423,13 @@ function buildCoverageReasonCodes(
     reasonCodes.push("metadataIncomplete");
   }
 
-  if (rows.some((row) => row.trustInput.moralisPossibleSpam === null || row.trustInput.moralisVerifiedContract === null)) {
-    reasonCodes.push("providerTrustSignalsMissing");
-  }
-
-  if (rows.some((row) => row.knownProtocolConflict)) {
-    reasonCodes.push("knownProtocolSignalConflict");
-  }
-
   return Array.from(new Set(reasonCodes));
 }
 
 function buildProviderPartialReasonCodes(
-  existingReasonCodes: OverviewCoverageReasonCode[] | null | undefined,
+  response: OverviewResponse,
 ): OverviewCoverageReasonCode[] {
-  return Array.from(new Set([...(existingReasonCodes ?? []), "analysisPending", "providerPartial"]));
+  return Array.from(new Set([...(response.coverage.reasonCodes ?? []), ...pendingAnalysisReasons(response.analysis), "providerPartial" as const]));
 }
 
 function isProviderRequestFailed(error: unknown) {
@@ -2580,7 +2437,12 @@ function isProviderRequestFailed(error: unknown) {
 }
 
 async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<OverviewResponse> {
-  const response = await getRecentOverviewShell(input);
+  const [response, latestSnapshot] = await Promise.all([
+    getRecentOverviewShell(input),
+    getLatestOverviewPortfolioSnapshot(input),
+  ]);
+  const seriesIdleValueUsd = asNumber(latestSnapshot?.idleValueUsd);
+  const seriesDeployedValueUsd = asNumber(latestSnapshot?.deployedValueUsd);
   const now = new Date();
   const bucketConfig = getRecentOverviewBucketConfig(input.range);
   const chartHistoryStartAt = input.range === "full_history"
@@ -2598,7 +2460,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
       startAt: rangeStartAt,
       endAt: now,
     }),
-    canUseAnalyzedOverviewActivity(response.analysis.status) && bucketConfig.granularity === "day"
+    canUseAnalyzedOverviewActivity(response.analysis) && bucketConfig.granularity === "day"
       ? readOverviewAnalyzedPortfolioSnapshots({
           walletAddress: input.walletAddress,
           chainId: input.chainId,
@@ -2613,31 +2475,35 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
       endAt: now,
     }),
   ]);
-  const coverageReasonCodes = buildProviderPartialReasonCodes(response.coverage.reasonCodes);
+  const coverageReasonCodes = buildProviderPartialReasonCodes(response);
   const rewardValuesByBucket = buildRewardValueLookup({
     granularity: bucketConfig.granularity,
     rewardRows: realizedRewardRows,
   });
-  const analyzedAccumulatedRewardsUsd = canUseAnalyzedOverviewActivity(response.analysis.status)
-    ? await readOverviewAnalyzedAccumulatedRewardsUsd({
+  const analyzedRewardRows = canUseAnalyzedOverviewActivity(response.analysis)
+    ? await readOverviewAnalyzedRewardRows({
         walletAddress: input.walletAddress,
         chainId: input.chainId,
       })
     : null;
+  const analyzedAccumulatedRewardsUsd = sumAnalyzedOverviewRewardTotals(analyzedRewardRows);
+  const rangeRewards = buildOverviewRangeRewards({ rows: analyzedRewardRows, startAt: rangeStartAt, endAt: now });
   const estimatedRealizedRewardsUsd = analyzedAccumulatedRewardsUsd ?? sumRewardEventValueUsd(realizedRewardRows);
+  const realizedRewardsByKind = splitAnalyzedOverviewRewards(analyzedRewardRows);
   const snapshotValuesByBucket = buildSnapshotValueLookup({
     range: input.range,
     granularity: bucketConfig.granularity,
     snapshotRows: [...historicalSnapshotRows, ...analyzedSnapshotRows],
     currentPoint: {
       capturedAt: now,
-      totalValueUsd: response.metrics.netPortfolioValueUsd,
-      deployedValueUsd: response.metrics.deployedValueUsd,
-      idleValueUsd: response.metrics.idleValueUsd,
+      // Series total (idle + deployed): net portfolio value also holds governance locks.
+      totalValueUsd: sumNullableUsd([seriesIdleValueUsd, seriesDeployedValueUsd]),
+      deployedValueUsd: seriesDeployedValueUsd,
+      idleValueUsd: seriesIdleValueUsd,
       rewardValueUsd: rewardValuesByBucket.get(toBucketTimestamp(now.toISOString(), bucketConfig.granularity)) ?? null,
     },
   });
-  const chartPoints: OverviewChartPoint[] = bucketTimestamps.map((bucketTimestamp) => {
+  const snapshotChartPoints: OverviewChartPoint[] = bucketTimestamps.map((bucketTimestamp) => {
     const snapshot = snapshotValuesByBucket.get(bucketTimestamp);
 
     return {
@@ -2656,6 +2522,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
         })(),
     };
   });
+  const chartPoints = applyOverviewRangeRewards(snapshotChartPoints, rangeRewards, bucketConfig.granularity);
   const hasRewardMarkers = chartPoints.some((point) => (point.rewardValueUsd ?? 0) > 0);
   const hasChartValues = chartPoints.some((point) =>
     point.totalValueUsd !== null || point.deployedValueUsd !== null || point.idleValueUsd !== null,
@@ -2699,6 +2566,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
     coverageStatus: "partial",
     coverageReasonCodes,
     estimatedRealizedRewardsUsd,
+    realizedRewardsByKind,
   };
   response.chart = {
     ...response.chart,
@@ -2707,6 +2575,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
     coverageReasonCodes,
     range: input.range,
     hasRewardMarkers,
+    rangeRewardsUsd: rangeRewards?.totalUsd ?? null,
     points: hasChartValues ? chartPoints : [],
     events: [],
   };
@@ -2723,7 +2592,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
 
 async function getRecentOverviewCurrentStateFallback(input: OverviewRequest): Promise<OverviewResponse> {
   const response = await getRecentOverviewShell(input);
-  const coverageReasonCodes = buildProviderPartialReasonCodes(response.coverage.reasonCodes);
+  const coverageReasonCodes = buildProviderPartialReasonCodes(response);
 
   response.coverage = {
     ...response.coverage,
@@ -2756,7 +2625,11 @@ async function getRecentOverviewCurrentStateFallback(input: OverviewRequest): Pr
   return response;
 }
 
-function resolveAlchemyPricingAddress(
+function isAeroToken(chainId: number, address: string | null) {
+  return lookupProtocolContract(chainId, address)?.role === "aero_token";
+}
+
+export function resolveAlchemyPricingAddress(
   chainId: number,
   tokenAddress: string | null,
   symbol: string | null,
@@ -2771,6 +2644,11 @@ function resolveAlchemyPricingAddress(
   const normalizedName = normalizeTokenMetadata(options?.name ?? null);
   const nativeToken = options?.nativeToken === true;
   const trustedToken = nativeToken || options?.verifiedContract === true;
+
+  // Each AERO generation is priced by its own token (FR-009), never through the symbol fallback.
+  if (isAeroToken(chainId, normalizedAddress)) {
+    return normalizedAddress;
+  }
 
   if (chainId === 8453) {
     if (
@@ -2812,11 +2690,11 @@ function resolveAlchemyPricingAddress(
   return normalizedAddress;
 }
 
-function isPriorityPricingAsset(pricingAddress: string | null) {
+export function isPriorityPricingAsset(pricingAddress: string | null) {
   return pricingAddress === BASE_WETH_ADDRESS ||
     pricingAddress === BASE_USDC_ADDRESS ||
     pricingAddress === BASE_CBBTC_ADDRESS ||
-    pricingAddress === BASE_AERO_ADDRESS;
+    isAeroToken(SUPPORTED_CHAIN_ID, pricingAddress);
 }
 
 function getHistoricalBaselinePrice(
@@ -2842,23 +2720,14 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     : null;
   const bucketTimestamps = buildBucketTimestamps(input.range, now, chartHistoryStartAt);
   const rangeStartAt = new Date(bucketTimestamps[0] ?? now.toISOString());
-  const [tokensResult, historyResult, defiPositionsResult, latestRun, freshness, protocolMetadata, activeAerodromeTokenIds, realizedRewardRows] = await Promise.all([
-    getWalletTokens(input.walletAddress, input.chainId).then(
+  const [tokensResult, latestRun, freshness, protocolMetadata, realizedRewardRows] = await Promise.all([
+    getAlchemyWalletTokens(input.walletAddress, input.chainId).then(
       (value) => ({ status: "fulfilled" as const, value }),
       (error) => ({ status: "rejected" as const, reason: sanitizeProviderError(error) }),
     ),
-    getWalletHistory(input.walletAddress, input.chainId, 50).then(
-      (value) => ({ status: "fulfilled" as const, value }),
-      (error) => ({ status: "rejected" as const, reason: sanitizeProviderError(error) }),
-    ),
-    getWalletDefiPositions(input.walletAddress, input.chainId).then(
-      (value) => ({ status: "fulfilled" as const, value }),
-      (error) => ({ status: "rejected" as const, reason: sanitizeProviderError(error) }),
-    ),
-    getLatestAnalysisRun(input.walletAddress, input.chainId),
+    getLatestAnalysisRunWithLastSuccess(input.walletAddress, input.chainId),
     readOverviewFreshness(input),
     readKnownProtocolContracts({ chainId: input.chainId }),
-    readOverviewActiveAerodromePositionTokenIds(input),
     readOverviewRealizedRewardEvents({
       walletAddress: input.walletAddress,
       chainId: input.chainId,
@@ -2867,16 +2736,12 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     }),
   ]);
 
-  if (
-    tokensResult.status === "rejected" &&
-    historyResult.status === "rejected" &&
-    defiPositionsResult.status === "rejected"
-  ) {
+  if (tokensResult.status === "rejected") {
     throw new Error("PROVIDER_REQUEST_FAILED");
   }
   response.analysis = createOverviewAnalysisState({ latestRun, freshness });
 
-  const analyzedActivityRows = canUseAnalyzedOverviewActivity(response.analysis.status)
+  const analyzedActivityRows = canUseAnalyzedOverviewActivity(response.analysis)
     ? await readRecentOverviewAnalyzedActivity(
         buildOverviewAnalyzedActivityReadInput({
           surface: "chart",
@@ -2888,14 +2753,17 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
         }),
       )
     : [];
-  const engineV2ChartEvents = canUseAnalyzedOverviewActivity(response.analysis.status)
+  const engineV2ActivityRows = canUseAnalyzedOverviewActivity(response.analysis)
+    ? await readEngineV2SurfaceRows<OverviewEngineV2ActivityChartRow>({
+        chainId: input.chainId,
+        walletAddress: input.walletAddress,
+        surface: "activity",
+      })
+    : null;
+  const engineV2ChartEvents = engineV2ActivityRows
     ? buildOverviewEngineV2ChartEvents({
         range: input.range,
-        rows: await readEngineV2SurfaceRows<OverviewEngineV2ActivityChartRow>({
-          chainId: input.chainId,
-          walletAddress: input.walletAddress,
-          surface: "activity",
-        }),
+        rows: engineV2ActivityRows,
         startAt: rangeStartAt,
         endAt: now,
       })
@@ -2923,16 +2791,17 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     ),
   );
 
-  const tokens = tokensResult.status === "fulfilled" ? (tokensResult.value.result ?? []) : [];
-  const history = historyResult.status === "fulfilled" ? (historyResult.value.result ?? []) : [];
-  const defiPositions = defiPositionsResult.status === "fulfilled" ? defiPositionsResult.value : [];
-  const analyzedAccumulatedRewardsUsd = canUseAnalyzedOverviewActivity(response.analysis.status)
-    ? await readOverviewAnalyzedAccumulatedRewardsUsd({
+  const tokens = tokensResult.value.result ?? [];
+  const analyzedRewardRows = canUseAnalyzedOverviewActivity(response.analysis)
+    ? await readOverviewAnalyzedRewardRows({
         walletAddress: input.walletAddress,
         chainId: input.chainId,
       })
     : null;
+  const analyzedAccumulatedRewardsUsd = sumAnalyzedOverviewRewardTotals(analyzedRewardRows);
+  const rangeRewards = buildOverviewRangeRewards({ rows: analyzedRewardRows, startAt: rangeStartAt, endAt: now });
   const estimatedRealizedRewardsUsd = analyzedAccumulatedRewardsUsd ?? sumRewardEventValueUsd(realizedRewardRows);
+  const realizedRewardsByKind = splitAnalyzedOverviewRewards(analyzedRewardRows);
 
   const tokenPricingContexts = tokens.map((token) => {
     const tokenAddress = asString(token.token_address)?.toLowerCase() ?? null;
@@ -2941,7 +2810,6 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     const pricingAddress = resolveAlchemyPricingAddress(input.chainId, tokenAddress, symbol, {
       name,
       nativeToken: asBoolean(token.native_token),
-      verifiedContract: asBoolean(token.verified_contract),
     });
 
     return {
@@ -2950,53 +2818,21 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       symbol,
       name,
       pricingAddress,
-      moralisPriceUsd: asNumber(token.usd_price),
-      moralisValueUsd: asNumber(token.usd_value),
       isPriorityPricingAsset: isPriorityPricingAsset(pricingAddress),
     };
   });
 
-  if (tokensResult.status === "fulfilled") {
-    await insertOverviewRawProviderRecord({
-      walletAddress: input.walletAddress,
-      chainId: input.chainId,
-      provider: "moralis",
-      endpoint: "/wallets/:walletAddress/tokens",
-      requestJson: { walletAddress: input.walletAddress, chainId: input.chainId },
-      responseJson: {
-        resultCount: tokens.length,
-        tokens: tokens.map((token) => sanitizeMoralisTokenForPersistence(token as MoralisTokenRecord)),
-      },
-    });
-  }
-
-  if (historyResult.status === "fulfilled") {
-    await insertOverviewRawProviderRecord({
-      walletAddress: input.walletAddress,
-      chainId: input.chainId,
-      provider: "moralis",
-      endpoint: "/wallets/:walletAddress/history",
-      requestJson: { walletAddress: input.walletAddress, chainId: input.chainId, limit: 50 },
-      responseJson: {
-        resultCount: history.length,
-        items: history.slice(0, 20).map((item) => sanitizeMoralisHistoryForPersistence(item as MoralisHistoryRecord)),
-      },
-    });
-  }
-
-  if (defiPositionsResult.status === "fulfilled") {
-    await insertOverviewRawProviderRecord({
-      walletAddress: input.walletAddress,
-      chainId: input.chainId,
-      provider: "moralis",
-      endpoint: "/wallets/:walletAddress/defi/positions",
-      requestJson: { walletAddress: input.walletAddress, chainId: input.chainId },
-      responseJson: {
-        resultCount: defiPositions.length,
-        items: defiPositions.slice(0, 20).map((position) => sanitizeMoralisDefiPositionForPersistence(position)),
-      },
-    });
-  }
+  await insertOverviewRawProviderRecord({
+    walletAddress: input.walletAddress,
+    chainId: input.chainId,
+    provider: "alchemy",
+    endpoint: "/rpc/wallet-tokens",
+    requestJson: { walletAddress: input.walletAddress, chainId: input.chainId },
+    responseJson: {
+      resultCount: tokens.length,
+      tokens: tokens.map((token) => sanitizeWalletTokenForPersistence(token as WalletTokenRecord)),
+    },
+  });
 
   const uniqueTokenAddresses = Array.from(
     new Map(
@@ -3005,16 +2841,9 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
         ...claimRewardPricingAddresses.map((pricingAddress) => ({
           pricingAddress,
           isPriorityPricingAsset: isPriorityPricingAsset(pricingAddress),
-          moralisValueUsd: null,
         })),
       ]
-        .sort((left, right) => {
-          if (left.isPriorityPricingAsset !== right.isPriorityPricingAsset) {
-            return Number(right.isPriorityPricingAsset) - Number(left.isPriorityPricingAsset);
-          }
-
-          return (right.moralisValueUsd ?? -1) - (left.moralisValueUsd ?? -1);
-        })
+        .sort((left, right) => Number(right.isPriorityPricingAsset) - Number(left.isPriorityPricingAsset))
         .filter((context) => Boolean(context.pricingAddress))
         .map((context) => [context.pricingAddress as string, context]),
     ).keys(),
@@ -3024,7 +2853,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   const historicalPriceLookup = new Map<string, Map<string, number>>();
   const latestHistoricalPriceLookup = new Map<string, { priceUsd: number; pricedAt: string | null }>();
   let priceFetchFailed = false;
-  let historicalPriceFetchFailed = false;
+  let historicalPriceMissing = false;
   priceFetchFailed = await hydrateCurrentPriceLookup({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
@@ -3040,16 +2869,13 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     endAt: now,
   });
 
-  historicalPriceFetchFailed = await hydrateHistoricalPriceLookup({
-    walletAddress: input.walletAddress,
+  historicalPriceMissing = await hydrateHistoricalPriceLookup({
     chainId: input.chainId,
-    range: input.range,
     bucketTimestamps,
     granularity: bucketConfig.granularity,
     addresses: uniqueTokenAddresses,
     historicalPriceLookup,
     latestHistoricalPriceLookup,
-    currentPriceLookup: priceLookup,
   });
 
   const hydratedAssetRows = tokenPricingContexts.map((context) => {
@@ -3070,7 +2896,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
           }
         : null);
     const priceUsd = resolvedPriceEntry?.priceUsd ?? null;
-    const valueUsd = priceUsd !== null ? Number.parseFloat(balance) * priceUsd : null;
+    const valueUsd = priceUsd !== null && balance !== "" ? Number.parseFloat(balance) * priceUsd : null;
     const movement24hBaseline = getHistoricalBaselinePrice(
       historicalSeries,
       bucketTimestamps[Math.max(0, bucketTimestamps.length - 2)] ?? null,
@@ -3091,8 +2917,6 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       balanceFormatted: balance,
       valueUsd,
       hasReliableAlchemyPrice: resolvedPriceEntry !== null,
-      moralisPossibleSpam: asBooleanOrNull(context.token.possible_spam),
-      moralisVerifiedContract: asBooleanOrNull(context.token.verified_contract),
       hasLogo: hasTokenLogo(context.token),
       hasMetadata: hasTokenMetadata(context.symbol, context.name, decimals),
       isKnownProtocolAsset: knownProtocolMatch !== null,
@@ -3123,8 +2947,6 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
         classifierVersion: trustClassification.classifierVersion,
       },
       trustInput,
-      knownProtocolConflict:
-        knownProtocolMatch !== null && asBooleanOrNull(context.token.possible_spam) === true,
     };
   });
 
@@ -3133,7 +2955,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   const visibleAssetRows = hydratedAssetRows.filter((row) => !row.assetRow.isHiddenByDefault);
   const visibleIdleTokens = visibleAssetRows.flatMap((row) => {
     const tokenAddress = row.assetRow.tokenAddress;
-    if (typeof tokenAddress !== "string" || tokenAddress.length === 0) {
+    if (typeof tokenAddress !== "string" || tokenAddress.length === 0 || row.assetRow.balance === "") {
       return [];
     }
 
@@ -3146,8 +2968,8 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       decimals: asNumber(
         tokenPricingContexts.find((context) => context.tokenAddress === tokenAddress)?.token.decimals,
       ),
-      possibleSpam: row.trustInput.moralisPossibleSpam,
-      verifiedContract: row.trustInput.moralisVerifiedContract,
+      possibleSpam: null,
+      verifiedContract: null,
       isNativeAsset: row.trustInput.isNativeAsset,
     }];
   });
@@ -3159,11 +2981,6 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   const protocolPositions = await detectProtocolPositions({
     walletAddress: input.walletAddress,
     chainId: input.chainId,
-    protocolContracts: protocolMetadata,
-    walletTokens: tokens,
-    defiPositions,
-    history,
-    manualPositionTokenIds: activeAerodromeTokenIds,
     now,
   });
   if (protocolPositions.artifacts.manualCurrentState) {
@@ -3178,21 +2995,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       },
       responseJson: protocolPositions.artifacts.manualCurrentState,
     });
-  }
-  if (protocolPositions.artifacts.mellowCurrentState) {
-    await insertOverviewRawProviderRecord({
-      walletAddress: input.walletAddress,
-      chainId: input.chainId,
-      provider: "alchemy",
-      endpoint: "/rpc/mellow/strategy-wrappers",
-      requestJson: {
-        walletAddress: input.walletAddress,
-        chainId: input.chainId,
-      },
-      responseJson: protocolPositions.artifacts.mellowCurrentState,
-    });
-  }
-  const manualDepositsValueUsd = sumNullableUsd(
+  }  const manualDepositsValueUsd = sumNullableUsd(
     protocolPositions.block.rows
       .filter((row) => row.family === "manual_deposit")
       .map((row) => row.valueUsd),
@@ -3212,14 +3015,10 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       .filter((row) => row.family === "staked_lp")
       .map((row) => row.valueUsd),
   );
-  const protocolReportedDeployedValueUsd = sumNullableUsd(protocolPositions.block.rows.map((row) => row.valueUsd));
-  const currentDeployedTokenBalances = buildCurrentDeployedTokenBalances(input.chainId, protocolPositions.block.rows);
-
   const protocolPriceAddresses = Array.from(
     new Set(
       [
         ...(protocolPositions.artifacts.manualCurrentState?.priceAddresses ?? []),
-        ...(protocolPositions.artifacts.mellowCurrentState?.priceAddresses ?? []),
       ].map((address) => address.toLowerCase()),
     ),
   );
@@ -3238,43 +3037,62 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       })) || priceFetchFailed;
   }
 
-  const deployedValueUsd =
-    sumCurrentDeployedTokenBalancesUsd(currentDeployedTokenBalances, priceLookup)
-    ?? protocolReportedDeployedValueUsd;
-  const totalValueUsd =
-    idleValueUsd === null && deployedValueUsd === null
-      ? null
-      : (idleValueUsd ?? 0) + (deployedValueUsd ?? 0);
+  // Basic pool prices go into a copy, so they never change what the chart reads.
+  const cardPriceLookup = new Map(priceLookup);
+  const missingBasicPriceAddresses = buildCurrentDeployedTokenBalances(
+    input.chainId,
+    protocolPositions.block.rows.filter((row) => row.metadata.isFullRange),
+  )
+    .map((balance) => balance.tokenAddress)
+    .filter((address) => !cardPriceLookup.has(address));
+  if (missingBasicPriceAddresses.length > 0) {
+    priceFetchFailed =
+      (await hydrateCurrentPriceLookup({
+        walletAddress: input.walletAddress,
+        chainId: input.chainId,
+        addresses: missingBasicPriceAddresses,
+        now,
+        priceLookup: cardPriceLookup,
+      })) || priceFetchFailed;
+  }
 
-  historicalPriceFetchFailed =
+  const {
+    chartRows,
+    lastDayTokenBalances,
+    liveBasicPoolAddresses,
+    chartDeployedValueUsd,
+    basicValueUsd,
+    deployedValueUsd,
+  } = splitOverviewDeployedValues(input.chainId, protocolPositions.block.rows, cardPriceLookup);
+  // Stored snapshot series total: idle + deployed. Locks are added to the series shown.
+  const totalValueUsd = sumNullableUsd([idleValueUsd, chartDeployedValueUsd]);
+
+  historicalPriceMissing =
     (await hydrateHistoricalPriceLookup({
-      walletAddress: input.walletAddress,
       chainId: input.chainId,
-      range: input.range,
       bucketTimestamps,
       granularity: bucketConfig.granularity,
       addresses: protocolPriceAddresses,
       historicalPriceLookup,
       latestHistoricalPriceLookup,
-      currentPriceLookup: priceLookup,
-    })) || historicalPriceFetchFailed;
+    })) || historicalPriceMissing;
 
   const historicalProtocolValues = buildHistoricalProtocolValueLookup({
     bucketTimestamps,
     seriesByToken: historicalPriceLookup,
-    protocolRows: protocolPositions.block.rows,
+    protocolRows: chartRows,
     manualArtifacts: protocolPositions.artifacts.manualCurrentState,
-    mellowArtifacts: protocolPositions.artifacts.mellowCurrentState,
   });
 
-  const analyzedSnapshotRowsRaw = canUseAnalyzedOverviewActivity(response.analysis.status) && bucketConfig.granularity === "day"
+  const analyzedSnapshotRowsRaw = canUseAnalyzedOverviewActivity(response.analysis) && bucketConfig.granularity === "day"
     ? await readOverviewAnalyzedPortfolioSnapshots({
       walletAddress: input.walletAddress,
       chainId: input.chainId,
       startAt: rangeStartAt,
       endAt: now,
       currentIdleTokens: visibleIdleTokens,
-      currentDeployedTokenBalances,
+      currentDeployedTokenBalances: lastDayTokenBalances,
+      liveBasicPoolAddresses,
     })
     : [];
   const analyzedSnapshotRows = revalueAnalyzedSnapshotRows({
@@ -3284,7 +3102,8 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     granularity: bucketConfig.granularity,
     historicalPriceLookup,
     latestHistoricalPriceLookup,
-    currentPriceLookup: priceLookup,
+    // Same current prices as the cards, so the last day matches them.
+    currentPriceLookup: cardPriceLookup,
   });
 
   const snapshotValuesByBucket = buildSnapshotValueLookup({
@@ -3294,7 +3113,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     currentPoint: {
       capturedAt: now,
       totalValueUsd,
-      deployedValueUsd,
+      deployedValueUsd: chartDeployedValueUsd,
       idleValueUsd,
       rewardValueUsd: null,
     },
@@ -3312,15 +3131,11 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     ? await readOverviewPricePointsInRange({
         chainId: input.chainId,
         tokenAddresses: claimRewardPricingAddresses,
-        startAt: rangeStartAt,
+        startAt: new Date(0),
         endAt: now,
-        resolution: bucketConfig.granularity === "hour" ? "hourly" : "daily",
       })
     : [];
   const rewardPriceState = buildOverviewRewardPriceState({
-    granularity: bucketConfig.granularity,
-    tokenAddresses: claimRewardPricingAddresses,
-    currentPriceLookup: priceLookup,
     priceRows: rewardPriceRows,
   });
 
@@ -3343,31 +3158,69 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     snapshotValuesByBucket,
     rewardValuesByBucket,
     historicalProtocolValues.estimatedDeployedValueByBucket,
-    protocolPositions.block.rows.length > 0,
+    chartRows.length > 0,
     historicalProtocolValues.hasPartialHistory,
+  );
+  chartSeries.points = applyOverviewLivePoint(
+    applyOverviewRangeRewards(chartSeries.points, rangeRewards, bucketConfig.granularity),
+    toBucketTimestamp(now.toISOString(), bucketConfig.granularity),
+    isOverviewLiveReadComplete(protocolPositions.block, protocolPositions.providerPartial)
+      ? { deployedValueUsd, idleValueUsd }
+      : null,
   );
   const hasRewardMarkers = chartSeries.points.some((point) => (point.rewardValueUsd ?? 0) > 0);
 
-  const firstChartValue = chartSeries.points.find((point) => point.totalValueUsd !== null)?.totalValueUsd ?? null;
-  const lastChartValue = [...chartSeries.points]
+  // Locks join the series shown, not the stored one, which is read back as idle plus deployed.
+  const lockRows = protocolPositions.block.rows.filter((row) => row.family === "governance_lock");
+  const { changes: lockChanges, heldFrom: lockHeldFrom } = lockQuantityHistory(
+    await readEngineV2SurfaceRows({ chainId: input.chainId, walletAddress: input.walletAddress, surface: "governance" }) ?? [],
+    input.chainId,
+  );
+  // Withdrawn locks have no live row, only history: their token needs prices too.
+  const lockTokenAddresses = [...new Set([
+    ...lockRows.flatMap((row) => row.primaryTokenAddress?.toLowerCase() ?? []),
+    ...lockChanges.map((change) => change.tokenAddress),
+  ])];
+  const lockPricesMissing = await hydrateHistoricalPriceLookup({
+    chainId: input.chainId,
+    bucketTimestamps,
+    granularity: bucketConfig.granularity,
+    addresses: lockTokenAddresses,
+    historicalPriceLookup,
+    latestHistoricalPriceLookup,
+  });
+  const lockSeries = addLockValuesToPoints({
+    points: chartSeries.points,
+    bucketMs: (bucketConfig.granularity === "day" ? 24 : 1) * 60 * 60 * 1000,
+    series: lockTokenAddresses.map((address) => ({
+      lockedNow: sumUsd(lockRows.filter((row) => row.primaryTokenAddress?.toLowerCase() === address).map((row) => (row.primaryTokenAmount ?? 0))),
+      changes: lockChanges.filter((change) => change.tokenAddress === address),
+      priceByBucket: historicalPriceLookup.get(address) ?? new Map(),
+      heldFrom: lockHeldFrom.get(address),
+    })),
+    current: { bucketTimestamp: toBucketTimestamp(now.toISOString(), bucketConfig.granularity), valueUsd: governanceValueUsd },
+  });
+  const displayPoints = lockSeries.points;
+
+  const firstChartValue = displayPoints.find((point) => point.totalValueUsd !== null)?.totalValueUsd ?? null;
+  const lastChartValue = [...displayPoints]
     .reverse()
     .find((point) => point.totalValueUsd !== null)?.totalValueUsd ?? null;
 
   const providerPartial =
-    tokensResult.status === "rejected" ||
-    historyResult.status === "rejected" ||
-    defiPositionsResult.status === "rejected" ||
+    isWalletTokenReadIncomplete(tokensResult.value) ||
     protocolPositions.providerPartial ||
-    priceFetchFailed ||
-    historicalPriceFetchFailed;
+    priceFetchFailed;
   const missingPrices = assetRows.some((row) => row.priceUsd === null);
-  const chartPartial = chartSeries.hasPartialHistory || chartSeries.points.some((point) => point.totalValueUsd === null);
+  // The locked quantity of past days is carried back from today: never presented as complete.
+  const chartPartial = lockPricesMissing || lockSeries.missingPrice || lockRows.length > 0 || historicalPriceMissing || chartSeries.hasPartialHistory || chartSeries.points.some((point) => point.totalValueUsd === null);
   const uniqueCoverageReasonCodes = Array.from(
     new Set([
       ...buildCoverageReasonCodes(hydratedAssetRows, {
         providerPartial,
         chartPartial,
-        hasRecentActivity: history.length > 0,
+        hasRecentActivity: analyzedActivityRows.length > 0 || (engineV2ActivityRows?.length ?? 0) > 0,
+        analysis: response.analysis,
       }),
       ...(protocolPositions.block.coverageReasonCodes ?? []),
     ]),
@@ -3400,12 +3253,13 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     ...response.metrics,
     coverageStatus,
     coverageReasonCodes: uniqueCoverageReasonCodes,
-    netPortfolioValueUsd: totalValueUsd,
+    netPortfolioValueUsd: calculateNetPortfolioValueUsd({ idleValueUsd, deployedValueUsd, governanceValueUsd }),
     deployedValueUsd,
     idleValueUsd,
     changeOverSelectedPeriodPct:
-      protocolPositions.block.rows.length > 0 ? null : calculatePercentChange(lastChartValue, firstChartValue),
+      chartRows.length > 0 ? null : calculatePercentChange(lastChartValue, firstChartValue),
     estimatedRealizedRewardsUsd,
+    realizedRewardsByKind,
     manualDepositsValueUsd,
     automatedStrategiesValueUsd,
     residualAttributedValueUsd,
@@ -3423,7 +3277,8 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     coverageStatus: chartPartial ? "partial" : coverageStatus,
     coverageReasonCodes: chartPartial ? uniqueCoverageReasonCodes : uniqueCoverageReasonCodes,
     hasRewardMarkers,
-    points: chartSeries.points,
+    rangeRewardsUsd: rangeRewards?.totalUsd ?? null,
+    points: displayPoints,
     events: mergeOverviewChartEvents(
       buildOverviewChartEvents({
         chainId: input.chainId,
@@ -3547,11 +3402,11 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       response,
       rows: analyzedActivityRows,
     });
-  } else {
+  } else if (!(engineV2ActivityRows && buildOverviewActivityFromEngineV2Rows({ response, rows: engineV2ActivityRows }) > 0)) {
     buildOverviewActivityBlock({
       response,
-      history,
-      historyFulfilled: historyResult.status === "fulfilled",
+      history: [],
+      historyFulfilled: false,
       now,
       walletAddress: input.walletAddress,
     });
@@ -3570,8 +3425,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       protocolPositions: {
         summary: protocolPositions.block.summary,
         coverageReasonCodes: protocolPositions.block.coverageReasonCodes,
-        usedRecentReconstruction: protocolPositions.usedRecentReconstruction,
-        evidenceSummary: protocolPositions.evidenceSummary,
+        liveReadAgeSeconds: protocolPositions.liveReadAgeSeconds,
       },
       trustInputHydration: {
         source: "normalized_overview_response",
@@ -3590,17 +3444,18 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       chainId: input.chainId,
       capturedAt: now,
       totalValueUsd: String(totalValueUsd),
-      deployedValueUsd: deployedValueUsd !== null ? String(deployedValueUsd) : null,
+      deployedValueUsd: chartDeployedValueUsd !== null ? String(chartDeployedValueUsd) : null,
       idleValueUsd: idleValueUsd !== null ? String(idleValueUsd) : null,
       metadataJson: {
         range: input.range,
         source: "recent_provider_data",
         classifierVersion: ASSET_TRUST_CLASSIFIER_VERSION,
+        governanceValueUsd,
+        basicValueUsd,
         protocolPositions: {
           summary: protocolPositions.block.summary,
           coverageReasonCodes: protocolPositions.block.coverageReasonCodes,
-          usedRecentReconstruction: protocolPositions.usedRecentReconstruction,
-          evidenceSummary: protocolPositions.evidenceSummary,
+          liveReadAgeSeconds: protocolPositions.liveReadAgeSeconds,
         },
         hiddenSummary: response.assets.hiddenSummary,
         exclusions: exclusionSummary,

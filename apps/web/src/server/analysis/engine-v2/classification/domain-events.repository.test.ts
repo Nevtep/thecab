@@ -41,3 +41,24 @@ test("toDomainEventLinkValues stores explicit entity links", () => {
   assert.equal(values.confidence, "high");
 });
 
+
+test("toDomainEventValues gives a single event per transaction the first in-transaction position", () => {
+  const values = toDomainEventValues({
+    chainId: 8453,
+    walletAddress: "0x00000000000000000000000000000000000000AA",
+    canonicalTransactionId: null,
+    txHash: "0xABC",
+    occurredAt: new Date("2026-01-01T00:00:00.000Z"),
+    sequenceIndex: 42,
+    classification: {
+      eventType: "cash_in_token_transfer",
+      eventFamily: "cashflow",
+      coverageStatus: "full",
+      confidence: "high",
+      reasonCodes: [],
+      evidence: {},
+    },
+  });
+  assert.equal(values.txEventIndex, 0);
+  assert.equal(values.sequenceIndex, 42);
+});

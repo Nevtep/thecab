@@ -23,7 +23,8 @@ import {
 import { cabColors } from "@/design-system/tokens";
 import { formatWalletAddressLabel } from "@/features/overview/overview.mappers";
 import type { OverviewViewModel } from "@/features/overview/overview.types";
-import { formatDateTime, formatNumber, formatPercent, formatUsd } from "@/i18n/formatters";
+import { splitLockRows } from "@/features/overview/protocolPositions.utils";
+import { formatDateTime, formatNumber, formatPercent, formatUsdValue } from "@/i18n/formatters";
 
 import styles from "./ProtocolPositionsSection.module.css";
 
@@ -65,10 +66,6 @@ function sumKnownUsd(values: Array<number | null | undefined>) {
   }
 
   return knownValues.reduce((sum, value) => sum + value, 0);
-}
-
-function formatCurrencyValue(value: number | null, locale: string, fallbackLabel: string) {
-  return value === null ? fallbackLabel : formatUsd(value, locale);
 }
 
 function buildPoolKey(row: ProtocolPositionRow) {
@@ -307,12 +304,14 @@ export function ProtocolPositionsSection({
   const { t, i18n } = useTranslation(["overview", "coverage"]);
   const locale = i18n.language;
   const [copiedReferenceKey, setCopiedReferenceKey] = useState<string | null>(null);
-  const groupedRows = groupProtocolPositionRows(protocolPositions.rows);
-  const totalProtocolValueUsd = sumKnownUsd(protocolPositions.rows.map((row) => row.valueUsd));
+  // Locked AERO has its own section, so it is not counted among the positions or pools.
+  const { positions } = splitLockRows(protocolPositions.rows);
+  const groupedRows = groupProtocolPositionRows(positions);
+  const totalProtocolValueUsd = sumKnownUsd(positions.map((row) => row.valueUsd));
   const strategyExposureCount = protocolPositions.summary.familyCounts.strategyExposure;
   const poolsCoveredCount = groupedRows.length;
   const summaryChips = [
-    t("protocolPositions.summary.totalCount", { count: protocolPositions.summary.totalCount }),
+    t("protocolPositions.summary.totalCount", { count: positions.length }),
     strategyExposureCount > 0
       ? t("protocolPositions.summary.strategyExposureCount", { count: strategyExposureCount })
       : null,
@@ -349,7 +348,7 @@ export function ProtocolPositionsSection({
     }
   }
 
-  if (protocolPositions.rows.length === 0) {
+  if (positions.length === 0) {
     return (
       <CabCard density="spacious">
         <CabStack gap="$3">
@@ -398,25 +397,27 @@ export function ProtocolPositionsSection({
           <div className={styles.summaryMetricsGrid}>
             <CabImpactMetricCard
               label={t("protocolPositions.metrics.totalProtocolValue")}
-              value={formatCurrencyValue(totalProtocolValueUsd, locale, t("states.unavailableValue"))}
+              value={formatUsdValue(totalProtocolValueUsd, locale, t("states.unavailableValue"))}
               iconName="coins"
               accentColor={cabColors.brand.signalTeal}
               size="compact"
             />
             <CabImpactMetricCard
               label={t("protocolPositions.metrics.positionsDetected")}
-              value={formatNumber(protocolPositions.summary.totalCount, locale)}
+              value={formatNumber(positions.length, locale)}
               iconName="radar"
               accentColor={cabColors.brand.electricBlue}
               size="compact"
             />
-            <CabImpactMetricCard
-              label={t("protocolPositions.metrics.strategyExposures")}
-              value={formatNumber(strategyExposureCount, locale)}
-              iconName="strategies"
-              accentColor={cabColors.dataViz.violet}
-              size="compact"
-            />
+            {strategyExposureCount > 0 ? (
+              <CabImpactMetricCard
+                label={t("protocolPositions.metrics.strategyExposures")}
+                value={formatNumber(strategyExposureCount, locale)}
+                iconName="strategies"
+                accentColor={cabColors.dataViz.violet}
+                size="compact"
+              />
+            ) : null}
             <CabImpactMetricCard
               label={t("protocolPositions.metrics.poolsCovered")}
               value={formatNumber(poolsCoveredCount, locale)}
@@ -431,7 +432,7 @@ export function ProtocolPositionsSection({
               <div className={styles.distributionHeader}>
                 <CabEyebrow tone="secondary">{t("protocolPositions.metrics.distributionByPool")}</CabEyebrow>
                 <CabText variant="label" className={styles.distributionHeaderValue}>
-                  {formatCurrencyValue(totalProtocolValueUsd, locale, t("states.unavailableValue"))}
+                  {formatUsdValue(totalProtocolValueUsd, locale, t("states.unavailableValue"))}
                 </CabText>
               </div>
 
@@ -454,7 +455,7 @@ export function ProtocolPositionsSection({
                       size="sm"
                     />
                     <CabText variant="caption" fontSize={12} color={groupPalette[index % groupPalette.length]}>
-                      {formatCurrencyValue(group.totalValueUsd, locale, t("states.unavailableValue"))}
+                      {formatUsdValue(group.totalValueUsd, locale, t("states.unavailableValue"))}
                     </CabText>
                   </div>
                 ))}
@@ -469,6 +470,8 @@ export function ProtocolPositionsSection({
             const lpRatio = splitTotal > 0 ? group.lpSplitUnits / splitTotal : 0;
             const strategyRatio = splitTotal > 0 ? group.strategySplitUnits / splitTotal : 0;
             const coverageLabel = t(`protocolPositions.coverageStatus.${group.coverageState}`);
+            // Secondary information, and a 100/0 split says nothing: shown only when a pool has both.
+            const hasMixedExposure = lpRatio > 0 && strategyRatio > 0;
 
             return (
               <CabCard key={group.key} density="default">
@@ -488,59 +491,32 @@ export function ProtocolPositionsSection({
                         ) : (
                           <CabText variant="label">{group.label}</CabText>
                         )}
-                        <div className={styles.groupMetaRow}>
-                          <CabText variant="caption" fontSize={12} color={cabColors.text.secondary}>
-                            {t("protocolPositions.poolGroupCount", { count: group.rows.length })}
-                          </CabText>
-                          {group.coverageState !== "full" ? (
-                            <CabCoverageBadge state={group.coverageState} label={coverageLabel} />
-                          ) : null}
-                        </div>
+                        {group.rows.length > 1 || hasMixedExposure || group.coverageState !== "full" ? (
+                          <div className={styles.groupMetaRow}>
+                            {group.rows.length > 1 ? (
+                              <CabText variant="caption" fontSize={12} color={cabColors.text.secondary}>
+                                {t("protocolPositions.poolGroupCount", { count: group.rows.length })}
+                              </CabText>
+                            ) : null}
+                            {hasMixedExposure ? (
+                              <CabText variant="caption" fontSize={12} color={cabColors.text.secondary}>
+                                {`${formatPercent(lpRatio, locale)} ${t("protocolPositions.metrics.lpExposure")} · ${formatPercent(strategyRatio, locale)} ${t("protocolPositions.metrics.strategyExposure")}`}
+                              </CabText>
+                            ) : null}
+                            {group.coverageState !== "full" ? (
+                              <CabCoverageBadge state={group.coverageState} label={coverageLabel} />
+                            ) : null}
+                          </div>
+                        ) : null}
                       </div>
 
                       <div className={styles.groupValue}>
                         <CabText variant="label">
-                          {formatCurrencyValue(group.totalValueUsd, locale, t("states.unavailableValue"))}
-                        </CabText>
-                        <CabText variant="caption" fontSize={12} color={cabColors.text.secondary}>
-                          {group.label}
+                          {formatUsdValue(group.totalValueUsd, locale, t("states.unavailableValue"))}
                         </CabText>
                       </div>
                     </div>
 
-                    <div className={styles.groupSplit}>
-                      <div className={styles.groupSplitLabels}>
-                        <div className={styles.groupSplitLabelStart}>
-                          <CabText variant="caption" fontSize={12} color={cabColors.brand.signalTeal}>
-                            {`${formatPercent(lpRatio, locale)} ${t("protocolPositions.metrics.lpExposure")}`}
-                          </CabText>
-                        </div>
-                        <div className={styles.groupSplitLabelEnd}>
-                          <CabText variant="caption" fontSize={12} color={cabColors.dataViz.violet}>
-                            {`${formatPercent(strategyRatio, locale)} ${t("protocolPositions.metrics.strategyExposure")}`}
-                          </CabText>
-                        </div>
-                      </div>
-                      <CabCompositionRail
-                        ariaLabel={t("protocolPositions.metrics.groupExposureAria", { pool: group.label })}
-                        locale={locale}
-                        size="sm"
-                        segments={[
-                          {
-                            id: `${group.key}-lp`,
-                            value: group.lpSplitUnits,
-                            color: cabColors.brand.signalTeal,
-                            label: t("protocolPositions.metrics.lpExposure"),
-                          },
-                          {
-                            id: `${group.key}-strategy`,
-                            value: group.strategySplitUnits,
-                            color: cabColors.dataViz.violet,
-                            label: t("protocolPositions.metrics.strategyExposure"),
-                          },
-                        ]}
-                      />
-                    </div>
                   </div>
 
                   <div className={styles.rowList}>
@@ -558,8 +534,101 @@ export function ProtocolPositionsSection({
                       return (
                         <div key={row.positionKey} className={styles.row}>
                           <div className={styles.rowGrid}>
+                            <div className={`${styles.cell} ${styles.rangeCell}`}>
+                              <CabEyebrow>{t("protocolPositions.columns.range")}</CabEyebrow>
+                              {row.metadata.isFullRange ? (
+                                <CabText variant="label">{t("protocolPositions.fullRange")}</CabText>
+                              ) : row.metadata.rangeLowerPrice !== null &&
+                              row.metadata.rangeUpperPrice !== null &&
+                              row.metadata.rangeQuoteTokenSymbol ? (
+                                <CabRangeIndicator
+                                  lower={row.metadata.rangeLowerPrice}
+                                  upper={row.metadata.rangeUpperPrice}
+                                  locale={locale}
+                                  quoteSymbol={row.metadata.rangeQuoteTokenSymbol}
+                                  fractionDigits={row.metadata.rangeDisplayFractionDigits}
+                                  markerRatio={getRangeMarkerRatio(row)}
+                                  status={rangeStatus}
+                                  statusLabel={t(`protocolPositions.rangeStatus.${rangeStatus}`)}
+                                  size="lg"
+                                />
+                              ) : (
+                                <CabText variant="caption" fontSize={12} className={styles.rangeFallback}>
+                                  {t("protocolPositions.metadataUnavailable")}
+                                </CabText>
+                              )}
+                            </div>
+
                             <div className={styles.cell}>
-                              <CabEyebrow>{t("protocolPositions.columns.idToken")}</CabEyebrow>
+                              <CabEyebrow>{t("protocolPositions.columns.value")}</CabEyebrow>
+                              <CabValueWithStatus
+                                value={row.valueUsd}
+                                locale={locale}
+                                statusLabel={t(`protocolPositions.valueStatus.${row.valueStatus}`)}
+                                tone={getValueTone(row)}
+                                fallbackLabel={t("states.unavailableValue")}
+                              />
+                            </div>
+
+                            <div className={styles.cell}>
+                              <CabEyebrow>{t("protocolPositions.columns.underlying")}</CabEyebrow>
+                              {underlyingAssets.length > 0 ? (
+                                <div className={styles.underlyingList}>
+                                  {underlyingAssets.map((asset) => (
+                                    <div key={`${row.positionKey}-${asset.symbol}`} className={styles.underlyingItem}>
+                                      <CabTokenIcon chainId={row.chainId} symbol={asset.symbol} size="sm" decorative />
+                                      <div className={styles.underlyingAmount}>
+                                        <CabText variant="label">{asset.symbol}</CabText>
+                                        <CabText variant="caption" fontSize={11} color={cabColors.text.secondary}>
+                                          {formatProtocolTokenAmount(asset.amount, locale)}
+                                        </CabText>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <CabText variant="caption" fontSize={12} className={styles.secondaryText}>
+                                  {t("protocolPositions.metadataUnavailable")}
+                                </CabText>
+                              )}
+                              {(row.pendingRewards ?? []).filter((reward) => reward.amount !== 0).map((reward) => (
+                                <CabText
+                                  key={`${reward.kind}-${reward.scope}-${reward.tokenAddress}`}
+                                  variant="caption"
+                                  fontSize={11}
+                                  className={styles.secondaryText}
+                                >
+                                  {t(`protocolPositions.pending.${reward.scope === "gauge" ? "sharedEmissions" : reward.kind}`, {
+                                    amount: reward.amount === null ? t("states.unavailableValue") : formatProtocolTokenAmount(reward.amount, locale),
+                                    symbol: reward.tokenSymbol ?? "",
+                                    count: reward.sharedPositionCount,
+                                  })}
+                                </CabText>
+                              ))}
+                            </div>
+                          </div>
+                          <div className={styles.rowMeta}>
+                            <div className={styles.metaItem}>
+                              <div className={styles.typeCell}>
+                                <div className={styles.typeBadges}>
+                                  <CabBadge tone={getPositionTone(row)} size="sm">
+                                    {t(`protocolPositions.families.${row.family}`)}
+                                  </CabBadge>
+                                  {row.status !== "unknown" ? (
+                                    <CabText variant="caption" fontSize={11} color={cabColors.text.secondary}>
+                                      {t(`protocolPositions.positionStatus.${row.status}`)}
+                                    </CabText>
+                                  ) : null}
+                                </div>
+                                {row.strategyLabel || row.governanceLabel ? (
+                                  <CabText variant="caption" fontSize={11} color={cabColors.text.secondary}>
+                                    {row.strategyLabel ?? row.governanceLabel}
+                                  </CabText>
+                                ) : null}
+                              </div>
+                            </div>
+
+                            <div className={styles.metaItem}>
                               <div className={styles.tokenReference}>
                                 <CabText variant="label" className={styles.tokenReferenceLabel}>
                                   {getReferenceLabel(row, t)}
@@ -588,105 +657,17 @@ export function ProtocolPositionsSection({
                               </div>
                             </div>
 
-                            <div className={styles.cell}>
-                              <CabEyebrow>{t("protocolPositions.columns.type")}</CabEyebrow>
-                              <div className={styles.typeCell}>
-                                <div className={styles.typeBadges}>
-                                  <CabBadge tone={getPositionTone(row)} size="sm">
-                                    {t(`protocolPositions.families.${row.family}`)}
-                                  </CabBadge>
-                                  {row.status !== "unknown" ? (
-                                    <CabText variant="caption" fontSize={11} color={cabColors.text.secondary}>
-                                      {t(`protocolPositions.positionStatus.${row.status}`)}
-                                    </CabText>
-                                  ) : null}
-                                </div>
-                                {row.strategyLabel || row.governanceLabel ? (
-                                  <CabText variant="caption" fontSize={11} color={cabColors.text.secondary}>
-                                    {row.strategyLabel ?? row.governanceLabel}
-                                  </CabText>
-                                ) : null}
-                              </div>
-                            </div>
-
-                            <div className={styles.cell}>
-                              <CabEyebrow>{t("protocolPositions.columns.range")}</CabEyebrow>
-                              {row.metadata.rangeLowerPrice !== null &&
-                              row.metadata.rangeUpperPrice !== null &&
-                              row.metadata.rangeQuoteTokenSymbol ? (
-                                <CabRangeIndicator
-                                  lower={row.metadata.rangeLowerPrice}
-                                  upper={row.metadata.rangeUpperPrice}
-                                  locale={locale}
-                                  quoteSymbol={row.metadata.rangeQuoteTokenSymbol}
-                                  fractionDigits={row.metadata.rangeDisplayFractionDigits}
-                                  markerRatio={getRangeMarkerRatio(row)}
-                                  status={rangeStatus}
-                                  statusLabel={t(`protocolPositions.rangeStatus.${rangeStatus}`)}
-                                />
-                              ) : row.metadata.lockEndAt ? (
-                                <CabText variant="caption" fontSize={12} className={styles.rangeFallback}>
-                                  {t("protocolPositions.lockEndAt", { value: formatDateTime(row.metadata.lockEndAt, locale) })}
-                                </CabText>
-                              ) : (
-                                <CabText variant="caption" fontSize={12} className={styles.rangeFallback}>
-                                  {t("protocolPositions.metadataUnavailable")}
-                                </CabText>
-                              )}
-                            </div>
-
-                            <div className={styles.cell}>
-                              <CabEyebrow>{t("protocolPositions.columns.underlying")}</CabEyebrow>
-                              {underlyingAssets.length > 0 ? (
-                                <div className={styles.underlyingList}>
-                                  {underlyingAssets.map((asset) => (
-                                    <div key={`${row.positionKey}-${asset.symbol}`} className={styles.underlyingItem}>
-                                      <CabTokenIcon chainId={row.chainId} symbol={asset.symbol} size="sm" decorative />
-                                      <div className={styles.underlyingAmount}>
-                                        <CabText variant="label">{asset.symbol}</CabText>
-                                        <CabText variant="caption" fontSize={11} color={cabColors.text.secondary}>
-                                          {formatProtocolTokenAmount(asset.amount, locale)}
-                                        </CabText>
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
-                              ) : (
-                                <CabText variant="caption" fontSize={12} className={styles.secondaryText}>
-                                  {t("protocolPositions.metadataUnavailable")}
-                                </CabText>
-                              )}
-                            </div>
-
-                            <div className={styles.cell}>
-                              <CabEyebrow>{t("protocolPositions.columns.value")}</CabEyebrow>
-                              <CabValueWithStatus
-                                value={row.valueUsd}
-                                locale={locale}
-                                statusLabel={t(`protocolPositions.valueStatus.${row.valueStatus}`)}
-                                tone={getValueTone(row)}
-                                fallbackLabel={t("states.unavailableValue")}
+                            <div className={styles.metaItem} title={coverageReasonsTitle}>
+                              <CabCoverageBadge
+                                state={row.coverageStatus}
+                                label={t(`protocolPositions.coverageStatus.${row.coverageStatus}`)}
                               />
                             </div>
-
-                            <div className={styles.cell} title={coverageReasonsTitle}>
-                              <CabEyebrow>{t("protocolPositions.columns.coverage")}</CabEyebrow>
-                              <div className={styles.coverageCell}>
-                                <CabCoverageBadge
-                                  state={row.coverageStatus}
-                                  label={t(`protocolPositions.coverageStatus.${row.coverageStatus}`)}
-                                />
-                              </div>
-                            </div>
-
-                            <div className={styles.cell}>
-                              <CabEyebrow>{t("protocolPositions.columns.updated")}</CabEyebrow>
-                              <CabText variant="caption" fontSize={12} className={styles.updatedText}>
-                                {row.valueUpdatedAt
-                                  ? formatDateTime(row.valueUpdatedAt, locale)
-                                  : t("states.unavailableValue")}
-                              </CabText>
-                            </div>
+                            <CabText variant="caption" fontSize={11} className={styles.metaUpdated}>
+                              {`${t("protocolPositions.columns.updated")}: ${row.valueUpdatedAt
+                                ? formatDateTime(row.valueUpdatedAt, locale)
+                                : t("states.unavailableValue")}`}
+                            </CabText>
                           </div>
                         </div>
                       );

@@ -11,13 +11,13 @@ export function PoolHistoryChart(input: {
   data: Array<{
     timestamp: string;
     deployedValueUsd: number;
-    residualValueUsd: number;
+    residualValueUsd: number | null;
     rewardValueUsd: number;
     cumulativeRewardsUsd: number;
   }>;
   title: string;
 }) {
-  const { i18n } = useTranslation();
+  const { i18n, t } = useTranslation();
   const chartData = useMemo(() => {
     return input.data.map((point) => ({
       dateLabel: formatDateParts(point.timestamp, i18n.language, {
@@ -25,6 +25,8 @@ export function PoolHistoryChart(input: {
         day: "numeric",
       }),
       deployedValueUsd: point.deployedValueUsd,
+      residualValueUsd: point.residualValueUsd,
+      cumulativeRewardsUsd: point.cumulativeRewardsUsd,
     }));
   }, [i18n.language, input.data]);
 
@@ -32,7 +34,11 @@ export function PoolHistoryChart(input: {
     <CabLineChart
       data={chartData}
       xKey="dateLabel"
-      series={[{ key: "deployedValueUsd", label: input.title, color: cabColors.brandExtended.signalTealUi }]}
+      series={[
+        { key: "deployedValueUsd", label: t("pools:chart.deployedValue"), color: cabColors.brandExtended.signalTealUi },
+        { key: "residualValueUsd", label: t("pools:chart.idleValue"), color: cabColors.dataViz.orange },
+        { key: "cumulativeRewardsUsd", label: t("pools:chart.cumulativeRewards"), color: cabColors.brand.cabGold },
+      ]}
       title={input.title}
       height={180}
       ariaLabel={input.title}

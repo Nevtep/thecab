@@ -1,3 +1,4 @@
+import type { MoneyValue } from "@/server/money/money-value";
 import type {
   DepositConfidence,
   DepositCoverageStatus,
@@ -66,6 +67,8 @@ export type DepositSummaryView = {
   openedByTransferIn: boolean;
   openedValueUsd: number;
   currentValueUsd: number;
+  /** When `currentValueUsd` was observed: live capture time, or the last analyzed day. */
+  currentValueAsOf?: string | null;
   capitalEnteredUsd: number;
   capitalWithdrawnUsd: number;
   totalRewardsUsd: number;
@@ -73,6 +76,9 @@ export type DepositSummaryView = {
   unrealizedPnlUsd: number;
   totalReturnUsd: number;
   totalReturnPct: number | null;
+  /** Time-weighted capital behind the annualized return; null when it cannot be evidenced. */
+  averageCapitalUsd?: number | null;
+  investedDays?: number | null;
   estimatedAnnualizedReturnPct: number | null;
   isInRange: boolean | null;
   rangeLowerPrice: number | null;
@@ -94,7 +100,9 @@ export type DepositsListSummary = {
   closedCount: number;
   currentValueUsd: number;
   totalRewardsUsd: number;
-  weightedAnnualizedReturnPct: number | null;
+  totalReturnUsd: number | null;
+  /** Deposits without an evidenced result, left out of the total above. */
+  returnExcludedCount?: number;
   capitalDeployedPctOfManual: number | null;
   hasAutomatedExposure: boolean;
   coverageStatus: DepositCoverageStatus;
@@ -108,6 +116,7 @@ export type DepositLifecycleTokenDelta = {
   amountRaw: string;
   amountFormatted: string | null;
   usdValue: number | null;
+  money?: MoneyValue;
   priceSource: DepositPriceSource | null;
 };
 
@@ -121,6 +130,8 @@ export type DepositLifecycleEventView = {
   blockNumber: number;
   usdValue: number | null;
   signedTokenDeltas: DepositLifecycleTokenDelta[];
+  /** What the position already held when it arrived by migration or share transfer. */
+  heldTokenDeltas?: Array<{ tokenAddress: string | null; amountFormatted: string | null }>;
   priceSource: DepositPriceSource | null;
   confidence: DepositConfidence;
   inferredActionId: string | null;
@@ -203,5 +214,7 @@ export type DepositDetailResponse = {
   analysisStatus: DepositsAnalysisStatus;
   coveredRange: DepositsCoveredRange;
   deposit: DepositDetailView;
+  /** Live claimable amounts; null when the chain could not be read, absent for closed deposits. */
+  pending?: import("@/server/live/pending").PendingRewards | null;
   valueChart: DepositValueChartView;
 };

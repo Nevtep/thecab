@@ -1,6 +1,16 @@
+import type { MoneyValue } from "@/server/money/money-value";
 export type PoolsAnalysisStatus = "ready" | "stale";
 
 export type PoolsStatusFilter = "active" | "inactive" | "closed" | "all";
+/** Idle balance of one token, valued as of the events that left it idle. */
+export type PoolResidualToken = {
+  tokenAddress: string;
+  symbol: string | null;
+  amountFormatted: string | null;
+  valueUsd: number | null;
+  money?: MoneyValue;
+};
+
 export type PoolsExposureFilter = "manual" | "automated" | "mixed" | "residual_only" | "all";
 export type PoolsCoverageFilter = "full" | "share_level" | "partial" | "unknown" | "all";
 export type PoolsReturnBandFilter = "positive" | "negative" | "all";
@@ -42,21 +52,33 @@ export type PoolsListItem = {
   status: "active" | "inactive" | "closed" | "unknown";
   exposureMix: "manual" | "automated" | "mixed" | "residual_only" | "unknown";
   currentAttributedValueUsd: number;
+  /** Idle balance of the pool; never part of the current value. */
+  currentResidualValueUsd?: number;
   capitalInvestedUsd: number;
   capitalEnteredUsd: number;
   capitalWithdrawnUsd: number;
   realizedPnlUsd: number | null;
   unrealizedPnlUsd: number | null;
+  /** Value of the open positions plus what was withdrawn, minus what entered. Rewards are not in it. */
+  valueChangeUsd?: number | null;
+  /** Open positions against holding what was put in; null when it cannot be priced. */
+  impermanentLossUsd?: number | null;
   totalRewardsUsd: number;
   investedDays: number | null;
   totalReturnPct: number | null;
   annualizedReturnPct: number | null;
+  /** Capital times the days it was deployed; the weight of this return in totals. */
+  capitalDaysUsd?: number | null;
+  /** Time-weighted average capital of the period; never a sum of successive positions. */
+  averageCapitalUsd?: number | null;
   isInRange: boolean | null;
   coverageStatus: "full" | "share_level" | "partial" | "unknown";
   coverageReasonCodes: string[];
   latestActivityAt: string | null;
   strategyLabels: string[];
   metricsEstimated: boolean;
+  /** When the shown current value was observed; dated on screen when it is not a current read. */
+  currentValueAsOf?: string | null;
 };
 
 export type PoolsListResponse = {
@@ -74,6 +96,7 @@ export type PoolsListResponse = {
     currentAttributedValueUsd: number;
     totalRewardsUsd: number;
     weightedAnnualizedReturnPct: number | null;
+    impermanentLossUsd?: number | null;
     series: {
       activePoolCount: number[];
       currentAttributedValueUsd: number[];
@@ -94,7 +117,7 @@ export type PoolHistoryPoint = {
   dayUtc: string;
   totalValueUsd: number;
   deployedValueUsd: number;
-  residualValueUsd: number;
+  residualValueUsd: number | null;
   manualValueUsd: number;
   strategyValueUsd: number;
   rewardValueUsd: number;
@@ -174,10 +197,13 @@ export type PoolDetailResponse = {
     protocolFamily: string;
     status: "active" | "inactive" | "closed" | "unknown";
     currentAttributedValueUsd: number;
+    averageCapitalUsd?: number | null;
     capitalInvestedUsd: number;
     capitalEnteredUsd: number;
     capitalWithdrawnUsd: number;
     totalRewardsUsd: number;
+    valueChangeUsd?: number | null;
+    impermanentLossUsd?: number | null;
     investedDays: number | null;
     totalReturnPct: number | null;
     realizedPnlUsd: number | null;
@@ -188,11 +214,16 @@ export type PoolDetailResponse = {
     coverageReasonCodes: string[];
     strategyLabels: string[];
     metricsEstimated: boolean;
+    currentValueAsOf?: string | null;
   };
   segments: {
     manual: { currentValueUsd: number; coverageStatus: "full" | "share_level" | "partial" | "unknown" };
     strategy: { currentValueUsd: number; coverageStatus: "full" | "share_level" | "partial" | "unknown" };
-    residual: { currentValueUsd: number; coverageStatus: "full" | "share_level" | "partial" | "unknown" };
+    residual: {
+      currentValueUsd: number;
+      coverageStatus: "full" | "share_level" | "partial" | "unknown";
+      tokens: PoolResidualToken[];
+    };
   };
   currentComposition: Array<{ tokenSymbol: string; amount: number | null; valueUsd: number | null; segment: "manual" | "strategy" | "residual" }>;
   history: {

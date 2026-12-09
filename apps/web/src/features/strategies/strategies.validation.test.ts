@@ -16,7 +16,7 @@ import {
 
 test("strategy validation normalizes enum filters and sort controls", () => {
   assert.equal(normalizeStrategiesStatusFilter("closed"), "closed");
-  assert.equal(normalizeStrategiesStatusFilter("manual"), "active");
+  assert.equal(normalizeStrategiesStatusFilter("manual"), "all");
   assert.equal(normalizeStrategiesProtocolFilter("all"), "all");
   assert.equal(normalizeStrategiesProtocolFilter("aero"), "mellow");
   assert.equal(normalizeStrategiesCoverageFilter("share_level"), "share_level");

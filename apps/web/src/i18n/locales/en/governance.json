@@ -2,12 +2,18 @@
   "title": "Governance",
   "subtitle": "Inspect veAERO locks, votes, relays, fees, bribes, rebases, and governance rewards.",
   "kpis": {
+    "returnPeriod": "{{value}} over {{days}} days · annualized above",
     "lockedAero": "Locked AERO",
     "veAeroExposure": "veAERO exposure",
     "lockExpiry": "Lock expiry",
     "governanceRewards": "Governance rewards",
     "estimatedReturn": "Estimated governance return",
-    "coverage": "Coverage"
+    "coverage": "Coverage",
+    "lastRead": "read {{time}}",
+    "locks": "Active locks",
+    "locksMeta": "{{managed}} in Relay · {{past}} past",
+    "unpricedBribesExcluded_one": "{{count}} unpriced bribe not counted",
+    "unpricedBribesExcluded_other": "{{count}} unpriced bribes not counted"
   },
   "actions": {
     "refresh": "Refresh"
@@ -39,6 +45,7 @@
     "1y": "1y"
   },
   "lock": {
+    "platform": "Platform",
     "empty": "No veAERO lock exposure has been materialized for this wallet.",
     "status": "Status",
     "lockId": "Lock ID",
@@ -56,6 +63,45 @@
       "withdrawn": "Withdrawn",
       "partial": "Partial",
       "unknown": "Unknown"
+    },
+    "rewardsOfLock": "Rewards of lock #{{lock}}",
+    "showAllRewards": "Show all locks",
+    "amountDelta": "AERO {{value}}",
+    "durationDelta_one": "{{count}} day added",
+    "durationDelta_other": "{{count}} days added",
+    "primary": "Primary",
+    "kind": "Type",
+    "managedTokenId": "Managed token",
+    "kinds": {
+      "direct": "Direct wallet lock",
+      "deposited_managed": "Deposited-managed lock",
+      "managed_or_relay": "Managed or relay lock",
+      "protocol_grant": "Protocol-grant lock",
+      "unknown": "Unknown lock"
+    },
+    "delegated": "Delegated",
+    "perpetual": "Perpetual"
+  },
+  "register": {
+    "relay": "Managed / Relay",
+    "inRelay": "In Relay",
+    "lastActivity": "Last activity",
+    "rewardsClaimed": "Rewards claimed",
+    "claims_one": "{{count}} claim",
+    "claims_other": "{{count}} claims",
+    "remainingDays_one": "{{count}} day left",
+    "remainingDays_other": "{{count}} days left",
+    "selected": "Selected lock",
+    "noMatches": "No lock matches this filter.",
+    "epochsNotScoped": "Epochs show every lock. Run a new analysis to see them per lock.",
+    "filters": {
+      "all": "All",
+      "active": "Active",
+      "expired": "Expired",
+      "withdrawn": "Withdrawn",
+      "managed": "Relay / managed",
+      "direct": "Direct",
+      "partial": "Partial / unknown"
     }
   },
   "timeline": {
@@ -81,7 +127,8 @@
       "not_reset": "Not reset",
       "reset": "Reset",
       "unknown": "Unknown"
-    }
+    },
+    "observedWeek": "Observed week {{date}}"
   },
   "surfaces": {
     "voting_escrow": "Voting escrow",
@@ -100,6 +147,10 @@
     "lock_withdrawn": "Lock withdrawn",
     "vote_cast": "Vote cast",
     "vote_reset": "Vote reset",
+    "lock_migrated": "Lock migrated",
+    "lock_merged": "Locks merged",
+    "lock_received": "Lock received",
+    "lock_sent": "Lock sent",
     "relay_joined": "Relay joined",
     "relay_exited": "Relay exited",
     "bribe_claim": "Bribe claim",
@@ -190,5 +241,15 @@
   "notes": {
     "explicitPoolContributionNoDoubleCount": "Same reward identity is counted once and linked to this pool by explicit evidence.",
     "unassociatedRewardNoPoolContribution": "Reward remains visible in Governance but is not allocated to a pool without explicit evidence."
+  },
+  "evidence": {
+    "persistedGovernanceLockRow": "Stored lock record",
+    "explicitLockTokenId": "Lock token ID named on-chain",
+    "persistedGovernanceRewardRow": "Stored reward record",
+    "rewardEventIdentity": "Reward event identified",
+    "persistedGovernanceEvent": "Stored governance event",
+    "persistedGovernanceEpochSummary": "Stored epoch summary",
+    "persisted_explicit_pool_association": "Pool named by the evidence",
+    "explicit_pool_evidence_required": "No evidence names a pool"
   }
 }

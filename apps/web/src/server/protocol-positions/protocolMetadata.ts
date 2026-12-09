@@ -359,7 +359,10 @@ export function buildProtocolPositionKey(input: {
     return `${input.chainId}:${input.protocol}:${familySegment}:${contractReference}:${reference}`;
   }
 
-  return `${input.chainId}:${input.protocol}:${familySegment}:${contractReference}:${input.walletAddress.toLowerCase()}`;
+  // A wallet can own several veNFTs of one escrow, so each lock is keyed by its token ID too.
+  const lockSuffix = input.family === "governance_lock" && input.tokenId ? `:${input.tokenId}` : "";
+
+  return `${input.chainId}:${input.protocol}:${familySegment}:${contractReference}:${input.walletAddress.toLowerCase()}${lockSuffix}`;
 }
 
 export function buildProtocolSurface(

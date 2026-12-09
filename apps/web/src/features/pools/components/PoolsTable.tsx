@@ -14,6 +14,7 @@ import {
   DataTableValueCell,
 } from "@/design-system";
 
+import { CoverageCell } from "@/features/data-coverage/CoverageCell.component";
 import type { PoolsExpandedBreakdown } from "@/features/pools/Pools.component";
 import type { PoolsListViewModel } from "@/features/pools/pools.types";
 
@@ -124,6 +125,9 @@ type PoolsTableProps = {
     collapseRow: string;
     pool: string;
     value: string;
+    valueAsOf: (value: string) => string;
+    idleValue: (value: string) => string;
+    averageCapital: string;
     portfolioShare: string;
     rewards: string;
     apr: string;
@@ -133,6 +137,7 @@ type PoolsTableProps = {
     inRange: string;
     outOfRange: string;
     unknown: string;
+    estimatedMetrics: string;
     composition: {
       manualDeposits: string;
       automatedStrategies: string;
@@ -158,6 +163,7 @@ type PoolsTableProps = {
     };
   };
   getCoverageLabel: (coverageStatus: string) => string;
+  getStatusLabel: (pool: { status: string; isInRange: boolean | null }) => string;
   onSelect: (poolId: string) => void;
 };
 
@@ -296,7 +302,7 @@ export function PoolsTable(input: PoolsTableProps) {
           const pair = row.original.tokenSymbols.length >= 2
             ? `${row.original.tokenSymbols[0]} / ${row.original.tokenSymbols[1]}`
             : null;
-          const subtitle = [pair, row.original.feeTierLabel].filter(Boolean).join(" • ");
+          const subtitle = [row.original.formattedProtocol, pair, row.original.feeTierLabel].filter(Boolean).join(" • ");
           return (
             <DataTableStackedCell
               title={getValue()}
@@ -310,10 +316,21 @@ export function PoolsTable(input: PoolsTableProps) {
         id: "value",
         header: () => input.labels.value,
         meta: { numeric: true },
-        cell: ({ row }) => (
+        cell: ({ row }) => row.original.status === "closed" ? (
+          <DataTableValueCell
+            primary={row.original.formattedAverageCapitalUsd ?? input.labels.unknown}
+            secondary={row.original.formattedIdleValueUsd
+              ? `${input.labels.averageCapital} · ${input.labels.idleValue(row.original.formattedIdleValueUsd)}`
+              : input.labels.averageCapital}
+          />
+        ) : (
           <DataTableValueCell
             primary={row.original.formattedCurrentAttributedValueUsd}
-            secondary={row.original.formattedCapitalInvestedUsd}
+            secondary={[
+              row.original.formattedCapitalInvestedUsd,
+              row.original.formattedValueAsOf ? input.labels.valueAsOf(row.original.formattedValueAsOf) : null,
+              row.original.formattedIdleValueUsd ? input.labels.idleValue(row.original.formattedIdleValueUsd) : null,
+            ].filter(Boolean).join(" · ")}
           />
         ),
       }),
@@ -352,13 +369,7 @@ export function PoolsTable(input: PoolsTableProps) {
         cell: ({ row }) => (
           <DataTableStatusCell
             tone={toneForStatus(row.original.status)}
-            label={
-              row.original.isInRange === true
-                ? input.labels.inRange
-                : row.original.isInRange === false
-                  ? input.labels.outOfRange
-                  : row.original.status
-            }
+            label={input.getStatusLabel(row.original)}
           />
         ),
       }),
@@ -366,10 +377,12 @@ export function PoolsTable(input: PoolsTableProps) {
         id: "coverage",
         header: () => input.labels.coverage,
         cell: ({ row }) => (
-          <CabCoverageBadge
-            state={row.original.coverageStatus}
-            label={input.getCoverageLabel(row.original.coverageStatus)}
-          />
+          <CoverageCell reasonCodes={row.original.coverageReasonCodes}>
+            <CabCoverageBadge
+              state={row.original.coverageStatus}
+              label={input.getCoverageLabel(row.original.coverageStatus)}
+            />
+          </CoverageCell>
         ),
       }),
       columnHelper.accessor("latestActivityAt", {
@@ -384,7 +397,7 @@ export function PoolsTable(input: PoolsTableProps) {
         cell: ({ row }) => (
           <DataTableStackedCell
             title={row.original.formattedLatestActivityAt ?? input.labels.unknown}
-            subtitle={row.original.metricsEstimated ? input.labels.status : undefined}
+            subtitle={row.original.metricsEstimated ? input.labels.estimatedMetrics : undefined}
             align="left"
           />
         ),

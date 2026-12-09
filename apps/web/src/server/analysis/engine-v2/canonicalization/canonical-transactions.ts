@@ -19,6 +19,7 @@ export function toCanonicalTransactionValues(input: {
   chainId: number;
   walletAddress: string;
   transaction: MoralisDecodedTransaction;
+  sourceProvider: string;
   sourceEndpoint: string;
   providerPageId?: string | null;
   collectionRunId?: string | null;
@@ -42,6 +43,7 @@ export function toCanonicalTransactionValues(input: {
     gasUsed: tx.receipt_gas_used ?? null,
     transactionFeeNative: tx.transaction_fee ?? null,
     decodedCallJson: tx.decoded_call ?? null,
+    sourceProvider: input.sourceProvider,
     sourceEndpoint: input.sourceEndpoint,
     providerPageId: input.providerPageId ?? null,
     collectionRunId: input.collectionRunId ?? null,
@@ -59,6 +61,7 @@ export async function upsertCanonicalTransaction(input: {
   chainId: number;
   walletAddress: string;
   transaction: MoralisDecodedTransaction;
+  sourceProvider: string;
   sourceEndpoint: string;
   providerPageId?: string | null;
   collectionRunId?: string | null;
@@ -85,6 +88,7 @@ export async function upsertCanonicalTransaction(input: {
         gasUsed: values.gasUsed,
         transactionFeeNative: values.transactionFeeNative,
         decodedCallJson: values.decodedCallJson,
+        sourceProvider: values.sourceProvider,
         sourceEndpoint: values.sourceEndpoint,
         providerPageId: values.providerPageId,
         collectionRunId: values.collectionRunId,

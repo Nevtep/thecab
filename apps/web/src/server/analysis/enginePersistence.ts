@@ -11,8 +11,6 @@ import {
   poolMetricsSnapshots,
   pools,
   portfolioSnapshots,
-  pricePoints,
-  protocolContracts,
   rewardEvents,
   strategies,
   strategyExposures,
@@ -23,15 +21,10 @@ import {
   type MaterializeStrategyReadModelsInput,
 } from "@/server/analysis/strategy-read-models";
 import { insertRawProviderRecord } from "@/server/providers/raw-provider-records.repository";
-import {
-  classifySupplementalExplorerEvidence,
-  parseSurfaceKind,
-  type SupplementalExplorerEvidenceInput,
-} from "@/server/analysis/txClassification";
-import {
-  classifyGovernanceSurface,
-  type GovernanceClassification,
-} from "@/server/analysis/governance-classification";
+import type { GovernanceClassification } from "@/server/analysis/governance-classification";
+import { knownPositionManager } from "@/server/analysis/engine-v2/accounting/deposit-identity";
+import { knownPositionManagers } from "@/server/protocols/aerodrome/token-id-identity";
+import { AERODROME_CL_POSITION_MANAGER_ADDRESS } from "@/server/protocol-positions/protocolMetadata";
 import type { OverviewProtocolPosition } from "@/server/protocol-positions/protocolPositions.types";
 
 type ManualPositionArtifacts = {
@@ -183,6 +176,85 @@ export function resolvePersistedManualDepositStatus(input: {
   return "closed" as const;
 }
 
+/**
+ * One group per manual deposit to persist. A tokenId stays a single group while
+ * at most one registered position manager is seen for it; otherwise it splits
+ * per manager and evidence without a known manager is left out (`ambiguous`).
+ */
+export function groupManualDepositsByIdentity<TManual extends { tokenId: string }>(input: {
+  chainId: number;
+  positions: OverviewProtocolPosition[];
+  manualPositions: TManual[];
+  lifecycle: ManualDepositLifecycleRecord[];
+}) {
+  const manualByTokenId = new Map(input.manualPositions.map((item) => [item.tokenId, item] as const));
+  const positions = input.positions.filter((position) =>
+    (position.family === "manual_deposit" || position.family === "staked_lp") && position.tokenId);
+  const lifecycle = input.lifecycle.filter((record) => record.tokenId);
+  // Current-state artifacts are only ever read from the Aerodrome position manager.
+  const artifactManager = knownPositionManager(input.chainId, AERODROME_CL_POSITION_MANAGER_ADDRESS[input.chainId]);
+  const tokenIds = Array.from(new Set([
+    ...positions.map((position) => position.tokenId as string),
+    ...manualByTokenId.keys(),
+    ...lifecycle.map((record) => record.tokenId as string),
+  ]));
+
+  return tokenIds.flatMap((tokenId) => {
+    const tokenPositions = positions.filter((position) => position.tokenId === tokenId);
+    const tokenLifecycle = lifecycle.filter((record) => record.tokenId === tokenId);
+    const manual = manualByTokenId.get(tokenId) ?? null;
+    const managers = knownPositionManagers(input.chainId, [
+      ...tokenLifecycle.map((record) => record.positionManagerAddress),
+      ...tokenPositions.map((position) => position.metadata.positionContractAddress),
+      manual ? artifactManager : null,
+    ]);
+
+    if (managers.length <= 1) {
+      return [{
+        tokenId,
+        positionManagerAddress: null as string | null,
+        positions: tokenPositions,
+        lifecycle: tokenLifecycle,
+        manual,
+        ambiguous: false,
+      }];
+    }
+
+    const ambiguous = [
+      ...tokenLifecycle.map((record) => record.positionManagerAddress),
+      ...tokenPositions.map((position) => position.metadata.positionContractAddress),
+    ].some((address) => !knownPositionManager(input.chainId, address));
+
+    return managers.map((manager) => ({
+      tokenId,
+      positionManagerAddress: manager as string | null,
+      positions: tokenPositions.filter((position) =>
+        knownPositionManager(input.chainId, position.metadata.positionContractAddress) === manager),
+      lifecycle: tokenLifecycle.filter((record) =>
+        knownPositionManager(input.chainId, record.positionManagerAddress) === manager),
+      manual: manager === artifactManager ? manual : null,
+      ambiguous,
+    }));
+  });
+}
+
+/** Stored metadata to merge with, never taken from another position manager's deposit. */
+export function selectExistingManualDepositMetadata(input: {
+  chainId: number;
+  tokenId: string;
+  positionManagerAddress: string | null;
+  rows: Array<{ tokenId: string | null; positionManagerAddress: string | null; metadataJson: unknown }>;
+}) {
+  const rows = input.rows.filter((row) => row.tokenId === input.tokenId);
+  const manager = knownPositionManager(input.chainId, input.positionManagerAddress);
+  const managers = knownPositionManagers(input.chainId, [manager, ...rows.map((row) => row.positionManagerAddress)]);
+  const owned = managers.length <= 1
+    ? rows
+    : rows.filter((row) => manager && knownPositionManager(input.chainId, row.positionManagerAddress) === manager);
+  const row = owned.at(-1);
+  return row ? asRecord(row.metadataJson) : null;
+}
+
 function asRecordArray(value: unknown) {
   return Array.isArray(value)
     ? value.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
@@ -200,14 +272,6 @@ function asNumber(value: unknown) {
   }
 
   return null;
-}
-
-function hasPositiveAmountRaw(value: unknown) {
-  if (typeof value !== "string" || !/^\d+$/.test(value)) {
-    return false;
-  }
-
-  return BigInt(value) > BigInt(0);
 }
 
 export function isSuspiciousSpoofedTransferActivity(input: {
@@ -643,35 +707,6 @@ function isRewardLikeRecord(record: SliceHistoryRecord) {
   return fields.includes("reward") || fields.includes("claim") || fields.includes("collect");
 }
 
-function isAerodromeVotingEscrowInteraction(input: {
-  category?: string | null;
-  methodLabel?: string | null;
-  summary?: string | null;
-  protocol?: string | null;
-  contractType?: string | null;
-}) {
-  const text = [input.category, input.methodLabel, input.summary, input.protocol, input.contractType]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-
-  const touchesVotingEscrow =
-    text.includes("voting escrow") ||
-    text.includes("veaero") ||
-    (input.protocol === "aerodrome" && (text.includes("escrow") || text.includes("governance")));
-
-  if (!touchesVotingEscrow) {
-    return false;
-  }
-
-  return text.includes("claim")
-    || text.includes("collect")
-    || text.includes("lock")
-    || text.includes("relock")
-    || text.includes("delegate")
-    || text.includes("vote");
-}
-
 export function buildGovernancePersistenceMetadata(input: {
   classification: GovernanceClassification;
   existingMetadataJson?: Record<string, unknown> | null;
@@ -774,59 +809,22 @@ export async function persistProtocolPositions(input: {
 }) {
   const db = getDb();
   const normalizedWalletAddress = input.walletAddress.toLowerCase();
-  const manualByTokenId = new Map((input.manualArtifacts?.positions ?? []).map((item) => [item.tokenId, item] as const));
   const mellowByWrapper = new Map(
     (input.mellowArtifacts?.wrappers ?? []).map((item) => [item.wrapperAddress.toLowerCase(), item] as const),
   );
-  const manualLifecycleByTokenId = new Map<string, ManualDepositLifecycleRecord[]>();
-  for (const record of input.manualLifecycle ?? []) {
-    if (!record.tokenId) {
-      continue;
-    }
-
-    const bucket = manualLifecycleByTokenId.get(record.tokenId) ?? [];
-    bucket.push(record);
-    manualLifecycleByTokenId.set(record.tokenId, bucket);
-  }
-  for (const bucket of manualLifecycleByTokenId.values()) {
-    bucket.sort((left, right) => {
-      const leftTime = left.occurredAt?.getTime() ?? 0;
-      const rightTime = right.occurredAt?.getTime() ?? 0;
-      return leftTime - rightTime;
-    });
-  }
-
-  const manualPositionByTokenId = new Map<string, {
-    primaryPosition: OverviewProtocolPosition;
-    hasManualPosition: boolean;
-    hasStakedPosition: boolean;
-  }>();
-  for (const position of input.positions) {
-    if ((position.family !== "manual_deposit" && position.family !== "staked_lp") || !position.tokenId) {
-      continue;
-    }
-
-    const existing = manualPositionByTokenId.get(position.tokenId) ?? null;
-    const currentPrimary = existing?.primaryPosition ?? null;
-    const shouldReplacePrimary = !currentPrimary
-      || (currentPrimary.valueUsd === null && position.valueUsd !== null)
-      || (currentPrimary.family === "staked_lp" && position.family === "manual_deposit");
-
-    manualPositionByTokenId.set(position.tokenId, {
-      primaryPosition: shouldReplacePrimary ? position : (currentPrimary ?? position),
-      hasManualPosition: (existing?.hasManualPosition ?? false) || position.family === "manual_deposit",
-      hasStakedPosition: (existing?.hasStakedPosition ?? false) || position.family === "staked_lp",
-    });
-  }
+  const manualGroups = groupManualDepositsByIdentity({
+    chainId: input.chainId,
+    positions: input.positions,
+    manualPositions: input.manualArtifacts?.positions ?? [],
+    lifecycle: [...(input.manualLifecycle ?? [])].sort(
+      (left, right) => (left.occurredAt?.getTime() ?? 0) - (right.occurredAt?.getTime() ?? 0),
+    ),
+  });
   const poolTotals = new Map<string, { poolId: string; valueUsd: number }>();
   const depositIds: string[] = [];
   const strategyIds: string[] = [];
 
-  const manualTokenIds = Array.from(new Set([
-    ...manualPositionByTokenId.keys(),
-    ...manualByTokenId.keys(),
-    ...manualLifecycleByTokenId.keys(),
-  ]));
+  const manualTokenIds = Array.from(new Set(manualGroups.map((group) => group.tokenId)));
   const strategyWrapperAddresses = Array.from(new Set(
     input.positions
       .filter((position) => position.family === "strategy_exposure" && typeof position.metadata.wrapperAddress === "string")
@@ -837,7 +835,11 @@ export async function persistProtocolPositions(input: {
   const [existingManualDeposits, existingStrategies, existingStrategyExposureRows] = await Promise.all([
     manualTokenIds.length > 0
       ? db
-        .select({ tokenId: deposits.tokenId, metadataJson: deposits.metadataJson })
+        .select({
+          tokenId: deposits.tokenId,
+          positionManagerAddress: deposits.positionManagerAddress,
+          metadataJson: deposits.metadataJson,
+        })
         .from(deposits)
         .where(and(
           eq(deposits.chainId, input.chainId),
@@ -866,11 +868,6 @@ export async function persistProtocolPositions(input: {
       : Promise.resolve([]),
   ]);
 
-  const existingManualMetadataByTokenId = new Map(
-    existingManualDeposits
-      .filter((row) => typeof row.tokenId === "string" && row.tokenId.length > 0)
-      .map((row) => [row.tokenId as string, asRecord(row.metadataJson)] as const),
-  );
   const existingStrategyMetadataByWrapperAddress = new Map(
     existingStrategies
       .filter((row) => typeof row.wrapperAddress === "string" && row.wrapperAddress.length > 0)
@@ -882,15 +879,29 @@ export async function persistProtocolPositions(input: {
       .map((row) => [row.wrapperAddress as string, asRecord(row.metadataJson)] as const),
   );
 
-  for (const tokenId of manualTokenIds) {
-    const positionState = manualPositionByTokenId.get(tokenId) ?? null;
-    const position = positionState?.primaryPosition ?? null;
-    const manual = manualByTokenId.get(tokenId) ?? null;
-    const lifecycle = manualLifecycleByTokenId.get(tokenId) ?? [];
+  for (const group of manualGroups) {
+    const { tokenId, lifecycle, manual } = group;
+    let primaryPosition: OverviewProtocolPosition | null = null;
+    for (const candidate of group.positions) {
+      if (
+        !primaryPosition
+        || (primaryPosition.valueUsd === null && candidate.valueUsd !== null)
+        || (primaryPosition.family === "staked_lp" && candidate.family === "manual_deposit")
+      ) {
+        primaryPosition = candidate;
+      }
+    }
+    const position = primaryPosition;
+    const hasManualPosition = group.positions.some((item) => item.family === "manual_deposit");
+    const hasStakedPosition = group.positions.some((item) => item.family === "staked_lp");
+    const coverageStatusFor = (poolId: string | null) => {
+      const coverageStatus = position?.coverageStatus ?? (poolId ? "partial" : "unknown");
+      return group.ambiguous && coverageStatus === "full" ? "partial" : coverageStatus;
+    };
     const mintTxHash = resolveManualDepositMintTxHash({ tokenId, lifecycle });
     const firstLifecycleRecord = lifecycle.find((record) => record.occurredAt instanceof Date) ?? lifecycle[0] ?? null;
     const lastLifecycleRecord = lifecycle.at(-1) ?? null;
-    const positionManagerAddress = (
+    const positionManagerAddress = group.positionManagerAddress ?? (
       lifecycle.find((record) => typeof record.positionManagerAddress === "string" && record.positionManagerAddress.length > 0)?.positionManagerAddress
       ?? (position?.family === "manual_deposit" ? position.metadata.positionContractAddress : null)
       ?? null
@@ -967,12 +978,17 @@ export async function persistProtocolPositions(input: {
     }
 
     const status = resolvePersistedManualDepositStatus({
-      hasManualPosition: positionState?.hasManualPosition ?? false,
-      hasStakedPosition: positionState?.hasStakedPosition ?? false,
+      hasManualPosition,
+      hasStakedPosition,
       lifecycle,
     });
     const metadataJson = mergePersistedPositionMetadataJson({
-      existing: existingManualMetadataByTokenId.get(tokenId) ?? null,
+      existing: selectExistingManualDepositMetadata({
+        chainId: input.chainId,
+        tokenId,
+        positionManagerAddress,
+        rows: existingManualDeposits,
+      }),
       next: {
       label: displayMetadata.label ?? position?.label ?? `Aerodrome CL position #${tokenId}`,
       protocol: "aerodrome",
@@ -1002,7 +1018,7 @@ export async function persistProtocolPositions(input: {
         tokenId,
         mintTxHash,
         status,
-        coverageStatus: position?.coverageStatus ?? (poolId ? "partial" : "unknown"),
+        coverageStatus: coverageStatusFor(poolId),
         metadataJson,
         createdAt: firstLifecycleRecord?.occurredAt ?? new Date(),
         updatedAt: lastLifecycleRecord?.occurredAt ?? parseOptionalDate(position?.valueUpdatedAt) ?? new Date(),
@@ -1014,14 +1030,13 @@ export async function persistProtocolPositions(input: {
           poolId,
           mintTxHash: sql`coalesce(${mintTxHash}, ${deposits.mintTxHash})`,
           status,
-          coverageStatus: position?.coverageStatus ?? (poolId ? "partial" : "unknown"),
+          coverageStatus: coverageStatusFor(poolId),
           metadataJson,
           updatedAt: lastLifecycleRecord?.occurredAt ?? parseOptionalDate(position?.valueUpdatedAt) ?? new Date(),
         },
       })
       .returning();
 
-    existingManualMetadataByTokenId.set(tokenId, metadataJson);
     depositIds.push(deposit.id);
   }
 
@@ -1296,445 +1311,6 @@ export async function persistSliceHistory(input: {
   };
 }
 
-export async function classifyRunLedgerEvents(input: {
-  walletAddress: string;
-  chainId: number;
-  txHashes: string[];
-  runId: string;
-  supplementalEvidenceByTxHash?: Record<string, SupplementalExplorerEvidenceInput>;
-  spamTokenAddresses?: string[];
-  walletTokenSignals?: Array<{
-    tokenAddress: string;
-    possibleSpam?: boolean;
-    verifiedContract?: boolean;
-    usdPrice?: number | null;
-    usdValue?: number | null;
-  }>;
-}) {
-  if (input.txHashes.length === 0) {
-    return 0;
-  }
-
-  const db = getDb();
-  const walletAddress = input.walletAddress.toLowerCase();
-  const txHashesLower = input.txHashes.map((txHash) => txHash.toLowerCase());
-  const [rows, protocolContractRows, movementRows] = await Promise.all([
-    db
-      .select({
-        id: ledgerEvents.id,
-        txHash: ledgerEvents.txHash,
-        confidence: ledgerEvents.confidence,
-        metadataJson: ledgerEvents.metadataJson,
-      })
-      .from(ledgerEvents)
-      .where(
-        and(
-          eq(ledgerEvents.walletAddress, walletAddress),
-          eq(ledgerEvents.chainId, input.chainId),
-          inArray(ledgerEvents.txHash, txHashesLower),
-        ),
-      ),
-    db
-      .select({
-        address: protocolContracts.address,
-        protocol: protocolContracts.protocol,
-        contractType: protocolContracts.contractType,
-      })
-      .from(protocolContracts)
-      .where(eq(protocolContracts.chainId, input.chainId)),
-    db
-      .select({
-        ledgerEventId: assetMovements.ledgerEventId,
-        tokenAddress: assetMovements.tokenAddress,
-        directionIn: assetMovements.directionIn,
-        amountRaw: assetMovements.amountRaw,
-        amountUsd: assetMovements.amountUsd,
-        metadataJson: assetMovements.metadataJson,
-      })
-      .from(assetMovements)
-      .innerJoin(ledgerEvents, eq(assetMovements.ledgerEventId, ledgerEvents.id))
-      .where(
-        and(
-          eq(assetMovements.walletAddress, walletAddress),
-          eq(assetMovements.chainId, input.chainId),
-          inArray(ledgerEvents.txHash, txHashesLower),
-        ),
-      ),
-  ]);
-
-  const protocolMap = new Map<string, { protocol: string; contractType: string }>();
-  for (const row of protocolContractRows) {
-    protocolMap.set(row.address.toLowerCase(), { protocol: row.protocol, contractType: row.contractType });
-  }
-
-  const spamSet = new Set((input.spamTokenAddresses ?? []).map((address) => address.toLowerCase()));
-  const walletTokenSignalMap = new Map(
-    (input.walletTokenSignals ?? [])
-      .map((signal) => ({
-        ...signal,
-        tokenAddress: signal.tokenAddress.toLowerCase(),
-      }))
-      .filter((signal) => signal.tokenAddress.length > 0)
-      .map((signal) => [signal.tokenAddress, signal] as const),
-  );
-
-  const movementsByEventId = new Map<string, typeof movementRows>();
-  const movementTokenAddresses = new Set<string>();
-  for (const movement of movementRows) {
-    if (!movement.ledgerEventId) continue;
-    const list = movementsByEventId.get(movement.ledgerEventId) ?? [];
-    list.push(movement);
-    movementsByEventId.set(movement.ledgerEventId, list);
-    movementTokenAddresses.add(movement.tokenAddress.toLowerCase());
-  }
-
-  const pricedTokenRows = movementTokenAddresses.size === 0
-    ? []
-    : await db
-      .select({
-        tokenAddress: pricePoints.tokenAddress,
-        priceUsd: pricePoints.priceUsd,
-      })
-      .from(pricePoints)
-      .where(
-        and(
-          eq(pricePoints.chainId, input.chainId),
-          inArray(pricePoints.tokenAddress, Array.from(movementTokenAddresses)),
-        ),
-      );
-  const pricedTokenSet = new Set(
-    pricedTokenRows
-      .filter((row) => {
-        const price = asNumber(row.priceUsd);
-        return price !== null && price > 0;
-      })
-      .map((row) => row.tokenAddress.toLowerCase()),
-  );
-
-  let updated = 0;
-  for (const row of rows) {
-    const category = asString(row.metadataJson.category)?.toLowerCase() ?? "";
-    const methodLabel = asString(row.metadataJson.methodLabel)?.toLowerCase() ?? "";
-    const summary = asString(row.metadataJson.summary)?.toLowerCase() ?? "";
-    const fromAddress = asString(row.metadataJson.fromAddress)?.toLowerCase() ?? null;
-    const toAddress = asString(row.metadataJson.toAddress)?.toLowerCase() ?? null;
-    const counterpartyAddress = fromAddress === walletAddress
-      ? toAddress
-      : toAddress === walletAddress
-        ? fromAddress
-        : null;
-    const counterpartyInfo = counterpartyAddress ? protocolMap.get(counterpartyAddress) ?? null : null;
-    const counterpartyContractType = counterpartyInfo?.contractType.toLowerCase() ?? "";
-
-    const movements = movementsByEventId.get(row.id) ?? [];
-    let netUsdIn = 0;
-    let netUsdOut = 0;
-    let hasSpamInflow = false;
-    let hasUntrustedInflow = false;
-    let hasValuelessInflow = false;
-    let meaningfulOutflowCount = 0;
-    let suspiciousOutflowCount = 0;
-    let trustedOutflowCount = 0;
-    let hasInflow = false;
-    let hasOutflow = false;
-    for (const movement of movements) {
-      const usd = movement.amountUsd ? Number(movement.amountUsd) : 0;
-      const tokenAddr = movement.tokenAddress.toLowerCase();
-      const movementMeta = (movement.metadataJson ?? {}) as Record<string, unknown>;
-      const tokenSignal = walletTokenSignalMap.get(tokenAddr) ?? null;
-      const movementPossibleSpam = movementMeta.possibleSpam === true;
-      const tokenPossibleSpam = tokenSignal?.possibleSpam === true;
-      const movementVerified = typeof movementMeta.verifiedContract === "boolean"
-        ? movementMeta.verifiedContract
-        : null;
-      const tokenVerified = typeof tokenSignal?.verifiedContract === "boolean"
-        ? tokenSignal.verifiedContract
-        : null;
-      const verifiedContract = movementVerified !== null ? movementVerified : tokenVerified;
-      const hasPriceSignal =
-        movement.amountUsd !== null ||
-        pricedTokenSet.has(tokenAddr) ||
-        (typeof tokenSignal?.usdPrice === "number" && Number.isFinite(tokenSignal.usdPrice) && tokenSignal.usdPrice > 0) ||
-        (typeof tokenSignal?.usdValue === "number" && Number.isFinite(tokenSignal.usdValue) && tokenSignal.usdValue > 0);
-
-      if (movement.directionIn) {
-        hasInflow = true;
-        netUsdIn += Number.isFinite(usd) ? usd : 0;
-        if (spamSet.has(tokenAddr) || movementPossibleSpam || tokenPossibleSpam) {
-          hasSpamInflow = true;
-        }
-        if (verifiedContract === false) {
-          hasUntrustedInflow = true;
-        }
-        if (!hasPriceSignal) {
-          hasValuelessInflow = true;
-        }
-      } else {
-        hasOutflow = true;
-        netUsdOut += Number.isFinite(usd) ? usd : 0;
-
-        const hasMeaningfulOutflow =
-          hasPositiveAmountRaw(movement.amountRaw) ||
-          (movement.amountUsd !== null && Number.isFinite(usd) && usd > 0);
-        if (!hasMeaningfulOutflow) {
-          continue;
-        }
-
-        meaningfulOutflowCount += 1;
-
-        const isSpamLikeOutflow = spamSet.has(tokenAddr) || movementPossibleSpam || tokenPossibleSpam;
-        const isUntrustedOutflow = verifiedContract === false;
-        const isValuelessOutflow = !hasPriceSignal;
-        if (isSpamLikeOutflow || isUntrustedOutflow || isValuelessOutflow) {
-          suspiciousOutflowCount += 1;
-        }
-
-        if (!isSpamLikeOutflow && !isUntrustedOutflow && hasPriceSignal) {
-          trustedOutflowCount += 1;
-        }
-      }
-    }
-    const netUsdFlow = netUsdIn - netUsdOut;
-    const isReceiveLike =
-      category === "token receive" ||
-      category === "receive" ||
-      (methodLabel === "transfer" && toAddress === walletAddress);
-    const isAirdropLikeMethod = new Set([
-      "airdrop",
-      "dispersetoken",
-      "dispersetokensimple",
-      "multisend",
-      "batchtransfer",
-    ]).has(methodLabel);
-
-    const isAirdropTagged = category === "airdrop" || methodLabel === "airdrop";
-    const isApprove = methodLabel === "approve" || category === "approve";
-    const isSwap = category.includes("swap") || methodLabel.includes("swap");
-    const isSpoofedTransferActivity = isSuspiciousSpoofedTransferActivity({
-      walletAddress,
-      category,
-      methodLabel,
-      fromAddress,
-      toAddress,
-      meaningfulOutflowCount,
-      suspiciousOutflowCount,
-      trustedOutflowCount,
-    });
-    const governanceClassification = classifyGovernanceSurface({
-      txHash: row.txHash,
-      category,
-      methodLabel,
-      summary,
-      protocol: counterpartyInfo?.protocol ?? null,
-      surfaceKind: parseSurfaceKind(row.metadataJson.surfaceKind),
-      rewardType: asString(row.metadataJson.rewardType),
-      metadataJson: row.metadataJson,
-    });
-    const claimMethods = new Set(["getrewards", "getreward", "claim", "claimfees", "claimrewards", "collect"]);
-    const depositMethods = new Set([
-      "deposit",
-      "mint",
-      "stake",
-      "increaseliquidity",
-      "addliquidity",
-      "lock",
-      "createlock",
-      "wrap",
-    ]);
-    const withdrawMethods = new Set([
-      "withdraw",
-      "redeem",
-      "unstake",
-      "decreaseliquidity",
-      "removeliquidity",
-      "burn",
-      "unwrap",
-    ]);
-
-    let classification: string;
-
-    if (isApprove) {
-      classification = "approve";
-    } else if (isSwap) {
-      classification = "swap";
-    } else if (governanceClassification.isGovernance) {
-      classification = "governance";
-    } else if (isAerodromeVotingEscrowInteraction({
-      category,
-      methodLabel,
-      summary,
-      protocol: counterpartyInfo?.protocol ?? null,
-      contractType: counterpartyInfo?.contractType ?? null,
-    })) {
-      classification = "governance";
-    } else if (!isAirdropTagged && (
-      claimMethods.has(methodLabel)
-      || summary.includes("reward")
-      || summary.includes("claimed")
-      || category.includes("reward")
-    )) {
-      classification = "claim";
-    } else if (counterpartyInfo) {
-      const isMellow = counterpartyInfo.protocol === "mellow";
-      const isGauge = counterpartyContractType.includes("gauge");
-      const depositKey = isMellow ? "strategy_deposit" : "manual_deposit";
-      const withdrawKey = isMellow ? "strategy_withdraw" : "manual_withdrawal";
-      const sentPositionLikeAssetToGauge =
-        isGauge &&
-        fromAddress === walletAddress &&
-        toAddress === counterpartyAddress &&
-        (category === "nft sale" || category === "nft send" || category === "burn");
-      const receivedPositionLikeAssetFromGauge =
-        isGauge &&
-        toAddress === walletAddress &&
-        fromAddress === counterpartyAddress &&
-        (category === "mint" || category === "nft receive");
-
-      // Aerodrome CL Position Manager multicalls often expose methodLabel="deposit" even when
-      // the underlying action is decreaseLiquidity + collect + burn. Trust category and the
-      // signed net USD flow over Moralis' methodLabel for these ambiguous cases.
-      const categoryOverridesMethod =
-        category === "nft sale"
-        || category === "nft send"
-        || category === "burn"
-        || category === "mint"
-        || methodLabel === "multicall";
-
-      if (sentPositionLikeAssetToGauge) {
-        classification = "stake";
-      } else if (receivedPositionLikeAssetFromGauge) {
-        classification = "unstake";
-      } else if (isGauge && depositMethods.has(methodLabel)) {
-        classification = "stake";
-      } else if (isGauge && withdrawMethods.has(methodLabel)) {
-        classification = "unstake";
-      } else if (isGauge && category === "deposit") {
-        classification = "stake";
-      } else if (isGauge && category === "withdraw") {
-        classification = "unstake";
-      } else if (categoryOverridesMethod) {
-        if (netUsdFlow > 0 || (hasInflow && !hasOutflow)) {
-          classification = isGauge ? "unstake" : withdrawKey;
-        } else if (netUsdFlow < 0 || (hasOutflow && !hasInflow)) {
-          classification = isGauge ? "stake" : depositKey;
-        } else if (category === "nft sale" || category === "burn") {
-          classification = isGauge ? "stake" : withdrawKey;
-        } else if (category === "mint" || category === "nft send") {
-          classification = isGauge ? "unstake" : depositKey;
-        } else {
-          classification = "other";
-        }
-      } else if (depositMethods.has(methodLabel)) {
-        classification = isGauge ? "stake" : depositKey;
-      } else if (withdrawMethods.has(methodLabel)) {
-        classification = isGauge ? "unstake" : withdrawKey;
-      } else if (category === "deposit") {
-        classification = isGauge ? "stake" : depositKey;
-      } else if (category === "withdraw") {
-        classification = isGauge ? "unstake" : withdrawKey;
-      } else {
-        // Counterparty is a known protocol but the action is unclear; trust net flow.
-        if (netUsdFlow > 0) {
-          classification = isGauge ? "unstake" : withdrawKey;
-        } else if (netUsdFlow < 0) {
-          classification = isGauge ? "stake" : depositKey;
-        } else {
-          classification = "other";
-        }
-      }
-    } else if (category === "mint" || category === "deposit") {
-      classification = "manual_deposit";
-    } else if (category === "burn" || category === "withdraw") {
-      classification = "manual_withdrawal";
-    } else if (category === "nft sale" && hasInflow) {
-      classification = "manual_withdrawal";
-    } else if (category === "nft send" && hasOutflow) {
-      classification = "manual_deposit";
-    } else if (isAirdropTagged || hasSpamInflow || (!counterpartyInfo && isReceiveLike && (isAirdropLikeMethod || hasUntrustedInflow || hasValuelessInflow))) {
-      classification = "airdrop";
-    } else if (isSpoofedTransferActivity) {
-      classification = "other";
-    } else if (category === "token receive" || category === "receive") {
-      classification = "cash_in";
-    } else if (category === "token send" || category === "send") {
-      classification = "cash_out";
-    } else if (methodLabel === "transfer" && toAddress === walletAddress) {
-      classification = "cash_in";
-    } else if (methodLabel === "transfer" && fromAddress === walletAddress) {
-      classification = "cash_out";
-    } else {
-      classification = "other";
-    }
-
-    const nextMetadataJson = buildGovernancePersistenceMetadata({
-      classification: governanceClassification,
-      existingMetadataJson: row.metadataJson,
-    }) satisfies Record<string, unknown>;
-    const supplemental = classifySupplementalExplorerEvidence(
-      input.supplementalEvidenceByTxHash?.[row.txHash.toLowerCase()],
-    );
-    nextMetadataJson.supplementalExplorerEvidenceUsed = supplemental.supplementalEvidenceUsed;
-    nextMetadataJson.evidenceUsedReasonCodes = supplemental.evidenceUsedReasonCodes;
-    nextMetadataJson.evidenceGapReasonCodes = supplemental.evidenceGapReasonCodes;
-    nextMetadataJson.conflictReasonCodes = supplemental.conflictReasonCodes;
-
-    if (isSpoofedTransferActivity) {
-      nextMetadataJson.excludeFromUiDefault = true;
-      nextMetadataJson.suspiciousActivity = true;
-      nextMetadataJson.suspiciousReasonCodes = ["spoofedTransfer", "spamTokenOutflow"];
-    } else {
-      delete nextMetadataJson.excludeFromUiDefault;
-      delete nextMetadataJson.suspiciousActivity;
-      delete nextMetadataJson.suspiciousReasonCodes;
-    }
-
-    // Spec: spam/airdrop ledger events are excluded from the economic pipeline.
-    // The exclusion reason is stamped here as an audit trail so downstream
-    // consumers can filter without re-deriving spam signals.
-    // See docs/spec/the-cab-aerodrome-claim-surfaces-research.md §4.
-    if (classification === "airdrop") {
-      nextMetadataJson.economicExclusionReason = "airdrop_spam";
-    } else {
-      delete nextMetadataJson.economicExclusionReason;
-    }
-
-    await db
-      .update(ledgerEvents)
-      .set({
-        classification,
-        classificationRunId: input.runId,
-        confidence: isSpoofedTransferActivity ? "low" : row.confidence,
-        metadataJson: nextMetadataJson,
-      })
-      .where(eq(ledgerEvents.id, row.id));
-
-    if (classification === "airdrop") {
-      await db
-        .update(rewardEvents)
-        .set({
-          depositOrStrategyId: null,
-          strategyExposureId: null,
-          resolvedPoolId: null,
-          resolutionBasis: "excluded_airdrop_spam",
-          resolutionReasonCodes: ["excludedAirdrop", "airdrop_spam"],
-          amountUsd: null,
-          resolutionStatus: "excluded",
-          metadataJson: sql`${rewardEvents.metadataJson} || '{"economicExclusionReason":"airdrop_spam","surfaceKind":"airdrop_spam","economicComponentKind":"excluded_airdrop"}'::jsonb`,
-        })
-        .where(
-          and(
-            eq(rewardEvents.walletAddress, walletAddress),
-            eq(rewardEvents.chainId, input.chainId),
-            eq(rewardEvents.txHash, row.txHash.toLowerCase()),
-          ),
-        );
-    }
-    updated += 1;
-  }
-
-  return updated;
-}
-
 export async function persistRewardCandidates(input: {
   walletAddress: string;
   chainId: number;
@@ -1769,10 +1345,6 @@ export async function persistRewardCandidates(input: {
     .onConflictDoNothing();
 
   return input.rewardCandidates.length;
-}
-
-function toUtcDayBucket(date: Date) {
-  return date.toISOString().slice(0, 10);
 }
 
 function buildSyntheticRewardSnapshotTxHash(input: {
@@ -1870,247 +1442,6 @@ export function buildAccrualRewardSnapshotRows(input: {
       valuationMethod: "extrapolated",
     },
   }));
-}
-
-export async function persistResolvedRewardEvents(input: {
-  walletAddress: string;
-  chainId: number;
-  sliceEndUtc: Date;
-  claims: Array<{
-    txHash: string;
-    logIndex: number;
-    rewardType: string;
-    depositOrStrategyId: string | null;
-    strategyExposureId?: string | null;
-    resolvedPoolId?: string | null;
-    occurredAt: Date;
-    resolutionBasis?: string | null;
-    resolutionReasonCodes?: string[];
-    category: string | null;
-    summary: string | null;
-    protocol: string | null;
-    targetType: "deposit" | "strategy" | null;
-    targetTokenId?: string | null;
-    targetWrapperAddress?: string | null;
-    surfaceKind?: string | null;
-    componentKey?: string | null;
-    economicComponentKind?: string | null;
-    movementLogIndexes?: number[];
-    feeAttributionBasis?: string | null;
-    externalStrategyPositionReference?: string | null;
-    externalStrategyPositionReferenceStatus?: "resolved" | "unresolved";
-    resolutionStatus?: "resolved" | "unresolved" | "excluded" | "unavailable" | null;
-  }>;
-  accrualSnapshots: Array<{
-    depositOrStrategyId: string;
-    strategyExposureId?: string | null;
-    resolvedPoolId?: string | null;
-    rewardType: string;
-    protocol: string | null;
-    targetType: "deposit" | "strategy";
-    resolutionBasis?: string | null;
-    resolutionReasonCodes?: string[];
-    targetTokenId?: string | null;
-    targetWrapperAddress?: string | null;
-    surfaceKind?: string | null;
-    componentKey?: string | null;
-    economicComponentKind?: string | null;
-    movementLogIndexes?: number[];
-    feeAttributionBasis?: string | null;
-    externalStrategyPositionReference?: string | null;
-    externalStrategyPositionReferenceStatus?: "resolved" | "unresolved";
-  }>;
-}) {
-  const db = getDb();
-  const walletAddress = input.walletAddress.toLowerCase();
-  const accrualSnapshotDayUtc = toUtcDayBucket(new Date(input.sliceEndUtc.getTime() - 24 * 60 * 60 * 1000));
-
-  if (input.claims.length > 0) {
-    await db
-      .insert(rewardEvents)
-      .values(
-        input.claims.map((claim) => ({
-          chainId: input.chainId,
-          walletAddress,
-          txHash: claim.txHash.toLowerCase(),
-          logIndex: claim.logIndex,
-          rewardType: claim.rewardType,
-          depositOrStrategyId: claim.depositOrStrategyId,
-          strategyExposureId: claim.strategyExposureId ?? null,
-          resolvedPoolId: claim.resolvedPoolId ?? null,
-          occurredAt: claim.occurredAt,
-          resolutionBasis: claim.resolutionBasis ?? null,
-          resolutionReasonCodes: claim.resolutionReasonCodes ?? [],
-          resolutionStatus: resolvePersistedRewardResolutionStatus(claim),
-          metadataJson: {
-            category: claim.category,
-            summary: claim.summary,
-            protocol: claim.protocol,
-            targetType: claim.targetType,
-            targetTokenId: claim.targetTokenId ?? null,
-            targetWrapperAddress: claim.targetWrapperAddress ?? null,
-            sourceSurface: claim.surfaceKind ?? null,
-            surfaceKind: claim.surfaceKind ?? null,
-            componentKey: claim.componentKey ?? null,
-            economicComponentKind: claim.economicComponentKind ?? null,
-            movementLogIndexes: claim.movementLogIndexes ?? [],
-            feeAttributionBasis: claim.feeAttributionBasis ?? null,
-            externalStrategyPositionReference: claim.externalStrategyPositionReference ?? null,
-            externalStrategyPositionReferenceStatus: claim.externalStrategyPositionReferenceStatus ?? (claim.externalStrategyPositionReference ? "resolved" : "unresolved"),
-            valuationMethod: "event",
-          },
-        })),
-      )
-      .onConflictDoUpdate({
-        target: [rewardEvents.chainId, rewardEvents.txHash, rewardEvents.logIndex, rewardEvents.rewardType],
-        set: {
-          depositOrStrategyId: sql`excluded.deposit_or_strategy_id`,
-          strategyExposureId: sql`excluded.strategy_exposure_id`,
-          resolvedPoolId: sql`excluded.resolved_pool_id`,
-          occurredAt: sql`excluded.occurred_at`,
-          resolutionBasis: sql`excluded.resolution_basis`,
-          resolutionReasonCodes: sql`excluded.resolution_reason_codes`,
-          resolutionStatus: sql`excluded.resolution_status`,
-          metadataJson: sql`COALESCE(${rewardEvents.metadataJson}, '{}'::jsonb) || COALESCE(excluded.metadata_json, '{}'::jsonb) || jsonb_build_object('valuationMethod', 'event')`,
-        },
-      });
-
-    await enrichRewardEventsFromMovements({
-      chainId: input.chainId,
-      walletAddress,
-      txHashes: input.claims.map((claim) => claim.txHash.toLowerCase()),
-    });
-  }
-
-  if (input.accrualSnapshots.length > 0) {
-    const accrualSnapshotRows = buildAccrualRewardSnapshotRows({
-      walletAddress,
-      chainId: input.chainId,
-      sliceEndUtc: input.sliceEndUtc,
-      accrualSnapshotDayUtc,
-      accrualSnapshots: input.accrualSnapshots,
-    });
-
-    await db
-      .insert(rewardEvents)
-      .values(accrualSnapshotRows)
-      .onConflictDoUpdate({
-        target: [rewardEvents.chainId, rewardEvents.depositOrStrategyId, rewardEvents.accrualSnapshotDayUtc],
-        targetWhere: sql`${rewardEvents.isAccrualSnapshot} = true`,
-        set: {
-          txHash: sql`excluded.tx_hash`,
-          logIndex: sql`excluded.log_index`,
-          rewardType: sql`excluded.reward_type`,
-          occurredAt: input.sliceEndUtc,
-          accrualSnapshotDayUtc,
-          isAccrualSnapshot: true,
-          resolutionStatus: "resolved",
-          metadataJson: sql`COALESCE(${rewardEvents.metadataJson}, '{}'::jsonb) || COALESCE(excluded.metadata_json, '{}'::jsonb) || jsonb_build_object('valuationMethod', 'extrapolated')`,
-        },
-      });
-  }
-
-  return {
-    claimCount: input.claims.length,
-    accrualSnapshotCount: input.accrualSnapshots.length,
-    accrualSnapshotDayUtc,
-  };
-}
-
-async function enrichRewardEventsFromMovements(input: {
-  chainId: number;
-  walletAddress: string;
-  txHashes: string[];
-}) {
-  if (input.txHashes.length === 0) {
-    return;
-  }
-
-  const db = getDb();
-  const txHashesArray = sql`ARRAY[${sql.join(input.txHashes.map((txHash) => sql`${txHash}`), sql`, `)}]::text[]`;
-  // Aggregate all inbound movements for the tx so split claim transfers are valued the same way as overview reads.
-  await db.execute(sql`
-    WITH movement_rollup AS (
-      SELECT
-        re.id AS reward_event_id,
-        CASE WHEN count(DISTINCT am.token_address) = 1 THEN min(am.token_address) ELSE null END AS token_address,
-        CASE
-          WHEN count(DISTINCT am.token_address) = 1 AND bool_and(am.amount_raw IS NOT NULL)
-          THEN sum(am.amount_raw::numeric)
-          ELSE null
-        END AS amount_raw,
-        sum(
-          coalesce(
-            am.amount_usd,
-            CASE
-              WHEN priced_movement.price_usd IS NULL OR am.amount_raw IS NULL THEN null
-              WHEN am.token_address = '0x4200000000000000000000000000000000000006'
-              THEN (am.amount_raw::numeric / 1000000000000000000::numeric) * priced_movement.price_usd
-              WHEN am.token_address = '0x940181a94a35a4569e4529a3cdfb74e38fd98631'
-              THEN (am.amount_raw::numeric / 1000000000000000000::numeric) * priced_movement.price_usd
-              WHEN am.token_address = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
-              THEN (am.amount_raw::numeric / 1000000::numeric) * priced_movement.price_usd
-              WHEN am.token_address = '0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf'
-              THEN (am.amount_raw::numeric / 100000000::numeric) * priced_movement.price_usd
-              WHEN am.token_address = '0x60a3e35cc302bfa44cb288bc5a4f316fdb1adb42'
-              THEN (am.amount_raw::numeric / 1000000::numeric) * priced_movement.price_usd
-              ELSE null
-            END
-          )
-        ) AS amount_usd
-      FROM ${ledgerEvents} le
-      JOIN ${rewardEvents} re
-        ON re.tx_hash = le.tx_hash
-        AND re.chain_id = ${input.chainId}
-        AND re.wallet_address = ${input.walletAddress}
-        AND re.is_accrual_snapshot = false
-      JOIN ${assetMovements} am ON am.ledger_event_id = le.id
-      LEFT JOIN LATERAL (
-        SELECT count(*)::int AS selected_count
-        FROM ${assetMovements} selected_am
-        WHERE selected_am.ledger_event_id = le.id
-          AND selected_am.wallet_address = ${input.walletAddress}
-          AND selected_am.chain_id = ${input.chainId}
-          AND selected_am.direction_in = true
-          AND (selected_am.metadata_json ->> 'logIndex') IN (
-            SELECT jsonb_array_elements_text(COALESCE(re.metadata_json -> 'movementLogIndexes', '[]'::jsonb))
-          )
-      ) selected_movements ON true
-      LEFT JOIN LATERAL (
-        SELECT pp.price_usd
-        FROM ${pricePoints} pp
-        WHERE pp.chain_id = ${input.chainId}
-          AND pp.token_address = am.token_address
-          AND pp.priced_at <= le.occurred_at
-        ORDER BY pp.priced_at DESC
-        LIMIT 1
-      ) priced_movement ON true
-      WHERE am.wallet_address = ${input.walletAddress}
-        AND am.chain_id = ${input.chainId}
-        AND am.direction_in = true
-        AND le.tx_hash = ANY(${txHashesArray})
-        AND (
-          jsonb_array_length(COALESCE(re.metadata_json -> 'movementLogIndexes', '[]'::jsonb)) = 0
-          OR COALESCE(selected_movements.selected_count, 0) = 0
-          OR (am.metadata_json ->> 'logIndex') IN (
-            SELECT jsonb_array_elements_text(COALESCE(re.metadata_json -> 'movementLogIndexes', '[]'::jsonb))
-          )
-        )
-      GROUP BY re.id
-    )
-    UPDATE ${rewardEvents} re
-    SET
-      token_address = mr.token_address,
-      amount_raw = mr.amount_raw,
-      amount_usd = mr.amount_usd,
-      metadata_json = COALESCE(re.metadata_json, '{}'::jsonb) || jsonb_build_object('enrichedFromMovement', true)
-    FROM movement_rollup mr
-    WHERE re.id = mr.reward_event_id
-      AND re.chain_id = ${input.chainId}
-      AND re.wallet_address = ${input.walletAddress}
-      AND re.is_accrual_snapshot = false
-      AND (re.token_address IS NULL OR re.amount_raw IS NULL OR re.amount_usd IS NULL)
-  `);
 }
 
 export async function persistCurrentSnapshots(input: {

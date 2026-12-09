@@ -113,6 +113,34 @@
       "when": 1780356043538,
       "tag": "0015_eager_morg",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796612738459,
+      "tag": "0016_domain_event_tx_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796616616242,
+      "tag": "0017_drop_source_provider_default",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796695267885,
+      "tag": "0018_price_history_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796695331391,
+      "tag": "0019_drop_price_points",
+      "breakpoints": true
     }
   ]
 }

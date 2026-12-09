@@ -2,6 +2,7 @@
   "title": "Pools",
   "subtitle": "Historical pool participation, rewards, and continuity.",
   "sections": {
+    "idleBalances": "Idle balances",
     "detail": "Pool detail",
     "history": "Pool value evolution",
     "performance": "Pool performance",
@@ -13,6 +14,7 @@
     "timeline": "Timeline"
   },
   "metrics": {
+    "valueChange": "Value change",
     "poolsWithPosition": "Pools with position",
     "currentValue": "Current value",
     "impermanentLoss": "Impermanent loss",
@@ -21,10 +23,11 @@
     "capitalWithdrawn": "Capital withdrawn",
     "timeInvested": "Time invested",
     "totalRewards": "Total rewards",
-    "totalReturn": "Total return",
+    "totalReturn": "Reward return",
     "apr": "APR",
-    "estimatedReturn": "Average APY estimate",
-    "activeInRange": "Pools in active range"
+    "estimatedReturn": "Reward APR (fully covered pools)",
+    "activeInRange": "Pools in active range",
+    "valueChangeBasis": "Capital as of the last analysis"
   },
   "filters": {
     "searchPlaceholder": "Search pools",
@@ -45,6 +48,7 @@
     "collapseRow": "Collapse row"
   },
   "table": {
+    "averageCapital": "Average capital",
     "value": "Value",
     "portfolioShare": "% of portfolio",
     "performance": "APR performance",
@@ -56,7 +60,8 @@
     "exposure": "Exposure",
     "latestActivity": "Last activity",
     "inRange": "In range",
-    "outOfRange": "Out of range"
+    "outOfRange": "Out of range",
+    "estimatedMetrics": "Estimated metrics"
   },
   "states": {
     "loading": "Loading Pools",
@@ -82,7 +87,8 @@
     "estimatedMetrics": "Some Pools metrics are estimated from the current component composition and the analyzed event timeline.",
     "confidence": "Confidence",
     "activeInRangeMeta": "{{active}} of {{total}} active pools in range",
-    "noRelevantEvents": "No recent high-signal events in the selected pool."
+    "noRelevantEvents": "No recent high-signal events in the selected pool.",
+    "poolsInHistory": "{{total}} pools in history"
   },
   "detail": {
     "protocolLabel": "Protocol",
@@ -131,6 +137,13 @@
     "rewards": "Rewards",
     "capitalIn": "Capital in",
     "deposit": "Deposit",
-    "strategy": "Strategy"
+    "strategy": "Strategy",
+    "idleValueAmount": "Idle: {{value}}"
+  },
+  "valueAsOf": "As of {{value}}",
+  "chart": {
+    "deployedValue": "Deployed value",
+    "idleValue": "Idle balance",
+    "cumulativeRewards": "Cumulative rewards"
   }
 }

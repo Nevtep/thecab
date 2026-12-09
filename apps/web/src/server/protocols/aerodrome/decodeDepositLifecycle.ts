@@ -13,6 +13,8 @@ import {
   type EconomicComponentKind,
   type SurfaceKind,
 } from "@/server/analysis/txClassification";
+import { knownPositionManager } from "@/server/analysis/engine-v2/accounting/deposit-identity";
+import { knownPositionManagers } from "@/server/protocols/aerodrome/token-id-identity";
 import {
   AERODROME_CL_POSITION_MANAGER_ADDRESS,
   asRecordArray,
@@ -178,6 +180,8 @@ export type DecodeAerodromeDepositLifecycleResult = {
     protocol: "aerodrome";
     targetType: "deposit";
     targetTokenId: string | null;
+    /** Set only when the source record names a registered position manager. */
+    targetPositionManagerAddress?: string;
     targetPoolAddress?: string | null;
     componentKey?: string;
     economicComponentKind?: EconomicComponentKind;
@@ -565,6 +569,89 @@ async function resolvePoolAddressForMint(input: {
   }
 }
 
+/** True for a registered position manager other than the Aerodrome one the current-state reader uses. */
+function isOtherPositionManager(chainId: number, address: unknown) {
+  const manager = knownPositionManager(chainId, address);
+  return manager !== null && manager !== AERODROME_CL_POSITION_MANAGER_ADDRESS[chainId];
+}
+
+/** Token ids safe to read on the Aerodrome position manager: ids seen only on another manager are not. */
+export function listAerodromeReaderTokenIds(chainId: number, lifecycle: AerodromeDepositLifecycleRecord[]) {
+  const tokenIds = Array.from(new Set(
+    lifecycle
+      .map((record) => record.tokenId)
+      .filter((tokenId): tokenId is string => Boolean(tokenId)),
+  ));
+
+  return tokenIds.filter((tokenId) => {
+    const managers = knownPositionManagers(
+      chainId,
+      lifecycle.filter((record) => record.tokenId === tokenId).map((record) => record.positionManagerAddress),
+    );
+    return managers.length === 0 || managers.some((manager) => !isOtherPositionManager(chainId, manager));
+  });
+}
+
+/** Drops reconstructed rows already covered by the current-state read of the Aerodrome position manager. */
+export function filterReconstructedRows(input: {
+  chainId: number;
+  rows: OverviewProtocolPosition[];
+  currentTokenIds: Set<string>;
+  failedTokenIds: Set<string>;
+}) {
+  return input.rows.filter((row) => {
+    if (row.protocol !== "aerodrome") {
+      return false;
+    }
+
+    if (row.family === "manual_deposit" && row.tokenId) {
+      if (isOtherPositionManager(input.chainId, row.metadata.positionContractAddress)) {
+        return true;
+      }
+      return !input.currentTokenIds.has(row.tokenId) && !input.failedTokenIds.has(row.tokenId);
+    }
+
+    return row.family === "staked_lp";
+  });
+}
+
+/** Rows and mint records that describe the same Aerodrome position for a failed current-state read. */
+export function selectRangeBackfillInputs(input: {
+  chainId: number;
+  lifecycle: AerodromeDepositLifecycleRecord[];
+  reconstructedRows: OverviewProtocolPosition[];
+  failedTokenIds: Set<string>;
+}) {
+  const collidingTokenIds = new Set(
+    Array.from(input.failedTokenIds).filter((tokenId) => knownPositionManagers(input.chainId, [
+      ...input.lifecycle.filter((record) => record.tokenId === tokenId).map((record) => record.positionManagerAddress),
+      ...input.reconstructedRows.filter((row) => row.tokenId === tokenId).map((row) => row.metadata.positionContractAddress),
+    ]).length > 1),
+  );
+  // Under a collision only evidence naming the Aerodrome manager qualifies.
+  const belongsToReader = (tokenId: string, address: unknown) => (
+    !isOtherPositionManager(input.chainId, address)
+    && (!collidingTokenIds.has(tokenId) || knownPositionManager(input.chainId, address) !== null)
+  );
+
+  const candidateRows = input.reconstructedRows.filter((row) =>
+    row.protocol === "aerodrome"
+    && (row.family === "manual_deposit" || row.family === "staked_lp")
+    && typeof row.tokenId === "string"
+    && input.failedTokenIds.has(row.tokenId)
+    && belongsToReader(row.tokenId, row.metadata.positionContractAddress),
+  );
+
+  const mintRecordByTokenId = new Map(
+    input.lifecycle
+      .filter((record) => record.action === "mint" && typeof record.tokenId === "string" && record.tokenId.length > 0)
+      .filter((record) => belongsToReader(record.tokenId as string, record.positionManagerAddress))
+      .map((record) => [record.tokenId as string, record] as const),
+  );
+
+  return { candidateRows, mintRecordByTokenId };
+}
+
 async function buildHistoricalRangeBackfilledRows(input: {
   walletAddress: string;
   chainId: number;
@@ -572,18 +659,7 @@ async function buildHistoricalRangeBackfilledRows(input: {
   reconstructedRows: OverviewProtocolPosition[];
   failedTokenIds: Set<string>;
 }) {
-  const candidateRows = input.reconstructedRows.filter((row) =>
-    row.protocol === "aerodrome"
-    && (row.family === "manual_deposit" || row.family === "staked_lp")
-    && typeof row.tokenId === "string"
-    && input.failedTokenIds.has(row.tokenId),
-  );
-
-  const mintRecordByTokenId = new Map(
-    input.lifecycle
-      .filter((record) => record.action === "mint" && typeof record.tokenId === "string" && record.tokenId.length > 0)
-      .map((record) => [record.tokenId as string, record] as const),
-  );
+  const { candidateRows, mintRecordByTokenId } = selectRangeBackfillInputs(input);
 
   const decodedStates = await Promise.all(
     Array.from(new Set(candidateRows.map((row) => row.tokenId as string))).map(async (tokenId) => {
@@ -1030,13 +1106,7 @@ export async function decodeAerodromeDepositLifecycle(input: {
 }): Promise<DecodeAerodromeDepositLifecycleResult> {
   const now = input.now ?? new Date();
   const lifecycle = buildLifecycleRecords(input);
-  const manualTokenIds = Array.from(
-    new Set(
-      lifecycle
-        .map((record) => record.tokenId)
-        .filter((tokenId): tokenId is string => Boolean(tokenId)),
-    ),
-  );
+  const manualTokenIds = listAerodromeReaderTokenIds(input.chainId, lifecycle);
 
   const [currentState, reconstructed] = await Promise.all([
     readAerodromeManualPositions({
@@ -1069,16 +1139,11 @@ export async function decodeAerodromeDepositLifecycle(input: {
     reconstructedRows: reconstructed.rows,
     failedTokenIds,
   });
-  const reconstructedRows = reconstructed.rows.filter((row) => {
-    if (row.protocol !== "aerodrome") {
-      return false;
-    }
-
-    if (row.family === "manual_deposit" && row.tokenId) {
-      return !currentTokenIds.has(row.tokenId) && !failedTokenIds.has(row.tokenId);
-    }
-
-    return row.family === "staked_lp";
+  const reconstructedRows = filterReconstructedRows({
+    chainId: input.chainId,
+    rows: reconstructed.rows,
+    currentTokenIds,
+    failedTokenIds,
   });
 
   const gaugeRewardCandidates = await backfillGaugeRewardCandidateTokenIds({
@@ -1121,6 +1186,8 @@ export async function decodeAerodromeDepositLifecycle(input: {
             explicitTokenId: null,
             lifecycleTokenId: record.tokenId,
           }),
+          targetPositionManagerAddress:
+            knownPositionManager(input.chainId, record.positionManagerAddress) ?? undefined,
           // Spec: a lifecycle `collect` is a per-NFT manual deposit claim by
           // construction (the NPM/CL contracts only collect against a tokenId).
           surfaceKind: "manual_deposit_gauge_claim" as SurfaceKind,

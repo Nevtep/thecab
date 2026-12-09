@@ -130,15 +130,15 @@ test("buildDepositsListResponse filters sorts paginates and aggregates deposits"
       returnSign: "positive",
       startDayUtc: "2026-05-19",
       endDayUtc: "2026-05-28",
-      sort: "estApr",
+      sort: "returnPct",
       direction: "desc",
       page: 1,
       pageSize: 1,
     },
     rows: [
-      createSummary({ depositId: "deposit-b", estimatedAnnualizedReturnPct: 0.05, totalReturnUsd: 50, totalRewardsUsd: 10, realizedPnlUsd: 20, unrealizedPnlUsd: 20 }),
-      createSummary({ depositId: "deposit-a", estimatedAnnualizedReturnPct: 0.2, totalReturnUsd: 120, totalRewardsUsd: 20, realizedPnlUsd: 40, unrealizedPnlUsd: 60, coverageStatus: "partial", coverageReasonCodes: ["unattributedResidual"] }),
-      createSummary({ depositId: "deposit-c", totalReturnUsd: -10, totalRewardsUsd: 0, realizedPnlUsd: -5, unrealizedPnlUsd: -5 }),
+      createSummary({ depositId: "deposit-b", totalReturnPct: 0.05, estimatedAnnualizedReturnPct: 9, totalReturnUsd: 50, totalRewardsUsd: 10, realizedPnlUsd: 20, unrealizedPnlUsd: 20 }),
+      createSummary({ depositId: "deposit-a", totalReturnPct: 0.2, estimatedAnnualizedReturnPct: 1, totalReturnUsd: 120, totalRewardsUsd: 20, realizedPnlUsd: 40, unrealizedPnlUsd: 60, coverageStatus: "partial", coverageReasonCodes: ["unattributedResidual"] }),
+      createSummary({ depositId: "deposit-c", totalReturnPct: null, totalReturnUsd: -10, totalRewardsUsd: 0, realizedPnlUsd: -5, unrealizedPnlUsd: -5 }),
     ],
     hasAutomatedExposure: true,
   });
@@ -149,6 +149,9 @@ test("buildDepositsListResponse filters sorts paginates and aggregates deposits"
   assert.equal(result.summary.totalCount, 3);
   assert.equal(result.summary.hasAutomatedExposure, true);
   assert.equal(result.summary.coverageStatus, "partial");
+  // Only deposits with an evidenced return add up; no annualized figure.
+  assert.equal(result.summary.totalReturnUsd, 140);
+  assert.equal("weightedAnnualizedReturnPct" in result.summary, false);
   assert.deepEqual(result.summary.coverageReasonCodes, ["unattributedResidual"]);
 });
 
@@ -245,4 +248,13 @@ test("buildDepositDetailResponse rejects decomposition drift", () => {
       },
     }),
   }), /RECONCILIATION_DRIFT/);
+});
+test("the result card says how many deposits it leaves out", () => {
+  const response = buildDepositsListResponse({
+    walletAddress: "0xabc", chainId: 8453, analysisStatus: "ready", hasAutomatedExposure: false,
+    request: { status: "all", poolId: null, returnSign: "all", startDayUtc: null, endDayUtc: null, sort: "openedAt", direction: "desc", page: 1, pageSize: 25 },
+    rows: [createSummary({ depositId: "a" }), createSummary({ depositId: "b", totalReturnPct: null })],
+  });
+
+  assert.equal(response.summary.returnExcludedCount, 1);
 });

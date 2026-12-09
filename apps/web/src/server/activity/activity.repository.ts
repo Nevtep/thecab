@@ -1,3 +1,4 @@
+import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { and, eq, ilike, inArray, or, sql } from "drizzle-orm";
 
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
@@ -134,6 +135,8 @@ function normalizeSurface(row: LedgerDbRow): Exclude<ActivitySurfaceFilter, "all
   if (source.includes("deposit")) return "deposits";
   if (source.includes("pool") || source.includes("aerodrome") || source.includes("mellow")) return "pools";
   if (source.includes("wallet") || source.includes("transfer")) return "wallet";
+  // Swaps, approvals, cash flows and failed or empty calls happen at wallet level.
+  if (/swap|approval|cashflow|cash_in|cash_out|failed_transaction|noop/.test(source)) return "wallet";
   return "unknown";
 }
 
@@ -276,7 +279,7 @@ export function mapActivityLedgerRow(row: LedgerDbRow, movements: ActivityMoveme
   const coverage = normalizeCoverage(row);
   const confidence = coverage === "excluded" ? "none" : normalizeConfidence(row.confidence);
   const primaryMovement = resolveActivityPrimaryMovement(movements);
-  const valueUsd = movements.reduce((sum, movement) => sum + Math.abs(asNumber(movement.amountUsd) ?? 0), 0);
+  const valueUsd = sumUsd(movements.map((movement) => Math.abs(asNumber(movement.amountUsd) ?? 0)));
 
   return {
     activityId: row.activityId,
@@ -468,6 +471,7 @@ export async function findActivity(input: ActivityRequest): Promise<ActivityRepo
     const filtered = sortActivityRows(normalizedRows.filter((row) => matchesActivityRequest(row, input)), input);
     const startIndex = (input.page - 1) * input.pageSize;
     return {
+      summaryRows: normalizedRows,
       allRows: filtered,
       rows: filtered.slice(startIndex, startIndex + input.pageSize),
       totalRows: filtered.length,
@@ -502,7 +506,7 @@ export async function findActivity(input: ActivityRequest): Promise<ActivityRepo
     db.select(ledgerSelect).from(ledgerEvents).where(and(...buildLedgerWhere(input, true))),
   ]);
 
-  const ledgerIds = (filteredDbRows as LedgerDbRow[]).map((row) => row.activityId);
+  const ledgerIds = (baseDbRows as LedgerDbRow[]).map((row) => row.activityId);
   const movementRows = ledgerIds.length > 0
     ? await db
       .select({
@@ -529,7 +533,7 @@ export async function findActivity(input: ActivityRequest): Promise<ActivityRepo
     movementMap.set(movement.ledgerEventId, existing);
   }
 
-  const baseRows = (baseDbRows as LedgerDbRow[]).map((row) => mapActivityLedgerRow(row, []));
+  const baseRows = (baseDbRows as LedgerDbRow[]).map((row) => mapActivityLedgerRow(row, movementMap.get(row.activityId) ?? []));
   const filtered = sortActivityRows(
     (filteredDbRows as LedgerDbRow[])
       .map((row) => mapActivityLedgerRow(row, movementMap.get(row.activityId) ?? []))
@@ -539,6 +543,7 @@ export async function findActivity(input: ActivityRequest): Promise<ActivityRepo
   const startIndex = (input.page - 1) * input.pageSize;
 
   return {
+    summaryRows: baseRows,
     allRows: filtered,
     rows: filtered.slice(startIndex, startIndex + input.pageSize),
     totalRows: filtered.length,

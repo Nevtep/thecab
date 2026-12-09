@@ -32,6 +32,7 @@ export async function createCollectionRun(input: {
   analysisRunId?: string | null;
   chainId: number;
   walletAddress: string;
+  sourceProvider: string;
   sourceEndpoint: string;
   sourceQueryJson?: Record<string, unknown>;
 }) {
@@ -41,6 +42,7 @@ export async function createCollectionRun(input: {
       analysisRunId: input.analysisRunId ?? null,
       chainId: input.chainId,
       walletAddress: input.walletAddress.toLowerCase(),
+      sourceProvider: input.sourceProvider,
       sourceEndpoint: input.sourceEndpoint,
       sourceQueryJson: input.sourceQueryJson ?? {},
       status: "running",
@@ -87,6 +89,10 @@ export async function upsertProviderPage(input: {
         engineV2ProviderPages.requestHash,
       ],
       set: {
+        // Request hashes are run-scoped by the caller, so a conflict is always a
+        // retry within the same run; pages never move between runs.
+        pageIndex: input.pageIndex,
+        cursorIn: input.cursorIn ?? null,
         responseHash,
         cursorOut: input.cursorOut ?? null,
         rawJson: input.rawJson,
