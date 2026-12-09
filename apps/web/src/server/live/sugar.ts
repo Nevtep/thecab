@@ -23,12 +23,16 @@ const ABIS: Record<ProtocolVersion, ReturnType<typeof parseAbi>> = {
 const PAGE = 8_000;
 /** A page that still fails below this size is reported as unread. */
 const SMALLEST_PAGE = 250;
+/** A request that has not answered by then is given up, so it cannot keep its slot. */
+const PAGE_TIMEOUT_MS = 15_000;
+/** Node errors that mean this request was too big. Any other failure would repeat in smaller pages. */
+const TOO_LARGE = /out of gas|gas required exceeds|response size|too large/i;
 /** Sugar stops adding positions at this number, without saying so. */
 const POSITION_CAP = 200;
 
 export type SugarPools = { pools: Array<{ pool: Address; concentrated: boolean }>; complete: boolean };
 
-type Query = { chainId: number; walletAddress: string; block: bigint; version: ProtocolVersion; multicall?: typeof defaultMulticall };
+type Query = { chainId: number; walletAddress: string; block: bigint; version: ProtocolVersion; multicall?: typeof defaultMulticall; pageTimeoutMs?: number };
 type Row = { id: bigint; lp: Address };
 
 const inFlight = new Map<string, Promise<SugarPools | null>>();
@@ -37,6 +41,12 @@ const inFlight = new Map<string, Promise<SugarPools | null>>();
 const PAGE_REQUESTS = 4;
 let activePages = 0;
 const waitingPages: Array<() => void> = [];
+
+function withTimeout<T>(request: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const expired = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("SUGAR_PAGE_TIMEOUT")), ms); });
+  return Promise.race([request, expired]).finally(() => clearTimeout(timer));
+}
 
 /** Holds a slot for one request only, so a split page never waits on itself. */
 async function withPageSlot<T>(request: () => Promise<T>): Promise<T> {
@@ -60,26 +70,33 @@ async function readPools(query: Query): Promise<SugarPools | null> {
   const abi = ABIS[query.version];
   const mc = query.multicall ?? defaultMulticall;
   // One call per request: pages together would not fit in a single eth_call.
-  const ask = async (functionName: string, args?: readonly unknown[]) => {
-    try {
-      const [result] = await mc({ chainId: query.chainId, block: query.block, calls: [{ target: sugar, abi, functionName, args }], alone: functionName === "positions" });
-      return result.status === "success" ? result.value : null;
-    } catch {
-      return null;
-    }
+  const call = async (functionName: string, args?: readonly unknown[]) => {
+    const [result] = await mc({ chainId: query.chainId, block: query.block, calls: [{ target: sugar, abi, functionName, args }], alone: functionName === "positions" });
+    return result;
   };
 
-  const total = await ask("count") as bigint | null;
+  const counted = await call("count").catch(() => null);
+  const total = counted?.status === "success" ? counted.value as bigint : null;
   if (total === null) return null;
+
+  // "too_large" is worth asking again in halves; "unread" is not.
+  const askPage = (offset: number, limit: number): Promise<Row[] | "too_large" | "unread"> => withPageSlot(async () => {
+    try {
+      const result = await withTimeout(call("positions", [BigInt(limit), BigInt(offset), query.walletAddress.toLowerCase()]), query.pageTimeoutMs ?? PAGE_TIMEOUT_MS);
+      return result.status === "success" ? result.value as Row[] : "too_large";
+    } catch (error) {
+      return TOO_LARGE.test(error instanceof Error ? error.message : "") ? "too_large" : "unread";
+    }
+  });
 
   let complete = true;
   const readPage = async (offset: number, limit: number): Promise<Row[]> => {
-    const rows = await withPageSlot(() => ask("positions", [BigInt(limit), BigInt(offset), query.walletAddress.toLowerCase()])) as Row[] | null;
-    if (rows) {
+    const rows = await askPage(offset, limit);
+    if (typeof rows !== "string") {
       if (rows.length >= POSITION_CAP) complete = false;
       return rows;
     }
-    if (limit <= SMALLEST_PAGE) {
+    if (rows === "unread" || limit <= SMALLEST_PAGE) {
       complete = false;
       return [];
     }

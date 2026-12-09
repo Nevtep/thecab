@@ -449,6 +449,7 @@ function currentLockResolver(rows: Array<{ lockPanel?: unknown }>) {
     const to = asString(panel.supersededByLockExposureId);
     return from && to ? [[from, to] as const] : [];
   }));
+  /** The lock that continues this one, and how many migrations away it is. */
   return (lockExposureId: string) => {
     let lock = lockExposureId;
     const seen = new Set<string>();
@@ -456,14 +457,14 @@ function currentLockResolver(rows: Array<{ lockPanel?: unknown }>) {
       seen.add(lock);
       lock = successors.get(lock)!;
     }
-    return lock;
+    return { lock, hops: seen.size };
   };
 }
 
 export function rewardsUnderCurrentLock(rewards: GovernanceRewardRow[], rows: Array<{ lockPanel?: unknown }>) {
   const currentLock = currentLockResolver(rows);
   return rewards.map((reward) => {
-    const lock = reward.lockExposureId && currentLock(reward.lockExposureId);
+    const lock = reward.lockExposureId && currentLock(reward.lockExposureId).lock;
     return lock === reward.lockExposureId ? reward : { ...reward, lockExposureId: lock };
   });
 }
@@ -496,10 +497,10 @@ export function epochsUnderCurrentLock(epochs: GovernanceEpochSummary[], rows: A
   return epochs.map((epoch) => {
     if (!epoch.byLock) return epoch;
     const byLock: Record<string, GovernanceEpochLockSlice> = {};
-    // Predecessors first, so the successor's own slice is merged as the later one.
-    const entries = Object.entries(epoch.byLock).sort(([a], [b]) => Number(currentLock(a) === a) - Number(currentLock(b) === b));
+    // Oldest first, so each merge takes the newer lock's slice as the later one.
+    const entries = Object.entries(epoch.byLock).sort(([a], [b]) => currentLock(b).hops - currentLock(a).hops);
     for (const [id, slice] of entries) {
-      const lock = currentLock(id);
+      const { lock } = currentLock(id);
       byLock[lock] = byLock[lock] ? mergeEpochSlices(byLock[lock], slice) : slice;
     }
     return { ...epoch, byLock };

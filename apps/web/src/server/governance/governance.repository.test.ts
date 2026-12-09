@@ -207,3 +207,19 @@ test("a successor that reset its ballot does not get its predecessor's pools bac
   assert.deepEqual([week!.votedPools, week!.resetState], [[], "reset"]);
 });
 
+test("after two migrations the newest ballot prevails, whatever order the week was stored in", () => {
+  const rows = [
+    { lockPanel: { lockExposureId: "old", supersededByLockExposureId: "mid" } },
+    { lockPanel: { lockExposureId: "mid", supersededByLockExposureId: "new" } },
+  ];
+  const slice = (poolId: string) => ({
+    votedPools: [{ poolId, label: poolId, weightPercent: "100" }], voteMode: "manual", resetState: "not_reset", rewardState: "none",
+    feesUsd: null, bribesUsd: null, rebasesUsd: null, coverageState: "full", confidence: "high",
+  });
+
+  for (const byLock of [{ old: slice("a"), mid: slice("b") }, { mid: slice("b"), old: slice("a") }]) {
+    const [week] = scopeEpochsToLock(epochsUnderCurrentLock([{ epochId: "week", byLock }] as never, rows), "new").epochs;
+    assert.deepEqual(week!.votedPools.map((pool) => pool.poolId), ["b"]);
+  }
+});
+

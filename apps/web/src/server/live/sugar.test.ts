@@ -66,3 +66,41 @@ test("pages and their halves share one request limit, across protocol versions",
   assert.equal(peak, 4);
 });
 
+/** A Sugar whose page requests fail the way `fail` says. */
+function failing(fail: () => Promise<never>) {
+  let pageRequests = 0;
+  const multicall = (async ({ calls }: { calls: LiveCall[] }) => {
+    if (calls[0].functionName === "count") return [ok(8_000n)];
+    pageRequests += 1;
+    return fail();
+  }) as never;
+  return { multicall, pageRequests: () => pageRequests };
+}
+
+test("a provider that refuses a request is not asked again in smaller pages", async () => {
+  for (const message of ["ALCHEMY_RPC_HTTP_FAILED:429:rate limited", "ALCHEMY_RPC_HTTP_FAILED:503:", "fetch failed"]) {
+    const world = failing(async () => { throw new Error(message); });
+
+    const result = await readSugarPools({ ...input, version: "aero", multicall: world.multicall });
+
+    assert.deepEqual([result?.complete, world.pageRequests()], [false, 1], message);
+  }
+});
+
+test("a request the node cannot execute for its size is split", async () => {
+  const world = failing(async () => { throw new Error("ALCHEMY_RPC_FAILED:-32000:out of gas"); });
+
+  await readSugarPools({ ...input, version: "aero", multicall: world.multicall });
+
+  assert.equal(world.pageRequests(), 63);
+});
+
+test("a request that never answers frees its slot and leaves the read incomplete", async () => {
+  const world = failing(() => new Promise<never>(() => {}));
+
+  const results = await Promise.all(Array.from({ length: 6 }, (_, block) =>
+    readSugarPools({ ...input, block: BigInt(block), version: "aero", multicall: world.multicall, pageTimeoutMs: 5 })));
+
+  assert.deepEqual([results.every((result) => result?.complete === false), world.pageRequests()], [true, 6]);
+});
+
