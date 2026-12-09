@@ -1,6 +1,6 @@
 # Despliegue de la migración a Aero en producción
 
-Guía para el PR `aero-migration` → `main`. Los pasos los ejecuta el usuario. No se verificó el estado actual de producción ni si `main` despliega solo; si despliega solo, los pasos 1 a 3 van **antes** de mergear.
+Guía para el PR `aero-migration` → `main`. Los pasos los ejecuta el usuario. Un merge a `main` despliega solo la web y los workers, así que los pasos 1 a 3 van **antes** de mergear.
 
 ## Pasos
 
@@ -15,15 +15,19 @@ Guía para el PR `aero-migration` → `main`. Los pasos los ejecuta el usuario. 
    pnpm db:migrate
    ```
 
-4. **Merge** del PR a `main` y despliegue de la web.
-5. **Workers**, desde `apps/web`:
-
-   ```bash
-   pnpm trigger:deploy
-   ```
-
+4. **Merge** del PR a `main`. Despliega solo: la web (Vercel) y los workers (app de Trigger.dev en GitHub). No hace falta `pnpm trigger:deploy`.
+5. **Comprobar** que el check "Trigger.dev deployment (…:prod)" del commit en `main` y el despliegue de Vercel terminen bien.
 6. **Volver a analizar** las wallets: lo guardado se calculó con la lógica anterior.
 7. **Revisar** Overview, Pools, Deposits, Rewards, Governance y Activity con una wallet conocida.
+
+## Cómo se despliega
+
+Revisado el 2026-12-08: configuración del proyecto en Vercel, checks de GitHub y documentación de la integración (https://trigger.dev/docs/vercel-integration). El panel de Trigger.dev no se revisó.
+
+- Vercel: rama de producción `main`, raíz `apps/web`, build `next build`. **No corre migraciones.**
+- Trigger.dev: el último commit de `main` tiene un despliegue a `prod` hecho por su app de GitHub (versión 20260803.1).
+- `TRIGGER_SECRET_KEY` y `TRIGGER_VERSION` en Vercel los administra la integración.
+- La integración puede copiar variables de Vercel a Trigger.dev antes de cada build, pero **no las de tipo Sensitive**. `ENVIO_API_TOKEN` es Sensitive: hay que crearla a mano en Trigger.dev, entorno Production.
 
 ## Qué cambian las migraciones
 
@@ -38,4 +42,4 @@ Guía para el PR `aero-migration` → `main`. Los pasos los ejecuta el usuario. 
 
 Las migraciones no tienen script inverso. Para volver a la versión anterior hay que restaurar el backup del paso 1 y volver a desplegar el `main` previo con sus variables.
 
-Entre el paso 3 y el 5 la versión anterior de la web y de los workers corre contra el esquema nuevo y puede fallar: conviene hacerlo de corrido y sin análisis en curso.
+Entre el paso 3 y el fin del despliegue la versión anterior de la web y de los workers corre contra el esquema nuevo y puede fallar: conviene hacerlo de corrido y sin análisis en curso.
