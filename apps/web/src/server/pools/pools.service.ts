@@ -2,7 +2,6 @@ import { toMoneyValue } from "@/server/money/money-value";
 import { displayedPoolValueUsd, summarizePools } from "@/server/pools/poolsSummary";
 import { applyLivePoolValues } from "@/server/live/overlay";
 import { getLiveSnapshot } from "@/server/live/snapshot";
-import { findStrategyExposures } from "@/server/strategies/strategies.repository";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
@@ -62,12 +61,11 @@ function withCurrentValues(positions: PoolPositions, summary: { positions?: { ma
 
 /** Persisted pool rows with their current value, range and status read live. */
 async function listCurrentPoolSummaries(input: { walletAddress: string; chainId: number }) {
-  const [rows, exposures, liveSnapshot] = await Promise.all([
+  const [rows, liveSnapshot] = await Promise.all([
     listPoolSummaries(input),
-    findStrategyExposures(input),
     getLiveSnapshot(input).catch(() => null),
   ]);
-  return applyLivePoolValues(rows, liveSnapshot, exposures);
+  return applyLivePoolValues(rows, liveSnapshot);
 }
 
 export async function getPoolsList(input: PoolsListRequest): Promise<PoolsListResponse> {

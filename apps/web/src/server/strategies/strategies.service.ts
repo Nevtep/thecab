@@ -3,8 +3,6 @@ import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
-import { applyLiveStrategyValues } from "@/server/live/overlay";
-import { getLiveSnapshot } from "@/server/live/snapshot";
 import {
   findAvailableStrategyPools,
   findStrategyDetail,
@@ -176,9 +174,8 @@ export function buildStrategiesListResponse(input: {
 
 export async function getStrategiesList(input: StrategiesListRequest) {
   const { analysisStatus } = await assertStrategiesAccessible(input);
-  const liveSnapshot = await getLiveSnapshot({ chainId: input.chainId, walletAddress: input.walletAddress }).catch(() => null);
   const [listResult, availablePools] = await Promise.all([
-    findStrategySummaries(input, (rows) => withoutCurrentValueWhenClosed(applyLiveStrategyValues(rows, liveSnapshot))),
+    findStrategySummaries(input, withoutCurrentValueWhenClosed),
     findAvailableStrategyPools(input),
   ]);
   const detail = listResult.selectedStrategyId
@@ -257,11 +254,8 @@ export async function getStrategyDetail(input: StrategyDetailRequest) {
   if (!persisted) {
     throw new Error("STRATEGIES_REQUEST_FAILED:STRATEGY_NOT_FOUND");
   }
-  const [liveSnapshot, exposures] = await Promise.all([
-    getLiveSnapshot({ chainId: input.chainId, walletAddress: input.walletAddress }).catch(() => null),
-    findStrategyExposures(input),
-  ]);
-  const strategy = withoutCurrentValueWhenClosed(applyLiveStrategyValues(exposures, liveSnapshot))
+  const exposures = await findStrategyExposures(input);
+  const strategy = withoutCurrentValueWhenClosed(exposures)
     .find((row) => row.strategyExposureId === persisted.strategyExposureId)
     ?? withoutCurrentValueWhenClosed([persisted])[0];
   return buildStrategyDetailResponse({

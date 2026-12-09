@@ -30,7 +30,7 @@ function position(tokenId: string, overrides: Record<string, unknown> = {}) {
 function snapshot(overrides: Partial<LiveSnapshot> = {}): LiveSnapshot {
   return {
     chainId: 8453, walletAddress: WALLET, blockNumber: "1", blockTimestamp: null, capturedAt: "2026-12-06T00:00:00.000Z",
-    positions: [], locks: [], strategies: [], coverage: "full", reasonCodes: [], ...overrides,
+    positions: [], locks: [], coverage: "full", reasonCodes: [], ...overrides,
   } as LiveSnapshot;
 }
 
@@ -153,13 +153,3 @@ test("live read and discovery failures keep their reason in the response", async
   assert.ok(result.block.coverageReasonCodes?.includes("liveRewardsUnavailable"));
 });
 
-test("a failed strategy read makes the block partial and is not recorded as empty", async () => {
-  const result = await run({
-    status: "ok", source: "live", ageSeconds: 0,
-    snapshot: snapshot({ coverage: "partial", reasonCodes: ["strategy_enumeration_unavailable"], positions: [position("11")] as never }),
-  });
-  assert.equal(result.block.coverageStatus, "partial");
-  assert.equal(result.providerPartial, true);
-  assert.ok(result.block.coverageReasonCodes?.includes("liveDiscoveryIncomplete"));
-  assert.equal(result.artifacts.mellowCurrentState, null);
-});

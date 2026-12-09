@@ -12,7 +12,7 @@ const AERO = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
 function snapshot(price1: number | null): LiveSnapshot {
   return {
     chainId: 8453, walletAddress: "0x00000000000000000000000000000000000000a1", blockNumber: "1", blockTimestamp: null,
-    capturedAt: "2026-12-07T00:00:00.000Z", positions: [], locks: [], strategies: [], coverage: "full", reasonCodes: [],
+    capturedAt: "2026-12-07T00:00:00.000Z", positions: [], locks: [], coverage: "full", reasonCodes: [],
     basicPositions: [{
       pool: POOL, gauge: "0x00000000000000000000000000000000000000c1", stable: false, token0: TOKEN0, token1: TOKEN1,
       stakedSharesRaw: "90", walletSharesRaw: "10", amount0Raw: "100", amount1Raw: "5",

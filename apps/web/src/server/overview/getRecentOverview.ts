@@ -1398,20 +1398,6 @@ export async function getRecentOverviewProtocolPositions(input: OverviewRequest)
     });
   }
 
-  if (protocolPositions.artifacts.mellowCurrentState) {
-    await insertOverviewRawProviderRecord({
-      walletAddress: input.walletAddress,
-      chainId: input.chainId,
-      provider: "alchemy",
-      endpoint: "/rpc/mellow/strategy-wrappers",
-      requestJson: {
-        walletAddress: input.walletAddress,
-        chainId: input.chainId,
-      },
-      responseJson: protocolPositions.artifacts.mellowCurrentState,
-    });
-  }
-
   response.protocolPositions = protocolPositions.block;
   const shellCoverageStatus = walletTokensIncomplete ? "partial" : toRequiredOverviewCoverageStatus(protocolPositions.block.coverageStatus);
   response.coverage = {
@@ -1902,20 +1888,10 @@ function buildHistoricalProtocolValueLookup(input: {
       token1Address: string;
     }>;
   } | null;
-  mellowArtifacts: {
-    wrappers: Array<{
-      wrapperAddress: string;
-      token0Address: string;
-      token1Address: string;
-    }>;
-  } | null;
 }) {
   const manualArtifactByIdentity = new Map(
     // Token IDs repeat across position managers, so both identify a position.
     (input.manualArtifacts?.positions ?? []).map((position) => [`${position.positionManagerAddress}:${position.tokenId}`, position] as const),
-  );
-  const mellowArtifactByWrapperAddress = new Map(
-    (input.mellowArtifacts?.wrappers ?? []).map((wrapper) => [wrapper.wrapperAddress.toLowerCase(), wrapper] as const),
   );
   const pricedComponents: Array<{
     token0Address: string;
@@ -1950,27 +1926,6 @@ function buildHistoricalProtocolValueLookup(input: {
         token1Amount: row.secondaryTokenAmount,
       });
       continue;
-    }
-
-    if (row.family === "strategy_exposure") {
-      const wrapperAddress = row.metadata.wrapperAddress?.toLowerCase() ?? null;
-      if (!wrapperAddress) {
-        hasPartialHistory = true;
-        continue;
-      }
-
-      const artifact = mellowArtifactByWrapperAddress.get(wrapperAddress);
-      if (!artifact) {
-        hasPartialHistory = true;
-        continue;
-      }
-
-      pricedComponents.push({
-        token0Address: artifact.token0Address.toLowerCase(),
-        token1Address: artifact.token1Address.toLowerCase(),
-        token0Amount: row.primaryTokenAmount,
-        token1Amount: row.secondaryTokenAmount,
-      });
     }
   }
 
@@ -3040,21 +2995,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
       },
       responseJson: protocolPositions.artifacts.manualCurrentState,
     });
-  }
-  if (protocolPositions.artifacts.mellowCurrentState) {
-    await insertOverviewRawProviderRecord({
-      walletAddress: input.walletAddress,
-      chainId: input.chainId,
-      provider: "alchemy",
-      endpoint: "/rpc/mellow/strategy-wrappers",
-      requestJson: {
-        walletAddress: input.walletAddress,
-        chainId: input.chainId,
-      },
-      responseJson: protocolPositions.artifacts.mellowCurrentState,
-    });
-  }
-  const manualDepositsValueUsd = sumNullableUsd(
+  }  const manualDepositsValueUsd = sumNullableUsd(
     protocolPositions.block.rows
       .filter((row) => row.family === "manual_deposit")
       .map((row) => row.valueUsd),
@@ -3078,7 +3019,6 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     new Set(
       [
         ...(protocolPositions.artifacts.manualCurrentState?.priceAddresses ?? []),
-        ...(protocolPositions.artifacts.mellowCurrentState?.priceAddresses ?? []),
       ].map((address) => address.toLowerCase()),
     ),
   );
@@ -3142,7 +3082,6 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     seriesByToken: historicalPriceLookup,
     protocolRows: chartRows,
     manualArtifacts: protocolPositions.artifacts.manualCurrentState,
-    mellowArtifacts: protocolPositions.artifacts.mellowCurrentState,
   });
 
   const analyzedSnapshotRowsRaw = canUseAnalyzedOverviewActivity(response.analysis) && bucketConfig.granularity === "day"
