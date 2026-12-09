@@ -125,3 +125,4 @@ Findings from the user's starting snapshot (screenshots of 2026-12-08, wallet `0
 - L48 Verifier recheck on 361a992: the blocker is closed (throttled page 10 attempts instead of 630; no deadlock, slot leak or unhandled rejection). Remaining non-blocking limits recorded in F7-T6. The probes ran with fakes; real node error messages and latencies were not verified.
 - L49 (user, 2026-12-08) granted native review of the phase ("Revisar este cambio"). It refused with lens_context_budget_exceeded (2951 lines): no review was run and no authority created.
 - L50 (user, 2026-12-08) "Sí, a fase 7": the unverified Aerodrome wallet pool strategy value is deferred to phase 7 (F7-T7).
+- L51 (user, 2026-12-08) "Te registro la firma de las pantallas, que seguramente tengan detalles de diseño para mejorar. Pero bueno, creo que los números están bien". Also: variables created in Trigger.dev and Vercel, production migrated and then purged (db purge), PR 8 merged into main.

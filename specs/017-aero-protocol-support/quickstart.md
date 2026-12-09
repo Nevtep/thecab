@@ -57,4 +57,4 @@ Evidence for each line: a screenshot, and the transaction hash when a value come
 | Partial coverage | A figure that cannot be read says so, never zero | [ ] |
 | Aerodrome history | Legacy deposits, rewards and strategies are still there | [ ] |
 
-Signature and date:
+Signature and date: general sign-off of the screens by the user, 2026-12-08, before testing production. The numbers look right; design details are expected to be improved. Individual lines were not ticked one by one.
