@@ -189,3 +189,5 @@ Logs reales del Metarouter (2026-12-07): mint `0x15572693…` y `0x200ba44f…`,
 Actualización (2026-12-07): la wallet **sí** hace interacciones directas después de la migración (retiro directo en gauge `0xd2d92c11…`, `multicall` en el NPM `0xa5321bd4…`, llamada directa a un pool básico `0x214cd827…`). `0x5b14d6D1…` es un CLGauge (no verificado), identificado por sus logs y registrado.
 
 Actualización (2026-12-07, S13): los gauges, el pool básico y las factories de pools ya no se listan a mano. Todo pool y gauge Aero sale de los logs del `FactoryRegistry` (ver `fases/fase-2-soporte-protocolo-aero.md`); las direcciones de esta sección quedan como evidencia histórica.
+
+Actualización (2026-12-09, fase 5): la lectura en vivo descubre posiciones con LpSugar (Aero `0x082965f28c1aF8c7e236F8A8909596B01D8C6e72`, Aerodrome `0x69dD9db6d8f8E7d83887A704f447b1a584b599A1`). Los pools básicos de Aero solo tienen `claimFees(address)` (y `claimFees(address,address)`): la forma sin argumentos revierte.

@@ -64,12 +64,12 @@ Findings from the user's starting snapshot (screenshots of 2026-12-08, wallet `0
 
 ## Tasks
 
-- [ ] T1 Deterministic regression — S1 — inline
-- [ ] T2 Differential against the baseline — S2 — inline
-- [ ] T3 Live read cost and performance — S3 — blocked: thresholds are fixed with the user before measuring
+- [x] T1 Deterministic regression — S1 — inline — 3eb1009
+- [ ] T2 Differential against the baseline — S2 — inline — partial: one difference unexplained
+- [ ] T3 Live read cost and performance — S3 — partial: 3 s cold not met or not measured
 - [ ] T4 Manual sign-off — S4 — the user signs; starting snapshot S8 to S16
 - [ ] T5 Independent verification — S5 — needs the user's permission for a verifier subagent
-- [ ] T6 Documentation — S6 — inline
+- [x] T6 Documentation — S6 — inline
 - [ ] T7 Snapshot defects — S8 to S15 — inline — partial (6e4259f, 7ee7b1e, 425fb21, b01ddf0, 2fff28f, a17a239, 3c1f732); not checked on screen
 
 ## Log
@@ -105,3 +105,7 @@ Findings from the user's starting snapshot (screenshots of 2026-12-08, wallet `0
 - L28 (2026-12-09) 2c39a69: locks moved to a "Staked AERO" section (Delegated/Perpetual or end date); position count, pool count, total and distribution of "Protocol positions" no longer include them. The distribution takes its own full-width row. Tests 1265/1265, tsc and i18n pass, lint as base. Screens not checked by the agent.
 - L29 (user, 2026-12-09, with a screenshot) "lo del aero en staking te quedó horrible. No tiene que ir así en 2 columnas. Tiene que ser como una fila nueva".
 - L30 (2026-12-09) 3aaeac9: the panel laid its children in a row; the two sections are now stacked at full width. CSS only; lint as base and tsc pass. Not checked visually by the agent.
+- L31 (user, 2026-12-09) "auditá y revisá que esté finalizada la fase 5 pushea crea el pr y hace 3 ciclos con copilot".
+- L32 Audit. S0 NOT MET: the three-way check was not run (only the truth set of F0 exists). S1 met (3eb1009 adds the missing B-2, B-12 and B-16 cases; table in the bug report). S2 NOT MET: `docs/aero-migration/diff-baseline-vs-actual.md` keeps one unexplained difference (Aero wallet strategy rewards 18,949.70 → 8,775.82) and the old wallet history is short. S3 NOT MET: limit 3 s without cache; last live read alone was 2.4 to 2.9 s warm, cold not measured since; the user's dev server showed a first load of 19.6 s (includes compilation), medians 0 to 3 s. S4 pending: user signature. S5 pending: needs permission for a verifier subagent. S6 met. S7 not met. S8, S10, S12 met; S9, S11, S13, S14, S15 as in L4; S16 per-entity check not run.
+- L33 `accounting:reconcile` run by the agent in a read-only transaction: the six stored invariants pass. "pools match the live positions" could not be evaluated: the price request stores its response, the write was refused, and every price was null. The user runs it without the restriction.
+- L34 Checks: 1267/1267 unit tests, tsc and i18n pass, lint as base (3 errors, 16 warnings).
