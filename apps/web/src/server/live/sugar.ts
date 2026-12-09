@@ -43,7 +43,7 @@ async function readPools(query: Query): Promise<SugarPools | null> {
   // One call per request: pages together would not fit in a single eth_call.
   const ask = async (functionName: string, args?: readonly unknown[]) => {
     try {
-      const [result] = await mc({ chainId: query.chainId, block: query.block, calls: [{ target: sugar, abi, functionName, args }] });
+      const [result] = await mc({ chainId: query.chainId, block: query.block, calls: [{ target: sugar, abi, functionName, args }], alone: functionName === "positions" });
       return result.status === "success" ? result.value : null;
     } catch {
       return null;
