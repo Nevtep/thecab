@@ -942,7 +942,8 @@ export async function readLatestOverviewPricePoints(input: {
   chainId: number;
   tokenAddresses: string[];
 }) {
-  const rows = await readPrices(input);
+  // Callers value current holdings: the legacy AERO stand-in is for history only.
+  const rows = await readPrices({ ...input, storedOnly: true });
   // Rows are oldest first, so the last one per token is the latest.
   return [...new Map(rows.map((row) => [row.tokenAddress, row])).values()];
 }
