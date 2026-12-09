@@ -103,3 +103,5 @@ Findings from the user's starting snapshot (screenshots of 2026-12-08, wallet `0
 - L26 (2026-12-09) e49b1fc: Aero basic pools only have claimFees(address); calling it without arguments reverted, so fees were never read. Read live: 21.78 AERO and 6.72 USDC pending.
 - L27 (2026-12-09) e915737: public/tokens/aero.svg, copied from app.aero.xyz/tokens/aero.svg (3653 bytes, no scripts or external links), used by symbol and for both AERO addresses.
 - L28 (2026-12-09) 2c39a69: locks moved to a "Staked AERO" section (Delegated/Perpetual or end date); position count, pool count, total and distribution of "Protocol positions" no longer include them. The distribution takes its own full-width row. Tests 1265/1265, tsc and i18n pass, lint as base. Screens not checked by the agent.
+- L29 (user, 2026-12-09, with a screenshot) "lo del aero en staking te quedó horrible. No tiene que ir así en 2 columnas. Tiene que ser como una fila nueva".
+- L30 (2026-12-09) 3aaeac9: the panel laid its children in a row; the two sections are now stacked at full width. CSS only; lint as base and tsc pass. Not checked visually by the agent.
