@@ -22,6 +22,10 @@
 ### F7-T4 Dos tablas de precios
 - Movida a [F3-T0](fase-3-contabilidad-correcta.md) (2026-12-07): es crítica y la contabilidad y la conciliación dependen de ella.
 
+### F7-T5 Recompensas de estrategias (Mellow), prioridad baja
+- Wallet Aero: la línea base de fase 0 guardaba 18.949,70 USD y hoy hay 8.775,82 USD. Decisión del usuario (2026-12-08): 8.775 es el dato aceptado, tras la corrección y revisión de las recompensas; la línea base pudo estar mal.
+- Pendiente: revisar si se calcula bien y qué período cubre.
+
 ## Criterios de salida
 - [ ] El pool básico de la wallet de referencia aparece en Overview con su valor.
 - [ ] Los locks se ven en su sección y no como posiciones.

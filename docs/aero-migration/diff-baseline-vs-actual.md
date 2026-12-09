@@ -1,6 +1,6 @@
 # Diferencial contra la línea base (F5-T2)
 
-**Resultado: criterio NO cumplido.** Queda al menos una diferencia SIN EXPLICAR y no hay filas de la línea base para explicarla.
+**Resultado: aceptado por el usuario con una diferencia diferida a fase 7** (2026-12-08). La línea base no guarda filas, así que esa diferencia no se puede explicar desde ella.
 
 Capturado el 2026-12-09 con `analysis-read-model-audit.ts` en modo solo lectura sobre la base local, contra `engine-v2/regression/fixtures/baseline-2026-12/`. Compara conteos y totales guardados, no pantallas: los valores en vivo no entran.
 
@@ -16,7 +16,7 @@ Capturado el 2026-12-09 con `analysis-read-model-audit.ts` en modo solo lectura 
 | Estrategias | 5 | 5 | Sin cambio |
 | Recompensas de depósitos | 9 (4.091,33) | 78 (38.337,00) | Depósitos de Aero reconocidos (F2) |
 | Recompensas de gobernanza | 4 (351,83) | 25 (435,73) | F2, F3 |
-| Recompensas de estrategias | 11 (18.949,70) | 16 (8.775,82) | **SIN EXPLICAR**: hay más filas y menos de la mitad del valor |
+| Recompensas de estrategias | 11 (18.949,70) | 16 (8.775,82) | Diferida a F7-T5: el usuario acepta 8.775,82 como el dato correcto; no verificado contra transacciones |
 | Valor actual de pools | 0 | 184.891,83 | Posiciones de Aero valorizadas (B-18) |
 
 ## Wallet Aerodrome `0x0ecd…0954`
@@ -32,6 +32,6 @@ La base local llega hasta el 2026-06-02 (567 transacciones); la línea base se c
 | Valor de estrategias en pools | 172.161,80 | 94.461,77 | **SIN VERIFICAR**: el historial local termina antes de los retiros |
 | Valor de estrategias por recompensas | 31.498,52 | 29.903,40 | Historial local más corto (48 → 45 filas) |
 
-## Para cerrar el criterio
+## Pendiente
 
-Volver a analizar las dos wallets de referencia y repetir la captura. La diferencia de recompensas de estrategias de la wallet Aero necesita, además, comparar transacción por transacción: la línea base no guarda filas.
+El valor de estrategias de la wallet Aerodrome queda sin verificar hasta volver a analizarla.

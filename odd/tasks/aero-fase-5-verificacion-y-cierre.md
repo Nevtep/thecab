@@ -65,8 +65,8 @@ Findings from the user's starting snapshot (screenshots of 2026-12-08, wallet `0
 ## Tasks
 
 - [x] T1 Deterministic regression — S1 — inline — 3eb1009
-- [ ] T2 Differential against the baseline — S2 — inline — partial: one difference unexplained
-- [ ] T3 Live read cost and performance — S3 — partial: 3 s cold not met or not measured
+- [x] T2 Differential against the baseline — S2 — inline — accepted by the user, one difference deferred to F7-T5
+- [x] T3 Live read cost and performance — S3 — limit 5 s, accepted by the user's own test; cold not measured
 - [ ] T4 Manual sign-off — S4 — the user signs; starting snapshot S8 to S16
 - [ ] T5 Independent verification — S5 — needs the user's permission for a verifier subagent
 - [x] T6 Documentation — S6 — inline
@@ -109,3 +109,8 @@ Findings from the user's starting snapshot (screenshots of 2026-12-08, wallet `0
 - L32 Audit. S0 NOT MET: the three-way check was not run (only the truth set of F0 exists). S1 met (3eb1009 adds the missing B-2, B-12 and B-16 cases; table in the bug report). S2 NOT MET: `docs/aero-migration/diff-baseline-vs-actual.md` keeps one unexplained difference (Aero wallet strategy rewards 18,949.70 → 8,775.82) and the old wallet history is short. S3 NOT MET: limit 3 s without cache; last live read alone was 2.4 to 2.9 s warm, cold not measured since; the user's dev server showed a first load of 19.6 s (includes compilation), medians 0 to 3 s. S4 pending: user signature. S5 pending: needs permission for a verifier subagent. S6 met. S7 not met. S8, S10, S12 met; S9, S11, S13, S14, S15 as in L4; S16 per-entity check not run.
 - L33 `accounting:reconcile` run by the agent in a read-only transaction: the six stored invariants pass. "pools match the live positions" could not be evaluated: the price request stores its response, the write was refused, and every price was null. The user runs it without the restriction.
 - L34 Checks: 1267/1267 unit tests, tsc and i18n pass, lint as base (3 errors, 16 warnings).
+- L35 (user, 2026-12-08) "eso de menos de 3s me parece mucho, con 5s pasaria ese criterio? lo probé y esta bien lo que tarda ahora." S3 limit is now 5 s. Warm live read 2.4 to 2.9 s; cold not measured after the last changes.
+- L36 (user, 2026-12-08) "ya corregimos y revisamos los rewards y cerramos en que 8775 eran las ganancias de las estrategias [...] en todo caso en fase 7 revisamos si se esta calculando bien". S2 accepted; recorded as F7-T5.
+- L37 (user, 2026-12-08) "cuando terminen los ciclos de copilot pruebo y te doy mi signoff de las pantallas. te autorizo a correr el verificador independiente al terminar." and "dale hacé la comparacion y despues chequea el reiew de copilot".
+- L38 Three-way check on open positions and lock: quantities match exactly (`docs/aero-migration/verificacion-tres-vias.md`). S0 partial: USD values, closed positions, strategies and the Aerodrome wallet not covered.
+- L39 Copilot: the review request is accepted by the command and the API but GitHub registers no reviewer, review or event on PR #7. Cycles used: 0.
