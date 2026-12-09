@@ -478,7 +478,8 @@ function mergeEpochSlices(earlier: GovernanceEpochLockSlice, later: GovernanceEp
   const modes = [earlier.voteMode, later.voteMode].filter((mode) => mode !== "unknown");
   const states = [earlier.rewardState, later.rewardState].filter((state) => state !== "none");
   return {
-    votedPools: later.votedPools.length > 0 ? later.votedPools : earlier.votedPools,
+    // A reset leaves an empty ballot on purpose: it must not fall back to the earlier one.
+    votedPools: later.votedPools.length > 0 || later.resetState === "reset" ? later.votedPools : earlier.votedPools,
     voteMode: modes.length === 0 ? "unknown" : modes.every((mode) => mode === modes[0]) ? modes[0]! : "mixed",
     resetState: earlier.resetState === "reset" || later.resetState === "reset" ? "reset" : later.resetState,
     rewardState: states.length === 0 ? "none" : states.find((state) => state !== "claimed") ?? "claimed",

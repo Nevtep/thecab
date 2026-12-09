@@ -193,3 +193,17 @@ test("weeks of a migrated lock count for the lock that continues it", () => {
   );
 });
 
+test("a successor that reset its ballot does not get its predecessor's pools back", () => {
+  const rows = [{ lockPanel: { lockExposureId: "old", supersededByLockExposureId: "new" } }];
+  const slice = (votedPools: unknown[], resetState: string) => ({
+    votedPools, voteMode: "manual", resetState, rewardState: "none",
+    feesUsd: null, bribesUsd: null, rebasesUsd: null, coverageState: "full", confidence: "high",
+  });
+  const vote = { poolId: "8453:pool", label: "A / B", weightPercent: "100" };
+  const epochs = [{ epochId: "week", byLock: { old: slice([vote], "not_reset"), new: slice([], "reset") } }];
+
+  const [week] = scopeEpochsToLock(epochsUnderCurrentLock(epochs as never, rows), "new").epochs;
+
+  assert.deepEqual([week!.votedPools, week!.resetState], [[], "reset"]);
+});
+
