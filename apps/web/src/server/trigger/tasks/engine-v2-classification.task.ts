@@ -647,7 +647,9 @@ export async function runEngineV2ClassifyChronological(
 export const engineV2ClassifyChronologicalTask = task({
   id: "engine-v2-classify-chronological",
   // Verification reads can fail for a while; nothing is persisted until all of them succeed.
-  retry: { maxAttempts: 5, minTimeoutInMs: 5_000, maxTimeoutInMs: 60_000, factor: 2 },
+  // The only stage that still holds the whole history in memory. It gets 1 GB, and 2 GB only if that runs out.
+  machine: "small-2x",
+  retry: { maxAttempts: 5, minTimeoutInMs: 5_000, maxTimeoutInMs: 60_000, factor: 2, outOfMemory: { machine: "medium-1x" } },
   run: async (payload: unknown) => withPipelineTask(
     "engine-v2-classify-chronological",
     payload,
