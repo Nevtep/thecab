@@ -1,0 +1,170 @@
+# Fase 8: Rebalanceo de posiciones
+
+**Objetivo**: rebalancear una posición concentrada de Aero desde The Cab en una sola transacción: elegir el nuevo rango en un gráfico, sumar saldos libres de la wallet si se quiere, y firmar.
+**Depende de**: nada de la contabilidad para construir la transacción; F7-T3 para que el historial refleje bien los swaps. **Estado**: propuesta del 2026-12-10; sin empezar.
+
+## Cuándo
+
+Antes de multichain, solo en Base:
+
+- La transacción no depende de la contabilidad ni de las otras cadenas: lee el estado en vivo de la posición y el pool, que ya funciona en Base.
+- Las posiciones de la wallet están hoy en Base, así que da valor enseguida.
+- Multichain (F6) toca historial, clasificación y bridges; el rebalanceo sumado a eso agrandaría una fase ya grande.
+- Construirlo con la configuración por cadena desde el principio hace que F6 solo tenga que agregar entradas.
+
+Condición: F7-T3 primero o en paralelo, para que los swaps del rebalanceo muevan bien los saldos en el historial.
+
+## Por qué
+
+Hoy The Cab solo lee. Rebalancear obliga a salir a CryptoRange o a la app de Aero. Esta fase agrega la primera escritura on-chain de The Cab, así que exige simulación previa, límites de slippage y una vista previa que muestre exactamente qué se va a firmar.
+
+## Referencias analizadas
+
+### CryptoRange (`github.com/brugiafredo/cryptorange-web`, `public/wallet.js`)
+
+- **Una transacción** al Metarouter de Aero (`0x0fEf9e88…Ee98`, `execute(bytes,bytes[],uint256)`), el mismo contrato que usa aero.xyz.
+- **Secuencia**:
+  1. `UNSTAKE_GAUGE` si la posición está en el gauge; también paga el AERO pendiente.
+  2. `DECREASE_CL_LIQUIDITY` (toda la liquidez), `COLLECT_CL_FEES` y `BURN_CL_POSITION`.
+  3. `FUND_ERC20` por cada saldo libre que se agregue.
+  4. Uno o más `CL_SWAP_EXACT_IN` hasta la proporción del rango nuevo.
+  5. `MINT_CL_POSITION` con todo lo que tiene el router.
+  6. `STAKE_GAUGE` con id 0, que es la posición recién creada.
+  7. El router devuelve el sobrante a quien firma y revierte si queda un NFT en él.
+- **Cantidades**:
+  - `BalanceSpend`: modo 0 es una cantidad exacta; modo 1 es una fracción del saldo del router, en pips (1e6).
+- **Swap para la proporción**:
+  - Calcula el exceso del token sobrado.
+  - Lo corrige 6 veces con un modelo de impacto de precio de un solo tick.
+  - Usa 0,5 % de slippage y contrasta con el precio de Coinbase.
+- **Permisos**, cada uno se omite si ya existe:
+  - `gauge.setApprovalForAll(router)` una vez por gauge, o `NPM.approve(router, tokenId)` si la posición no está en el gauge.
+  - `approve` por la cantidad exacta de cada token libre que se agrega.
+- **Seguridad**:
+  - Simula con `eth_call` desde la wallet antes de mostrar el plan y otra vez antes de enviar.
+  - Rechaza destinos, selectores y comandos fuera de una lista blanca.
+  - Bloquea si sigue abierta la penalidad de Aero por retiro temprano.
+  - Reconstruye la operación con precios frescos al firmar.
+- **Rango**:
+  - Usa porcentajes simétricos, asimétricos, precios exactos o de un solo lado.
+  - Los ticks se calculan con `floor`/`ceil` al múltiplo del `tickSpacing`.
+- **Limitaciones**:
+  - Solo Base, con las direcciones fijas en el código.
+  - El repositorio no tiene archivo de licencia; su autor autorizó al usuario a usar el código (2026-12-10). Se porta a TypeScript con viem y a las capas de The Cab, con sus tests.
+
+### App de Aero (`app.aero.xyz`)
+
+- **Rango**: la pantalla de depósito lo elige en un gráfico.
+  - Muestra la distribución de liquidez del pool y el historial de precio (1D, 1W, 1M, 3M), con el rango marcado sobre ambos.
+  - Hay campos de precio mínimo y máximo con botones `−`/`+` que avanzan de a un tick.
+  - Ofrece atajos (±0,5 %, ±1,5 %, ±3,5 %, completo) y permite invertir la cotización (USDC ⇄ cbBTC).
+- **Sin confirmar**: si la app ofrece un rebalanceo en una sola transacción. No se encontró documentación oficial.
+
+### The Cab hoy
+
+- Tabla de comandos verificada del Metarouter: `apps/web/src/server/protocols/aero/metarouterCommands.ts`.
+- Transacciones reales decodificadas en fixtures: retiro, mint y swap, por separado.
+- **Lectura en vivo**: posiciones, gauges, `sqrtPrice`, `tickSpacing` y precios (`server/live/`).
+- **Wallet**: wagmi conectado solo a Base y usado solo para iniciar sesión; no hay ninguna escritura.
+- **Cadenas**: configuradas en `src/chains/chains.ts`, que hoy tiene solo Base, y en el registro de contratos por `chainId` (`server/protocols/registry.ts`).
+
+## Diseño
+
+### Capas
+
+| Capa | Contenido | Depende de |
+|---|---|---|
+| Dominio (puro, testeable) | Precio ⇄ tick y ajuste al `tickSpacing`; cantidades por liquidez; proporción objetivo; cálculo del swap; plan de comandos | Nada |
+| Puertos | `RebalanceChainConfig`, lector de estado del pool, cotizador, simulador, firmante | Dominio |
+| Adaptadores | Lector en vivo existente, Quoter de Slipstream por `eth_call`, `eth_call` del Metarouter, wagmi | Puertos |
+| API | `POST /api/rebalance/plan`: arma el plan y el calldata; solo lee | Adaptadores |
+| UI | Selector de rango (design system) y contenedor de la funcionalidad en `features/rebalance` | API, wagmi |
+
+- **Codificación**: el calldata se codifica con el mismo `METAROUTER_COMMANDS` que usa el clasificador.
+- **Prueba de ida y vuelta**: cada plan se decodifica con el decodificador existente y debe dar la misma secuencia. Si falla, no se firma.
+- **Swap**:
+  - Cálculo en dos pasos: el modelo de liquidez en rango da el monto; el Quoter de Slipstream da la salida real y el `minOut`.
+  - No se usan precios externos para fijar el `minOut`.
+- **Lista blanca**: el cliente solo firma transacciones dirigidas a contratos del registro de esa cadena, con comandos de una lista cerrada.
+
+### Experiencia
+
+- **Entrada**: botón "Rebalancear" en la tarjeta de cada posición, en Overview y Pools, que abre un panel lateral.
+- **Selector de rango**, componente presentacional nuevo en `design-system/charts`:
+  - Distribución de liquidez del pool, historial de precio y banda del rango, arrastrable por sus bordes. Cada borde se ajusta al tick válido más cercano.
+  - Campos de precio mínimo y máximo con `−`/`+` de a un tick, más el precio actual. La cotización se puede invertir.
+  - Atajos: "como ahora", ±1 tick, ± el movimiento diario típico y completo. Son atajos; el control principal es el gráfico.
+- **Fondos**:
+  - Interruptor "sumar saldos libres" y, por token, la cantidad a agregar.
+  - Muestra el saldo disponible y nunca asume gastar todo.
+- **Vista previa**:
+  - Rango actual y nuevo, y lo que sale de la posición (tokens, comisiones y AERO).
+  - Los swaps con su impacto, la posición nueva con su proporción y lo que vuelve a la wallet.
+  - Los permisos pendientes y el resultado de la simulación.
+- **Firma**:
+  - Primero los permisos que falten, cada uno explicado; después una sola firma del `execute`.
+  - Antes de firmar se reconstruye el plan con el estado del momento.
+  - Si el precio cambió más que el slippage elegido, se avisa y no se firma.
+- **Después**: se invalida la lectura en vivo de la wallet y se muestra el enlace a la transacción. El historial la clasifica en el próximo análisis.
+- **Estilo**: marca, tokens de color, i18n en español e inglés y componentes del design system de The Cab, sin estilos propios de CryptoRange ni de Aero.
+
+### Preparado para multichain
+
+- **Configuración**: todo lo específico de una cadena vive en una entrada por `chainId`.
+  - Contratos: Metarouter, NPM, fábrica CL, Quoter y WETH.
+  - Cadena de viem, RPC, explorador y Sugar.
+  - Agregar una cadena es agregar esa entrada y un test que verifique cada dirección on-chain.
+- **Gauges**: se leen de `pool.gauge()` y se validan con `gauge.pool()`, como hace CryptoRange; nunca se fijan en el código.
+- **Identidades**: la configuración de wagmi se genera desde la lista de cadenas soportadas. Toda identidad (posición, plan, consulta) lleva `chainId`.
+- **Red de la wallet**: la UI muestra en qué cadena está la posición y pide cambiar de red si la wallet está en otra.
+- **Fuera de alcance**: el rebalanceo entre cadenas. Los comandos de bridge del Metarouter existen, pero no se usan en esta fase.
+
+## Tareas
+
+### F8-T1 Verificar la semántica del Metarouter
+- Confirmar con el código verificado y con una simulación sobre un fork:
+  - que `UNSTAKE_GAUGE` paga el AERO;
+  - qué significan los booleanos finales de `UNSTAKE_GAUGE` y `DECREASE_CL_LIQUIDITY`;
+  - que el router devuelve el sobrante y revierte si queda un NFT en él;
+  - que `STAKE_GAUGE` con id 0 usa la posición recién creada.
+- Confirmar la dirección del Quoter de Slipstream en Base.
+
+### F8-T2 Clasificación de un rebalanceo
+- Comprobar que el historial clasifica bien los rebalanceos ya hechos con CryptoRange (CryptoRange cuenta 4 en la posición USDC/cbBTC).
+  - Cierre de la posición vieja, AERO cobrado, swaps, posición nueva y stake.
+  - Sin capital aportado ni retirado.
+- Si falla, corregirlo antes de habilitar la firma.
+
+### F8-T3 Dominio
+- Conversión precio ⇄ tick, cantidades y proporción, cálculo del swap y plan de comandos.
+- Tests con valores conocidos y con la ida y vuelta por el decodificador.
+
+### F8-T4 API del plan
+- Lectura del estado y cotización, armado del plan, permisos necesarios y simulación desde la wallet.
+
+### F8-T5 Selector de rango
+- Componente del design system con su página de muestra.
+- Datos: liquidez por tick del pool (fuente a definir: Sugar o TickLens) e historial de precio de la tabla de precios.
+
+### F8-T6 Flujo de rebalanceo
+- Panel, fondos, vista previa, permisos y firma con wagmi; manejo de errores con mensajes traducidos.
+- La configuración de wagmi se genera desde la lista de cadenas.
+
+### F8-T7 Firma manual
+- Rebalancear una posición chica en Base y comparar contra la cadena: posición nueva, stake, sobrante en la wallet y la clasificación después del análisis.
+
+## Riesgos
+
+- Es la primera vez que The Cab arma transacciones que mueven fondos. Un error en el `minOut`, el destinatario o el plan se paga con dinero.
+  - Mitigación: simulación obligatoria, lista blanca y decodificación de ida y vuelta.
+  - Mitigación: verificador independiente antes de habilitar la firma.
+- Penalidad de Aero por retiro temprano del gauge: se lee y bloquea; no se firma con `allowPenalty`.
+- Pools con poca liquidez: el impacto del swap se muestra, y si supera el límite elegido no se firma.
+
+## Criterios de salida
+
+- [ ] Rebalanceo en Base en una sola firma, más los permisos que falten, verificado contra la cadena.
+- [ ] La simulación falla antes de firmar cuando el precio se movió más que el slippage.
+- [ ] El rango se elige en el gráfico y cae siempre en ticks válidos.
+- [ ] El historial clasifica el rebalanceo sin capital aportado ni retirado.
+- [ ] Agregar una cadena requiere solo su configuración y la verificación de sus contratos.

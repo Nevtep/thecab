@@ -30,6 +30,7 @@ Decisiones y su justificación: [02-decision-estado-actual-en-vivo.md](02-decisi
 | [F5](fases/fase-5-verificacion-y-cierre.md) | Verificación y cierre | Conciliación en tres vías, firma manual | F3, F4 |
 | [F6](fases/fase-6-multichain.md) | Multichain | Posiciones y locks de todas las cadenas de Aero; bridges como traspaso interno | F5 |
 | [F7](fases/fase-7-bugs-conocidos.md) | Bugs conocidos | Pools básicos y locks en Overview; movimientos de tokens fuera de Aero | F6 |
+| [F8](fases/fase-8-rebalanceo.md) | Rebalanceo de posiciones | Rebalanceo en una sola transacción, rango elegido en un gráfico; solo Base, preparado para más cadenas | F7-T3 para el historial |
 
 ```text
 F0 ─┬─▶ F1 ─┐

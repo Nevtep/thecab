@@ -38,7 +38,7 @@
 - Para verificarlo hay que volver a analizar esa wallet y comparar (`../diff-baseline-vs-actual.md`).
 
 ## Criterios de salida
-- [ ] El pool básico de la wallet de referencia aparece en Overview con su valor.
-- [ ] Los locks se ven en su sección y no como posiciones.
+- [x] El pool básico de la wallet de referencia aparece en Overview con su valor.
+- [x] Los locks se ven en su sección y no como posiciones.
 - [ ] Un swap hecho fuera de Aero mueve los saldos de ambos tokens.
 - [ ] Los saldos reconstruidos coinciden con los on-chain en las wallets de referencia, o la diferencia queda visible.
