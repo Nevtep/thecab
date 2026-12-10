@@ -37,6 +37,12 @@
 - La línea base muestra 172.161,80 de valor de estrategias en pools y hoy se ven 94.461,77. El historial local termina antes de los retiros.
 - Para verificarlo hay que volver a analizar esa wallet y comparar (`../diff-baseline-vs-actual.md`).
 
+**Estado de F7-T3 (2026-12-10)**, rama `aero/fase-7-movimientos-fuera-de-aero`:
+- Una transacción sin clasificar mueve los saldos de todos sus tokens; no es ingreso, egreso ni swap, y no cambia el capital aportado (decisión del usuario: "Sí, solo saldos").
+- El ETH nativo entra en los saldos, también por transferencias internas; las que revirtieron no cuentan. El wrap y unwrap de WETH hechos por la wallet mueven WETH.
+- Cada análisis compara los saldos reconstruidos con los on-chain en el último bloque analizado y Overview muestra las diferencias junto a los saldos libres, sin explicarlas. Por consola: `pnpm accounting:balances <wallet>`.
+- Falta: reanalizar las wallets de referencia y revisar las diferencias.
+
 ## Criterios de salida
 - [ ] El pool básico de la wallet de referencia aparece en Overview con su valor.
 - [ ] Los locks se ven en su sección y no como posiciones.
