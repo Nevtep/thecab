@@ -79,10 +79,14 @@ The docs give no reason why the two kinds must sit on separate screens beyond th
 
 ### List, columns and KPIs
 
-- **FR-008 (columns)** The list has one column catalog, in this order: Position (label), Type (FR-006), Pool, Status, Opened, Closed, Net capital, Current or closed value, Rewards, Impermanent loss, Difference vs holding, Realized PnL, Unrealized PnL, Total return (USD and %), Estimated APR, AERO break-even, Coverage, Confidence.
+- **FR-008 (columns)** The list has one column catalog, in this order: Position (label), Type (FR-006), Pool, Status, Opened, Closed, Net capital, Current or closed value, Range share (FR-008a), Rewards, Impermanent loss, Difference vs holding, Realized PnL, Unrealized PnL, Total return (USD and %), Estimated APR, AERO break-even, Coverage, Confidence.
   - A cell whose field is not applicable to the row's kind shows the not-applicable marker, never "—" with a coverage warning.
   - Column visibility and density keep spec 010 FR-024a: stored in `localStorage` keyed by `(chainId, walletAddress)`. The old deposits preferences are not migrated, because the column catalog changed.
-  - Where the strategy share balance is shown is Open decision D6.
+  - The strategy share balance (spec 012 FR-004) is shown in the strategy detail only (FR-015), not as a list column, because it does not apply to deposits (user decision, 2026-12-10).
+- **FR-008a (range share)** For an open concentrated-liquidity deposit, the row shows its share of the liquidity that is active in the pool's current range: the position's liquidity divided by the pool's active liquidity at the current tick, as a percentage. While the price is in range, this is roughly the fraction of what the range pays out that the position earns (user request, 2026-12-10).
+  - It is a current reading, read live through the spec 017 FR-006 reader (about 45 s cache, last value with its age on failure). It changes when other users add or remove liquidity. It is never persisted as accounting and never shown as a historical average.
+  - **Pending on-chain check**: Aerodrome concentrated pools track staked liquidity apart from total liquidity (the live `ticks()` ABI in `server/live/abis.ts` returns `stakedLiquidityNet`). A staked position earns gauge emissions and an unstaked one earns trading fees, so the denominator is probably active staked liquidity for a staked position and active unstaked liquidity for an unstaked one. The formula is fixed only after that check against the pool contract. Until then the column shows `unavailable` with `range_share_formula_unverified`; no denominator is guessed.
+  - Out of range: 0%, labeled "out of range, earns nothing now". Closed deposits and basic (non-concentrated) pools: `not_applicable` until a later spec covers basic pools. Strategy rows: `not_applicable`.
 - **FR-009 (KPI strip)** One KPI strip summarizes the filtered set:
   - position count, with open and closed counts and the split by kind;
   - net capital and current value;
@@ -107,7 +111,7 @@ The docs give no reason why the two kinds must sit on separate screens beyond th
   1. A shared header: label, type (FR-006), pool, status, dates, the identity reference (NFT token id for a deposit, strategy and wrapper references for a strategy), current or closed value, total return, coverage and confidence.
   2. A shared results block: the FR-002 metrics and the spec 018 blocks (FR-010 to FR-013).
   3. Kind-specific sections, unchanged from today:
-     - deposit: range indicator (spec 010 FR-021), value chart, performance decomposition, lifecycle timeline, token movements table, covered-range note;
+     - deposit: range indicator (spec 010 FR-021) with the range share (FR-008a), value chart, performance decomposition, lifecycle timeline, token movements table, covered-range note;
      - strategy: exposure summary with shares (spec 012 FR-011), rewards table, lifecycle timeline, coverage note (spec 012 FR-034).
 - **FR-016** Numbers in the list, the KPI strip and the detail header describe the same economic state (spec 010 FR-007, spec 012 FR-026).
 
@@ -159,7 +163,7 @@ The docs give no reason why the two kinds must sit on separate screens beyond th
 
 ### Data access and i18n
 
-- **FR-031** The list and detail read only from the engine v2 deposits and strategies read models. The only request-time live reads are those spec 017 FR-006 and spec 018 FR-006 already allow for open deposits (current value, range, pending AERO, current AERO price). Strategy rows add no live read.
+- **FR-031** The list and detail read only from the engine v2 deposits and strategies read models. The only request-time live reads are those spec 017 FR-006 and spec 018 FR-006 already allow for open deposits (current value, range, pending AERO, current AERO price), plus the pool's current active liquidity for the range share (FR-008a), which is current state of the same position. Strategy rows add no live read.
 - **FR-032** User-facing strings live in a new `i18n/locales/{en,es}/positions.json` namespace and `navigation.json` `items.positions`. The kind-specific detail sections may keep their keys in `deposits.json` and `strategies.json`. No hardcoded strings; numbers, money and dates use the existing locale-aware helpers.
 
 ## Out of scope
@@ -175,6 +179,11 @@ The docs give no reason why the two kinds must sit on separate screens beyond th
 
 - On the reference wallet, the Positions count equals the old Deposits count plus the old Strategies count, and every old row appears exactly once.
 - Σ position rewards equals deposit-owned rewards plus strategy-owned rewards, and no reward id is attributed to more than one position.
+- No double counting between kinds, pinned by regression tests on the reference wallet:
+  - no NFT owned by a strategy vault or wrapper appears as a deposit row (spec 010 FR-012; research §10.2); a strategy is one row worth the user's share of the vault;
+  - no reward id is attributed to both a deposit and a strategy exposure;
+  - Σ current value over all positions equals Σ deposit values plus Σ strategy values, with no position counted in both.
+- For an open in-range deposit, the range share matches a manual on-chain reading of the position's liquidity over the pool's active liquidity at the same block, once the FR-008a formula is confirmed.
 - Every deposit row reproduces the spec 018 success criteria (break-even about $0.843, $0.323 and $0.518 for tokenIds 6338802, 6730644 and 7199926).
 - Until spec 021 ships, every strategy row shows the spec 018 blocks as `unavailable` with the reason codes of FR-010 to FR-013, never as a value.
 - Every old URL in FR-023 lands on the same filters and selection, or on the "position not found" note.
@@ -188,10 +197,9 @@ The docs give no reason why the two kinds must sit on separate screens beyond th
 - **D3 (default sort)**: current value, highest first.
 - **D4 (impermanent loss for strategies)**: `unavailable` for now; spec 021 defines it for Mellow and future providers.
 - **D5 (type label)**: a "Type" field with "Deposit" / "Strategy" (FR-006).
+- **D6 (strategy share balance)**: in the strategy detail only (FR-008). Deposits get a share-like figure of their own, the range share (FR-008a).
 - **D7 (wallet-wide AERO break-even)**: on the Overview dashboard, not in the Positions KPI strip (FR-009a).
 
 ## Open decisions
 
-- **D6 (strategy share balance)** A strategy exposure is held as vault shares (for example "1,234.56 MLP-USDC-WETH"), and the old Strategies list showed that share balance as a column (spec 012 FR-004). A deposit is an NFT and has no share balance, so in the merged list that column would be empty ("not applicable") on every deposit row. Options:
-  - (a) show the share balance only in the strategy detail panel, and drop the column from the list (recommended);
-  - (b) keep it as an optional list column, hidden by default, that the user can turn on in the column settings.
+None. The range share formula (FR-008a) waits for an on-chain check, not for a product decision.
