@@ -1,7 +1,8 @@
 # Feature Spec 019: Unified Positions View
 
 **Status**: Draft. **Depends on**: spec 010 (deposits lifecycle), spec 012 (strategies lifecycle), spec 016 (engine v2 read models), spec 017 (Aero support, FR-006 live reads), spec 018 (AERO break-even, net LP result, asset and capital break-even; draft on the `kind-fermi-b8b99c` worktree, not yet on `main`).
-**Amends**: product spec §10.26 "Naming rules" (see FR-001 and Open decision D1), spec 010 FR-006, FR-012, FR-012a, FR-018, FR-024, FR-L01 to FR-L04, and spec 012 FR-018, FR-019, FR-028, FR-029.
+**Amends**: product spec §10.26 "Naming rules" (FR-001, user decision 2026-12-10) and the §12.5 acceptance criterion "Strategies is a first-class menu section"; replaces the §12.4 Deposits and §12.5 Strategies screens with one Positions screen; spec 010 FR-005a, FR-006, FR-012, FR-012a, FR-018, FR-024, FR-L01 to FR-L04; spec 012 FR-008, FR-018, FR-019, FR-028, FR-029; spec 018 FR-011 placement (FR-009a).
+**Follow-up spec**: spec 021 (impermanent loss and spec 018 metrics for strategy exposures).
 
 ## Goal
 
@@ -15,7 +16,18 @@ The user decided (2026-12-10) that deposits and strategies should live in one vi
 - The same questions ("what did this position earn, and is it ahead of holding?") need two screens.
 - Aero has no automatic strategies. Strategy rows cover past Mellow activity only, so a full screen for them is mostly empty for current users.
 
-Strategies stay supported: the view must keep showing them, without assuming that new strategy sources exist.
+Strategies stay supported: the view must keep showing them, without assuming that new strategy sources exist. When Aero ships its automated management feature (the user calls it Autopilot), those exposures will be strategies too, and they will appear in this same view (FR-007).
+
+## Why the screens were separate, and what this spec keeps
+
+The product spec records the reasons for the split:
+
+- **§10.1 principle 2**: "Manual deposits and automated strategies must remain separate analytical concepts." The risk was misattribution. A Mellow vault holds its own Aerodrome positions, so modeling a vault share as a manual NFT deposit would attribute the vault's rewards, rebalances and value to the user's own positions, and count them twice in pool totals (§10.9 Deposit, §10.10 Strategy, §10.11 StrategyExposure).
+- **§10.10**: strategies use share-level accounting (`share_level` coverage), and their internal rebalances must never look like a manual rebalance by the user.
+- **Protocol research §10.1** (`docs/spec/the-cab-protocol-mechanics-research-aerodrome-mellow.md`), "Do not collapse Pools, Deposits, and Strategies": the incorrect model is `Pool = Position = Strategy`.
+- **§10.26**: "Positions" was the name of the legacy internal `PositionInstance` model (§9.6), which keyed manual NFTs and Mellow shares under one identity. Avoiding "Positions" in the menu was a way to keep that mixed model out of the product layer.
+
+The docs give no reason why the two kinds must sit on separate screens beyond those analytical rules. This spec keeps every one of them: each row has exactly one kind, read from its own read model; rewards keep their owners (FR-017); strategy coverage and internal events stay strategy-specific (FR-015); and `PositionInstance` stays out of the product layer. Only the menu and the list are merged.
 
 ## Definitions
 
@@ -31,7 +43,7 @@ Strategies stay supported: the view must keep showing them, without assuming tha
 
 ### Model
 
-- **FR-001 (one view, one name)** A single route `/positions` replaces `/deposits` and `/strategies`. The navigation shows one item, labeled "Positions" (es: "Posiciones"), in place of the Deposits and Strategies items. This amends product spec §10.26, which today says to avoid "Positions" as the primary user-facing term. Internal names (`Deposit`, `StrategyExposure`) do not change.
+- **FR-001 (one view, one name)** A single route `/positions` replaces `/deposits` and `/strategies`. The navigation shows one item, labeled "Positions" (es: "Posiciones"), in place of the Deposits and Strategies items. This amends product spec §10.26, which said to avoid "Positions" as the primary user-facing term (user decision, 2026-12-10). Internal names (`Deposit`, `StrategyExposure`) do not change.
 - **FR-002 (position model)** Every row exposes the same `PositionSummaryView` fields, whatever its kind:
   - identity: `positionKey`, `kind`, `chainId`, `label`, `poolId`, `poolLabel`, `poolMappingStatus` (`confirmed` for deposits, as reported by spec 012 for strategies);
   - lifecycle: `status` (FR-004), `openedAt`, `closedAt`;
@@ -59,36 +71,40 @@ Strategies stay supported: the view must keep showing them, without assuming tha
 
 ### Kind labeling
 
-- **FR-006** Every row, the detail header and every cross-link show the kind with a badge: "Manual deposit" for `deposit` and "Strategy" for `strategy`, with the protocol (today only "Mellow") next to it. The badge text is localized (en, es). The wording is Open decision D5.
-- **FR-007** A strategy row that has no Aero-era activity carries no extra "legacy" label beyond the protocol, unless spec 017 FR-002 already labels its pool "Aerodrome (legacy)".
+- **FR-006** Every row, the detail header and every cross-link show the kind in a "Type" field (es: "Tipo"): "Deposit" (es: "Depósito") for `deposit` and "Strategy" (es: "Estrategia") for `strategy`, with the strategy's protocol next to it (today only "Mellow"). The kind filter (FR-019) uses the same words (user decision, 2026-12-10).
+- **FR-007 (strategy providers)** `strategy` covers every automated strategy provider, not only Mellow. Each strategy row carries its `protocol`.
+  - Today the only provider is Mellow, with past Aerodrome-era activity only. Its rows keep the "Aerodrome (legacy)" pool label where spec 017 FR-002 applies.
+  - Aero's future automated management of liquidity (Autopilot, as the user calls it) will be a strategy provider in this view. Aero's existing Autopilot for staked AERO (the sAERO Relay) holds one asset, not liquidity, so it stays in Governance and is not a Positions row. Detecting it needs its own spec with on-chain evidence, as spec 012 did for Mellow. Until then no Aero strategy is detected or inferred.
+  - Adding a provider adds rows and a protocol value. It changes neither the columns nor the position model.
 
 ### List, columns and KPIs
 
-- **FR-008 (columns)** The list has one column catalog, in this order: Position (label, kind badge), Pool, Status, Opened, Closed, Net capital, Current or closed value, Rewards, Impermanent loss, Difference vs holding, Realized PnL, Unrealized PnL, Total return (USD and %), Estimated APR, AERO break-even, Coverage, Confidence.
+- **FR-008 (columns)** The list has one column catalog, in this order: Position (label), Type (FR-006), Pool, Status, Opened, Closed, Net capital, Current or closed value, Rewards, Impermanent loss, Difference vs holding, Realized PnL, Unrealized PnL, Total return (USD and %), Estimated APR, AERO break-even, Coverage, Confidence.
   - A cell whose field is not applicable to the row's kind shows the not-applicable marker, never "—" with a coverage warning.
   - Column visibility and density keep spec 010 FR-024a: stored in `localStorage` keyed by `(chainId, walletAddress)`. The old deposits preferences are not migrated, because the column catalog changed.
-  - Share balance (spec 012 FR-004) moves from the list to the strategy detail (FR-015). See Open decision D6.
+  - Where the strategy share balance is shown is Open decision D6.
 - **FR-009 (KPI strip)** One KPI strip summarizes the filtered set:
   - position count, with open and closed counts and the split by kind;
   - net capital and current value;
   - total rewards, total impermanent loss and their sum labeled "difference vs holding" (spec 018 FR-013);
   - realized and total return.
   - Each KPI shows its coverage. If any included position is not `full`, the KPI is `partial` and shows how many positions it includes and excludes, never a confident total.
+- **FR-009a (wallet-wide AERO break-even)** The KPI strip does not show the wallet-wide AERO break-even price (spec 018 FR-011 and FR-012). That figure belongs on the main cockpit, the Overview dashboard (user decision, 2026-12-10), which amends spec 018 FR-011's placement in the Pools header. The per-position figure stays on every row (FR-010).
 
 ### Spec 018 metrics on every position
 
-- **FR-010 (AERO break-even, spec 018 FR-001 and FR-002)** Every row carries the `aeroBreakEven` block. For deposits it is computed exactly as spec 018 defines it. For strategies it is `unavailable` with reason code `strategy_il_not_computed`, because the engine computes impermanent loss only for manual deposits (spec 018 FR-003) and no impermanent-loss method exists for strategy exposures. See Open decision D4.
+- **FR-010 (AERO break-even, spec 018 FR-001 and FR-002)** Every row carries the `aeroBreakEven` block. For deposits it is computed exactly as spec 018 defines it. For strategies it is `unavailable` with reason code `strategy_il_not_computed`, because the engine computes impermanent loss only for manual deposits (spec 018 FR-003) and no impermanent-loss method exists for strategy exposures yet. Spec 021 defines that method; until it ships, this reason code stands (user decision, 2026-12-10).
 - **FR-011 (net LP result, spec 018 FR-013)** Every row shows rewards, impermanent loss and their sum, labeled "difference vs holding" (es: "diferencia con holdear"), never "loss".
   - For a strategy row, the rewards are shown, and the impermanent loss and the sum are `unavailable` with `strategy_il_not_computed`.
   - A sum is never shown when one of its terms is unavailable.
 - **FR-012 (asset break-even price, spec 018 FR-014)** The detail of every position shows the block. Deposits follow spec 018 FR-014 and its `unavailable` cases. Strategies are `unavailable` with `strategy_il_not_computed`, because the HODL basket needs the same impermanent-loss inputs.
 - **FR-013 (capital break-even price, spec 018 FR-015)** The detail of every position shows the block. Deposits follow spec 018 FR-015. Strategies are `unavailable` with `strategy_composition_not_reconstructed`, because spec 012 FR-021 reconstructs strategy value at share level only and the price curve of the vault's holdings is not known.
-- **FR-014** These blocks reuse spec 018's statuses and reason codes. This spec adds only the two strategy reason codes above. A strategy-level value is never derived from its pool's deposits or from another strategy.
+- **FR-014** These blocks reuse spec 018's statuses and reason codes. This spec adds only the two strategy reason codes above. A strategy-level value is never derived from its pool's deposits or from another strategy. When spec 021 ships, strategy rows show the values it computes in the same blocks, with no change to the columns.
 
 ### Detail
 
 - **FR-015 (detail layout)** Selecting a row opens one detail panel (desktop) or full-screen view (narrow screens), as in spec 010 FR-L05 and FR-L06. It has:
-  1. A shared header: label, kind badge, pool, status, dates, the identity reference (NFT token id for a deposit, strategy and wrapper references for a strategy), current or closed value, total return, coverage and confidence.
+  1. A shared header: label, type (FR-006), pool, status, dates, the identity reference (NFT token id for a deposit, strategy and wrapper references for a strategy), current or closed value, total return, coverage and confidence.
   2. A shared results block: the FR-002 metrics and the spec 018 blocks (FR-010 to FR-013).
   3. Kind-specific sections, unchanged from today:
      - deposit: range indicator (spec 010 FR-021), value chart, performance decomposition, lifecycle timeline, token movements table, covered-range note;
@@ -109,15 +125,16 @@ Strategies stay supported: the view must keep showing them, without assuming tha
 
 - **FR-019 (filters)** The filter bar has, for both kinds:
   - Kind: `all` (default), `deposit`, `strategy`;
-  - Status: `all`, `open` (any open status), `open_in_range`, `open_out_of_range`, `closed`. The default is Open decision D2. Range filters match deposits only, and the chip says so;
+  - Status: `all`, `open` (any open status), `open_in_range`, `open_out_of_range`, `closed`. The default is `open` (user decision, 2026-12-10, confirming spec 010 FR-005a; the current deposits code defaults to `all`, which is drift). Range filters match deposits only, and the chip says so;
   - Pool;
   - Date range (opened date);
   - Return sign: `all`, `positive`, `negative`;
   - Coverage: `all`, `full`, `share_level`, `partial`, `unknown`;
   - Search, over label, pool label, token id and strategy references.
-  - Active filters show as removable chips. The strategies `protocol` filter is removed, because the kind filter and the protocol badge replace it.
-- **FR-020 (sort)** Named sorts, applied to the merged set: `opened_desc`, `opened_asc`, `value_desc`, `value_asc`, `return_desc`, `return_asc`, `returnpct_desc`, `returnpct_asc`, `coverage_asc`, `coverage_desc`. Ties break by position key, so the order is deterministic. The default is Open decision D3.
-- **FR-021 (URL state)** All data-defining state lives in the URL, as in spec 010 FR-024: `kind`, `status`, `pool`, `from`, `to`, `returnSign`, `coverage`, `search`, `sort`, `page`, `pageSize`, `selected`. `selected` holds a position key. Default values are omitted from the URL. Invalid values fall back to the default and are never guessed.
+  - Protocol: `all` plus each detected strategy provider (today only `mellow`). It matches strategies only.
+  - Active filters show as removable chips.
+- **FR-020 (sort)** Named sorts, applied to the merged set: `opened_desc`, `opened_asc`, `value_desc`, `value_asc`, `return_desc`, `return_asc`, `returnpct_desc`, `returnpct_asc`, `coverage_asc`, `coverage_desc`. Ties break by position key, so the order is deterministic. The default is `value_desc`, current value from highest to lowest (user decision, 2026-12-10: match the Aero app). Closed positions sort by their closed value.
+- **FR-021 (URL state)** All data-defining state lives in the URL, as in spec 010 FR-024: `kind`, `status`, `protocol`, `pool`, `from`, `to`, `returnSign`, `coverage`, `search`, `sort`, `page`, `pageSize`, `selected`. `selected` holds a position key. Default values are omitted from the URL. Invalid values fall back to the default and are never guessed.
 - **FR-022 (pagination)** Sorting, filtering and pagination run on the server over the merged set, never by paging each kind separately. Page sizes are 10, 25, 50 and 100, default 25.
 
 ### Routes, navigation and cross-links
@@ -125,7 +142,7 @@ Strategies stay supported: the view must keep showing them, without assuming tha
 - **FR-023 (old routes)** The old routes redirect to the Positions view, keeping their meaning:
   - `/deposits?…` → `/positions?kind=deposit&…`. `status=open_active` maps to `open_in_range`, `selectedDepositId=X` to `selected=deposit:X`. The other parameters keep their names.
   - `/deposits/{depositId}` → `/positions/deposit:{depositId}`.
-  - `/strategies?…` → `/positions?kind=strategy&…`. `status=active` maps to `open`, `returnSign=any` to `all`, `selectedStrategyId=X` to `selected=strategy:{chainId}:X`. `protocol` is dropped.
+  - `/strategies?…` → `/positions?kind=strategy&…`. `status=active` maps to `open`, `returnSign=any` to `all`, `selectedStrategyId=X` to `selected=strategy:{chainId}:X`. `protocol` keeps its name.
   - `/strategies/{strategyId}` → `/positions/strategy:{chainId}:{strategyExposureId}`.
   - If an old id cannot be mapped to a position key (for example a legacy UUID with no engine v2 row), the redirect lands on the filtered list without a selection and shows a "position not found" note. It never selects a different position.
   - `returnTo` keeps working for detail pages.
@@ -147,7 +164,8 @@ Strategies stay supported: the view must keep showing them, without assuming tha
 
 ## Out of scope
 
-- A new impermanent-loss method for strategy exposures (Open decision D4).
+- The impermanent-loss method for strategy exposures, which is spec 021.
+- Detecting Aero's future automated strategies (Autopilot), which needs its own spec (FR-007).
 - New strategy sources or protocols. Aero has no automatic strategies today (spec 017, Out of scope).
 - Changes to reward ownership, attribution or the engine read models beyond the fields FR-002 needs.
 - Changes to the Pools, Rewards or Activity screens, other than the cross-links in FR-025 and FR-026.
@@ -158,17 +176,22 @@ Strategies stay supported: the view must keep showing them, without assuming tha
 - On the reference wallet, the Positions count equals the old Deposits count plus the old Strategies count, and every old row appears exactly once.
 - Σ position rewards equals deposit-owned rewards plus strategy-owned rewards, and no reward id is attributed to more than one position.
 - Every deposit row reproduces the spec 018 success criteria (break-even about $0.843, $0.323 and $0.518 for tokenIds 6338802, 6730644 and 7199926).
-- Every strategy row shows the spec 018 blocks as `unavailable` with the reason codes of FR-010 to FR-013, never as a value.
+- Until spec 021 ships, every strategy row shows the spec 018 blocks as `unavailable` with the reason codes of FR-010 to FR-013, never as a value.
 - Every old URL in FR-023 lands on the same filters and selection, or on the "position not found" note.
 - No KPI or row shows a confident total when coverage is partial.
 - Coverage follows `AGENTS.md`: unit tests for the mappers, URL state (parse, serialize, old-route mapping), the merged repository and route, and the ownership regression (pool total = deposit-owned + strategy-owned). No Playwright or browser tests; UI signoff is manual.
 
+## Decisions (user, 2026-12-10)
+
+- **D1 (naming)**: confirmed. The view is "Positions" / "Posiciones"; product spec §10.26 is amended in the same change.
+- **D2 (default status filter)**: `open`.
+- **D3 (default sort)**: current value, highest first.
+- **D4 (impermanent loss for strategies)**: `unavailable` for now; spec 021 defines it for Mellow and future providers.
+- **D5 (type label)**: a "Type" field with "Deposit" / "Strategy" (FR-006).
+- **D7 (wallet-wide AERO break-even)**: on the Overview dashboard, not in the Positions KPI strip (FR-009a).
+
 ## Open decisions
 
-- **D1 (naming)** Product spec §10.26 says "Avoid using `Positions` as the primary user-facing term", and keeps "Deposits" and "Strategies" as separate menu labels. FR-001 amends it to "Positions" / "Posiciones". Confirm the amendment and the label, so §10.26 can be updated in the same change.
-- **D2 (default status filter)** Spec 010 FR-005a sets "open" as the default, but the code defaults to "all" (`createDefaultDepositsListUrlState`), and Strategies defaults to "all". Which default should Positions use: `open` or `all`?
-- **D3 (default sort)** Deposits sort by opened date (newest first) and Strategies by current value (highest first). Which one should Positions use?
-- **D4 (impermanent loss for strategies)** With no IL method for strategy exposures, every spec 018 metric is `unavailable` on strategy rows (FR-010 to FR-013). Recommendation: keep it that way, because strategies are past Mellow only and their coverage is share-level. The alternative is a separate spec that defines IL for vault shares from on-chain vault composition.
-- **D5 (kind badge wording)** FR-006 proposes "Manual deposit" and "Strategy · Mellow" (es: "Depósito manual", "Estrategia · Mellow"). Confirm, or choose other wording such as "Manual" and "Automated".
-- **D6 (share balance)** Spec 012 FR-004 lists share balance as a list column. FR-008 moves it to the strategy detail, because it does not apply to deposits. Confirm, or keep it as an optional column hidden by default.
-- **D7 (portfolio AERO break-even)** Spec 018 FR-011 and FR-012 put the wallet-wide AERO break-even in the Pools header. Should the Positions KPI strip also show it, or does it stay in Pools only?
+- **D6 (strategy share balance)** A strategy exposure is held as vault shares (for example "1,234.56 MLP-USDC-WETH"), and the old Strategies list showed that share balance as a column (spec 012 FR-004). A deposit is an NFT and has no share balance, so in the merged list that column would be empty ("not applicable") on every deposit row. Options:
+  - (a) show the share balance only in the strategy detail panel, and drop the column from the list (recommended);
+  - (b) keep it as an optional list column, hidden by default, that the user can turn on in the column settings.
