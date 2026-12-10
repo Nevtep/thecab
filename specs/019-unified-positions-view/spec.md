@@ -1,7 +1,7 @@
 # Feature Spec 019: Unified Positions View
 
 **Status**: Draft. **Depends on**: spec 010 (deposits lifecycle), spec 012 (strategies lifecycle), spec 016 (engine v2 read models), spec 017 (Aero support, FR-006 live reads), spec 018 (AERO break-even, net LP result, asset and capital break-even), spec 020 (out-of-range decision panel: the position cockpit, FR-011, and the status badge, FR-012).
-**Amends**: product spec §10.26 "Naming rules" (FR-001, user decision 2026-12-10) and the §12.5 acceptance criterion "Strategies is a first-class menu section"; replaces the §12.4 Deposits and §12.5 Strategies screens with one Positions screen; spec 010 FR-005a, FR-006, FR-012, FR-012a, FR-018, FR-024, FR-L01 to FR-L04; spec 012 FR-008, FR-018, FR-019, FR-028, FR-029; spec 018 FR-011 placement (FR-009a).
+**Amends**: product spec §10.26 "Naming rules" (FR-001, user decision 2026-12-10) and the §12.5 acceptance criterion "Strategies is a first-class menu section"; replaces the §12.4 Deposits and §12.5 Strategies screens with one Positions screen; spec 010 FR-005a, FR-006, FR-012, FR-012a, FR-018, FR-024, FR-L01 to FR-L04; spec 012 FR-008, FR-018, FR-019, FR-028, FR-029; and, through FR-009a, the placement in spec 018 FR-011 (updated in the same change).
 **Follow-up spec**: spec 021 (impermanent loss and spec 018 metrics for strategy exposures).
 
 ## Goal
@@ -94,7 +94,7 @@ The docs give no reason why the two kinds must sit on separate screens beyond th
   - total rewards, total impermanent loss and their sum labeled "difference vs holding" (spec 018 FR-013);
   - realized and total return.
   - Each KPI shows its coverage. If any included position is not `full`, the KPI is `partial` and shows how many positions it includes and excludes, never a confident total.
-- **FR-009a (wallet-wide AERO break-even)** The KPI strip does not show the wallet-wide AERO break-even price (spec 018 FR-011 and FR-012). That figure belongs on the main cockpit, the Overview dashboard (user decision, 2026-12-10), which amends spec 018 FR-011's placement in the Pools header. The per-position figure stays on every row (FR-010).
+- **FR-009a (wallet-wide AERO break-even)** The KPI strip does not show the wallet-wide AERO break-even price (spec 018 FR-011 and FR-012). That figure belongs on the main cockpit, the Overview dashboard (user decision, 2026-12-10), as spec 018 FR-011 now states. The per-position figure stays on every row (FR-010).
 
 ### Spec 018 metrics on every position
 

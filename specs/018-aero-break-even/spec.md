@@ -54,7 +54,7 @@ That comparison is not visible in The Cab today. The deposit screen shows reward
   - Closed deposits are labeled "realized"; open ones are labeled "at current price, changes with the market".
   - The strings live in `i18n/locales/{en,es}/deposits.json` and `pools.json`.
 - **FR-009** The copy states that for a closed deposit the break-even price is a reference, not advice to sell or hold AERO. The IL is already realized, and keeping the AERO is a separate bet on its price.
-- **FR-011 (portfolio break-even)** The pools summary header (`PoolsMetricRail`, next to the existing portfolio impermanent loss) shows the wallet-wide average break-even AERO price.
+- **FR-011 (portfolio break-even)** The Overview dashboard, the main cockpit, shows the wallet-wide average break-even AERO price, next to the portfolio impermanent loss (user decision, 2026-12-10; it was first placed in the Pools summary header, `PoolsMetricRail`). Per-position figures stay on each position (FR-001, spec 019 FR-010).
   - It is the AERO-weighted average of the deposits' break-even prices, which equals `Σ(−IL − otherIncomeUsd) / Σ aeroEarned` over every deposit included. Example: 1,000 AERO at $0.8 plus 1,000 AERO at $0.4 average $0.6 over 2,000 AERO.
   - Its label answers the user's question "a cuánto tendría que vender mi AERO para compensar la impermanencia?" (en: "AERO price needed to offset impermanent loss").
   - It is shown with the total AERO earned, the current AERO price and the same `status` values as FR-002.
