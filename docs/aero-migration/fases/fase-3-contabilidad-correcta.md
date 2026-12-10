@@ -95,11 +95,11 @@ Orden:
 El historial se arma desde las transacciones del lock, no con fotos diarias: creación, incremento, rebase, merge, ingreso y salida de relay, cobro de rewards del relay, votos, poke, reset y migración. Las cantidades salen de los logs de cada transacción. Un cobro de bribes o fees con varios tokens genera un reward por token. La serie de Overview y el ciclo de vida de Governance usan esos eventos; lo que no tiene evidencia queda parcial.
 
 ## Criterios de aceptación
-- [ ] Los precios se escriben y se leen solo en `engine_v2_price_points`, `price_points` ya no existe y no queda lectura doble.
-- [ ] Cada bug confirmado tiene su test RED→GREEN; los descartados, evidencia.
+- [x] Los precios se escriben y se leen solo en `engine_v2_price_points`, `price_points` ya no existe y no queda lectura doble.
+- [x] Cada bug confirmado tiene su test RED→GREEN; los descartados, evidencia.
 - [ ] Los 4 invariantes pasan en las wallets de referencia o fallan con motivo documentado.
 - [ ] Diferencias contra baseline explicadas por ID de bug.
-- [ ] Verificador independiente ejecutado (una ronda de corrección de bloqueantes).
+- [x] Verificador independiente ejecutado (una ronda de corrección de bloqueantes).
 
 ## Riesgos
 | Riesgo | Mitigación |
@@ -110,7 +110,7 @@ El historial se arma desde las transacciones del lock, no con fotos diarias: cre
 
 ## Pendientes registrados (2026-12-07)
 - [ ] Mover un stake a Autopilot no es un retiro: los AERO pasan del sAERO de la wallet al del Relay a cambio de PT/YT.
-- [ ] Shares de estrategia transferidos entre wallets: la wallet de origen sigue con la exposición "activa" y la de destino queda con shares **negativos** y también "activa" (evidencia 2026-12-07: `0x0eCD…0954` y `0xB4cD…7a10`, 4 wrappers Mellow con montos idénticos de signo opuesto y saldo on-chain 0 en ambas; suman ~USD 94k que no existen en esas wallets).
+- [x] Shares de estrategia transferidos entre wallets: la wallet de origen sigue con la exposición "activa" y la de destino queda con shares **negativos** y también "activa" (evidencia 2026-12-07: `0x0eCD…0954` y `0xB4cD…7a10`, 4 wrappers Mellow con montos idénticos de signo opuesto y saldo on-chain 0 en ambas; suman ~USD 94k que no existen en esas wallets).
 - [ ] Revisar depósitos manuales que figuran abiertos y la wallet ya no posee (pool `0x70acdf…` en `0x0eCD…0954`).
 - [ ] Conciliar el consumo del inventario residual hasta el bloque del snapshot; mientras tanto, un pool con residual no muestra valor actual en vivo (Fase 1 lo deja persistido y fechado).
 - [x] El retorno de una estrategia se infla cuando los shares llegaron por transferencia: no tienen costo y todo el retiro figura como retorno.

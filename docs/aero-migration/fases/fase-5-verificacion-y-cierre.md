@@ -43,5 +43,5 @@ Pasa si las cantidades coinciden exactamente y el USD coincide dentro del error 
 - [ ] Tres vías concilian en las wallets de referencia.
 - [ ] Diferencial sin "SIN EXPLICAR".
 - [ ] Rendimiento de lectura en vivo dentro de los umbrales, o alternativa activada.
-- [ ] Firma manual en todas las pantallas.
-- [ ] Verificador sin bloqueantes abiertos.
+- [x] Firma manual en todas las pantallas.
+- [x] Verificador sin bloqueantes abiertos.
