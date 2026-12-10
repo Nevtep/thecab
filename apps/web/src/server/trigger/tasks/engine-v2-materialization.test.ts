@@ -344,7 +344,7 @@ test("buildGaugePoolIdByGaugeAddress ignores legacy UUID pool ids from lifecycle
   );
 });
 
-const ALL_SURFACES = ["activity", "deposits", "governance", "pools", "residuals", "rewards", "strategies"];
+const ALL_SURFACES = ["activity", "balance_check", "deposits", "governance", "pools", "residuals", "rewards", "strategies"];
 
 async function publishedScopes(loaded: typeof events) {
   const published: Array<{ recomputed?: { chainId: number; walletAddress: string; surfaces: readonly string[] } }> = [];
@@ -512,4 +512,37 @@ test("arrival value prices what the transferred shares held that day, and needs 
   });
 
   assert.deepEqual([...values], [["full", "100"]]);
+});
+
+test("the analysis stores the balance check, and a failed on-chain read as unavailable", async () => {
+  const persist = async (reconcileBalances: NonNullable<Parameters<typeof runEngineV2AccountChronological>[1]>["reconcileBalances"]) => {
+    const persisted: Array<{ surface: string; rowKey: string; rowJson: unknown }> = [];
+    let surfaces: readonly string[] = [];
+    await runEngineV2AccountChronological(payload, {
+      loadAccountingInput: async () => ({ events }),
+      loadMaterializationContext: async () => emptyMaterializationContext(),
+      persistAccounting: async () => undefined,
+      persistRows: async ({ rows, recomputed }) => {
+        persisted.push(...rows);
+        surfaces = recomputed?.surfaces ?? [];
+      },
+      reconcileBalances,
+      trigger: async () => undefined,
+    });
+    return { rows: persisted.filter((row) => row.surface === "balance_check"), surfaces };
+  };
+
+  const matched = await persist(async () => ({
+    block: "9",
+    transactionCount: 2,
+    rows: [{ tokenAddress: "0x00000000000000000000000000000000000000aa", rebuiltRaw: "2", onChainRaw: "2", differenceRaw: "0", status: "match" }],
+  }));
+  assert.deepEqual(matched.rows.map((row) => row.rowJson), [
+    { status: "match", block: "9", matchCount: 1, differsCount: 0, unavailableCount: 0 },
+  ]);
+  // A later analysis replaces the previous check.
+  assert.ok(matched.surfaces.includes("balance_check"));
+
+  const failed = await persist(async () => { throw new Error("rpc down"); });
+  assert.deepEqual(failed.rows.map((row) => (row.rowJson as { status: string }).status), ["unavailable"]);
 });

@@ -379,5 +379,23 @@
       "UNSUPPORTED_CHAIN": "Esta cadena todavía no es compatible con Resumen.",
       "OVERVIEW_FAILED": "No se pudo renderizar el resumen en este momento."
     }
+  },
+  "balanceCheck": {
+    "title": "Control de saldos",
+    "description": "Saldos reconstruidos con el historial analizado, comparados con la cadena en el bloque {{block}}: {{matchCount}} coinciden, {{differsCount}} difieren y {{unavailableCount}} no se pudieron leer. Las diferencias no se explican.",
+    "failedDescription": "No se pudieron leer los saldos on-chain durante el último análisis.",
+    "unavailableAmount": "No disponible",
+    "onChainUnavailable": "Sin leer",
+    "status": {
+      "match": "Coincide con la cadena",
+      "differs": "Hay diferencias",
+      "unavailable": "Sin verificar"
+    },
+    "columns": {
+      "asset": "Activo",
+      "rebuilt": "Reconstruido",
+      "onChain": "On-chain",
+      "difference": "Diferencia"
+    }
   }
 }

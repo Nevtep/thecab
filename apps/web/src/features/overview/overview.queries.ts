@@ -3,6 +3,7 @@ import type { UseQueryOptions } from "@tanstack/react-query";
 import { mapOverviewResponseToViewModel } from "@/features/overview/overview.mappers";
 import type { OverviewQueryInput, OverviewRange, OverviewViewModel } from "@/features/overview/overview.types";
 import { apiClient } from "@/queries/apiClient";
+import type { BalanceCheckResponse } from "@/server/overview/balanceCheck";
 import { queryKeys } from "@/queries/keys";
 
 export type OverviewQueryParams = {
@@ -130,5 +131,20 @@ export function getOverviewProtocolPositionsQueryOptions(
     queryFn: () => fetchOverviewProtocolPositions(input),
     placeholderData: (previousData) => previousData,
     staleTime: 30_000,
+  };
+}
+export async function fetchOverviewBalanceCheck(input: { walletAddress: string; chainId: number }) {
+  const searchParams = new URLSearchParams({ walletAddress: input.walletAddress, chainId: String(input.chainId) });
+  const response = await apiClient<{ balanceCheck: BalanceCheckResponse | null }>(
+    `/api/wallet/overview/balance-check?${searchParams.toString()}`,
+  );
+  return response.balanceCheck;
+}
+
+export function getOverviewBalanceCheckQueryOptions(input: { walletAddress: string; chainId: number }) {
+  return {
+    queryKey: queryKeys.overviewBalanceCheck(input),
+    queryFn: () => fetchOverviewBalanceCheck(input),
+    staleTime: 60_000,
   };
 }

@@ -1,5 +1,7 @@
 import { addDecimal, sumDecimals } from "@/server/analysis/engine-v2/accounting/money";
 import { getSupportedChain, NATIVE_TOKEN_ADDRESS } from "@/chains/chains";
+import type { WalletBalanceReconciliation } from "@/server/analysis/engine-v2/accounting/wallet-balance-reconciliation";
+import type { WalletBalanceComparison } from "@/server/analysis/engine-v2/accounting/wallet-balances";
 import { poolProtocolFamily } from "@/server/protocols/aero/poolProtocol";
 import { CURRENT_VALUE_UNKNOWN_REASON } from "../accounting/deposit-accounting";
 import { formatUnits } from "viem";
@@ -2559,6 +2561,69 @@ export function materializeResidualRows(
       reasonCodes: residual.reasonCodes,
     },
   }));
+}
+
+/** Surface of the comparison between rebuilt and on-chain wallet balances (F7-T3). */
+export const BALANCE_CHECK_SURFACE = "balance_check";
+
+/**
+ * The comparison as read models: one summary row and one row per token whose
+ * balances do not match. "failed" means the on-chain side could not be read.
+ */
+export function materializeBalanceCheckRows(input: {
+  chainId: number;
+  walletAddress: string;
+  context: EngineV2MaterializationContext;
+  reconciliation: WalletBalanceReconciliation | null | "failed";
+}): EngineV2ReadModelRowInput[] {
+  if (input.reconciliation === null) return [];
+  const base = { chainId: input.chainId, walletAddress: input.walletAddress, surface: BALANCE_CHECK_SURFACE, evidenceJson: {} };
+  const comparisons = input.reconciliation === "failed" ? [] : input.reconciliation.rows;
+  const count = (status: WalletBalanceComparison["status"]) => comparisons.filter((item) => item.status === status).length;
+  const summary = {
+    status: input.reconciliation === "failed"
+      ? "unavailable"
+      : count("differs") > 0 ? "differs" : count("on_chain_unavailable") > 0 ? "unavailable" : "match",
+    block: input.reconciliation === "failed" ? null : input.reconciliation.block,
+    matchCount: count("match"),
+    differsCount: count("differs"),
+    unavailableCount: count("on_chain_unavailable"),
+  };
+  const decimal = (amountRaw: string | null, decimals: number | null) =>
+    amountRaw === null || decimals === null ? null : formatUnits(BigInt(amountRaw), decimals);
+
+  return [
+    row({
+      ...base,
+      rowKey: `${BALANCE_CHECK_SURFACE}:summary`,
+      sourceDomainEventId: null,
+      coverageStatus: summary.status === "match" ? "full" : "partial",
+      confidence: "high",
+      rowJson: summary,
+    }),
+    ...comparisons.filter((item) => item.status !== "match").map((item) => {
+      const metadata = getTokenMetadata(input.context, item.tokenAddress, input.chainId);
+      const decimals = metadata?.decimals ?? null;
+      return row({
+        ...base,
+        rowKey: `${BALANCE_CHECK_SURFACE}:${item.tokenAddress}`,
+        sourceDomainEventId: null,
+        coverageStatus: "partial",
+        confidence: "high",
+        rowJson: {
+          tokenAddress: item.tokenAddress,
+          tokenSymbol: metadata?.symbol ?? shortId(item.tokenAddress, "Token"),
+          status: item.status,
+          rebuiltRaw: item.rebuiltRaw,
+          onChainRaw: item.onChainRaw,
+          differenceRaw: item.differenceRaw,
+          rebuiltDecimal: decimal(item.rebuiltRaw, decimals),
+          onChainDecimal: decimal(item.onChainRaw, decimals),
+          differenceDecimal: decimal(item.differenceRaw, decimals),
+        },
+      });
+    }),
+  ];
 }
 
 /** Every surface `materializeAllDataViewRows` rebuilds. */

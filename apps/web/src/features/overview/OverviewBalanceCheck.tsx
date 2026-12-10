@@ -1,0 +1,76 @@
+"use client";
+
+import { useTranslation } from "react-i18next";
+
+import { CabBadge, CabCard, CabStack, CabText } from "@/design-system";
+import { cabColors } from "@/design-system/tokens";
+import { formatDecimalAmount } from "@/i18n/formatters";
+import type { BalanceCheckResponse } from "@/server/overview/balanceCheck";
+
+type OverviewBalanceCheckProps = {
+  check: BalanceCheckResponse | null;
+};
+
+const GRID = "minmax(0, 1fr) minmax(90px, 0.8fr) minmax(90px, 0.8fr) minmax(90px, 0.8fr)";
+const TONE = { match: "success", differs: "warning", unavailable: "neutral" } as const;
+
+/**
+ * Rebuilt idle balances against the chain, as the last analysis compared them.
+ * A difference is shown as it is; the panel never suggests its cause.
+ */
+export function OverviewBalanceCheck({ check }: OverviewBalanceCheckProps) {
+  const { t, i18n } = useTranslation("overview");
+  if (!check) return null;
+  const amount = (value: string | null) => formatDecimalAmount(value, i18n.language, t("balanceCheck.unavailableAmount"));
+  const columnLabel = { letterSpacing: "0.12em", textTransform: "uppercase" } as const;
+
+  return (
+    <CabCard density="default">
+      <CabStack gap="$3">
+        <CabStack gap="$1">
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+            <CabText variant="label" color={cabColors.text.primary} fontSize={15}>
+              {t("balanceCheck.title")}
+            </CabText>
+            <CabBadge tone={TONE[check.status]} size="sm">{t(`balanceCheck.status.${check.status}`)}</CabBadge>
+          </div>
+          <CabText variant="caption" fontSize={13} color={cabColors.text.secondary}>
+            {check.status === "unavailable" && check.block === null
+              ? t("balanceCheck.failedDescription")
+              : t("balanceCheck.description", {
+                block: check.block,
+                matchCount: check.matchCount,
+                differsCount: check.differsCount,
+                unavailableCount: check.unavailableCount,
+              })}
+          </CabText>
+        </CabStack>
+
+        {check.tokens.length > 0 ? (
+          <CabStack gap="$2">
+            <div style={{ display: "grid", gridTemplateColumns: GRID, gap: 12, paddingBottom: 8, borderBottom: `1px solid ${cabColors.surface.border}` }}>
+              {(["asset", "rebuilt", "onChain", "difference"] as const).map((column) => (
+                <CabText key={column} variant="mono" fontSize={10} color={cabColors.text.muted} style={columnLabel}>
+                  {t(`balanceCheck.columns.${column}`)}
+                </CabText>
+              ))}
+            </div>
+            {check.tokens.map((token) => (
+              <div
+                key={token.tokenAddress}
+                style={{ display: "grid", gridTemplateColumns: GRID, gap: 12, alignItems: "center", padding: "8px 0", borderBottom: `1px solid ${cabColors.surface.border}` }}
+              >
+                <CabText variant="label" color={cabColors.text.primary} fontSize={14}>{token.tokenSymbol}</CabText>
+                <CabText variant="caption" color={cabColors.text.secondary} fontSize={13}>{amount(token.rebuiltDecimal)}</CabText>
+                <CabText variant="caption" color={cabColors.text.secondary} fontSize={13}>{amount(token.onChainDecimal)}</CabText>
+                <CabText variant="caption" color={token.status === "differs" ? cabColors.semantic.warning : cabColors.text.muted} fontSize={13}>
+                  {token.status === "differs" ? amount(token.differenceDecimal) : t("balanceCheck.onChainUnavailable")}
+                </CabText>
+              </div>
+            ))}
+          </CabStack>
+        ) : null}
+      </CabStack>
+    </CabCard>
+  );
+}

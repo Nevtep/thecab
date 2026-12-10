@@ -38,6 +38,8 @@ export const queryKeys = {
     ["overview-chart", chainId, walletAddress ?? "", range] as const,
   overviewProtocolPositions: ({ chainId, walletAddress, range }: OverviewParams) =>
     ["overview-protocol-positions", chainId, walletAddress ?? "", range] as const,
+  overviewBalanceCheck: ({ chainId, walletAddress }: BaseParams) =>
+    ["overview-balance-check", chainId, walletAddress ?? ""] as const,
   overviewScope: ({ chainId, walletAddress }: BaseParams) =>
     [
       ["overview", chainId, walletAddress ?? ""] as const,
@@ -45,6 +47,7 @@ export const queryKeys = {
       ["overview-activity", chainId, walletAddress ?? ""] as const,
       ["overview-chart", chainId, walletAddress ?? ""] as const,
       ["overview-protocol-positions", chainId, walletAddress ?? ""] as const,
+      ["overview-balance-check", chainId, walletAddress ?? ""] as const,
     ],
   analysisStatus: ({ chainId, walletAddress }: BaseParams) =>
     ["analysis-status", chainId, walletAddress ?? ""] as const,
