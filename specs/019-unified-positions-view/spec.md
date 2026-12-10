@@ -1,6 +1,6 @@
 # Feature Spec 019: Unified Positions View
 
-**Status**: Draft. **Depends on**: spec 010 (deposits lifecycle), spec 012 (strategies lifecycle), spec 016 (engine v2 read models), spec 017 (Aero support, FR-006 live reads), spec 018 (AERO break-even, net LP result, asset and capital break-even; draft on the `kind-fermi-b8b99c` worktree, not yet on `main`).
+**Status**: Draft. **Depends on**: spec 010 (deposits lifecycle), spec 012 (strategies lifecycle), spec 016 (engine v2 read models), spec 017 (Aero support, FR-006 live reads), spec 018 (AERO break-even, net LP result, asset and capital break-even), spec 020 (out-of-range decision panel: the position cockpit, FR-011, and the status badge, FR-012).
 **Amends**: product spec §10.26 "Naming rules" (FR-001, user decision 2026-12-10) and the §12.5 acceptance criterion "Strategies is a first-class menu section"; replaces the §12.4 Deposits and §12.5 Strategies screens with one Positions screen; spec 010 FR-005a, FR-006, FR-012, FR-012a, FR-018, FR-024, FR-L01 to FR-L04; spec 012 FR-008, FR-018, FR-019, FR-028, FR-029; spec 018 FR-011 placement (FR-009a).
 **Follow-up spec**: spec 021 (impermanent loss and spec 018 metrics for strategy exposures).
 
@@ -79,7 +79,7 @@ The docs give no reason why the two kinds must sit on separate screens beyond th
 
 ### List, columns and KPIs
 
-- **FR-008 (columns)** The list has one column catalog, in this order: Position (label), Type (FR-006), Pool, Status, Opened, Closed, Net capital, Current or closed value, Range share (FR-008a), Rewards, Impermanent loss, Difference vs holding, Realized PnL, Unrealized PnL, Total return (USD and %), Estimated APR, AERO break-even, Coverage, Confidence.
+- **FR-008 (columns)** The list has one column catalog, in this order: Position (label), Type (FR-006), Pool, Status, Opened, Closed, Net capital, Current or closed value, Range share (FR-008a), Status badge (FR-008b), Rewards, Impermanent loss, Difference vs holding, Realized PnL, Unrealized PnL, Total return (USD and %), Estimated APR, AERO break-even, Coverage, Confidence.
   - A cell whose field is not applicable to the row's kind shows the not-applicable marker, never "—" with a coverage warning.
   - Column visibility and density keep spec 010 FR-024a: stored in `localStorage` keyed by `(chainId, walletAddress)`. The old deposits preferences are not migrated, because the column catalog changed.
   - The strategy share balance (spec 012 FR-004) is shown in the strategy detail only (FR-015), not as a list column, because it does not apply to deposits (user decision, 2026-12-10).
@@ -87,6 +87,7 @@ The docs give no reason why the two kinds must sit on separate screens beyond th
   - It is a current reading, read live through the spec 017 FR-006 reader (about 45 s cache, last value with its age on failure). It changes when other users add or remove liquidity. It is never persisted as accounting and never shown as a historical average.
   - **Pending on-chain check**: Aerodrome concentrated pools track staked liquidity apart from total liquidity (the live `ticks()` ABI in `server/live/abis.ts` returns `stakedLiquidityNet`). A staked position earns gauge emissions and an unstaked one earns trading fees, so the denominator is probably active staked liquidity for a staked position and active unstaked liquidity for an unstaked one. The formula is fixed only after that check against the pool contract. Until then the column shows `unavailable` with `range_share_formula_unverified`; no denominator is guessed.
   - Out of range: 0%, labeled "out of range, earns nothing now". Closed deposits and basic (non-concentrated) pools: `not_applicable` until a later spec covers basic pools. Strategy rows: `not_applicable`.
+- **FR-008b (status badge)** Every open deposit shows the spec 020 FR-012 badge ("In range", "Near the range", "Re-range covers", "Volatility above break-even", or "Unavailable" with its reason code), computed and worded exactly as spec 020 defines it. The badge links to the matching section of the position cockpit (FR-015). Closed deposits and strategy rows: `not_applicable`, because spec 020 analyzes the user's own concentrated-liquidity range and a strategy's range is managed by its vault.
 - **FR-009 (KPI strip)** One KPI strip summarizes the filtered set:
   - position count, with open and closed counts and the split by kind;
   - net capital and current value;
@@ -110,6 +111,7 @@ The docs give no reason why the two kinds must sit on separate screens beyond th
 - **FR-015 (detail layout)** Selecting a row opens one detail panel (desktop) or full-screen view (narrow screens), as in spec 010 FR-L05 and FR-L06. It has:
   1. A shared header: label, type (FR-006), pool, status, dates, the identity reference (NFT token id for a deposit, strategy and wrapper references for a strategy), current or closed value, total return, coverage and confidence.
   2. A shared results block: the FR-002 metrics and the spec 018 blocks (FR-010 to FR-013).
+  2a. For an open deposit: the position cockpit of spec 020 (FR-011 and its "UX layout": status strip, where you stand, market, options, your history here, model notes). Spec 020 owns its content; this spec only places it. Its "where you stand" tiles are the same spec 018 numbers as the results block, not a second computation.
   3. Kind-specific sections, unchanged from today:
      - deposit: range indicator (spec 010 FR-021) with the range share (FR-008a), value chart, performance decomposition, lifecycle timeline, token movements table, covered-range note;
      - strategy: exposure summary with shares (spec 012 FR-011), rewards table, lifecycle timeline, coverage note (spec 012 FR-034).

@@ -1,6 +1,6 @@
 # Feature Spec 021: Impermanent Loss And Break-Even For Strategy Positions
 
-**Status**: Draft. **Depends on**: spec 012 (strategies lifecycle), spec 016 (engine v2 read models), spec 017 (FR-006 live reads, FR-009 AERO pricing), spec 018 (impermanent loss, AERO break-even, net LP result, asset and capital break-even), spec 019 (unified Positions view, FR-010 to FR-014).
+**Status**: Draft. **Depends on**: spec 012 (strategies lifecycle), spec 016 (engine v2 read models), spec 017 (FR-006 live reads, FR-009 AERO pricing), spec 018 (impermanent loss, AERO break-even, net LP result, asset and capital break-even), spec 019 (unified Positions view, FR-010 to FR-014). Spec 020's position cockpit and badge stay deposit-only (spec 019 FR-008b).
 **Research**: `docs/spec/the-cab-protocol-mechanics-research-aerodrome-mellow.md` §7 and §8.
 
 ## Goal
