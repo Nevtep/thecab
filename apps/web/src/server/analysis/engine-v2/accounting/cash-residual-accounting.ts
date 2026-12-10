@@ -107,6 +107,10 @@ function isAeroPositionOrLock(chainId: number, tokenAddress: string | null) {
   return contract?.protocolVersion === "aero" && (contract.role === "position_manager" || contract.role === "voting_escrow");
 }
 
+const UNCLASSIFIED_EVENT_TYPE = "unclassified_transaction";
+/** Marks a balance that moved through a transaction no rule recognised. */
+export const UNCLASSIFIED_MOVEMENT_REASON = "unclassified_movement";
+
 function movementEntries(event: EngineV2DomainEventLike): Array<{
   direction: "in" | "out";
   tokenAddress: string | null;
@@ -114,6 +118,8 @@ function movementEntries(event: EngineV2DomainEventLike): Array<{
   valueUsdAtEvent: string | null;
   /** An identity, not an amount of a token: never residual inventory. */
   positionOrLockNft?: boolean;
+  /** Any NFT (ERC721 or ERC1155): never a token balance. */
+  nft?: boolean;
 }> {
   const evidence = asRecord(event.evidenceJson);
   const metadata = asRecord(event.metadataJson);
@@ -133,6 +139,7 @@ function movementEntries(event: EngineV2DomainEventLike): Array<{
         ...(item.assetType === "erc721" && isAeroPositionOrLock(event.chainId, asString(item.tokenAddress))
           ? { positionOrLockNft: true }
           : {}),
+        ...(item.assetType === "erc721" || item.assetType === "erc1155" ? { nft: true } : {}),
       }];
     });
 }
@@ -692,6 +699,18 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     if (LOCK_FUNDING_EVENT_TYPES.has(event.eventType)) {
       for (const movement of movements.filter((item) => item.direction === "out")) {
         consumeResidualLots({ event, movement, markSwap: false, debitsBalance: false });
+      }
+      continue;
+    }
+
+    // A transaction no rule recognised still moves the balances it was seen to move
+    // (F7-T3). It is not income, expense or a swap, and never capital contributed.
+    if (event.eventType === UNCLASSIFIED_EVENT_TYPE) {
+      const reasons = [...event.reasonCodes, UNCLASSIFIED_MOVEMENT_REASON];
+      for (const movement of movements.filter((item) => !item.positionOrLockNft && !item.nft)) {
+        addResidual(movement.tokenAddress, movement.amountRaw, movement.direction, reasons);
+        if (movement.direction === "out") consumeResidualLots({ event, movement, markSwap: false, debitsBalance: true });
+        else addFreeFunds(movement.tokenAddress, parseAmount(movement.amountRaw));
       }
       continue;
     }

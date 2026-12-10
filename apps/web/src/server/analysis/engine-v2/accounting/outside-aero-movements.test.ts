@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { accountCashAndResidualInventory } from "@/server/analysis/engine-v2/accounting/cash-residual-accounting";
+
+const WALLET = "0x0000000000000000000000000000000000000001";
+const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const WETH = "0x4200000000000000000000000000000000000006";
+const NFT = "0x00000000000000000000000000000000000000aa";
+
+type Movement = { direction: "in" | "out"; tokenAddress: string | null; amountRaw: string; assetType?: string };
+
+const event = (id: string, eventType: string, eventFamily: string, minute: number, movements: Movement[]) => ({
+  id, chainId: 8453, walletAddress: WALLET, eventFamily, eventType,
+  occurredAt: new Date(Date.UTC(2026, 0, 1, 0, minute)), txHash: `0x${id}`, sequenceIndex: 0,
+  coverageStatus: eventType === "unclassified_transaction" ? "partial" : "full", confidence: "low", reasonCodes: [],
+  metadataJson: {}, evidenceJson: { movements },
+});
+
+const balances = (inventory: Array<{ tokenAddress: string; amountRaw: string }>) =>
+  Object.fromEntries(inventory.map((item) => [item.tokenAddress, item.amountRaw]));
+
+test("an unclassified swap outside Aero moves the balance of both tokens (F7-T3)", () => {
+  const { residualInventory, cashFlows } = accountCashAndResidualInventory({
+    events: [
+      event("a", "cash_in_token_transfer", "cash", 0, [{ direction: "in", tokenAddress: USDC, amountRaw: "100", assetType: "erc20" }]),
+      event("b", "unclassified_transaction", "activity", 1, [
+        { direction: "out", tokenAddress: USDC, amountRaw: "40", assetType: "erc20" },
+        { direction: "in", tokenAddress: WETH, amountRaw: "7", assetType: "erc20" },
+      ]),
+    ],
+  });
+
+  assert.deepEqual(balances(residualInventory), { [USDC]: "60", [WETH]: "7" });
+  // Balances only: the unclassified movement is not income, expense or a swap.
+  assert.deepEqual(cashFlows.map((flow) => flow.eventId), ["a"]);
+  const weth = residualInventory.find((item) => item.tokenAddress === WETH)!;
+  assert.equal(weth.coverageStatus, "partial");
+});
+
+test("an unclassified transaction never books NFTs as token balances", () => {
+  const { residualInventory } = accountCashAndResidualInventory({
+    events: [event("n", "unclassified_transaction", "activity", 0, [
+      { direction: "in", tokenAddress: NFT, amountRaw: "1", assetType: "erc721" },
+    ])],
+  });
+
+  assert.deepEqual(residualInventory, []);
+});
+
+test("transfers still behave as before: a cash-out debits the balance", () => {
+  const { residualInventory, cashFlows } = accountCashAndResidualInventory({
+    events: [
+      event("a", "cash_in_token_transfer", "cash", 0, [{ direction: "in", tokenAddress: USDC, amountRaw: "100", assetType: "erc20" }]),
+      event("c", "cash_out_token_transfer", "cash", 1, [{ direction: "out", tokenAddress: USDC, amountRaw: "30", assetType: "erc20" }]),
+    ],
+  });
+
+  assert.deepEqual(balances(residualInventory), { [USDC]: "70" });
+  assert.deepEqual(cashFlows.map((flow) => flow.flowKind), ["cash_in", "cash_out"]);
+});
