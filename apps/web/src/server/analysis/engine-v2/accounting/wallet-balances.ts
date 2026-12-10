@@ -1,0 +1,91 @@
+import { parseUnits } from "viem";
+
+import { NATIVE_TOKEN_ADDRESS } from "@/chains/chains";
+
+/**
+ * Wallet token balances rebuilt from the observed history, and their comparison
+ * with on-chain balances (F7-T3). A difference is reported as it is: its cause is
+ * never guessed.
+ */
+
+export type WalletBalanceMovement = {
+  assetType: string;
+  tokenAddress: string | null;
+  direction: string;
+  amountRaw: string | null;
+  movementKind: string;
+};
+
+export type WalletBalanceTransaction = {
+  fromAddress: string | null;
+  /** "1" succeeded, "0" reverted; anything else is treated as succeeded. */
+  receiptStatus: string;
+  /** Fee in native units, as a decimal string (gas plus L1 fee). */
+  transactionFeeNative: string | null;
+  movements: WalletBalanceMovement[];
+};
+
+const REVERTED = "0";
+
+export function rebuildWalletBalances(input: {
+  walletAddress: string;
+  transactions: WalletBalanceTransaction[];
+}): Map<string, string> {
+  const wallet = input.walletAddress.toLowerCase();
+  const balances = new Map<string, bigint>();
+  const add = (tokenAddress: string, amount: bigint) =>
+    balances.set(tokenAddress, (balances.get(tokenAddress) ?? 0n) + amount);
+
+  for (const tx of input.transactions) {
+    if (tx.fromAddress?.toLowerCase() === wallet && tx.transactionFeeNative) {
+      add(NATIVE_TOKEN_ADDRESS, -parseUnits(tx.transactionFeeNative, 18));
+    }
+    // A reverted transaction moved nothing but its fee.
+    if (tx.receiptStatus === REVERTED) continue;
+
+    for (const movement of tx.movements) {
+      if (movement.direction !== "in" && movement.direction !== "out") continue;
+      if (movement.movementKind === "failed_internal_transfer" || !movement.amountRaw) continue;
+      const tokenAddress = movement.assetType === "native"
+        ? NATIVE_TOKEN_ADDRESS
+        : movement.assetType === "erc20" ? movement.tokenAddress?.toLowerCase() : null;
+      if (!tokenAddress) continue;
+      const amount = BigInt(movement.amountRaw);
+      add(tokenAddress, movement.direction === "in" ? amount : -amount);
+    }
+  }
+
+  return new Map([...balances].map(([tokenAddress, amount]) => [tokenAddress, amount.toString()]));
+}
+
+export type WalletBalanceComparison = {
+  tokenAddress: string;
+  rebuiltRaw: string;
+  onChainRaw: string | null;
+  /** On-chain minus rebuilt. */
+  differenceRaw: string | null;
+  status: "match" | "differs" | "on_chain_unavailable";
+};
+
+export function compareWalletBalances(input: {
+  rebuilt: Map<string, string>;
+  onChain: Map<string, string>;
+  /** Tokens whose on-chain balance could not be read. */
+  unavailable: Set<string>;
+}): WalletBalanceComparison[] {
+  return [...input.rebuilt.keys()].sort().map((tokenAddress) => {
+    const rebuiltRaw = input.rebuilt.get(tokenAddress)!;
+    const onChainRaw = input.onChain.get(tokenAddress);
+    if (onChainRaw === undefined || input.unavailable.has(tokenAddress)) {
+      return { tokenAddress, rebuiltRaw, onChainRaw: null, differenceRaw: null, status: "on_chain_unavailable" };
+    }
+    const difference = BigInt(onChainRaw) - BigInt(rebuiltRaw);
+    return {
+      tokenAddress,
+      rebuiltRaw,
+      onChainRaw,
+      differenceRaw: difference.toString(),
+      status: difference === 0n ? "match" : "differs",
+    };
+  });
+}
