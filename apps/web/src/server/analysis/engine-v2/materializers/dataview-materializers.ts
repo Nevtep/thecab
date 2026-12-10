@@ -1,4 +1,5 @@
 import { addDecimal, sumDecimals } from "@/server/analysis/engine-v2/accounting/money";
+import { getSupportedChain, NATIVE_TOKEN_ADDRESS } from "@/chains/chains";
 import { poolProtocolFamily } from "@/server/protocols/aero/poolProtocol";
 import { CURRENT_VALUE_UNKNOWN_REASON } from "../accounting/deposit-accounting";
 import { formatUnits } from "viem";
@@ -150,8 +151,16 @@ function getPoolState(context: EngineV2MaterializationContext, poolId: string | 
   return context.poolStateByPoolId.get(poolId) ?? null;
 }
 
-function getTokenMetadata(context: EngineV2MaterializationContext, tokenAddress: string | null | undefined) {
+function getTokenMetadata(
+  context: EngineV2MaterializationContext,
+  tokenAddress: string | null | undefined,
+  chainId?: number,
+) {
   const normalized = normalizeAddress(tokenAddress);
+  if (normalized === NATIVE_TOKEN_ADDRESS) {
+    const chain = chainId === undefined ? undefined : getSupportedChain(chainId);
+    return { tokenAddress: normalized, symbol: chain?.nativeSymbol ?? null, decimals: 18 };
+  }
   return normalized ? context.tokenMetadataByAddress.get(normalized) ?? null : null;
 }
 
@@ -2514,7 +2523,7 @@ export function materializeResidualRows(
     confidence: residual.poolId && residual.sourceWithdrawalId ? "high" : "low",
     rowJson: {
       ...(function buildResidualRow() {
-        const tokenMetadata = getTokenMetadata(context, residual.tokenAddress);
+        const tokenMetadata = getTokenMetadata(context, residual.tokenAddress, chainId);
         const tokenDecimals = tokenMetadata?.decimals ?? null;
         const amountFormatted = formatTokenAmount(residual.amountRaw, tokenDecimals, "erc20");
         return {

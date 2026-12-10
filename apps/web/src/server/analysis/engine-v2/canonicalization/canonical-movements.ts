@@ -1,4 +1,5 @@
 import { topicAddress, ZERO_ADDRESS, type MoralisDecodedLog, type MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
+import { getSupportedChain } from "@/chains/chains";
 import { canonicalAssetMovements } from "@/server/db/schema";
 
 import type { EngineV2Db } from "../repositories/types";
@@ -20,10 +21,35 @@ function movementDirection(from: string | null | undefined, to: string | null | 
   return sender === walletAddress ? "out" : "internal";
 }
 
+// WETH9 `Deposit(address indexed dst, uint256 wad)` and `Withdrawal(address indexed src, uint256 wad)`.
+const WRAP_TOPIC = "0xe1fffcc4923d04b559f4d29a8bfc6cda04eb5b0d3c460751c2402c5c5cc9109c";
+const UNWRAP_TOPIC = "0x7fcf532c15f0a6db0bd6d0e038bea71d30d808c7d98cb3bf7268a95bf5081b65";
+
+/**
+ * A wrap or unwrap emits no `Transfer`: the wrapped token is minted to, or burned
+ * from, the account named in the event. Only the wallet's own count.
+ */
+function wrapMovement(log: MoralisDecodedLog, walletAddress: string, wrappedNativeAddress: string | null) {
+  if (!wrappedNativeAddress || log.address?.toLowerCase() !== wrappedNativeAddress) return null;
+  const topic = log.topic0?.toLowerCase();
+  if (topic !== WRAP_TOPIC && topic !== UNWRAP_TOPIC) return null;
+  if (!log.topic1 || topicAddress(log.topic1).toLowerCase() !== walletAddress || !log.data) return null;
+  return {
+    direction: topic === WRAP_TOPIC ? "in" as const : "out" as const,
+    movementKind: topic === WRAP_TOPIC ? "wrap" : "unwrap",
+    amountRaw: BigInt(log.data).toString(),
+  };
+}
+
 export function extractCanonicalMovements(input: {
   walletAddress: string;
   transaction: MoralisDecodedTransaction;
+  /** Needed to recognise wraps and unwraps of the chain's native coin. */
+  chainId?: number;
 }) {
+  const wrappedNativeAddress = input.chainId === undefined
+    ? null
+    : getSupportedChain(input.chainId)?.wrappedNativeAddress.toLowerCase() ?? null;
   const walletAddress = input.walletAddress.toLowerCase();
   const movements: Array<Omit<
     typeof canonicalAssetMovements.$inferInsert,
@@ -48,6 +74,22 @@ export function extractCanonicalMovements(input: {
   }
 
   for (const log of tx.logs ?? []) {
+    const wrap = wrapMovement(log, walletAddress, wrappedNativeAddress);
+    if (wrap) {
+      movements.push({
+        assetType: "erc20",
+        txHash: tx.hash.toLowerCase(),
+        movementIndex: movements.length,
+        tokenAddress: wrappedNativeAddress,
+        fromAddress: wrap.direction === "in" ? null : walletAddress,
+        toAddress: wrap.direction === "in" ? walletAddress : null,
+        amountRaw: wrap.amountRaw,
+        direction: wrap.direction,
+        movementKind: wrap.movementKind,
+        evidenceJson: { logIndex: log.log_index ?? null, topic0: log.topic0 ?? null },
+      });
+      continue;
+    }
     if (log.decoded_event?.label !== "Transfer") continue;
     const from = (getDecodedParam(log, "from") ?? topicAddress(log.topic1)).toLowerCase();
     const to = (getDecodedParam(log, "to") ?? topicAddress(log.topic2)).toLowerCase();
@@ -96,6 +138,7 @@ export async function persistCanonicalMovements(input: {
   transaction: MoralisDecodedTransaction;
 }) {
   const movements = extractCanonicalMovements({
+    chainId: input.chainId,
     walletAddress: input.walletAddress,
     transaction: input.transaction,
   });

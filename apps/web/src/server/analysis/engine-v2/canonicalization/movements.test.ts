@@ -93,3 +93,46 @@ test("extractCanonicalMovements records wallet-to-wallet transfers as internal, 
   });
   assert.deepEqual(movements.map((movement) => movement.direction), ["internal", "internal"]);
 });
+
+const WETH = "0x4200000000000000000000000000000000000006";
+const DEPOSIT = "0xe1fffcc4923d04b559f4d29a8bfc6cda04eb5b0d3c460751c2402c5c5cc9109c";
+const WITHDRAWAL = "0x7fcf532c15f0a6db0bd6d0e038bea71d30d808c7d98cb3bf7268a95bf5081b65";
+const topicOf = (address: string) => `0x${address.slice(2).padStart(64, "0")}`;
+const wad = (amount: bigint) => `0x${amount.toString(16).padStart(64, "0")}`;
+
+test("a wrap or unwrap made by the wallet moves its WETH balance", () => {
+  const movements = extractCanonicalMovements({
+    chainId: 8453,
+    walletAddress,
+    transaction: {
+      hash: "0xwrap",
+      from_address: walletAddress,
+      to_address: WETH,
+      value: "70",
+      logs: [
+        { address: WETH, log_index: "0", topic0: DEPOSIT, topic1: topicOf(walletAddress), data: wad(70n) },
+        { address: WETH, log_index: "1", topic0: WITHDRAWAL, topic1: topicOf(walletAddress), data: wad(20n) },
+      ],
+    },
+  });
+
+  const weth = movements.filter((movement) => movement.tokenAddress === WETH);
+  assert.deepEqual(
+    weth.map((movement) => [movement.direction, movement.amountRaw, movement.movementKind, movement.assetType]),
+    [["in", "70", "wrap", "erc20"], ["out", "20", "unwrap", "erc20"]],
+  );
+});
+
+test("a wrap made by another contract is not a wallet movement", () => {
+  const movements = extractCanonicalMovements({
+    chainId: 8453,
+    walletAddress,
+    transaction: {
+      hash: "0xrouter",
+      value: "0",
+      logs: [{ address: WETH, log_index: "0", topic0: DEPOSIT, topic1: topicOf("0x0000000000000000000000000000000000000009"), data: wad(5n) }],
+    },
+  });
+
+  assert.equal(movements.length, 0);
+});

@@ -1,3 +1,4 @@
+import { NATIVE_TOKEN_ADDRESS } from "@/chains/chains";
 import { lookupProtocolContract } from "@/server/protocols/registry";
 
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
@@ -131,9 +132,12 @@ function movementEntries(event: EngineV2DomainEventLike): Array<{
       // `internal` (value moving between two other addresses) and unknown
       // directions are evidence only; they never count as wallet flows.
       if (!direction) return [];
+      // A reverted internal transfer moved nothing.
+      if (item.movementKind === "failed_internal_transfer") return [];
       return [{
         direction,
-        tokenAddress: asString(item.tokenAddress),
+        // The native coin has no contract; it is keyed like the rest so its balance is kept.
+        tokenAddress: item.assetType === "native" ? NATIVE_TOKEN_ADDRESS : asString(item.tokenAddress),
         amountRaw: asString(item.amountRaw) ?? asString(item.amount),
         valueUsdAtEvent: asString(item.valueUsdAtEvent) ?? asString(item.amountUsd),
         ...(item.assetType === "erc721" && isAeroPositionOrLock(event.chainId, asString(item.tokenAddress))

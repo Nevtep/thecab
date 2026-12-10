@@ -8,7 +8,7 @@ const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const WETH = "0x4200000000000000000000000000000000000006";
 const NFT = "0x00000000000000000000000000000000000000aa";
 
-type Movement = { direction: "in" | "out"; tokenAddress: string | null; amountRaw: string; assetType?: string };
+type Movement = { direction: "in" | "out"; tokenAddress: string | null; amountRaw: string; assetType?: string; movementKind?: string };
 
 const event = (id: string, eventType: string, eventFamily: string, minute: number, movements: Movement[]) => ({
   id, chainId: 8453, walletAddress: WALLET, eventFamily, eventType,
@@ -58,4 +58,35 @@ test("transfers still behave as before: a cash-out debits the balance", () => {
 
   assert.deepEqual(balances(residualInventory), { [USDC]: "70" });
   assert.deepEqual(cashFlows.map((flow) => flow.flowKind), ["cash_in", "cash_out"]);
+});
+
+const ETH = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+
+test("native ETH moves the balance, also when it arrives by internal transfer (F7-T3)", () => {
+  const { residualInventory } = accountCashAndResidualInventory({
+    events: [
+      event("a", "cash_in_native", "cash", 0, [{ direction: "in", tokenAddress: null, amountRaw: "1000", assetType: "native" }]),
+      // Paid with ETH: no outbound token log, so no rule recognises it.
+      event("b", "unclassified_transaction", "activity", 1, [
+        { direction: "out", tokenAddress: null, amountRaw: "300", assetType: "native" },
+        { direction: "in", tokenAddress: USDC, amountRaw: "9", assetType: "erc20" },
+      ]),
+      // An unwrap refund arrives as an internal transfer.
+      event("c", "unclassified_transaction", "activity", 2, [
+        { direction: "in", tokenAddress: null, amountRaw: "50", assetType: "native", movementKind: "internal_transfer" } as Movement,
+      ]),
+    ],
+  });
+
+  assert.deepEqual(balances(residualInventory), { [ETH]: "750", [USDC]: "9" });
+});
+
+test("a failed internal transfer moves nothing", () => {
+  const { residualInventory } = accountCashAndResidualInventory({
+    events: [event("f", "unclassified_transaction", "activity", 0, [
+      { direction: "in", tokenAddress: null, amountRaw: "50", assetType: "native", movementKind: "failed_internal_transfer" } as Movement,
+    ])],
+  });
+
+  assert.deepEqual(residualInventory, []);
 });
