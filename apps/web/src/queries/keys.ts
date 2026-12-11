@@ -50,6 +50,8 @@ export const queryKeys = {
       ["overview-chart", chainId, walletAddress ?? ""] as const,
       ["overview-protocol-positions", chainId, walletAddress ?? ""] as const,
       ["overview-balance-check", chainId, walletAddress ?? ""] as const,
+      // Every chain at once: refreshed with the overview of any selected chain.
+      ["wallet-chains", walletAddress ?? ""] as const,
     ],
   analysisStatus: ({ chainId, walletAddress }: BaseParams) =>
     ["analysis-status", chainId, walletAddress ?? ""] as const,

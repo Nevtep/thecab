@@ -89,3 +89,48 @@ test("a stale chain keeps its last values with their age, and an unpriced positi
   assert.equal(result.totals.valueUsd, 100);
   assert.equal(result.totals.coverage, "partial");
 });
+
+const lock = (tokenId: string, state: "locked" | "managed", protocolVersion: "aero" | "aerodrome" = "aero") => ({
+  chainId: 8453, protocolVersion, votingEscrow: "0xbf7977e1521e9a3032bf7243ee4712f311f13915" as const, tokenId,
+  lockedAmountRaw: "1000000000000000000", endTimestamp: "0", isPermanent: true, votingPowerRaw: null, state, expired: false, reasonCodes: [],
+});
+
+test("a managed escrow is not one of the wallet's locks and is left out of its total", async () => {
+  const result = await getWalletChainHoldings({ walletAddress: WALLET }, {
+    getSnapshot: async ({ chainId }): Promise<LiveSnapshotResult> => ({
+      status: "ok", source: "live", ageSeconds: 0,
+      snapshot: chainId === 8453
+        ? snapshot(8453, { locks: [lock("9", "locked"), lock("10", "managed")], tokenInfo: { [AERO]: { decimals: 18, price: { usd: 2, lastUpdatedAt: null } } } })
+        : snapshot(chainId),
+    }),
+  });
+  assert.deepEqual(result.chains[0]!.locks.map((item) => item.tokenId), ["9"]);
+  assert.equal(result.chains[0]!.valueUsd, 2);
+});
+
+test("when discovery is incomplete the found items stay listed, but the chain total is unknown and not counted", async () => {
+  const result = await getWalletChainHoldings({ walletAddress: WALLET }, {
+    getSnapshot: async ({ chainId }): Promise<LiveSnapshotResult> => ({
+      status: "ok", source: "live", ageSeconds: 0,
+      snapshot: chainId === 10
+        ? snapshot(10, { positions: [position(10, "3", 50)], coverage: "partial", reasonCodes: ["gauge_discovery_incomplete:aero"] })
+        : chainId === 8453 ? snapshot(8453, { positions: [position(8453, "7", 100)] }) : snapshot(chainId),
+    }),
+  });
+  const optimism = result.chains[1]!;
+  assert.deepEqual(optimism.positions.map((item) => [item.tokenId, item.valueUsd]), [["3", 50]]);
+  assert.equal(optimism.valueUsd, null);
+  assert.equal(result.totals.valueUsd, 100);
+  assert.equal(result.totals.coverage, "partial");
+});
+
+test("positions keep their manager and locks their protocol generation", async () => {
+  const result = await getWalletChainHoldings({ walletAddress: WALLET }, {
+    getSnapshot: async ({ chainId }): Promise<LiveSnapshotResult> => ({
+      status: "ok", source: "live", ageSeconds: 0,
+      snapshot: chainId === 8453 ? snapshot(8453, { positions: [position(8453, "7", 1)], locks: [lock("9", "locked", "aerodrome")] }) : snapshot(chainId),
+    }),
+  });
+  assert.equal(result.chains[0]!.positions[0]!.positionManager, "0x4857db576ee0e45f10525ec59527bfd10beec60b");
+  assert.equal(result.chains[0]!.locks[0]!.protocolVersion, "aerodrome");
+});

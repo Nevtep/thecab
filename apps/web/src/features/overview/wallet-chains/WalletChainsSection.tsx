@@ -48,8 +48,13 @@ export function WalletChainsSection({ holdings }: { holdings: WalletChainHolding
                 </div>
                 <CabText variant="label">{formatUsdValue(row.valueUsd, locale, unavailable)}</CabText>
               </div>
-              {row.status !== "unavailable" && row.items.length === 0 ? (
+              {row.status !== "unavailable" && row.items.length === 0 && row.coverage === "full" ? (
                 <CabText variant="caption" color={cabColors.text.secondary}>{t("walletChains.empty")}</CabText>
+              ) : null}
+              {row.status !== "unavailable" && row.coverage !== "full" ? (
+                <CabText variant="caption" fontSize={11} color={cabColors.text.secondary}>
+                  {[t("walletChains.incomplete"), ...row.reasonCodes.map((code) => t(`coverage:reasons.${code}`, { defaultValue: code }))].join(" · ")}
+                </CabText>
               ) : null}
               {row.items.map((item) => (
                 <div key={item.key} className={styles.item}>

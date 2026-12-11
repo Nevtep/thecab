@@ -750,9 +750,10 @@ export function OverviewComponent({
                     coverageMessage={protocolPositionsCoverageMessage}
                   />
                   <LockedAeroSection protocolPositions={resolvedProtocolPositionsViewModel.protocolPositions} />
-                  <WalletChainsSection holdings={walletChains} />
                 </>
               )}
+              {/* Every chain is read on its own: a failure of the selected chain's slice must not hide them. */}
+              <WalletChainsSection holdings={walletChains} />
             </div>
           </div>
 

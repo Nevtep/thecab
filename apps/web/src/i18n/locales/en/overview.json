@@ -417,6 +417,7 @@
     },
     "tokenId": "#{{value}}",
     "empty": "No positions or locks on this chain",
+    "incomplete": "Some positions or locks on this chain may be missing",
     "partialTotal": "Excludes chains that are not available or not priced"
   }
 }

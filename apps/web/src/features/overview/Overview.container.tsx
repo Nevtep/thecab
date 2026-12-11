@@ -273,6 +273,7 @@ export function OverviewContainer() {
     void chartQuery.refetch();
     void activityQuery.refetch();
     void protocolPositionsQuery.refetch();
+    void walletChainsQuery.refetch();
     void analysisStatusQuery.refetch();
   }
 

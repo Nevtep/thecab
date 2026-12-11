@@ -5,8 +5,8 @@
  * Each chain is read with the shared live snapshot of that chain (positions,
  * basic pool shares and locks, ~45 s cache, last good copy on failure). A chain
  * that does not answer is listed as unavailable with a reason; the other chains
- * stay visible. Values are never fabricated: an unpriced item leaves its chain
- * total unknown, and the wallet total adds only the chains whose total is known,
+ * stay visible. Values are never fabricated: an unpriced item, or a discovery that
+ * may have missed items, leaves its chain total unknown, and the wallet total adds only the chains whose total is known,
  * marked partial when any chain is missing, stale or unknown.
  */
 import type { Address } from "viem";
@@ -15,6 +15,7 @@ import { listSupportedChains } from "@/chains/chains";
 import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { listProtocolContracts } from "@/server/protocols/registry";
 
+import { DISCOVERY_FAILURES } from "./pending";
 import { getLiveSnapshot, type LiveSnapshot, type LiveSnapshotResult } from "./snapshot";
 import { toDecimalNumber, valueBasicPosition } from "./valuation";
 
@@ -22,6 +23,8 @@ export type ChainPositionItem = {
   chainId: number;
   kind: "concentrated" | "basic";
   protocolVersion: string;
+  /** NFT manager; null for basic pool shares. Two managers of one chain can issue the same id. */
+  positionManager: string | null;
   /** Position NFT id; null for basic pool shares. */
   tokenId: string | null;
   pool: string | null;
@@ -96,6 +99,7 @@ function holdingsOf(chainId: number, chainName: string, result: LiveSnapshotResu
       chainId,
       kind: "concentrated" as const,
       protocolVersion: position.protocolVersion,
+      positionManager: position.positionManager,
       tokenId: position.tokenId,
       pool: position.pool,
       token0: position.token0,
@@ -108,6 +112,7 @@ function holdingsOf(chainId: number, chainName: string, result: LiveSnapshotResu
       chainId,
       kind: "basic" as const,
       protocolVersion: "aero",
+      positionManager: null,
       tokenId: null,
       pool: position.pool,
       token0: position.token0,
@@ -117,7 +122,8 @@ function holdingsOf(chainId: number, chainName: string, result: LiveSnapshotResu
       valueUsd: valueBasicPosition(position as { token0: Address; token1: Address; amount0Raw: string; amount1Raw: string }, snapshot.tokenInfo ?? {}),
     })),
   ];
-  const locks: ChainLockItem[] = snapshot.locks.map((lock) => {
+  // A managed escrow pools other wallets' stakes: it is not the wallet's own lock (BUG-EV2-002/004).
+  const locks: ChainLockItem[] = snapshot.locks.filter((lock) => lock.state !== "managed").map((lock) => {
     const { amount, valueUsd } = lockValue(snapshot, lock);
     return {
       chainId,
@@ -132,6 +138,8 @@ function holdingsOf(chainId: number, chainName: string, result: LiveSnapshotResu
   });
   const values = [...positions, ...locks].map((item) => item.valueUsd);
   const stale = result.status === "stale";
+  // A position or lock may be missing altogether: the items found stay listed, the total is unknown.
+  const discoveryIncomplete = snapshot.reasonCodes.some((code) => DISCOVERY_FAILURES.some((prefix) => code.startsWith(prefix)));
   return {
     chainId,
     chainName,
@@ -142,7 +150,7 @@ function holdingsOf(chainId: number, chainName: string, result: LiveSnapshotResu
     reasonCodes: [...new Set([...snapshot.reasonCodes, ...(stale ? ["chain_stale"] : [])])].sort(),
     positions,
     locks,
-    valueUsd: values.some((value) => value === null) ? null : Number(sumUsd(values.map((value) => value ?? 0))),
+    valueUsd: discoveryIncomplete || values.some((value) => value === null) ? null : Number(sumUsd(values.map((value) => value ?? 0))),
   };
 }
 

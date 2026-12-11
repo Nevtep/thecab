@@ -25,7 +25,7 @@ type BasicPosition = NonNullable<LiveSnapshot["basicPositions"]>[number];
 
 const READ_FAILURES = ["earned_unavailable", "reward_token_unavailable", "pending_fees_unavailable"];
 /** Snapshot reasons that mean a claimable position or relay may be missing altogether. */
-const DISCOVERY_FAILURES = [
+export const DISCOVERY_FAILURES = [
   "basic_position", "relay_", "wallet_enumeration_", "staked_enumeration_", "gauge_discovery_incomplete",
   "enumeration_limit_reached", "position_read_failed", "lock_enumeration_",
 ];

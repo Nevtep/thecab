@@ -35,14 +35,14 @@ export function toWalletChainRows(chains: ChainHoldings[]): WalletChainRow[] {
     reasonCodes: chain.reasonCodes,
     items: [
       ...chain.positions.map((position, index) => ({
-        key: `${chain.chainId}:${position.kind}:${position.tokenId ?? position.pool ?? index}`,
+        key: `${chain.chainId}:${position.kind}:${position.positionManager ?? position.pool ?? index}:${position.tokenId ?? ""}`,
         kind: position.kind,
         tokenId: position.tokenId,
         custody: position.custody,
         valueUsd: position.valueUsd,
       })),
       ...chain.locks.map((lock) => ({
-        key: `${chain.chainId}:lock:${lock.tokenId}`,
+        key: `${chain.chainId}:lock:${lock.protocolVersion}:${lock.tokenId}`,
         kind: "lock" as const,
         tokenId: lock.tokenId,
         custody: null,

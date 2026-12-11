@@ -422,6 +422,7 @@
     },
     "tokenId": "#{{value}}",
     "empty": "Sin posiciones ni locks en esta cadena",
+    "incomplete": "Puede faltar alguna posición o lock de esta cadena",
     "partialTotal": "Excluye las cadenas no disponibles o sin precio"
   }
 }
