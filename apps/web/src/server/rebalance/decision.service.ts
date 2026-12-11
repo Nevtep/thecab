@@ -1,5 +1,6 @@
 /**
- * Out-of-range decision panel of one open concentrated deposit (spec 020): live position state (spec 017 FR-006),
+ * Out-of-range decision panel of one open concentrated deposit (spec 020): live position state from the shared
+ * cached reader (spec 017 FR-006, with its last-good fallback and age),
  * the deposit's spec 018 numbers, stored hourly and daily prices (FR-003, workers store them), the driftless model
  * and its options (FR-004 to FR-007, FR-012) and the user's own closed positions in the same pool (FR-009).
  * Read only: no accounting is written and no historical price is fetched here.
@@ -15,11 +16,13 @@ import {
   type StatusBadge,
 } from "@/rebalance/decision/options";
 import { tickToPrice } from "@/rebalance/tickMath";
+import { knownValueChangeUsd } from "@/server/deposits/depositReturn";
 import type { DepositDetailView, DepositSummaryView } from "@/server/deposits/deposits.types";
 import { getAmountsForLiquidity, isInRange } from "@/server/live/clMath";
+import type { LiveSnapshotResult } from "@/server/live/snapshot";
 import { toDecimalNumber } from "@/server/live/valuation";
 
-import type { RebalanceState, RebalanceStateError } from "./state";
+import { livePositionFor, liveTokenUsd, parseDepositIdentity, type LiveDecisionPosition, type LivePositionError } from "./decision.live";
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -36,19 +39,31 @@ export const DECISION_SERVICE_REASONS = {
   breakEvenNotImplemented: "break_even_price_not_implemented",
   ilUnavailable: "il_unavailable",
   noLoss: "no_loss_to_cover",
+  capitalResult: "capital_result_unavailable",
 } as const;
 
 type PriceRow = { tokenAddress: string; pricedAt: Date; priceUsd: string };
 type Quote = { usd: number | null; reasonCodes: string[] };
+type ReadPrices = (input: { chainId: number; tokenAddresses: string[]; startAt: Date; endAt: Date; resolution: "hourly" | "daily" }) => Promise<PriceRow[]>;
+type ReadLive = (input: { chainId: number; walletAddress: string }) => Promise<LiveSnapshotResult>;
 
 export type DecisionDeps = {
-  readState: (input: { chainId: number; walletAddress: string; tokenId: bigint }) => Promise<RebalanceState | RebalanceStateError>;
+  readLive: ReadLive;
   readDeposit: (input: { chainId: number; walletAddress: string; depositId: string }) => Promise<DepositDetailView>;
   readClosedPoolDeposits: (input: { chainId: number; walletAddress: string; poolId: string }) => Promise<DepositSummaryView[]>;
-  readPrices: (input: { chainId: number; tokenAddresses: string[]; startAt: Date; endAt: Date; resolution: "hourly" | "daily" }) => Promise<PriceRow[]>;
-  readTokenUsd: (input: { chainId: number; walletAddress: string; tokenAddress: string }) => Promise<Quote>;
+  readPrices: ReadPrices;
   now: () => Date;
 };
+
+export type DecisionBadgeDeps = {
+  readLive: ReadLive;
+  /** The wallet's open deposits on the chain, from the deposits read model. */
+  readOpenDeposits: (input: { chainId: number; walletAddress: string }) => Promise<DepositSummaryView[]>;
+  readPrices: ReadPrices;
+  now: () => Date;
+};
+
+export type LiveAge = LiveDecisionPosition["live"];
 
 type Measured = { value: number | null; reasonCodes: string[] };
 
@@ -64,8 +79,10 @@ export type DecisionHistoryRow = {
 
 export type DecisionView = {
   status: "ok";
-  identity: { chainId: number; depositId: string; tokenId: string; poolAddress: string };
+  identity: { chainId: number; depositId: string; positionManager: string; tokenId: string; poolAddress: string };
   asOf: { block: string; at: string };
+  /** Where the live position state comes from and how old it is (a last-good copy when the RPC failed). */
+  live: LiveAge;
   tokens: { token0: { address: string; symbol: string }; token1: { address: string; symbol: string } };
   position: {
     inRange: boolean;
@@ -96,11 +113,13 @@ export type DecisionView = {
   history: { rows: DecisionHistoryRow[]; closedCount: number; isHint: boolean };
 };
 
-export type DecisionError = RebalanceStateError | { status: "error"; code: "DEPOSIT_MISMATCH" };
+export type DecisionError = LivePositionError | { status: "error"; code: "DEPOSIT_MISMATCH" };
+
+export type DecisionBadgeRow = { depositId: string; badge: StatusBadge; live: LiveAge } | { depositId: string; badge: null; code: LivePositionError["code"] };
 
 const sumKnown = (values: Array<number | null>) => (values.some((value) => value === null) ? null : values.reduce<number>((sum, value) => sum + value!, 0));
 
-function rewardRate(deposit: DepositDetailView, now: Date): DecisionView["rewardRate"] {
+function rewardRate(deposit: DepositSummaryView, now: Date): DecisionView["rewardRate"] {
   const block = deposit.aeroBreakEven;
   const earned = block?.aeroEarned.total ?? null;
   const price = block?.currentAeroPriceUsd ?? null;
@@ -125,17 +144,22 @@ function whereYouStand(deposit: DepositDetailView): DecisionView["whereYouStand"
   const aeroUsd = earned !== null && price !== null ? earned * price : null;
   const other = block?.otherIncomeUsd ?? null;
   const blockCodes = block?.reasonCodes ?? [DECISION_SERVICE_REASONS.aeroQuantity];
-  const capitalResult = deposit.currentValueUsd + deposit.capitalWithdrawnUsd - deposit.capitalEnteredUsd;
-  const withoutAero = other === null ? null : capitalResult + other;
+  // Spec 018: the deposit's value change only when its capital is evidenced; otherwise its coverage reasons.
+  const capitalResult = knownValueChangeUsd(deposit);
+  const capitalCodes = capitalResult !== null
+    ? []
+    : deposit.coverageReasonCodes.length > 0 ? deposit.coverageReasonCodes : [DECISION_SERVICE_REASONS.capitalResult];
+  const withoutAero = other === null || capitalResult === null ? null : capitalResult + other;
+  const withoutAeroCodes = [...new Set([...capitalCodes, ...(other === null ? blockCodes : [])])];
   const il = block?.ilUsd ?? null;
   const claimedRewards = block?.rewardsUsd ?? null;
   const notImplemented = { value: null, reasonCodes: [DECISION_SERVICE_REASONS.breakEvenNotImplemented] };
   return {
     resultVsCapitalUsd: {
-      withoutAero: { value: withoutAero, reasonCodes: withoutAero === null ? blockCodes : [] },
+      withoutAero: { value: withoutAero, reasonCodes: withoutAeroCodes },
       withAero: {
         value: withoutAero !== null && aeroUsd !== null ? withoutAero + aeroUsd : null,
-        reasonCodes: withoutAero !== null && aeroUsd !== null ? [] : blockCodes,
+        reasonCodes: [...new Set([...withoutAeroCodes, ...(aeroUsd === null ? blockCodes : [])])],
       },
     },
     // Rewards (claimed, spec 018) plus pending AERO at the current price, plus the impermanent loss.
@@ -181,78 +205,108 @@ function history(rows: DepositSummaryView[], hourly: ReturnType<typeof pairSerie
   };
 }
 
-const priceAt = (state: RebalanceState) => {
-  const ratio = Number(state.pool.sqrtPriceX96) / 2 ** 96;
-  return ratio * ratio * 10 ** (state.pool.token0.decimals - state.pool.token1.decimals);
+const priceOf = (position: LiveDecisionPosition) => {
+  const ratio = Number(position.sqrtPriceX96) / 2 ** 96;
+  return ratio * ratio * 10 ** (position.token0.decimals - position.token1.decimals);
 };
 
-export async function readDecision(
-  input: { chainId: number; walletAddress: string; tokenId: bigint; depositId: string; widenDistancePct: number },
-  deps: DecisionDeps,
-): Promise<DecisionView | DecisionError> {
-  const state = await deps.readState(input);
-  if (state.status !== "ok") return state;
-  const deposit = await deps.readDeposit(input);
-  if (!deposit.depositId.endsWith(`:${input.tokenId.toString()}`) || deposit.depositId.split(":")[0] !== String(input.chainId)) {
-    return { status: "error", code: "DEPOSIT_MISMATCH" };
-  }
-  const now = deps.now();
-  const { pool, position } = state;
-  const tokens = [pool.token0.address, pool.token1.address];
-  const [hourlyRows, dailyRows, quote, closedRows] = await Promise.all([
-    deps.readPrices({ chainId: input.chainId, tokenAddresses: tokens, startAt: new Date(now.getTime() - HOURLY_DAYS * DAY_MS - HOUR_MS), endAt: now, resolution: "hourly" }),
-    deps.readPrices({ chainId: input.chainId, tokenAddresses: tokens, startAt: new Date(now.getTime() - DAILY_DAYS * DAY_MS), endAt: now, resolution: "daily" }),
-    deps.readTokenUsd({ chainId: input.chainId, walletAddress: input.walletAddress, tokenAddress: pool.token1.address }),
-    deps.readClosedPoolDeposits({ chainId: input.chainId, walletAddress: input.walletAddress, poolId: deposit.poolId }),
-  ]);
-  const of = (rows: PriceRow[], address: string) => rows.filter((row) => row.tokenAddress.toLowerCase() === address);
+const HOURLY_START = (now: Date) => new Date(now.getTime() - HOURLY_DAYS * DAY_MS - HOUR_MS);
+const of = (rows: PriceRow[], address: string) => rows.filter((row) => row.tokenAddress.toLowerCase() === address);
+
+/** The model, its options and the FR-012 badge of one deposit; shared by the panel and the badge batch. */
+function evaluate(input: {
+  deposit: DepositSummaryView;
+  position: LiveDecisionPosition;
+  hourlyRows: PriceRow[];
+  dailyRows: PriceRow[];
+  quote: Quote;
+  now: Date;
+  widenDistancePct: number;
+}) {
+  const { position, now } = input;
   const market = buildMarket({
-    hourly: { token0: of(hourlyRows, pool.token0.address), token1: of(hourlyRows, pool.token1.address) },
-    daily: { token0: of(dailyRows, pool.token0.address), token1: of(dailyRows, pool.token1.address) },
+    hourly: { token0: of(input.hourlyRows, position.token0.address), token1: of(input.hourlyRows, position.token1.address) },
+    daily: { token0: of(input.dailyRows, position.token0.address), token1: of(input.dailyRows, position.token1.address) },
     now,
   });
-  const hourly = pairSeries(of(hourlyRows, pool.token0.address), of(hourlyRows, pool.token1.address));
-
-  const decimals = { token0: pool.token0.decimals, token1: pool.token1.decimals };
-  const price = priceAt(state);
+  const hourly = pairSeries(of(input.hourlyRows, position.token0.address), of(input.hourlyRows, position.token1.address));
+  const decimals = { token0: position.token0.decimals, token1: position.token1.decimals };
+  const price = priceOf(position);
   const range = {
     lower: tickToPrice(position.tickLower, decimals.token0, decimals.token1),
     upper: tickToPrice(position.tickUpper, decimals.token0, decimals.token1),
     tickLower: position.tickLower,
     tickUpper: position.tickUpper,
   };
-  const raw = getAmountsForLiquidity({ sqrtRatioX96: pool.sqrtPriceX96, tickLower: position.tickLower, tickUpper: position.tickUpper, liquidity: position.liquidity });
+  const raw = getAmountsForLiquidity({ sqrtRatioX96: position.sqrtPriceX96, tickLower: position.tickLower, tickUpper: position.tickUpper, liquidity: position.liquidity });
   const amounts = { amount0: toDecimalNumber(raw.amount0, decimals.token0), amount1: toDecimalNumber(raw.amount1, decimals.token1) };
-  const inRange = isInRange(pool.tick, position.tickLower, position.tickUpper);
-  const rate = rewardRate(deposit, now);
+  const inRange = isInRange(position.tick, position.tickLower, position.tickUpper);
+  const rate = rewardRate(input.deposit, now);
   const sigma = {
     day: market.volatility.day.status === "ok" ? market.volatility.day.sigmaAnnual : null,
     week: market.volatility.week.status === "ok" ? market.volatility.week.sigmaAnnual : null,
   };
-  const widenDistancePct = input.widenDistancePct;
   const decision = buildDecisionOptions({
     price,
     range,
     amounts,
     decimals,
-    tickSpacing: pool.tickSpacing,
-    feePips: pool.feePips,
-    quoteUsd: quote.usd,
+    tickSpacing: position.tickSpacing,
+    feePips: position.feePips,
+    quoteUsd: input.quote.usd,
     rewardRatePerDayUsd: rate.perDayUsd,
     sigma,
     bands: market.bands,
-    widenDistancePct,
+    widenDistancePct: input.widenDistancePct,
   });
+  return { market, hourly, price, range, amounts, inRange, rate, decision, badge: statusBadge({ ...decision, inRange }) };
+}
+
+const shortAddress = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;
+function symbolOf(deposit: DepositDetailView, address: string) {
+  if (deposit.token0Address?.toLowerCase() === address && deposit.token0Symbol) return deposit.token0Symbol;
+  if (deposit.token1Address?.toLowerCase() === address && deposit.token1Symbol) return deposit.token1Symbol;
+  return shortAddress(address);
+}
+
+export async function readDecision(
+  input: { chainId: number; walletAddress: string; depositId: string; widenDistancePct: number },
+  deps: DecisionDeps,
+): Promise<DecisionView | DecisionError> {
+  const identity = parseDepositIdentity(input.depositId);
+  if (!identity || identity.chainId !== input.chainId) return { status: "error", code: "DEPOSIT_MISMATCH" };
+  const [snapshot, deposit] = await Promise.all([
+    deps.readLive({ chainId: input.chainId, walletAddress: input.walletAddress }),
+    deps.readDeposit(input),
+  ]);
+  if (deposit.depositId.toLowerCase() !== input.depositId.toLowerCase()) return { status: "error", code: "DEPOSIT_MISMATCH" };
+  const position = livePositionFor(snapshot, identity);
+  if ("status" in position) return position;
+  const now = deps.now();
+  const tokens = [position.token0.address, position.token1.address];
+  const [hourlyRows, dailyRows, closedRows] = await Promise.all([
+    deps.readPrices({ chainId: input.chainId, tokenAddresses: tokens, startAt: HOURLY_START(now), endAt: now, resolution: "hourly" }),
+    deps.readPrices({ chainId: input.chainId, tokenAddresses: tokens, startAt: new Date(now.getTime() - DAILY_DAYS * DAY_MS), endAt: now, resolution: "daily" }),
+    deps.readClosedPoolDeposits({ chainId: input.chainId, walletAddress: input.walletAddress, poolId: deposit.poolId }),
+  ]);
+  const quote = liveTokenUsd(snapshot, position.token1.address);
+  const result = evaluate({ deposit, position, hourlyRows, dailyRows, quote, now, widenDistancePct: input.widenDistancePct });
+  const { hourly, decision, inRange, range, amounts, price } = result;
   const wait = decision.options.find((option) => option.kind === "wait");
-  const exit = inRange ? { exitedAt: null, reasonCode: null } : exitTime(hourly, range);
   const openedAt = deposit.openedAt ? Date.parse(deposit.openedAt) : Number.NaN;
-  const entry = Number.isFinite(openedAt) ? hourly.find((point) => Math.abs(point.time - openedAt) <= HOUR_MS / 2) : undefined;
+  const opened = Number.isFinite(openedAt) ? openedAt : null;
+  const exit = inRange ? { exitedAt: null, reasonCode: null } : exitTime(hourly, range, opened);
+  const entry = opened !== null ? hourly.find((point) => Math.abs(point.time - opened) <= HOUR_MS / 2) : undefined;
 
   return {
     status: "ok",
-    identity: { chainId: input.chainId, depositId: deposit.depositId, tokenId: input.tokenId.toString(), poolAddress: pool.address },
-    asOf: { block: state.block.toString(), at: now.toISOString() },
-    tokens: { token0: { address: pool.token0.address, symbol: pool.token0.symbol }, token1: { address: pool.token1.address, symbol: pool.token1.symbol } },
+    identity: { chainId: input.chainId, depositId: deposit.depositId, positionManager: position.positionManager, tokenId: position.tokenId, poolAddress: position.poolAddress },
+    asOf: { block: position.live.blockNumber, at: now.toISOString() },
+    live: position.live,
+    tokens: {
+      token0: { address: position.token0.address, symbol: symbolOf(deposit, position.token0.address) },
+      token1: { address: position.token1.address, symbol: symbolOf(deposit, position.token1.address) },
+    },
     position: {
       inRange,
       exitSide: wait?.kind === "wait" ? wait.exitSide : null,
@@ -266,12 +320,38 @@ export async function readDecision(
       entryPrice: entry ? { value: entry.price, reasonCodes: [] } : { value: null, reasonCodes: [DECISION_SERVICE_REASONS.entryPrice] },
     },
     whereYouStand: whereYouStand(deposit),
-    rewardRate: rate,
-    market,
+    rewardRate: result.rate,
+    market: result.market,
     decision,
     summary: decisionSummary(decision),
-    badge: statusBadge({ ...decision, inRange }),
-    widenDistancePct,
+    badge: result.badge,
+    widenDistancePct: input.widenDistancePct,
     history: history(closedRows.filter((row) => row.depositId !== deposit.depositId), hourly),
   };
+}
+
+/**
+ * FR-012 badges of every open concentrated deposit of a wallet in one read: one live snapshot, one deposits read
+ * and one hourly price read, without charts, daily prices or closed-position history.
+ */
+export async function readDecisionBadges(
+  input: { chainId: number; walletAddress: string; widenDistancePct: number },
+  deps: DecisionBadgeDeps,
+): Promise<DecisionBadgeRow[]> {
+  const [snapshot, deposits] = await Promise.all([deps.readLive(input), deps.readOpenDeposits(input)]);
+  const now = deps.now();
+  const candidates = deposits.flatMap((deposit) => {
+    const identity = deposit.poolKind === "cl" ? parseDepositIdentity(deposit.depositId) : null;
+    return identity && identity.chainId === input.chainId ? [{ deposit, position: livePositionFor(snapshot, identity) }] : [];
+  });
+  const tokens = [...new Set(candidates.flatMap(({ position }) => ("status" in position ? [] : [position.token0.address, position.token1.address])))];
+  const hourlyRows = tokens.length === 0
+    ? []
+    : await deps.readPrices({ chainId: input.chainId, tokenAddresses: tokens, startAt: HOURLY_START(now), endAt: now, resolution: "hourly" });
+  return candidates.map(({ deposit, position }) => {
+    if ("status" in position) return { depositId: deposit.depositId, badge: null, code: position.code };
+    const quote = liveTokenUsd(snapshot, position.token1.address);
+    const { badge } = evaluate({ deposit, position, hourlyRows, dailyRows: [], quote, now, widenDistancePct: input.widenDistancePct });
+    return { depositId: deposit.depositId, badge, live: position.live };
+  });
 }

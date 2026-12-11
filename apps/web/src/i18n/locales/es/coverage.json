@@ -257,6 +257,8 @@
     "break_even_volatility_unavailable": "No se puede calcular la volatilidad de equilibrio: el re-rango centrado no tiene cobertura.",
     "price_history_incomplete": "Los precios horarios guardados no cubren todas las muestras de esta ventana; nunca se interpola.",
     "exit_before_stored_history": "El precio salió del rango antes del precio horario guardado más antiguo.",
+    "never_in_range_since_opening": "Ningún precio horario guardado desde la apertura de la posición estuvo dentro de su rango.",
+    "capital_result_unavailable": "El resultado del depósito frente a su capital no está evidenciado.",
     "exit_after_stored_history": "El precio salió del rango después del precio horario guardado más reciente.",
     "opened_at_unavailable": "Se desconoce la fecha de apertura de la posición.",
     "entry_price_unavailable": "No hay un precio horario guardado en la hora de apertura, así que no se marca el precio de entrada.",

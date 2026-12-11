@@ -89,13 +89,20 @@ export function buildMarket(input: { hourly: Pair; daily: Pair; now: Date }): Ma
 
 /**
  * When the price left the range, at the resolution of the stored hourly closes: the first close after the last one
- * inside it. Unknown when every stored close is outside, or the last one is still inside.
+ * inside it, searched only within the deposit's lifetime (from `openedAt`). Unknown when the opening is unknown, when
+ * no close since the opening is inside (never in range, or the exit predates the stored history), or the last one is
+ * still inside.
  */
-export function exitTime(points: TimedPrice[], range: { lower: number; upper: number }) {
+export function exitTime(points: TimedPrice[], range: { lower: number; upper: number }, openedAt: number | null) {
+  if (openedAt === null) return { exitedAt: null, reasonCode: "opened_at_unavailable" };
+  const lifetime = points.filter((point) => point.time >= openedAt);
   const inside = (price: number) => price >= range.lower && price < range.upper;
   let lastInside = -1;
-  for (const [index, point] of points.entries()) if (inside(point.price)) lastInside = index;
-  if (lastInside === -1) return { exitedAt: null, reasonCode: "exit_before_stored_history" };
-  const exit = points[lastInside + 1];
+  for (const [index, point] of lifetime.entries()) if (inside(point.price)) lastInside = index;
+  if (lastInside === -1) {
+    const coversOpening = points.length > 0 && points[0]!.time <= openedAt;
+    return { exitedAt: null, reasonCode: coversOpening ? "never_in_range_since_opening" : "exit_before_stored_history" };
+  }
+  const exit = lifetime[lastInside + 1];
   return exit ? { exitedAt: exit.time, reasonCode: null } : { exitedAt: null, reasonCode: "exit_after_stored_history" };
 }

@@ -18,7 +18,7 @@ const T1 = "0x0000000000000000000000000000000000000d01";
 const ok = (value: unknown): LiveCallResult => ({ status: "success", value });
 const fail: LiveCallResult = { status: "failure", reason: "call_reverted" };
 
-type World = { walletTokens?: bigint[]; staked?: bigint[]; liquidity?: bigint; tick?: number; revertEarned?: boolean; walletLevelEarnedOnly?: boolean };
+type World = { walletTokens?: bigint[]; staked?: bigint[]; liquidity?: bigint; tick?: number; revertEarned?: boolean; walletLevelEarnedOnly?: boolean; fee?: number };
 
 function position(liquidity: bigint) {
   return [0n, "0x0", T0, T1, 100, -1000, 1000, liquidity, 0n, 0n, 0n, 0n];
@@ -41,6 +41,7 @@ function fakeMulticall(world: World) {
       case "positions": return c.args?.length === 3 ? ok([{ id: 1n, lp: POOL }]) : ok(position(liquidity));
       case "getPool": return ok(POOL);
       case "slot0": return ok([sqrt, world.tick ?? 0, 0, 1, 1, true]);
+      case "fee": return ok(world.fee ?? 500);
       case "feeGrowthGlobal0X128": case "feeGrowthGlobal1X128": return ok(0n);
       case "earned":
         if (world.revertEarned) return fail;
@@ -192,4 +193,14 @@ test("emissions of a new Aero gauge without rewardToken() are denominated in the
   assert.equal(staked?.rewardToken?.toLowerCase(), "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee");
   assert.deepEqual(staked?.reasonCodes, []);
   assert.ok(!result.reasonCodes.includes("reward_token_unavailable:aero"));
+});
+
+test("each position carries its pool's square-root price and fee at the read block", async () => {
+  const result = await readLivePositions({
+    chainId: 8453, walletAddress: WALLET, block: 1n,
+    multicall: fakeMulticall({ staked: [22n], tick: 10, fee: 343 }) as never, rpc: noFeeRpc,
+  });
+  const position = result.positions.find((p) => p.tokenId === "22");
+  assert.equal(position?.sqrtPriceX96, getSqrtRatioAtTick(10).toString());
+  assert.equal(position?.feePips, 343);
 });

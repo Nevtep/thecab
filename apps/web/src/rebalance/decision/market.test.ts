@@ -39,7 +39,17 @@ test("without stored hourly prices both windows are unavailable", () => {
 
 test("the exit time is the first stored hour after the last one inside the range", () => {
   const points = [100, 105, 108, 95, 94].map((price, index) => ({ time: START + index * HOUR, price }));
-  assert.deepEqual(exitTime(points, { lower: 100, upper: 110 }), { exitedAt: START + 3 * HOUR, reasonCode: null });
-  assert.deepEqual(exitTime(points.slice(3), { lower: 100, upper: 110 }), { exitedAt: null, reasonCode: "exit_before_stored_history" });
-  assert.deepEqual(exitTime(points.slice(0, 3), { lower: 100, upper: 110 }), { exitedAt: null, reasonCode: "exit_after_stored_history" });
+  assert.deepEqual(exitTime(points, { lower: 100, upper: 110 }, START), { exitedAt: START + 3 * HOUR, reasonCode: null });
+  assert.deepEqual(exitTime(points.slice(3), { lower: 100, upper: 110 }, START), { exitedAt: null, reasonCode: "exit_before_stored_history" });
+  assert.deepEqual(exitTime(points.slice(0, 3), { lower: 100, upper: 110 }, START), { exitedAt: null, reasonCode: "exit_after_stored_history" });
+});
+
+test("the exit is searched only within the deposit's lifetime", () => {
+  const points = [105, 108, 95, 94, 93].map((price, index) => ({ time: START + index * HOUR, price }));
+  const range = { lower: 100, upper: 110 };
+  // Minted out of range at hour 2: the earlier in-range hours belong to before the position existed.
+  assert.deepEqual(exitTime(points, range, START + 2 * HOUR), { exitedAt: null, reasonCode: "never_in_range_since_opening" });
+  // Opened before the oldest stored hour: the exit may lie before the stored history.
+  assert.deepEqual(exitTime(points.slice(2), range, START), { exitedAt: null, reasonCode: "exit_before_stored_history" });
+  assert.deepEqual(exitTime(points, range, null), { exitedAt: null, reasonCode: "opened_at_unavailable" });
 });
