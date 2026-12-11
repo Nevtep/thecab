@@ -90,6 +90,7 @@ export function PositionDetailComponent(input: PositionDetailComponentProps) {
       <CabDataPanel>
         <CabText variant="label">{t("positions:detail.results.title")}</CabText>
         <CabKeyValueList items={detail.results.map((item) => ({ ...item, valueVariant: "mono" as const }))} />
+        {detail.strategyResultNote ? <CabText variant="caption">{detail.strategyResultNote}</CabText> : null}
       </CabDataPanel>
 
       <AeroBreakEvenPanel

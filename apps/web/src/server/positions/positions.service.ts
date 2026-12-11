@@ -1,13 +1,14 @@
 /**
  * Unified Positions list and detail (spec 019). Rows come only from the engine v2 deposits and strategies read
  * models; the only live reads are the ones the deposits screen already makes for open deposits (spec 017 FR-006,
- * spec 018 FR-006), through the shared cached reader. Strategy rows add no live read (FR-031).
+ * spec 018 FR-006), through the shared cached reader. Strategy rows add no live read of their own (FR-031); the
+ * spec 018 blocks of a strategy (spec 021) take the current AERO price from that same cached read.
  */
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
-import { applyAeroBreakEven } from "@/server/deposits/aeroBreakEven";
+import { applyAeroBreakEven, liveAeroPrice } from "@/server/deposits/aeroBreakEven";
 import { findDepositSummaries } from "@/server/deposits/deposits.repository";
 import { applyLiveDepositValues } from "@/server/live/overlay";
 import { pendingContext } from "@/server/live/pending";
@@ -106,6 +107,21 @@ function kpi(rows: PositionSummaryView[], read: (row: PositionSummaryView) => nu
 
 const figureValue = (value: PositionFigure) => value.value;
 
+/**
+ * Spec 021 FR-008: strategy IL is shown per position only until the user decides how it joins totals (open
+ * decisions D2, D3). The total covers deposits, is partial, and says how many strategies it leaves out.
+ */
+function depositOnlyKpi(rows: PositionSummaryView[], read: (row: PositionSummaryView) => number | null): PositionsKpi {
+  const strategies = rows.filter((row) => row.kind === "strategy").length;
+  const deposits = kpi(rows.filter((row) => row.kind !== "strategy"), read);
+  return {
+    ...deposits,
+    coverage: strategies > 0 ? "partial" : deposits.coverage,
+    excludedCount: deposits.excludedCount + strategies,
+    excludedStrategyCount: strategies,
+  };
+}
+
 export function summarizePositions(rows: PositionSummaryView[]): PositionsKpis {
   const open = rows.filter((row) => OPEN_STATUSES.has(row.status) || row.status === "unknown");
   return {
@@ -121,8 +137,8 @@ export function summarizePositions(rows: PositionSummaryView[]): PositionsKpis {
     // Closed positions hold nothing now; their exit value is not current value.
     currentValueUsd: kpi(open, (row) => row.currentValueUsd),
     totalRewardsUsd: kpi(rows, (row) => row.totalRewardsUsd),
-    impermanentLossUsd: kpi(rows, (row) => figureValue(row.impermanentLossUsd)),
-    differenceVsHoldingUsd: kpi(rows, (row) => figureValue(row.differenceVsHoldingUsd)),
+    impermanentLossUsd: depositOnlyKpi(rows, (row) => figureValue(row.impermanentLossUsd)),
+    differenceVsHoldingUsd: depositOnlyKpi(rows, (row) => figureValue(row.differenceVsHoldingUsd)),
     realizedPnlUsd: kpi(rows, (row) => row.realizedPnlUsd),
     totalReturnUsd: kpi(rows, (row) => row.totalReturnUsd),
   };
@@ -190,11 +206,14 @@ export async function readPositionRows(
 ) {
   const scope = { walletAddress: input.walletAddress, chainId: input.chainId };
   const live = input.liveDeposits ?? true;
-  const [deposits, strategies, liveSnapshot] = await Promise.all([
+  const [deposits, strategies, depositSnapshot] = await Promise.all([
     deps.findDepositSummaries(scope),
     deps.findStrategyExposures(scope),
     live ? deps.getLiveSnapshot(scope).catch(() => null) : Promise.resolve(null),
   ]);
+  // A strategy with a computed IL needs the current AERO price for its break-even status (spec 021 FR-004).
+  const needsPrice = strategies.some((row) => row.impermanentLossInputs?.ilUsd != null);
+  const liveSnapshot = live || !needsPrice ? depositSnapshot : await deps.getLiveSnapshot(scope).catch(() => null);
   const depositRows = live
     ? applyAeroBreakEven(applyLiveDepositValues(deposits, liveSnapshot), {
       result: liveSnapshot,
@@ -202,9 +221,10 @@ export async function readPositionRows(
       metadata: (await deps.pendingContext(liveSnapshot, input.chainId)).metadata,
     })
     : deposits;
+  const aeroPrice = liveAeroPrice(liveSnapshot, input.chainId);
   return [
     ...depositRows.map((row) => depositToPosition(row, input.chainId)),
-    ...withoutCurrentValueWhenClosed(strategies).map((row) => strategyToPosition(row, input.chainId)),
+    ...withoutCurrentValueWhenClosed(strategies).map((row) => strategyToPosition(row, input.chainId, aeroPrice)),
   ];
 }
 

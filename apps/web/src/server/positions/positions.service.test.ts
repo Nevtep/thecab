@@ -149,14 +149,32 @@ test("pagination runs over the merged set, never per kind", () => {
 
 test("a KPI with an excluded or non-full position is partial and counts what it includes and excludes", () => {
   const deposits = build([depositA, depositB], { kind: "deposit" });
-  assert.deepEqual(deposits.kpis.impermanentLossUsd, { value: -80, coverage: "full", includedCount: 2, excludedCount: 0 });
+  assert.deepEqual(deposits.kpis.impermanentLossUsd, { value: -80, coverage: "full", includedCount: 2, excludedCount: 0, excludedStrategyCount: 0 });
   const mixed = build(ALL);
-  assert.deepEqual(mixed.kpis.impermanentLossUsd, { value: -120, coverage: "partial", includedCount: 3, excludedCount: 3 });
+  assert.deepEqual(mixed.kpis.impermanentLossUsd, { value: -120, coverage: "partial", includedCount: 3, excludedCount: 3, excludedStrategyCount: 3 });
   assert.equal(mixed.kpis.realizedPnlUsd.coverage, "partial");
   assert.equal(mixed.kpis.realizedPnlUsd.excludedCount, 3);
   assert.equal(mixed.kpis.netCapitalUsd.coverage, "partial");
   const onlyStrategies = build([strategy], { kind: "strategy" });
-  assert.deepEqual(onlyStrategies.kpis.differenceVsHoldingUsd, { value: null, coverage: "partial", includedCount: 0, excludedCount: 1 });
+  assert.deepEqual(onlyStrategies.kpis.differenceVsHoldingUsd, { value: null, coverage: "partial", includedCount: 0, excludedCount: 1, excludedStrategyCount: 1 });
+});
+
+test("spec 021 FR-008: a strategy's own IL is shown per position only and the IL totals say they exclude it", () => {
+  const withIl = strategyToPosition(strategyRow({
+    id: "exposure-9", strategyExposureId: "exposure-9", status: "closed", currentEstimatedValueUsd: null, closeValueUsd: 4700,
+    impermanentLossInputs: {
+      entryBasket: [], exitBasket: [], hodlValueUsd: 5000, exitValueUsd: 4700, ilUsd: -300, ilReasonCodes: [],
+      aeroClaimed: 10, otherIncomeUsd: 0, reasonCodes: [], coverageStatus: "share_level",
+    },
+  }), CHAIN, { priceUsd: 1, reasonCodes: [] });
+  assert.equal(withIl.impermanentLossUsd.value, -300);
+  const response = build([depositA, depositB, withIl]);
+  assert.deepEqual(response.kpis.impermanentLossUsd, { value: -80, coverage: "partial", includedCount: 2, excludedCount: 1, excludedStrategyCount: 1 });
+  // Each deposit fixture: rewards 50 + IL −40; the strategy's 100 − 300 is left out.
+  assert.equal(response.kpis.differenceVsHoldingUsd.value, 20);
+  assert.equal(response.kpis.differenceVsHoldingUsd.excludedStrategyCount, 1);
+  // Other totals still include strategies (spec 019 FR-009).
+  assert.equal(response.kpis.totalRewardsUsd.includedCount, 3);
 });
 
 test("KPI counts split by status and kind", () => {
@@ -191,6 +209,24 @@ test("strategy details and strategy-only lists make no live read, and still coun
   const rows = await readPositionRows({ walletAddress: "0xabc", chainId: CHAIN, liveDeposits: false }, rowDeps(calls) as never);
   assert.deepEqual(calls.sort(), ["deposits", "strategies"]);
   assert.deepEqual(rows.map((row) => row.kind).sort(), ["deposit", "strategy"]);
+});
+
+test("a strategy-only read with a computed strategy IL reads the cached snapshot for the AERO price only", async () => {
+  const calls: string[] = [];
+  const deps = {
+    ...rowDeps(calls),
+    findStrategyExposures: async () => { calls.push("strategies"); return [strategyRow({ status: "closed", impermanentLossInputs: {
+      entryBasket: [], exitBasket: [], hodlValueUsd: 5000, exitValueUsd: 4700, ilUsd: -300, ilReasonCodes: [],
+      aeroClaimed: 100, otherIncomeUsd: 0, reasonCodes: [], coverageStatus: "share_level",
+    } })]; },
+  };
+  const rows = await readPositionRows({ walletAddress: "0xabc", chainId: CHAIN, liveDeposits: false }, deps as never);
+  assert.deepEqual(calls.sort(), ["deposits", "live", "strategies"]);
+  const strategyPosition = rows.find((row) => row.kind === "strategy")!;
+  // The snapshot had no price: the block says so instead of guessing.
+  assert.deepEqual(strategyPosition.aeroBreakEven.reasonCodes, ["aero_price_unavailable"]);
+  // Deposits keep their DB-only values on such a read.
+  assert.equal(rows.find((row) => row.kind === "deposit")!.currentValueUsd, depositToPosition(depositRow(), CHAIN).currentValueUsd);
 });
 
 test("lists that can show deposits keep the deposits' live overlay", async () => {

@@ -4,6 +4,7 @@ import test from "node:test";
 import { computeAeroBreakEven } from "@/server/deposits/aeroBreakEven";
 import { DEPOSIT_ID, depositRow, lifecycleEvent, strategyRow } from "@/server/positions/__fixtures__/positionRows";
 import { depositToPosition, strategyToPosition } from "@/server/positions/positions.mappers";
+import type { StrategyImpermanentLossInputs } from "@/server/strategies/strategyImpermanentLoss";
 
 test("a deposit maps one to one into the position model with its chain-scoped key", () => {
   const position = depositToPosition(depositRow(), 8453);
@@ -135,17 +136,94 @@ test("a closed strategy shows its close value and the date of its last exit", ()
   assert.equal(strategyToPosition(strategyRow({ status: "unknown" }), 8453).status, "unknown");
 });
 
-test("strategy spec 018 blocks are unavailable with the strategy reason codes, never a value", () => {
+test("a strategy analyzed before spec 021 shows every block unavailable until a re-analysis, never a value", () => {
   const position = strategyToPosition(strategyRow(), 8453);
   assert.equal(position.aeroBreakEven.status, "unavailable");
   assert.equal(position.aeroBreakEven.breakEvenPriceUsd, null);
   assert.equal(position.aeroBreakEven.rewardsUsd, 20);
   assert.equal(position.aeroBreakEven.differenceVsHoldingUsd, null);
-  assert.deepEqual(position.aeroBreakEven.reasonCodes, ["strategy_il_not_computed"]);
-  assert.deepEqual(position.impermanentLossUsd, { status: "unavailable", value: null, reasonCodes: ["strategy_il_not_computed"] });
-  assert.deepEqual(position.differenceVsHoldingUsd, { status: "unavailable", value: null, reasonCodes: ["strategy_il_not_computed"] });
-  assert.deepEqual(position.assetBreakEvenPriceUsd, { status: "unavailable", value: null, reasonCodes: ["strategy_il_not_computed"] });
-  assert.deepEqual(position.capitalBreakEvenPriceUsd, { status: "unavailable", value: null, reasonCodes: ["strategy_composition_not_reconstructed"] });
+  assert.deepEqual(position.aeroBreakEven.reasonCodes, ["strategy_il_inputs_not_materialized"]);
+  assert.deepEqual(position.impermanentLossUsd, { status: "unavailable", value: null, reasonCodes: ["strategy_il_inputs_not_materialized"] });
+  assert.deepEqual(position.differenceVsHoldingUsd, { status: "unavailable", value: null, reasonCodes: ["strategy_il_inputs_not_materialized"] });
+  assert.deepEqual(position.assetBreakEvenPriceUsd, { status: "unavailable", value: null, reasonCodes: ["strategy_il_inputs_not_materialized"] });
+  assert.deepEqual(position.capitalBreakEvenPriceUsd, { status: "unavailable", value: null, reasonCodes: ["strategy_il_inputs_not_materialized"] });
+});
+
+const closedStrategyInputs: StrategyImpermanentLossInputs = {
+  entryBasket: [{ tokenAddress: "0xweth", amount: 1 }, { tokenAddress: "0xusdc", amount: 2000 }],
+  exitBasket: [{ tokenAddress: "0xweth", amount: 0.5, valueUsd: 1500 }, { tokenAddress: "0xusdc", amount: 3200, valueUsd: 3200 }],
+  hodlValueUsd: 5000,
+  exitValueUsd: 4700,
+  ilUsd: -300,
+  ilReasonCodes: [],
+  aeroClaimed: 100,
+  otherIncomeUsd: 50,
+  reasonCodes: [],
+  coverageStatus: "share_level",
+};
+
+function closedStrategy(overrides: Partial<StrategyImpermanentLossInputs> = {}, price: { priceUsd: number | null; reasonCodes: string[] } = { priceUsd: 4, reasonCodes: [] }) {
+  return strategyToPosition(strategyRow({
+    status: "closed", currentEstimatedValueUsd: null, closeValueUsd: 4700, totalRewardsUsd: 400,
+    impermanentLossInputs: { ...closedStrategyInputs, ...overrides },
+  }), 8453, price);
+}
+
+test("a closed strategy gets the spec 018 blocks from its persisted IL, AERO and other income", () => {
+  const position = closedStrategy();
+  assert.deepEqual(position.impermanentLossUsd, { status: "available", value: -300 });
+  // Rewards + IL, never labeled a loss.
+  assert.deepEqual(position.differenceVsHoldingUsd, { status: "available", value: 100 });
+  assert.equal(position.aeroBreakEven.basis, "realized");
+  assert.equal(position.aeroBreakEven.ilUsd, -300);
+  assert.equal(position.aeroBreakEven.aeroEarned.total, 100);
+  assert.equal(position.aeroBreakEven.otherIncomeUsd, 50);
+  // (300 − 50) / 100 AERO.
+  assert.equal(position.aeroBreakEven.breakEvenPriceUsd, 2.5);
+  assert.equal(position.aeroBreakEven.status, "covered");
+  assert.deepEqual(position.aeroBreakEven.reasonCodes, []);
+  // Spec 018 FR-014 and FR-015 are not implemented for deposits either (spec 018 open decision 6).
+  assert.deepEqual(position.assetBreakEvenPriceUsd, { status: "unavailable", value: null, reasonCodes: ["break_even_price_not_implemented"] });
+  assert.deepEqual(position.capitalBreakEvenPriceUsd, { status: "unavailable", value: null, reasonCodes: ["break_even_price_not_implemented"] });
+  // The strategy's coverage stays visible.
+  assert.equal(position.coverageStatus, "share_level");
+});
+
+test("without a current AERO price a strategy keeps its IL but has no break-even status", () => {
+  const position = closedStrategy({}, { priceUsd: null, reasonCodes: ["aero_price_unavailable"] });
+  assert.deepEqual(position.impermanentLossUsd, { status: "available", value: -300 });
+  assert.equal(position.aeroBreakEven.status, "unavailable");
+  assert.deepEqual(position.aeroBreakEven.reasonCodes, ["aero_price_unavailable"]);
+  // The default carries the same reason.
+  const noPrice = strategyToPosition(strategyRow({ status: "closed", impermanentLossInputs: closedStrategyInputs }), 8453);
+  assert.deepEqual(noPrice.aeroBreakEven.reasonCodes, ["aero_price_unavailable"]);
+});
+
+test("a strategy block with missing input carries the FR-002 reason codes", () => {
+  const position = closedStrategy({ ilUsd: null, ilReasonCodes: ["strategy_entry_basket_unresolved"] });
+  assert.deepEqual(position.impermanentLossUsd, { status: "unavailable", value: null, reasonCodes: ["strategy_entry_basket_unresolved"] });
+  assert.deepEqual(position.differenceVsHoldingUsd, { status: "unavailable", value: null, reasonCodes: ["strategy_entry_basket_unresolved"] });
+  assert.equal(position.aeroBreakEven.status, "unavailable");
+});
+
+test("an open strategy has no IL while its share value is unreadable and no capital break-even curve", () => {
+  const position = strategyToPosition(strategyRow({
+    impermanentLossInputs: { ...closedStrategyInputs, exitBasket: null, hodlValueUsd: null, exitValueUsd: null, ilUsd: null, ilReasonCodes: ["strategy_share_value_unreadable"] },
+  }), 8453, { priceUsd: 4, reasonCodes: [] });
+  assert.equal(position.aeroBreakEven.basis, "current");
+  assert.deepEqual(position.impermanentLossUsd, { status: "unavailable", value: null, reasonCodes: ["strategy_share_value_unreadable", "pending_aero_unavailable"] });
+  // Pending AERO of a strategy is not read: claimed AERO is a lower bound.
+  assert.equal(position.aeroBreakEven.aeroEarned.claimedIsLowerBound, true);
+  assert.deepEqual(position.capitalBreakEvenPriceUsd, { status: "unavailable", value: null, reasonCodes: ["strategy_value_curve_unknown"] });
+});
+
+test("a provider without a confirmed adapter shows every block unavailable with that reason", () => {
+  const position = closedStrategy({ ilUsd: null, ilReasonCodes: ["strategy_provider_not_supported"], entryBasket: null, exitBasket: null });
+  for (const figure of [position.impermanentLossUsd, position.differenceVsHoldingUsd, position.assetBreakEvenPriceUsd, position.capitalBreakEvenPriceUsd]) {
+    assert.equal(figure.status, "unavailable");
+    assert.ok(figure.status === "unavailable" && figure.reasonCodes.includes("strategy_provider_not_supported"));
+  }
+  assert.ok(position.aeroBreakEven.reasonCodes.includes("strategy_provider_not_supported"));
 });
 
 test("a strategy whose share cost is unknown keeps its net capital unavailable instead of an incomplete basis", () => {

@@ -151,7 +151,10 @@ function kpiItem(key: string, kpi: PositionsKpi, format: (amount: number) => str
     label: t(`positions:kpis.${key}`),
     // Never a confident total when coverage is partial: the meta says what the figure includes and excludes.
     value: kpi.value === null ? DASH : format(kpi.value),
-    meta: partial ? t("positions:kpis.partial", { included: kpi.includedCount, excluded: kpi.excludedCount }) : t("positions:kpis.full"),
+    meta: kpi.excludedStrategyCount
+      // Spec 021 FR-008: strategy IL is per position only; the total says it leaves strategies out.
+      ? t("positions:kpis.excludesStrategies", { included: kpi.includedCount, excluded: kpi.excludedCount, strategies: kpi.excludedStrategyCount })
+      : partial ? t("positions:kpis.partial", { included: kpi.includedCount, excluded: kpi.excludedCount }) : t("positions:kpis.full"),
     partial,
   };
 }
@@ -238,6 +241,8 @@ export type PositionDetailViewModel = {
   header: Array<{ key: string; label: string; value: string }>;
   results: Array<{ key: string; label: string; value: string }>;
   aeroBreakEven: PositionSummaryView["aeroBreakEven"];
+  /** Spec 021 FR-010: what a strategy's figure vs holding includes; null for deposits. */
+  strategyResultNote: string | null;
 };
 
 /** Shared header and results block of the detail (FR-015), built from the same cells as the list row (FR-016). */
@@ -276,7 +281,13 @@ export function mapPositionDetail(position: PositionSummaryView, locale: string,
     item("assetBreakEven", t("positions:detail.assetBreakEven"), cellText(figureCell(position.assetBreakEvenPriceUsd, locale, t))),
     item("capitalBreakEven", t("positions:detail.capitalBreakEven"), cellText(figureCell(position.capitalBreakEvenPriceUsd, locale, t))),
   ];
-  return { title: position.label, header, results, aeroBreakEven: position.aeroBreakEven };
+  return {
+    title: position.label,
+    header,
+    results,
+    aeroBreakEven: position.aeroBreakEven,
+    strategyResultNote: position.kind === "strategy" ? t("positions:detail.strategyResultNote") : null,
+  };
 }
 
 /** A price figure (asset or capital break-even); never derived here. */
