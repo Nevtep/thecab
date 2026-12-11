@@ -775,8 +775,13 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     // the books; only the gas their transaction cost was paid, above.
     if (event.coverageStatus === EXCLUDED_COVERAGE) continue;
     if (earnedInLock.size > 0 && LOCK_PROVENANCE_BREAKS.test(event.eventType)) {
-      const lockKey = lockKeyOf(event);
-      if (lockKey && earnedInLock.delete(lockKey)) earnedLockUnresolved = true;
+      const { lockKey, votingEscrowAddress } = governanceLockIdentity(input.links ?? [], event);
+      // A merge names its destination as the event's lock and its source as `mergedLockTokenId`.
+      const mergedTokenId = asString(asRecord(event.metadataJson).mergedLockTokenId);
+      const mergedKey = mergedTokenId && votingEscrowAddress ? `${event.chainId}:${votingEscrowAddress.toLowerCase()}:${mergedTokenId}` : null;
+      for (const key of [lockKey, mergedKey]) {
+        if (key && earnedInLock.delete(key)) earnedLockUnresolved = true;
+      }
     }
     const movements = movementEntries(event);
     if (MIGRATION_EVENT_TYPES.has(event.eventType)) {

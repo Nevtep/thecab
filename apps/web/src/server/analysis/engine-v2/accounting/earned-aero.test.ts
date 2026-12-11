@@ -255,3 +255,25 @@ test("held earned AERO is reported per token version", () => {
   });
   assert.deepEqual(earnedAero.heldByTokenRaw, { [LEGACY]: "100", [AERO]: "30" });
 });
+
+test("merging a lock that held earned AERO into another lock leaves it unresolved", () => {
+  const ESCROW = "0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4";
+  const source = `8453:${ESCROW}:7`;
+  const destination = `8453:${ESCROW}:8`;
+  const { earnedAero } = accountCashAndResidualInventory({
+    events: [
+      claim("c1", 0, "100"),
+      event("lk", "governance_lock_created", "governance", 1, [{ direction: "out", tokenAddress: AERO, amountRaw: "100" }]),
+      event("mg", "governance_lock_merge", "governance", 2, [], { lockTokenId: "8", mergedLockTokenId: "7", votingEscrowAddress: ESCROW }),
+      event("wd", "governance_lock_withdraw", "governance", 3, [{ direction: "in", tokenAddress: AERO, amountRaw: "100" }]),
+    ],
+    links: [
+      { domainEventId: "lk", entityType: "governance_lock", entityId: source },
+      { domainEventId: "mg", entityType: "governance_lock", entityId: destination },
+      { domainEventId: "wd", entityType: "governance_lock", entityId: destination },
+    ] as never,
+    earnedArrivals: earned([["c1", AERO, "100"]]),
+  });
+  assert.equal(earnedAero.heldRaw, "0");
+  assert.deepEqual(earnedAero.reasonCodes, ["earned_aero_lock_unresolved"]);
+});
