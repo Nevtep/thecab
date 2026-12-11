@@ -109,6 +109,8 @@ function isAeroPositionOrLock(chainId: number, tokenAddress: string | null) {
 }
 
 const UNCLASSIFIED_EVENT_TYPE = "unclassified_transaction";
+/** A reverted transaction: its value and transfers never happened. */
+const FAILED_EVENT_TYPE = "failed_transaction";
 /** Marks a balance that moved through a transaction no rule recognised. */
 export const UNCLASSIFIED_MOVEMENT_REASON = "unclassified_movement";
 
@@ -122,6 +124,7 @@ function movementEntries(event: EngineV2DomainEventLike): Array<{
   /** Any NFT (ERC721 or ERC1155): never a token balance. */
   nft?: boolean;
 }> {
+  if (event.eventType === FAILED_EVENT_TYPE) return [];
   const evidence = asRecord(event.evidenceJson);
   const metadata = asRecord(event.metadataJson);
   const movements = Array.isArray(evidence.movements) ? evidence.movements : Array.isArray(metadata.movements) ? metadata.movements : [];

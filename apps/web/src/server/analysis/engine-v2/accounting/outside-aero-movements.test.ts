@@ -90,3 +90,19 @@ test("a failed internal transfer moves nothing", () => {
 
   assert.deepEqual(residualInventory, []);
 });
+
+test("a reverted transaction moves nothing, though it carries the value it tried to send", () => {
+  const withdraw = { ...event("w", "manual_position_withdraw", "deposit", 0, [
+    { direction: "in", tokenAddress: null, amountRaw: "100", assetType: "native" },
+  ]), metadataJson: { poolId: "8453:0xpool" } };
+  const { residualInventory } = accountCashAndResidualInventory({
+    events: [
+      withdraw,
+      event("f", "failed_transaction", "activity", 1, [
+        { direction: "out", tokenAddress: null, amountRaw: "100", assetType: "native", movementKind: "native_transfer" } as Movement,
+      ]),
+    ],
+  });
+
+  assert.deepEqual(residualInventory.map((item) => [item.tokenAddress, item.amountRaw, item.poolId]), [[ETH, "100", "8453:0xpool"]]);
+});
