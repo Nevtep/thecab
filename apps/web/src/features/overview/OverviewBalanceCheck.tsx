@@ -1,5 +1,6 @@
 "use client";
 
+import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 
 import { CabBadge, CabCard, CabStack, CabText } from "@/design-system";
@@ -12,7 +13,9 @@ type OverviewBalanceCheckProps = {
   check: BalanceCheckResponse | null;
 };
 
-const GRID = "minmax(0, 1fr) minmax(90px, 0.8fr) minmax(90px, 0.8fr) minmax(90px, 0.8fr)";
+// One grid for the header and every row, sized to its content so exact amounts never
+// overlap; a narrow card scrolls it sideways instead.
+const GRID = "minmax(64px, 1fr) repeat(3, max-content)";
 const TONE = { match: "success", differs: "warning", unavailable: "neutral" } as const;
 
 /**
@@ -28,6 +31,7 @@ export function OverviewBalanceCheck({ check }: OverviewBalanceCheckProps) {
     rawUnits: (value) => t("balanceCheck.rawUnits", { amount: value }),
   });
   const columnLabel = { letterSpacing: "0.12em", textTransform: "uppercase" } as const;
+  const cell = { padding: "8px 0", whiteSpace: "nowrap", borderBottom: `1px solid ${cabColors.surface.border}` } as const;
 
   return (
     <CabCard density="default">
@@ -57,28 +61,35 @@ export function OverviewBalanceCheck({ check }: OverviewBalanceCheckProps) {
         </CabStack>
 
         {check.tokens.length > 0 ? (
-          <CabStack gap="$2">
-            <div style={{ display: "grid", gridTemplateColumns: GRID, gap: 12, paddingBottom: 8, borderBottom: `1px solid ${cabColors.surface.border}` }}>
+          <div style={{ overflowX: "auto" }}>
+            <div style={{ display: "grid", gridTemplateColumns: GRID, columnGap: 16, alignItems: "center", width: "max-content", minWidth: "100%" }}>
               {(["asset", "rebuilt", "onChain", "difference"] as const).map((column) => (
-                <CabText key={column} variant="mono" fontSize={10} color={cabColors.text.muted} style={columnLabel}>
-                  {t(`balanceCheck.columns.${column}`)}
-                </CabText>
+                <div key={column} style={{ ...cell, paddingTop: 0 }}>
+                  <CabText variant="mono" fontSize={10} color={cabColors.text.muted} style={columnLabel}>
+                    {t(`balanceCheck.columns.${column}`)}
+                  </CabText>
+                </div>
+              ))}
+              {check.tokens.map((token) => (
+                <Fragment key={token.tokenAddress}>
+                  <div style={cell}>
+                    <CabText variant="label" color={cabColors.text.primary} fontSize={14}>{token.tokenSymbol}</CabText>
+                  </div>
+                  <div style={cell}>
+                    <CabText variant="caption" color={cabColors.text.secondary} fontSize={13}>{amount(token.rebuiltDecimal, token.rebuiltRaw)}</CabText>
+                  </div>
+                  <div style={cell}>
+                    <CabText variant="caption" color={cabColors.text.secondary} fontSize={13}>{amount(token.onChainDecimal, token.onChainRaw)}</CabText>
+                  </div>
+                  <div style={cell}>
+                    <CabText variant="caption" color={token.status === "differs" ? cabColors.semantic.warning : cabColors.text.muted} fontSize={13}>
+                      {token.status === "differs" ? amount(token.differenceDecimal, token.differenceRaw) : t("balanceCheck.onChainUnavailable")}
+                    </CabText>
+                  </div>
+                </Fragment>
               ))}
             </div>
-            {check.tokens.map((token) => (
-              <div
-                key={token.tokenAddress}
-                style={{ display: "grid", gridTemplateColumns: GRID, gap: 12, alignItems: "center", padding: "8px 0", borderBottom: `1px solid ${cabColors.surface.border}` }}
-              >
-                <CabText variant="label" color={cabColors.text.primary} fontSize={14}>{token.tokenSymbol}</CabText>
-                <CabText variant="caption" color={cabColors.text.secondary} fontSize={13}>{amount(token.rebuiltDecimal, token.rebuiltRaw)}</CabText>
-                <CabText variant="caption" color={cabColors.text.secondary} fontSize={13}>{amount(token.onChainDecimal, token.onChainRaw)}</CabText>
-                <CabText variant="caption" color={token.status === "differs" ? cabColors.semantic.warning : cabColors.text.muted} fontSize={13}>
-                  {token.status === "differs" ? amount(token.differenceDecimal, token.differenceRaw) : t("balanceCheck.onChainUnavailable")}
-                </CabText>
-              </div>
-            ))}
-          </CabStack>
+          </div>
         ) : null}
       </CabStack>
     </CabCard>
