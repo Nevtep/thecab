@@ -110,7 +110,7 @@ export function WalletResultDetail() {
             ))}
           </tbody>
         </table>
-        <Reasons lines={viewModel.quantities.reasons} />
+        <Reasons lines={[...(viewModel.quantities.asOf ? [viewModel.quantities.asOf] : []), ...viewModel.quantities.reasons]} />
       </Section>
 
       <Section title={t(key("sections.series"))}>
@@ -143,7 +143,7 @@ export function WalletResultDetail() {
                 <td>{row.rewardsUnits}</td>
                 <td>{row.withdrawalsUsd}</td>
                 <td>{row.withdrawalsUnits}</td>
-                <td>{[row.mark, ...row.reasons].filter(Boolean).join(" · ")}</td>
+                <td>{[row.mark, ...row.notes, ...row.reasons].filter(Boolean).join(" · ")}</td>
               </tr>
             ))}
           </tbody>

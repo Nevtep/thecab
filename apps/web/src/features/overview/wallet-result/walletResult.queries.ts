@@ -12,12 +12,23 @@ export function buildWalletResultPath({ walletAddress, chainId, range }: WalletR
   return `/api/wallet/overview/wallet-result?${searchParams.toString()}`;
 }
 
+/**
+ * Keeps the previous result while another range of the same wallet and chain loads. A result of
+ * another wallet or chain is never shown as this one's, even as a placeholder.
+ */
+export function placeholderWithinScope(input: WalletResultQueryInput) {
+  return (previous: WalletResultResponse | undefined, previousQuery: { queryKey: readonly unknown[] } | undefined) => {
+    const key = previousQuery?.queryKey;
+    return key && key[1] === input.chainId && key[2] === input.walletAddress ? previous : undefined;
+  };
+}
+
 /** Current quantities and the AERO price come from the live read, so it refreshes like it (~45 s). */
 export function useWalletResultQuery(input: WalletResultQueryInput, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: queryKeys.overviewWalletResult(input),
     queryFn: () => apiClient<WalletResultResponse>(buildWalletResultPath(input)),
-    placeholderData: (previous: WalletResultResponse | undefined) => previous,
+    placeholderData: placeholderWithinScope(input),
     staleTime: 45_000,
     enabled: (options?.enabled ?? true) && Boolean(input.walletAddress),
   });

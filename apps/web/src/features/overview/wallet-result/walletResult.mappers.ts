@@ -1,4 +1,4 @@
-import { formatSignedUsd, formatTokenAmount, formatTokenPriceUsd, formatUsd } from "@/i18n/formatters";
+import { formatDateTime, formatSignedUsd, formatTokenAmount, formatTokenPriceUsd, formatUsd } from "@/i18n/formatters";
 import type { WalletResultResponse } from "@/server/overview/wallet-result/wallet-result.service";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -76,13 +76,14 @@ export type WalletResultDetailViewModel = {
   referenceNotes: string[];
   referenceReasons: string[];
   quantities: {
+    /** When the quantities were read; an earlier read's time when balances were carried over. */
     asOf: string | null;
     rows: Array<{ key: string; label: string; quantity: string; valueUsd: string; change: string; note: string | null }>;
     reasons: string[];
   };
   series: { points: Array<{ day: string; units: number | null }>; reasons: string[] };
   monthly: {
-    rows: Array<{ month: string; rewardsUsd: string; rewardsUnits: string; withdrawalsUsd: string; withdrawalsUnits: string; mark: string | null; reasons: string[] }>;
+    rows: Array<{ month: string; rewardsUsd: string; rewardsUnits: string; withdrawalsUsd: string; withdrawalsUnits: string; mark: string | null; notes: string[]; reasons: string[] }>;
   };
   breakdown: { items: Item[]; reasons: string[] };
   shadow: { items: Item[]; reasons: string[] };
@@ -102,7 +103,7 @@ export function mapWalletResultDetail(input: { response: WalletResultResponse; l
     referenceNotes: response.reference.assumptionCodes.map((code) => translate(key(`assumptions.${code}`))),
     referenceReasons: reasonsOf(response.reference.reasonCodes, translate),
     quantities: {
-      asOf: response.quantities.asOf,
+      asOf: response.quantities.asOf ? translate(key("asOf"), { date: formatDateTime(response.quantities.asOf, locale) }) : null,
       rows: response.quantities.assets.map((asset) => ({
         key: asset.assetKey,
         label: asset.label,
@@ -125,6 +126,10 @@ export function mapWalletResultDetail(input: { response: WalletResultResponse; l
         withdrawalsUsd: usd(row.withdrawalsUsd, locale),
         withdrawalsUnits: units.plain(row.withdrawalsUnits),
         mark: row.capitalWithdrawal ? translate(key("capitalWithdrawal")) : null,
+        notes: [
+          ...(row.excludedRewardsUsd ? [translate(key("excludedRewards"), { usd: usd(row.excludedRewardsUsd, locale) })] : []),
+          ...(row.unresolvedRewardsUsd ? [translate(key("unresolvedRewards"), { usd: usd(row.unresolvedRewardsUsd, locale) })] : []),
+        ],
         reasons: reasonsOf(row.coverage.reasonCodes, translate),
       })),
     },

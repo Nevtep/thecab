@@ -285,7 +285,11 @@
     "wallet_result_live_stale": "Current quantities come from an earlier read",
     "wallet_result_live_partial": "Part of the current positions could not be read",
     "wallet_result_quantity_unknown": "Some token decimals are unknown, so their quantity is not shown",
-    "wallet_result_aero_break_even_unavailable": "The AERO break-even price is unavailable"
+    "wallet_result_aero_break_even_unavailable": "The AERO break-even price is unavailable",
+    "wallet_result_reward_owner_unresolved": "A reward in this month has an unresolved owner, so it is not counted and the capital withdrawal mark stays open",
+    "wallet_result_reward_partial": "A reward in this month has partial coverage",
+    "wallet_result_rewards_unavailable": "The rewards read model is not available, so rewards are unknown, not zero",
+    "wallet_result_snapshot_unpriced": "The day's analyzed value holds a balance without a price, so it is not a full valuation"
   },
   "confidence": {
     "high": "High confidence",

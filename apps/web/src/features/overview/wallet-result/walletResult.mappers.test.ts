@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { formatDateTime } from "@/i18n/formatters";
 import type { WalletResultResponse } from "@/server/overview/wallet-result/wallet-result.service";
 
 import { mapWalletResultCard, mapWalletResultDetail } from "./walletResult.mappers";
@@ -24,8 +25,8 @@ const response = (overrides: Partial<WalletResultResponse> = {}): WalletResultRe
   holdings: { today: { day: "2026-12-08", valueUsd: 12_000, units: 0.125 }, points: [{ day: "2026-12-07", valueUsd: 11_000, units: null }, { day: "2026-12-08", valueUsd: 12_000, units: 0.125 }], coverage: { state: "partial", reasonCodes: ["wallet_result_reference_price_missing"] } },
   monthly: {
     rows: [
-      { month: "2026-11", rewardsUsd: 500, rewardsUnits: 0.005, withdrawalsUsd: 1_000, withdrawalsUnits: 0.01, capitalWithdrawal: true, coverage: full },
-      { month: "2026-12", rewardsUsd: 100, rewardsUnits: null, withdrawalsUsd: 0, withdrawalsUnits: 0, capitalWithdrawal: false, coverage: { state: "partial", reasonCodes: ["wallet_result_reference_price_missing"] } },
+      { month: "2026-11", rewardsUsd: 500, rewardsUnits: 0.005, excludedRewardsUsd: 0, unresolvedRewardsUsd: 0, withdrawalsUsd: 1_000, withdrawalsUnits: 0.01, capitalWithdrawal: true, coverage: full },
+      { month: "2026-12", rewardsUsd: null, rewardsUnits: null, excludedRewardsUsd: 40, unresolvedRewardsUsd: 30, withdrawalsUsd: 0, withdrawalsUnits: 0, capitalWithdrawal: false, coverage: { state: "partial", reasonCodes: ["wallet_result_reference_price_missing"] } },
     ],
     capitalWithdrawalInRange: true,
     coverage: full,
@@ -80,9 +81,15 @@ test("FR-001 to FR-005 detail: quantities, daily series, monthly table, unit bre
   assert.deepEqual(detail.series.points, [{ day: "2026-12-07", units: null }, { day: "2026-12-08", units: 0.125 }]);
   assert.deepEqual(detail.monthly.rows[0], {
     month: "2026-11", rewardsUsd: "$500.00", rewardsUnits: "0.005 BTC", withdrawalsUsd: "$1,000.00", withdrawalsUnits: "0.01 BTC",
-    mark: "overview:walletResult.capitalWithdrawal", reasons: [],
+    mark: "overview:walletResult.capitalWithdrawal", notes: [], reasons: [],
   });
+  assert.equal(detail.monthly.rows[1].rewardsUsd, "—");
   assert.equal(detail.monthly.rows[1].rewardsUnits, "—");
+  assert.deepEqual(detail.monthly.rows[1].notes, [
+    "overview:walletResult.excludedRewards{\"usd\":\"$40.00\"}",
+    "overview:walletResult.unresolvedRewards{\"usd\":\"$30.00\"}",
+  ]);
+  assert.equal(detail.quantities.asOf, `overview:walletResult.asOf${JSON.stringify({ date: formatDateTime("2026-12-08T12:00:00.000Z", "en-US") })}`);
   assert.equal(detail.monthly.rows[1].mark, null);
   assert.equal(item(detail.breakdown.items, "start"), "0.1 BTC");
   assert.equal(item(detail.breakdown.items, "unsignedContributed"), "0.02 BTC");

@@ -285,7 +285,11 @@
     "wallet_result_live_stale": "Las cantidades actuales vienen de una lectura anterior",
     "wallet_result_live_partial": "No se pudo leer parte de las posiciones actuales",
     "wallet_result_quantity_unknown": "Faltan los decimales de algunos tokens, así que no se muestra su cantidad",
-    "wallet_result_aero_break_even_unavailable": "El precio de equilibrio del AERO no está disponible"
+    "wallet_result_aero_break_even_unavailable": "El precio de equilibrio del AERO no está disponible",
+    "wallet_result_reward_owner_unresolved": "Una recompensa de este mes tiene el dueño sin resolver, así que no se cuenta y la marca de retiro de capital queda abierta",
+    "wallet_result_reward_partial": "Una recompensa de este mes tiene cobertura parcial",
+    "wallet_result_rewards_unavailable": "El modelo de lectura de recompensas no está disponible, así que las recompensas son desconocidas, no cero",
+    "wallet_result_snapshot_unpriced": "El valor analizado del día incluye un saldo sin precio, así que no es una valuación completa"
   },
   "confidence": {
     "high": "Confianza alta",

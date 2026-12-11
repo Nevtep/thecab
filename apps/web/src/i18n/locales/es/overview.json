@@ -516,6 +516,9 @@
     },
     "assumptions": {
       "cbbtc_as_btc_assumption": "Supuesto: el cbBTC se cuenta como exposición a BTC."
-    }
+    },
+    "asOf": "Cantidades leídas el {{date}}",
+    "excludedRewards": "Recompensas excluidas, no contadas: {{usd}}",
+    "unresolvedRewards": "Recompensas con dueño sin resolver, no contadas: {{usd}}"
   }
 }
