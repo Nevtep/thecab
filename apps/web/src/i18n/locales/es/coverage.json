@@ -265,6 +265,9 @@
     "opened_at_unavailable": "Se desconoce la fecha de apertura de la posición.",
     "entry_price_unavailable": "No hay un precio horario guardado en la hora de apertura, así que no se marca el precio de entrada.",
     "break_even_price_not_implemented": "Requiere configurar por cadena los tramos en stablecoin USD, que todavía no existen (spec 018, decisión abierta 6).",
+    "range_share_formula_unverified": "La participación en el rango necesita verificar on-chain qué liquidez paga el pool (stakeada o no) antes de fijar su fórmula.",
+    "strategy_il_not_computed": "Todavía no existe un método de pérdida impermanente para exposiciones a estrategias (spec 021).",
+    "strategy_composition_not_reconstructed": "El valor de la estrategia se reconstruye solo a nivel de shares; no se conocen las tenencias del vault ni su curva de precios.",
     "il_unavailable": "La pérdida impermanente de esta posición no está disponible.",
     "no_loss_to_cover": "Esta posición terminó sin pérdida impermanente que cubrir.",
     "action_not_in_rebalance_plan": "El constructor de transacciones de la fase 8 solo rebalancea; esta acción todavía no está disponible."
