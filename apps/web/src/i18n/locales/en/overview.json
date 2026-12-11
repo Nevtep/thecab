@@ -446,7 +446,6 @@
       "uncovered": "Uncovered, with no AERO left",
       "aeroEarned": "AERO earned",
       "heldAero": "AERO held",
-      "heldLegacyAero": "Legacy AERO held, not migrated",
       "pendingAero": "AERO pending",
       "soldAero": "AERO sold",
       "unpricedSoldAero": "AERO sold without a known price",

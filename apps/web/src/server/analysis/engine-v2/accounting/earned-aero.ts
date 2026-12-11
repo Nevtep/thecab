@@ -39,7 +39,6 @@ export const EARNED_AERO_REASONS = {
   bridged: "earned_aero_bridged",
   arrivalUntracked: "earned_aero_arrival_untracked",
   lockUnresolved: "earned_aero_lock_unresolved",
-  legacyUnmigrated: "earned_aero_legacy_unmigrated",
 } as const;
 
 /** AERO amounts each claim event paid to manual deposits, by event and token. */

@@ -45,7 +45,6 @@ export function mapPortfolioAeroBreakEvenToViewModel(input: {
     ...(view.uncoveredUsd === null ? [] : [{ key: "uncovered", label: label("uncovered"), value: usd(view.uncoveredUsd) }]),
     { key: "aeroEarned", label: label("aeroEarned"), value: aero(view.aeroEarnedTotal) },
     { key: "heldAero", label: label("heldAero"), value: aero(earned?.heldAero) },
-    ...optional("heldLegacyAero", earned?.heldLegacyAero),
     ...optional("pendingAero", view.pendingAero ?? undefined),
     {
       key: "soldAero",

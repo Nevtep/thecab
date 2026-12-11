@@ -2147,15 +2147,15 @@ test("a closed deposit row stores its IL at exit prices, its claimed AERO and it
   assert.deepEqual(inputs, { ilUsd: -1000, ilReasonCodes: [], aeroClaimed: 1000, otherIncomeUsd: 200, reasonCodes: [] });
 });
 
-test("legacy AERO claims are not summed with AERO: without LiquidMigrated evidence the quantity is unresolved", () => {
+test("legacy AERO claims are the same token as AERO and are summed with it", () => {
   const [row] = materializeDepositRows(breakEvenAccounting({ rewards: [
     { tokenAddress: LEGACY_AERO, amountRaw: "2939580000000000000000", amountUsd: "1000" },
     { tokenAddress: NEW_AERO, amountRaw: "500000000000000000", amountUsd: "1" },
   ] }), breakEvenContext());
   const inputs = (row?.rowJson as { aeroBreakEvenInputs: { aeroClaimed: number | null; otherIncomeUsd: number; reasonCodes: string[] } }).aeroBreakEvenInputs;
-  assert.equal(inputs.aeroClaimed, null);
-  assert.deepEqual(inputs.reasonCodes, ["legacy_aero_unresolved"]);
-  // Legacy AERO is still AERO, never other income.
+  assert.equal(inputs.aeroClaimed, 2940.08);
+  assert.deepEqual(inputs.reasonCodes, []);
+  // Legacy AERO is AERO, never other income.
   assert.equal(inputs.otherIncomeUsd, 0);
 });
 
@@ -2215,8 +2215,7 @@ test("the portfolio row says what happened to the AERO the deposits earned", () 
   assert.equal(row?.rowKey, "earned_aero");
   assert.deepEqual(row?.rowJson, {
     claimedAero: 1000,
-    heldAero: 400,
-    heldLegacyAero: 50,
+    heldAero: 450,
     soldAero: 300,
     soldProceedsUsd: 240,
     unpricedSoldAero: 100,
@@ -2224,7 +2223,7 @@ test("the portfolio row says what happened to the AERO the deposits earned", () 
     sentAero: 50,
     bridgedAero: 0,
     unclassifiedAero: 50,
-    reasonCodes: ["earned_aero_swap_proceeds_unknown", "earned_aero_outflow_unclassified", "earned_aero_legacy_unmigrated"],
+    reasonCodes: ["earned_aero_swap_proceeds_unknown", "earned_aero_outflow_unclassified"],
   });
 });
 
@@ -2305,10 +2304,10 @@ test("an open strategy row stores its entry basket and no IL while its share val
   assert.deepEqual(inputs.entryBasket, [{ tokenAddress: HELD_WETH, amount: 1 }, { tokenAddress: HELD_USDC, amount: 2000 }]);
 });
 
-test("legacy AERO earned by a strategy is not summed with AERO either", () => {
+test("legacy AERO earned by a strategy is summed with AERO too", () => {
   const inputs = strategyInputs(strategyBreakEvenAccounting({ rewards: [{ tokenAddress: LEGACY_AERO, txHash: "0xclaim" }] }));
-  assert.equal(inputs.aeroClaimed, null);
-  assert.deepEqual(inputs.reasonCodes, ["legacy_aero_unresolved"]);
+  assert.notEqual(inputs.aeroClaimed, null);
+  assert.deepEqual(inputs.reasonCodes, []);
 });
 
 test("a strategy row says its rewards are not all valued when an owned AERO claim has no price", () => {

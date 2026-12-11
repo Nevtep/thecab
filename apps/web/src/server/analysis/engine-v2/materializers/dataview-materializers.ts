@@ -1430,12 +1430,8 @@ function ownedRewardBreakEvenInputs(input: {
         known = false;
       }
     }
-    // Legacy AERO is AERO only once `LiquidMigrated` converts it (spec 017 FR-009), and no claim
-    // says which of its AERO was migrated: its quantity stays unresolved.
-    const { legacyAero } = aeroTokenVersions(input.chainId);
-    const legacy = owned.some((reward) => reward.tokenAddress?.toLowerCase() === legacyAero && reward.amountRaw !== "0");
-    if (legacy) reasonCodes.push(BREAK_EVEN_REASONS.legacyAeroUnresolved);
-    else if (known) aeroClaimed = Number(formatUnits(total, 18));
+    // Legacy and new AERO are one token: the conversion keeps the quantity 1:1 (spec 018 decision 4).
+    if (known) aeroClaimed = Number(formatUnits(total, 18));
     else reasonCodes.push(BREAK_EVEN_REASONS.aeroQuantity);
   }
 
@@ -2833,9 +2829,8 @@ export function materializePortfolioRows(accounting: EngineV2AccountingOutput): 
   const chainId = accounting.events[0]?.chainId ?? 0;
   const { newAero, legacyAero } = aeroTokenVersions(chainId);
   const heldOf = (token: string | null) => BigInt((token ? earned.heldByTokenRaw?.[token] : undefined) ?? "0");
-  // Legacy AERO is AERO only once `LiquidMigrated` converted it (spec 017 FR-009): shown apart, never summed.
-  const heldLegacy = heldOf(legacyAero);
-  const reasonCodes = [...earned.reasonCodes, ...(heldLegacy > 0n ? [EARNED_AERO_REASONS.legacyUnmigrated] : [])];
+  // Legacy and new AERO are one token: held legacy AERO counts as held AERO (spec 018 decision 4).
+  const reasonCodes = [...earned.reasonCodes];
   const locked = total("lock") - total("unlock");
   return [row({
     chainId,
@@ -2847,8 +2842,7 @@ export function materializePortfolioRows(accounting: EngineV2AccountingOutput): 
     confidence: "high",
     rowJson: {
       claimedAero: aero(BigInt(earned.claimedRaw)),
-      heldAero: aero(heldOf(newAero)),
-      heldLegacyAero: aero(heldLegacy),
+      heldAero: aero(heldOf(newAero) + heldOf(legacyAero)),
       soldAero: aero(total("swap", true)),
       soldProceedsUsd: Number(sumDecimals(priced.map((flow) => flow.proceedsUsd))),
       unpricedSoldAero: aero(total("swap", false)),

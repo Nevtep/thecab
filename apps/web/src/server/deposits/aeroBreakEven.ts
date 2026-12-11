@@ -69,13 +69,12 @@ export const BREAK_EVEN_REASONS = {
   pendingShared: "earned_shared_across_gauge_positions",
   priceUnavailable: "aero_price_unavailable",
   priceStale: "aero_price_stale",
-  legacyAeroUnresolved: "legacy_aero_unresolved",
   depositsExcluded: "earned_aero_deposits_excluded",
 } as const;
 
 const unique = (codes: string[]) => [...new Set(codes)];
 
-/** Every AERO token of a chain, legacy and new. They are one asset only through `LiquidMigrated` (spec 017 FR-009). */
+/** Every AERO token of a chain, legacy and new: one token for the break-even (spec 018 decision 4). */
 export function aeroTokenAddresses(chainId: number) {
   return new Set(listProtocolContracts({ chainId, role: "aero_token" }).map((entry) => entry.address.toLowerCase()));
 }
@@ -164,13 +163,9 @@ export function pendingAero(input: {
   const unavailable = { amount: null, reasonCodes: [BREAK_EVEN_REASONS.pendingUnavailable] };
   if (!input.pending || !input.pending.complete || input.pending.stale) return unavailable;
   // Every pending AERO, emissions and fees, as the claimed AERO counts every AERO claim.
-  const { newAero, legacyAero } = aeroTokenVersions(input.chainId);
-  const token = (item: { tokenAddress: string }) => item.tokenAddress.toLowerCase();
-  // Legacy AERO is AERO only once `LiquidMigrated` converts it (spec 017 FR-009).
-  if (legacyAero && input.pending.items.some((item) => token(item) === legacyAero && item.amount !== 0)) {
-    return { amount: null, reasonCodes: [BREAK_EVEN_REASONS.legacyAeroUnresolved] };
-  }
-  const items = input.pending.items.filter((item) => newAero !== null && token(item) === newAero);
+  // Legacy and new AERO are one token for the break-even: the conversion keeps the quantity 1:1.
+  const aero = aeroTokenAddresses(input.chainId);
+  const items = input.pending.items.filter((item) => aero.has(item.tokenAddress.toLowerCase()));
   if (items.some((item) => item.shared)) return { amount: null, reasonCodes: [BREAK_EVEN_REASONS.pendingShared] };
   if (items.some((item) => item.amount === null)) return unavailable;
   return { amount: items.reduce((sum, item) => sum + (item.amount ?? 0), 0), reasonCodes: [] };
@@ -316,8 +311,6 @@ export function poolAeroBreakEven<T extends BreakEvenRow & { depositId: string; 
 export type EarnedAeroSummary = {
   claimedAero: number;
   heldAero: number;
-  /** Earned legacy AERO not migrated: not AERO until `LiquidMigrated` (spec 017 FR-009), never in the divisor. */
-  heldLegacyAero: number;
   soldAero: number;
   soldProceedsUsd: number;
   unpricedSoldAero: number;
