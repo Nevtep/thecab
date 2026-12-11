@@ -183,6 +183,15 @@ test("a ballot read live with no votes clears the week's stored pools", () => {
   assert.equal(applyLiveEpochVotes(withEpochs([]), live, { gaugePools: new Map() }).epochTimeline.epochs.length, 0);
 });
 
+test("an empty ballot from a last-good read clears the week's pools but leaves it partial", () => {
+  const live = { ...(voting([]) as object), status: "stale", source: "last_good", error: "rpc down" } as never;
+  const [week] = applyLiveEpochVotes(withEpochs([storedWeek()]), live, { gaugePools: new Map() }).epochTimeline.epochs;
+  assert.deepEqual(week?.votedPools, []);
+  assert.equal(week?.coverageState, "partial");
+  // A fresh empty ballot keeps what the analysis covered.
+  assert.equal(applyLiveEpochVotes(withEpochs([storedWeek()]), voting([]), { gaugePools: new Map() }).epochTimeline.epochs[0]?.coverageState, "full");
+});
+
 test("a Relay ballot next to another lock's ballot gives no combined percentages", () => {
   const live = voting([{ gauge: GAUGE_A, weightRaw: "900" }]) as unknown as { snapshot: { locks: object[] } };
   live.snapshot.locks.push(lock({ protocolVersion: "aero", tokenId: "7", relay: undefined, votes: { kind: "chain_allocations", chains: [], gauges: [{ gauge: GAUGE_B, weightRaw: "100" }] } }));

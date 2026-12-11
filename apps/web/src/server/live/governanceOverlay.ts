@@ -207,7 +207,13 @@ export function applyLiveEpochVotes(
   // Every ballot was read and none votes: the week's earlier ballot no longer stands.
   if (voting.length === 0) {
     return stored
-      ? { ...response, epochTimeline: { ...response.epochTimeline, epochs: response.epochTimeline.epochs.map((epoch) => (epoch === stored ? { ...epoch, votedPools: [], liveBallot: { asOf: snapshot.capturedAt, storedCard: true } } : epoch)) } }
+      ? { ...response, epochTimeline: { ...response.epochTimeline, epochs: response.epochTimeline.epochs.map((epoch) => (epoch === stored ? {
+        ...epoch,
+        votedPools: [],
+        liveBallot: { asOf: snapshot.capturedAt, storedCard: true },
+        // An empty ballot from a last-good read is not this week's verified state.
+        coverageState: result!.status === "stale" ? "partial" as const : epoch.coverageState,
+      } : epoch)) } }
       : response;
   }
   const current = {
