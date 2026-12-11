@@ -359,7 +359,6 @@ test("inputs: the volatile asset being AERO is unavailable, since its rewards wo
 import { applyPositionBreakEven, positionBreakEvenTokens } from "./positionBreakEven";
 import type { LiveSnapshot, LiveSnapshotResult } from "@/server/live/snapshot";
 
-const AERO = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
 const STABLE = "0x00000000000000000000000000000000000000bb";
 
 const row = (overrides: Record<string, unknown> = {}) => ({
