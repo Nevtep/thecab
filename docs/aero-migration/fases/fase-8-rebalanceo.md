@@ -41,7 +41,7 @@ Hoy The Cab solo lee. Rebalancear obliga a salir a CryptoRange o a la app de Aer
   - `gauge.setApprovalForAll(router)` una vez por gauge, o `NPM.approve(router, tokenId)` si la posición no está en el gauge.
   - `approve` por la cantidad exacta de cada token libre que se agrega.
 - **Seguridad**:
-  - Simula con `eth_call` desde la wallet antes de mostrar el plan y otra vez antes de enviar.
+  - Simula con `eth_simulateV1` desde la wallet, sobre el bloque en que se leyó el estado y con los permisos faltantes delante, antes de mostrar el plan y otra vez antes de enviar.
   - Rechaza destinos, selectores y comandos fuera de una lista blanca.
   - Bloquea si sigue abierta la penalidad de Aero por retiro temprano.
   - Reconstruye la operación con precios frescos al firmar.
@@ -190,10 +190,12 @@ Lo que no se pudo comprobar: la clasificación del rebalanceo en una sola transa
 ### Decisiones de diseño
 
 - Liquidez por tick: ni Sugar ni TickLens. El despliegue de Base no lista un TickLens; se leen `pool.ticks(t).liquidityNet` de 60 espaciados a cada lado del precio por multicall y se reconstruye la liquidez activa. Si falla un tick, el gráfico queda sin datos; no se asume cero.
-- Historial de precio: el precio del pool sale de los precios diarios en USD de los dos tokens de la tabla de precios, del mismo día. Un día sin los dos precios se omite.
+- Historial de precio: el precio del pool sale de los precios diarios en USD de los dos tokens de la tabla de precios, del mismo día. Un día sin los dos precios se omite, y el cambio entre dos días que no son consecutivos no cuenta como movimiento diario. Sin ningún par de días consecutivos, el atajo no se ofrece.
 - Monto del swap: bisección sobre el modelo de liquidez en rango, sin la liquidez de la propia posición, que sale antes del swap. El Quoter da la salida y el `minOut`.
-- El Quoter cotiza con la posición todavía en el pool. Por eso el límite de impacto usa el peor entre el Quoter y el modelo, y los mínimos del mint valen para los dos precios.
-- La lista blanca se aplica en el servidor y otra vez en el navegador antes de cada firma, atada a la posición, al pool, al espaciado y a los montos exactos de fondos.
+- Salida de la posición: no se estima con `tokensOwed`. Se simula sola (unstake, retiro, cobro y quema) sobre el bloque del plan y se suman las transferencias al router: así entran todas las comisiones pendientes, y se respeta `approvedForClaim(wallet, router)` del gauge, que decide si el gauge le paga las comisiones y el AERO al router o a la wallet. Si la salida no se puede simular, no se arma el plan (`EXIT_SIMULATION_FAILED`).
+- El Metaquoter cotiza en la misma simulación, después de la salida, así que ve el pool sin la liquidez de la posición. Su salida fija el `minOut` y su precio final fija el impacto y los mínimos del mint. Reemplaza al «peor entre Quoter y modelo» del ciclo anterior.
+- La firma reconstruye el plan con el pedido que el usuario revisó, no con el formulario actual; una respuesta vieja o anterior a un cambio se descarta.
+- La lista blanca se aplica en el servidor y otra vez en el navegador antes de cada firma, atada a la posición, al pool, al espaciado y a los montos exactos de fondos; un token fondeado dos veces se rechaza.
 
 ### Preguntas abiertas para el usuario
 
