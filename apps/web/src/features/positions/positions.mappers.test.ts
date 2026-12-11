@@ -151,3 +151,14 @@ test("header sorting maps to the named server sorts, Coverage included, and back
   assert.equal(positionsSortFromSorting([{ id: "rewards", desc: false }]), null);
   assert.equal(positionsSortFromSorting([]), null);
 });
+
+test("strategy figures resting on an estimated share cost keep the estimate mark; unavailable ones stay a dash", () => {
+  const estimated = strategyToPosition(strategyRow({ coverageReasonCodes: ["share_level_only", "strategy_share_cost_estimated"], totalReturnPct: -0.05 }), 8453);
+  const row = mapPositionRow(estimated, "en", t);
+  assert.equal(row.cells.netCapital.text, "≈ $550.00");
+  assert.equal(row.cells.totalReturn.text, "≈ -$30.00");
+  assert.equal(row.cells.totalReturn.kind === "value" ? row.cells.totalReturn.secondary : null, "≈ -5%");
+  assert.deepEqual(mapPositionRow(strategyToPosition(strategyRow({ coverageReasonCodes: ["strategy_share_cost_estimated"], totalReturnUsd: null }), 8453), "en", t).cells.totalReturn, { kind: "unavailable", text: "—", reasons: [] });
+  // Without the estimate, figures are shown as they were.
+  assert.equal(mapPositionRow(strategy, "en", t).cells.netCapital.text, "$550.00");
+});

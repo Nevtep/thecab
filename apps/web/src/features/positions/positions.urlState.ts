@@ -22,6 +22,7 @@ import {
   type PositionsSort,
   type PositionsStatusFilter,
 } from "@/server/positions/positions.contract";
+import { buildPositionDetailHref } from "@/features/positions/positions.navigation";
 
 export type PositionsUrlState = {
   kind: PositionsKindFilter;
@@ -141,4 +142,13 @@ export function buildPositionsApiQueryString(input: { chainId: number; state: Po
 /** The part of the state the list query depends on: the selection and the note do not refetch the list. */
 export function positionsQueryKeyFilters(state: PositionsUrlState) {
   return Object.fromEntries(Object.entries(state).filter(([key]) => key !== "selected" && key !== "notFound"));
+}
+
+/**
+ * On a narrow screen the detail is full-screen (FR-015, FR-024), for a selection from the URL too (a redirected old
+ * link or a cross-link). The way back is the same filtered list without the selection.
+ */
+export function narrowScreenDetailHref(state: PositionsUrlState) {
+  if (!state.selected) return null;
+  return buildPositionDetailHref({ positionKey: state.selected, returnTo: buildPositionsListPath({ ...state, selected: null, notFound: false }) });
 }

@@ -37,26 +37,30 @@ export function PositionDetailComponent(input: PositionDetailComponentProps) {
   const { t } = useTranslation(["positions", "deposits", "coverage"]);
 
   if (input.screenState === "loading") return <CabLoadingPanel label={t("positions:detail.loading")} />;
+  // The close or back action stays in every state, so the panel can close and the page can follow `returnTo`.
+  const closeAction = input.onClose ? (
+    <CabStack row justifyContent="center">
+      <CabButton tone="secondary" density="compact" onPress={input.onClose}>{input.closeLabel ?? t("positions:detail.close")}</CabButton>
+    </CabStack>
+  ) : null;
   if (input.screenState === "error") {
     return (
-      <CabErrorPanel
-        title={t("positions:detail.error.title")}
-        description={t("positions:detail.error.description")}
-        retryLabel={t("positions:detail.error.action")}
-        onRetry={input.onRetry}
-      />
+      <CabStack gap="$3">
+        <CabErrorPanel
+          title={t("positions:detail.error.title")}
+          description={t("positions:detail.error.description")}
+          retryLabel={t("positions:detail.error.action")}
+          onRetry={input.onRetry}
+        />
+        {closeAction}
+      </CabStack>
     );
   }
   if (input.screenState === "not_found" || !input.position) {
-    // The close or back action stays, so the panel closes and the full-screen page goes back to `returnTo`.
     return (
       <CabStack gap="$3">
         <CabEmptyState title={t("positions:notFound.title")} description={t("positions:notFound.description")} />
-        {input.onClose ? (
-          <CabStack row justifyContent="center">
-            <CabButton tone="secondary" density="compact" onPress={input.onClose}>{input.closeLabel ?? t("positions:detail.close")}</CabButton>
-          </CabStack>
-        ) : null}
+        {closeAction}
       </CabStack>
     );
   }

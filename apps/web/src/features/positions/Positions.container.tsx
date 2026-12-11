@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
@@ -9,11 +9,11 @@ import { CabSidebar, CabSidebarNavItem, CabStack, CabText, CabTopNav, ConnectedS
 import { getOverviewNavigationItems } from "@/features/overview/overview.mappers";
 import { PositionsComponent } from "@/features/positions/Positions.component";
 import { derivePositionsScreenState, type PositionsFilterChip } from "@/features/positions/positions.mappers";
-import { buildPositionDetailHref } from "@/features/positions/positions.navigation";
 import { usePositionsListQuery, useRefreshPositionsOnAnalysisCompletion } from "@/features/positions/positions.queries";
 import {
   buildPositionsListPath,
   createDefaultPositionsUrlState,
+  narrowScreenDetailHref,
   parsePositionsUrlState,
   type PositionsUrlState,
 } from "@/features/positions/positions.urlState";
@@ -35,6 +35,10 @@ const CHIP_RESET: Record<PositionsFilterChip["key"], (defaults: PositionsUrlStat
   coverage: (d) => ({ coverage: d.coverage }),
   search: () => ({ search: "" }),
 };
+
+function isNarrowScreen() {
+  return typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches;
+}
 
 export function PositionsContainer() {
   const router = useRouter();
@@ -85,12 +89,21 @@ export function PositionsContainer() {
   const listHref = buildPositionsListPath({ ...state, selected: null, notFound: false });
 
   const onSelectRow = useCallback((positionKey: string) => {
-    if (typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches) {
-      router.push(buildPositionDetailHref({ positionKey, returnTo: listHref }));
+    const next = { ...state, selected: positionKey, notFound: false };
+    const fullScreen = isNarrowScreen() ? narrowScreenDetailHref(next) : null;
+    if (fullScreen) {
+      router.push(fullScreen);
       return;
     }
-    replace({ ...state, selected: positionKey, notFound: false });
-  }, [listHref, replace, router, state]);
+    replace(next);
+  }, [replace, router, state]);
+
+  // A selection that arrives in the URL (an old link or a cross-link) opens full-screen on a narrow screen too;
+  // the list URL is replaced so Back returns to the filtered list, not to the selection.
+  useEffect(() => {
+    const fullScreen = isNarrowScreen() ? narrowScreenDetailHref(state) : null;
+    if (fullScreen) router.replace(fullScreen);
+  }, [router, state]);
 
   const onCloseDetail = useCallback(() => {
     const selectedRow = typeof document !== "undefined" ? (document.querySelector('tr[aria-selected="true"]') as HTMLElement | null) : null;

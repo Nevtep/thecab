@@ -3,6 +3,7 @@
  * it, and keeps `unavailable` (a dash with its reasons) apart from `not_applicable` (the marker).
  */
 import { formatDatedValue } from "@/features/deposits/deposits.mappers";
+import { markEstimated } from "@/features/strategies/strategies.mappers";
 import type { PositionsUrlState } from "@/features/positions/positions.urlState";
 import type { PositionsTableColumnKey } from "@/features/positions/positions.viewPrefs";
 import { formatDate, formatPercent, formatSignedPercent, formatSignedUsd, formatTokenPriceUsd, formatUsd } from "@/i18n/formatters";
@@ -103,12 +104,15 @@ function aeroBreakEvenCell(position: PositionSummaryView, locale: string, t: Tra
 }
 
 export function mapPositionRow(position: PositionSummaryView, locale: string, t: Translate): PositionRowViewModel {
+  // A strategy figure resting on the estimated cost of transferred shares keeps the "≈" mark (spec 012).
+  const mark = (formatted: string) => markEstimated(formatted, position);
   const totalReturn = position.totalReturnUsd === null
     ? unavailable()
-    : value(formatSignedUsd(position.totalReturnUsd, locale), {
+    : value(mark(formatSignedUsd(position.totalReturnUsd, locale)), {
       tone: tone(position.totalReturnUsd),
-      ...(position.totalReturnPct === null ? {} : { secondary: formatSignedPercent(position.totalReturnPct, locale) }),
+      ...(position.totalReturnPct === null ? {} : { secondary: mark(formatSignedPercent(position.totalReturnPct, locale)) }),
     });
+  const netCapital = position.netCapitalUsd === null ? unavailable() : value(mark(formatUsd(position.netCapitalUsd, locale)));
   return {
     positionKey: position.positionKey,
     position,
@@ -122,7 +126,7 @@ export function mapPositionRow(position: PositionSummaryView, locale: string, t:
         : value(t(`positions:status.${position.status}`)),
       opened: day(position.openedAt, locale),
       closed: day(position.closedAt, locale),
-      netCapital: usd(position.netCapitalUsd, locale),
+      netCapital,
       value: valueCell(position, locale, t),
       rangeShare: rangeShareCell(position, locale, t),
       statusBadge: position.statusBadge === "applicable" ? value("") : notApplicable(t),

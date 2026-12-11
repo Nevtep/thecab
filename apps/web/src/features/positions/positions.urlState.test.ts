@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   buildPositionsApiQueryString,
   createDefaultPositionsUrlState,
+  narrowScreenDetailHref,
   parsePositionsUrlState,
   serializePositionsUrlState,
 } from "@/features/positions/positions.urlState";
@@ -68,4 +69,13 @@ test("an inverted date range falls back to the default empty range", () => {
   assert.equal(state.to, null);
   // An ordered or one-sided range is kept as it was.
   assert.deepEqual([parsePositionsUrlState(new URLSearchParams("from=2026-02-01&to=2026-02-01")).from, parsePositionsUrlState(new URLSearchParams("to=2026-02-01")).to], ["2026-02-01", "2026-02-01"]);
+});
+
+test("on a narrow screen a URL-driven selection opens the full-screen detail, keeping the filtered list as the way back", () => {
+  const state = parsePositionsUrlState(new URLSearchParams(`kind=strategy&status=all&selected=${encodeURIComponent("strategy:8453:exposure-1")}`));
+  assert.equal(
+    narrowScreenDetailHref(state),
+    `/positions/${encodeURIComponent("strategy:8453:exposure-1")}?returnTo=${encodeURIComponent("/positions?kind=strategy&status=all")}`,
+  );
+  assert.equal(narrowScreenDetailHref(createDefaultPositionsUrlState()), null);
 });
