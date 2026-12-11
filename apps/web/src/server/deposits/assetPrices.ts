@@ -1,0 +1,38 @@
+import { getCurrentTokenPricesByAddress } from "@/server/providers/alchemy";
+import type { LiveSnapshotResult } from "@/server/live/snapshot";
+
+type PriceFetcher = (chainId: number, addresses: string[]) => Promise<{ data?: Array<{ address: string; prices?: Array<{ currency?: string; value: string }> }> }>;
+
+/**
+ * Current USD price of each token, from the shared live read when it carries one and from the
+ * price provider (short cache) for the rest. A token with no price is absent: never a stale or
+ * invented one (spec 018 FR-005 for the AERO price, the same rule here).
+ */
+export async function readCurrentTokenPrices(input: {
+  result: LiveSnapshotResult | null;
+  chainId: number;
+  tokens: Array<string | null>;
+  fetchPrices?: PriceFetcher;
+}): Promise<Map<string, number>> {
+  const prices = new Map<string, number>();
+  // A last-good copy is stale: its prices are not today's.
+  const tokenInfo = input.result?.status === "ok" ? input.result.snapshot.tokenInfo ?? {} : {};
+  const wanted = [...new Set(input.tokens.filter((token): token is string => Boolean(token)).map((token) => token.toLowerCase()))];
+  for (const token of wanted) {
+    const usd = tokenInfo[token]?.price?.usd;
+    if (typeof usd === "number" && Number.isFinite(usd) && usd > 0) prices.set(token, usd);
+  }
+  const missing = wanted.filter((token) => !prices.has(token));
+  if (missing.length === 0) return prices;
+  try {
+    const response = await (input.fetchPrices ?? (getCurrentTokenPricesByAddress as unknown as PriceFetcher))(input.chainId, missing);
+    for (const item of response.data ?? []) {
+      const usd = item.prices?.find((price) => price.currency?.toLowerCase() === "usd");
+      const parsed = usd ? Number(usd.value) : Number.NaN;
+      if (Number.isFinite(parsed) && parsed > 0) prices.set(String(item.address).toLowerCase(), parsed);
+    }
+  } catch {
+    // Price provider down: those tokens stay without a price.
+  }
+  return prices;
+}

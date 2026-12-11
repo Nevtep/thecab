@@ -12,6 +12,7 @@ import { isUsdStablecoin, usdStablecoinAddresses } from "@/chains/chains";
 import { aeroTokenAddresses, BREAK_EVEN_REASONS } from "@/server/deposits/aeroBreakEven";
 import { exitPrices, hasWithdrawal, type DepositReturnLifecycle } from "@/server/deposits/depositReturn";
 import { getAmount0ForLiquidity, getAmount1ForLiquidity, getAmountsForLiquidity, getSqrtRatioAtTick, Q96 } from "@/server/live/clMath";
+import type { LiveSnapshot, LiveSnapshotResult } from "@/server/live/snapshot";
 import type { DepositEarnedAeroFate } from "@/server/analysis/engine-v2/accounting/earned-aero";
 
 /** What the deposits read model stores for these figures. */
@@ -454,5 +455,107 @@ function basketInputs(input: BasketInput): PositionBreakEvenInputs {
     ...pair, entryUsd, withdrawn, hodl, reasonCodes: [],
     assetReasonCodes: hodl ? [] : input.ilReasonCodes.length > 0 ? input.ilReasonCodes : [BREAK_EVEN_REASONS.ilHoldUnpriced],
     earnedAero: input.earnedAero,
+  };
+}
+
+// Request time -----------------------------------------------------------------------------
+
+type BreakEvenRow = {
+  depositId: string;
+  status: string;
+  totalRewardsUsd: number;
+  positionBreakEvenInputs?: PositionBreakEvenInputs | null;
+  aeroBreakEvenInputs?: { aeroClaimed: number | null; otherIncomeUsd: number | null; reasonCodes: string[] } | null;
+  aeroBreakEven?: {
+    aeroEarned: { pending: number | null };
+    currentAeroPriceUsd: number | null;
+    reasonCodes: string[];
+  };
+};
+
+/** Reasons of the AERO block that also stop the rewards of the capital break-even. */
+const REWARD_REASONS = new Set<string>([
+  BREAK_EVEN_REASONS.pendingUnavailable, BREAK_EVEN_REASONS.pendingShared, BREAK_EVEN_REASONS.priceUnavailable,
+  BREAK_EVEN_REASONS.priceStale, BREAK_EVEN_REASONS.legacyAeroUnresolved,
+]);
+
+const NOT_MATERIALIZED: PositionBreakEvenInputs = {
+  stableAddress: null, volatileAddress: null, entryUsd: null, withdrawn: null, hodl: null,
+  reasonCodes: [POSITION_BREAK_EVEN_REASONS.inputsNotMaterialized], assetReasonCodes: [POSITION_BREAK_EVEN_REASONS.inputsNotMaterialized], earnedAero: null,
+};
+
+/** Tokens whose current price the asset and capital break-even need for these rows. */
+export function positionBreakEvenTokens(rows: BreakEvenRow[]) {
+  return rows.flatMap((row) => [row.positionBreakEvenInputs?.volatileAddress ?? null, row.positionBreakEvenInputs?.stableAddress ?? null]);
+}
+
+/**
+ * Adds the asset (FR-014) and capital (FR-015) break-even blocks to deposit rows that already carry
+ * the AERO block. An open deposit's value curve comes from its live liquidity and ticks; with none
+ * the block is unavailable, never estimated. Nothing is written back.
+ */
+export function applyPositionBreakEven<T extends BreakEvenRow>(
+  rows: T[],
+  input: { result: LiveSnapshotResult | null; prices: ReadonlyMap<string, number> },
+): Array<T & { assetBreakEven: AssetBreakEvenView; capitalBreakEven: CapitalBreakEvenView }> {
+  const snapshot = input.result && input.result.status !== "unavailable" ? input.result.snapshot : null;
+  return rows.map((row) => {
+    const inputs = row.positionBreakEvenInputs ?? NOT_MATERIALIZED;
+    const closed = row.status === "closed";
+    const volatile = inputs.volatileAddress;
+    const currentPriceUsd = volatile ? input.prices.get(volatile) ?? null : null;
+    const priceReasonCodes = currentPriceUsd === null ? [POSITION_BREAK_EVEN_REASONS.assetPriceUnavailable] : [];
+    const block = row.aeroBreakEven;
+    const persisted = row.aeroBreakEvenInputs;
+    const rewards = capitalRewardsUsd({
+      otherIncomeUsd: persisted?.otherIncomeUsd ?? null,
+      aeroClaimed: persisted?.aeroClaimed ?? null,
+      pendingAero: closed ? 0 : block?.aeroEarned.pending ?? null,
+      currentAeroPriceUsd: block?.currentAeroPriceUsd ?? null,
+      fate: inputs.earnedAero,
+      reasonCodes: [...(persisted?.reasonCodes ?? []), ...(block?.reasonCodes ?? []).filter((code) => REWARD_REASONS.has(code))],
+    });
+    const assetBreakEven = closed
+      ? computeAssetBreakEven({ inputs, rewardsUsd: row.totalRewardsUsd, currentPriceUsd, priceReasonCodes })
+      : computeAssetBreakEven({ inputs: { ...inputs, hodl: null, assetReasonCodes: unique([...inputs.assetReasonCodes, POSITION_BREAK_EVEN_REASONS.assetOpenDeposit]) }, rewardsUsd: row.totalRewardsUsd, currentPriceUsd, priceReasonCodes });
+    const capitalBreakEven = closed
+      ? computeClosedCapitalBreakEven({ inputs, rewardsUsd: rewards.usd, rewardReasonCodes: rewards.reasonCodes, currentPriceUsd, priceReasonCodes })
+      : computeOpenCapitalBreakEven({
+        inputs, rewardsUsd: rewards.usd, rewardReasonCodes: rewards.reasonCodes, currentPriceUsd, priceReasonCodes,
+        curve: openPositionCurve({ row, inputs, snapshot, prices: input.prices }),
+      });
+    return { ...row, assetBreakEven, capitalBreakEven };
+  });
+}
+
+/** The live position behind an open deposit, as the curve the capital break-even solves on. */
+function openPositionCurve(input: {
+  row: BreakEvenRow;
+  inputs: PositionBreakEvenInputs;
+  snapshot: LiveSnapshot | null;
+  prices: ReadonlyMap<string, number>;
+}): PositionCurve | null {
+  const { snapshot, inputs } = input;
+  if (!snapshot || !inputs.stableAddress || !inputs.volatileAddress) return null;
+  const key = input.row.depositId.toLowerCase();
+  const position = snapshot.positions.find((item) => `${item.chainId}:${item.positionManager}:${item.tokenId}`.toLowerCase() === key);
+  if (!position) return null;
+  const token0 = position.token0.toLowerCase();
+  const token1 = position.token1.toLowerCase();
+  // The live position must be the pair the history evidenced.
+  if (![token0, token1].every((token) => token === inputs.stableAddress || token === inputs.volatileAddress)) return null;
+  const decimals0 = snapshot.tokenInfo?.[token0]?.decimals ?? null;
+  const decimals1 = snapshot.tokenInfo?.[token1]?.decimals ?? null;
+  const stablePriceUsd = input.prices.get(inputs.stableAddress) ?? null;
+  if (decimals0 === null || decimals1 === null || stablePriceUsd === null || position.closed) return null;
+  let liquidity: bigint;
+  try {
+    liquidity = BigInt(position.liquidity);
+  } catch {
+    return null;
+  }
+  return {
+    liquidity, tickLower: position.tickLower, tickUpper: position.tickUpper, decimals0, decimals1,
+    volatileIsToken0: token0 === inputs.volatileAddress, stablePriceUsd,
   };
 }

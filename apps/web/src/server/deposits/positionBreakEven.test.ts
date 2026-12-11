@@ -353,3 +353,99 @@ test("inputs: the volatile asset being AERO is unavailable, since its rewards wo
   assert.deepEqual(result.assetReasonCodes, []);
   assert.notEqual(result.hodl, null);
 });
+
+// Request time -----------------------------------------------------------------------
+
+import { applyPositionBreakEven, positionBreakEvenTokens } from "./positionBreakEven";
+import type { LiveSnapshot, LiveSnapshotResult } from "@/server/live/snapshot";
+
+const AERO = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
+const STABLE = "0x00000000000000000000000000000000000000bb";
+
+const row = (overrides: Record<string, unknown> = {}) => ({
+  depositId: "8453:0xpm:1", status: "closed", totalRewardsUsd: 500,
+  positionBreakEvenInputs: inputs({ stableAddress: STABLE }),
+  aeroBreakEvenInputs: { aeroClaimed: 300, otherIncomeUsd: 100, reasonCodes: [] },
+  aeroBreakEven: { aeroEarned: { pending: null }, currentAeroPriceUsd: 2, reasonCodes: [] },
+  ...overrides,
+});
+const prices = (entries: Array<[string, number]>) => new Map(entries);
+const liveResult = (positions: unknown[], tokenInfo: Record<string, unknown> = {}): LiveSnapshotResult => ({
+  status: "ok", source: "live", ageSeconds: 1,
+  snapshot: { chainId: 8453, walletAddress: "0x1", blockNumber: "1", blockTimestamp: null, capturedAt: "", locks: [], coverage: "full", reasonCodes: [], positions, tokenInfo } as unknown as LiveSnapshot,
+});
+
+test("request time: a closed deposit gets both blocks, the capital one with sold AERO at proceeds and held AERO at the current price", () => {
+  const withFate = row({
+    positionBreakEvenInputs: inputs({ stableAddress: STABLE, earnedAero: { soldAero: 100, soldProceedsUsd: 150, heldAero: 200, unresolvedAero: 0, reasonCodes: [] } }),
+  });
+  const [result] = applyPositionBreakEven([withFate], { result: null, prices: prices([[VOL, 1_500]]) });
+  // Rewards: 100 other + 150 sold + 200 × 2 held = 650. p = (10000 − 2000 − 650) / 4.
+  assert.equal(result.capitalBreakEven.rewardsUsd, 650);
+  assert.equal(result.capitalBreakEven.breakEvenPriceUsd, 1_837.5);
+  assert.equal(result.capitalBreakEven.status, "not_covered");
+  // The asset figure uses the rewards the deposit shows: (5000 − 2000 − 500) / 2.5.
+  assert.equal(result.assetBreakEven.breakEvenPriceUsd, 1_000);
+  assert.equal(result.assetBreakEven.status, "ahead");
+});
+
+test("request time: no current price for the volatile asset leaves the comparison unavailable", () => {
+  const [result] = applyPositionBreakEven([row()], { result: null, prices: prices([]) });
+  assert.equal(result.assetBreakEven.status, "unavailable");
+  assert.deepEqual(result.assetBreakEven.reasonCodes, ["asset_price_unavailable"]);
+  assert.equal(result.capitalBreakEven.status, "unavailable");
+});
+
+test("request time: AERO that cannot be attributed leaves the capital break-even unavailable but not the asset one", () => {
+  const unresolved = row({
+    positionBreakEvenInputs: inputs({ stableAddress: STABLE, earnedAero: { soldAero: 0, soldProceedsUsd: 0, heldAero: 0, unresolvedAero: 300, reasonCodes: ["earned_aero_bridged"] } }),
+  });
+  const [result] = applyPositionBreakEven([unresolved], { result: null, prices: prices([[VOL, 1_500]]) });
+  assert.equal(result.capitalBreakEven.status, "unavailable");
+  assert.deepEqual(result.capitalBreakEven.reasonCodes, ["earned_aero_bridged", "earned_aero_sale_unresolved"]);
+  assert.equal(result.assetBreakEven.status, "ahead");
+});
+
+const openPosition = (overrides: Record<string, unknown> = {}) => ({
+  chainId: 8453, positionManager: "0xPM", tokenId: "1", closed: false, token0: VOL, token1: STABLE,
+  tickLower: LOWER, tickUpper: UPPER, liquidity: LIQUIDITY.toString(), ...overrides,
+});
+const openRow = (overrides: Record<string, unknown> = {}) => row({
+  status: "open_active", totalRewardsUsd: 0,
+  positionBreakEvenInputs: inputs({ stableAddress: STABLE, entryUsd: floatValue(3_000) + 400, withdrawn: null, hodl: null, earnedAero: noFate }),
+  aeroBreakEvenInputs: { aeroClaimed: 0, otherIncomeUsd: 400, reasonCodes: [] },
+  aeroBreakEven: { aeroEarned: { pending: 0 }, currentAeroPriceUsd: 2, reasonCodes: [] },
+  ...overrides,
+});
+const tokenInfo = { [VOL]: { decimals: DEC0, price: { usd: 2_500 } }, [STABLE]: { decimals: DEC1, price: { usd: 1 } } };
+
+test("request time: an open deposit solves its price on the live position's own curve", () => {
+  const [result] = applyPositionBreakEven([openRow()], { result: liveResult([openPosition()], tokenInfo), prices: prices([[VOL, 2_500], [STABLE, 1]]) });
+  assert.equal(result.capitalBreakEven.basis, "current");
+  assert.ok(Math.abs((result.capitalBreakEven.breakEvenPriceUsd ?? 0) / 3_000 - 1) < 1e-4);
+  assert.equal(result.capitalBreakEven.status, "not_covered");
+  // An open deposit has no asset break-even: it is closed deposits only.
+  assert.equal(result.assetBreakEven.status, "unavailable");
+  assert.deepEqual(result.assetBreakEven.reasonCodes, ["asset_break_even_open_deposit"]);
+});
+
+test("request time: an open deposit with no live liquidity is unavailable, never estimated", () => {
+  const [none] = applyPositionBreakEven([openRow()], { result: liveResult([]), prices: prices([[VOL, 2_500], [STABLE, 1]]) });
+  assert.deepEqual([none.capitalBreakEven.status, none.capitalBreakEven.reasonCodes], ["unavailable", ["position_liquidity_unavailable"]]);
+  const [staleOnly] = applyPositionBreakEven([openRow()], { result: { ...liveResult([openPosition()], tokenInfo), status: "stale", source: "last_good", error: "x" } as LiveSnapshotResult, prices: prices([[VOL, 2_500], [STABLE, 1]]) });
+  // A stale copy still has the position, so the curve exists; its value comes from the same stored liquidity.
+  assert.equal(staleOnly.capitalBreakEven.status, "not_covered");
+  const [wrongPair] = applyPositionBreakEven([openRow()], { result: liveResult([openPosition({ token1: "0xother" })], tokenInfo), prices: prices([[VOL, 2_500], [STABLE, 1]]) });
+  assert.equal(wrongPair.capitalBreakEven.status, "unavailable");
+});
+
+test("request time: pending AERO that cannot be read leaves an open deposit unavailable", () => {
+  const unknown = openRow({ aeroBreakEven: { aeroEarned: { pending: null }, currentAeroPriceUsd: 2, reasonCodes: ["pending_aero_unavailable", "il_unavailable_coverage"] } });
+  const [result] = applyPositionBreakEven([unknown], { result: liveResult([openPosition()], tokenInfo), prices: prices([[VOL, 2_500], [STABLE, 1]]) });
+  assert.equal(result.capitalBreakEven.status, "unavailable");
+  assert.deepEqual(result.capitalBreakEven.reasonCodes, ["pending_aero_unavailable"]);
+});
+
+test("the tokens a deposit's break-even needs are its volatile and stable legs", () => {
+  assert.deepEqual(positionBreakEvenTokens([row(), row({ positionBreakEvenInputs: null })]), [VOL, STABLE, null, null]);
+});
