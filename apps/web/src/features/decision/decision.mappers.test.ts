@@ -4,7 +4,7 @@ import test from "node:test";
 import { deps, input, NOW } from "@/server/rebalance/__fixtures__/decisionReference";
 import { readDecision, type DecisionView } from "@/server/rebalance/decision.service";
 
-import { mapOptions, mapStatusBadge, mapStatusStrip, mapSummary, mapVolatility, mapWhereYouStand, mapHistory } from "./decision.mappers";
+import { mapLiveAge, mapOptions, mapStatusBadge, mapStatusStrip, mapSummary, mapVolatility, mapWhereYouStand, mapHistory } from "./decision.mappers";
 
 const t = (key: string, options?: Record<string, unknown>) => (options ? `${key}${JSON.stringify(options)}` : key);
 const reference = async () => {
@@ -41,9 +41,28 @@ test("volatility shows both windows with their state against σ*", async () => {
   assert.match(volatility.sigmaStar.value, /^79/);
 });
 
+test("each volatility window states when its measurement was taken", async () => {
+  const view = await reference();
+  const volatility = mapVolatility(view, "en-US", t);
+  const asOf = view.market.volatility.day.status === "ok" ? view.market.volatility.day.asOf : null;
+  assert.ok(asOf !== null);
+  assert.equal(volatility.rows[0].asOfLabel, `rebalance:decision.market.asOf${JSON.stringify({ time: new Date(asOf).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) })}`);
+});
+
+test("a position the rebalance plan cannot sign keeps its analysis with the actions disabled", async () => {
+  const cards = mapOptions(await reference(), "en-US", t, { canTransact: false });
+  const reRanges = cards.filter((card) => card.action.range);
+  assert.ok(reRanges.length > 0);
+  for (const card of reRanges) {
+    assert.equal(card.action.disabled, true);
+    assert.match(card.action.disabledReason ?? "", /rebalance_manager_unsupported/);
+  }
+  assert.ok(reRanges[0]!.rows.length > 0);
+});
+
 test("options keep the server order, highlight only the leader with a number, and gate buttons on missing inputs", async () => {
   const view = await reference();
-  const cards = mapOptions(view, "en-US", t);
+  const cards = mapOptions(view, "en-US", t, { canTransact: true });
   assert.equal(cards[0].leading, true);
   assert.equal(cards.filter((card) => card.leading).length, 1);
   assert.deepEqual(cards[0].action.range, { tickLower: view.decision.options[0].kind === "wait" || view.decision.options[0].kind === "exit" ? 0 : view.decision.options[0].range.tickLower, tickUpper: view.decision.options[0].kind === "wait" || view.decision.options[0].kind === "exit" ? 0 : view.decision.options[0].range.tickUpper });
@@ -53,7 +72,7 @@ test("options keep the server order, highlight only the leader with a number, an
   const wait = cards.find((card) => card.key === "wait")!;
   assert.deepEqual(wait.rows.map((row) => row.key), ["rateLost", "touch6", "touch24", "touch72", "exposure"]);
 
-  const blocked = mapOptions({ ...view, decision: { ...view.decision, options: view.decision.options.map((option) => (option.kind === "wait" || option.kind === "exit" ? option : { ...option, reasonCodes: ["reward_rate_unavailable"] })) } }, "en-US", t);
+  const blocked = mapOptions({ ...view, decision: { ...view.decision, options: view.decision.options.map((option) => (option.kind === "wait" || option.kind === "exit" ? option : { ...option, reasonCodes: ["reward_rate_unavailable"] })) } }, "en-US", t, { canTransact: true });
   assert.ok(blocked.filter((card) => card.action.range).every((card) => card.action.disabled));
 });
 
@@ -75,4 +94,11 @@ test("badges state a fact with its number and link to their section", () => {
   assert.equal(mapStatusBadge({ kind: "rerange_covers", sigmaDay: 0.3, sigmaStar: 0.79 }, "en-US", t).section, "options");
   assert.equal(mapStatusBadge({ kind: "volatility_above_break_even", sigmaDay: 1, sigmaWeek: 1, sigmaStar: 0.5 }, "en-US", t).tone, "danger");
   assert.match(mapStatusBadge({ kind: "unavailable", reasonCodes: ["volatility_unavailable"] }, "en-US", t).label, /volatility_unavailable/);
+});
+
+test("the live state states its block and age, and says when it is the last good copy", async () => {
+  const view = await reference();
+  assert.equal(mapLiveAge(view, "en-US", t), 'rebalance:decision.live.fresh{"age":"30 sec","block":"100"}');
+  const stale = { ...view, live: { ...view.live, source: "last_good" as const, ageSeconds: 900 } };
+  assert.equal(mapLiveAge(stale, "en-US", t), 'rebalance:decision.live.lastGood{"age":"15 min","block":"100"}');
 });

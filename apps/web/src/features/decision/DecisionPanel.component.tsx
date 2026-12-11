@@ -22,6 +22,7 @@ import type { DecisionTone, FigureViewModel, OptionViewModel, Timeframe } from "
 export type DecisionPanelViewModel = {
   title: string;
   disclaimer: string;
+  liveAge: string;
   strip: { tone: DecisionTone; text: string; lost?: string; reasons?: string[] };
   tiles: FigureViewModel[];
   market: {
@@ -30,7 +31,7 @@ export type DecisionPanelViewModel = {
     seriesLabels: Record<string, string>;
     emptyLabel: string;
     timeframes: Array<{ key: Timeframe; label: string }>;
-    volatility: { rows: Array<FigureViewModel & { state: string | null; tone: DecisionTone; reasons: string[] }>; sigmaStar: FigureViewModel; widthNote: string };
+    volatility: { rows: Array<FigureViewModel & { state: string | null; tone: DecisionTone; asOfLabel: string | null; reasons: string[] }>; sigmaStar: FigureViewModel; widthNote: string };
     indicatorsNote: string;
   };
   summary: string | null;
@@ -67,7 +68,8 @@ const keyValues = (rows: FigureViewModel[]) => rows.map((row) => ({ key: row.key
 /** The position cockpit (spec 020 "UX layout"): status, where you stand, market, options, history, model notes. */
 export function DecisionPanelView(input: {
   viewModel: DecisionPanelViewModel;
-  position: RebalancePositionRef;
+  /** Null when the position cannot be signed by the rebalance plan; the cards then carry the disabled reason. */
+  position: RebalancePositionRef | null;
   timeframe: Timeframe;
   onTimeframe: (timeframe: Timeframe) => void;
   widenText: string;
@@ -80,6 +82,7 @@ export function DecisionPanelView(input: {
       <CabStack gap="$1">
         <CabText variant="label">{viewModel.title}</CabText>
         <CabText variant="caption" color="$secondary">{viewModel.disclaimer}</CabText>
+        <CabText variant="caption" color="$secondary">{viewModel.liveAge}</CabText>
       </CabStack>
 
       <section id="decision-status">
@@ -135,6 +138,7 @@ export function DecisionPanelView(input: {
                 value: (
                   <CabStack row gap="$2" alignItems="center">
                     <Figure item={row} />
+                    {row.asOfLabel ? <CabText variant="caption" color="$secondary">{row.asOfLabel}</CabText> : null}
                     {row.state ? <CabBadge tone={row.tone}>{row.state}</CabBadge> : null}
                     {row.reasons.map((reason) => <CabText key={reason} variant="caption" color="$secondary">{reason}</CabText>)}
                   </CabStack>
@@ -169,7 +173,7 @@ export function DecisionPanelView(input: {
                 <CabText variant="label">{card.title}</CabText>
                 {card.rows.length > 0 ? <CabKeyValueList items={keyValues(card.rows)} /> : null}
                 {card.reasons.map((reason) => <CabText key={reason} variant="caption" color="$secondary">{reason}</CabText>)}
-                {card.action.range && !card.action.disabled ? (
+                {card.action.range && !card.action.disabled && input.position ? (
                   <RebalanceButton position={input.position} initialRange={card.action.range} label={`${card.action.label} · ${viewModel.options.signatureNote}`} />
                 ) : (
                   <CabStack gap="$1">

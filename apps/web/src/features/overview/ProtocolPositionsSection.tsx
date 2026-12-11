@@ -647,8 +647,9 @@ export function ProtocolPositionsSection({
                                   <CabIcon name="copy" size="sm" tone={copiedReferenceKey === row.positionKey ? "signal" : "muted"} />
                                 </CabButton>
                                 {rebalanceRef ? <RebalanceButton position={rebalanceRef} /> : null}
-                                {rebalanceRef && row.metadata.positionContractAddress ? (
-                                  <DecisionBadge depositId={`${rebalanceRef.chainId}:${row.metadata.positionContractAddress.toLowerCase()}:${rebalanceRef.tokenId}`} />
+                                {/* Read-only analysis is not gated on being signable: any concentrated position gets its badge. */}
+                                {row.tokenId && row.metadata.positionContractAddress ? (
+                                  <DecisionBadge depositId={`${row.chainId}:${row.metadata.positionContractAddress.toLowerCase()}:${row.tokenId}`} />
                                 ) : null}
                               </div>
                               <div className={styles.tokenReferenceSubline}>

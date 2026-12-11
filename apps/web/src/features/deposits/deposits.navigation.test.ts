@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   buildDepositsPoolHref,
   buildPositionCockpitHref,
+  cockpitSectionFromHash,
   getStrategyDetailHref,
   getStrategiesListHref,
 } from "@/features/deposits/deposits.navigation";
@@ -25,4 +26,11 @@ test("the status badge links to a section of the deposit's position cockpit", ()
     buildPositionCockpitHref({ depositId: "8453:0xabc:42", section: "options" }),
     "/deposits/8453%3A0xabc%3A42#decision-options",
   );
+});
+
+test("a cockpit link's fragment names the section the panel opens and scrolls to", () => {
+  const href = buildPositionCockpitHref({ depositId: "8453:0xabc:42", section: "market" });
+  assert.equal(cockpitSectionFromHash(href.slice(href.indexOf("#"))), "decision-market");
+  assert.equal(cockpitSectionFromHash("#decision-history"), null);
+  assert.equal(cockpitSectionFromHash(""), null);
 });

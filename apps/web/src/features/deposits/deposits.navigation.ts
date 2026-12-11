@@ -20,3 +20,9 @@ export function buildDepositsPoolHref(input: { chainId: number; poolId: string }
 export function buildPositionCockpitHref(input: { depositId: string; section: "status" | "market" | "options" }) {
   return `/deposits/${encodeURIComponent(input.depositId)}#decision-${input.section}`;
 }
+
+/** The cockpit section element id a `#decision-*` fragment points to, or null for any other fragment. */
+export function cockpitSectionFromHash(hash: string) {
+  const match = /^#(decision-(?:status|market|options))$/.exec(hash);
+  return match ? match[1]! : null;
+}

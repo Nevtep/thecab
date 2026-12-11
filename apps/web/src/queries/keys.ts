@@ -61,8 +61,10 @@ export const queryKeys = {
   rebalanceContext: ({ chainId, walletAddress, tokenId }: BaseParams & { tokenId: string }) =>
     ["rebalance-context", chainId, walletAddress ?? "", tokenId] as const,
   /** One deposit's out-of-range decision panel (spec 020); identities carry the chain. */
-  rebalanceDecision: ({ chainId, walletAddress, tokenId, depositId, widenPct }: BaseParams & { tokenId: string; depositId: string; widenPct: number }) =>
-    ["rebalance-decision", chainId, walletAddress ?? "", tokenId, depositId, widenPct] as const,
+  rebalanceDecision: ({ chainId, walletAddress, depositId, widenPct }: BaseParams & { depositId: string; widenPct: number }) =>
+    ["rebalance-decision", chainId, walletAddress ?? "", depositId, widenPct] as const,
+  rebalanceDecisionBadges: ({ chainId, walletAddress }: BaseParams) =>
+    ["rebalance-decision", chainId, walletAddress ?? "", "badges"] as const,
   analysisStatus: ({ chainId, walletAddress }: BaseParams) =>
     ["analysis-status", chainId, walletAddress ?? ""] as const,
   pools: ({ chainId, walletAddress, filters }: PoolsParams) =>

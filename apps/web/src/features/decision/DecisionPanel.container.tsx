@@ -1,14 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { CabButton, CabErrorPanel, CabLoadingPanel } from "@/design-system";
+import { cockpitSectionFromHash } from "@/features/deposits/deposits.navigation";
 import { useCabWallet } from "@/wallet/useCabWallet";
 
 import { DecisionPanelView, type DecisionPanelViewModel } from "./DecisionPanel.component";
 import {
   mapChartRows,
+  mapLiveAge,
   mapHistory,
   mapOptions,
   mapStatusStrip,
@@ -17,7 +19,7 @@ import {
   mapWhereYouStand,
   type Timeframe,
 } from "./decision.mappers";
-import { decisionRefForDeposit, useDecisionQuery } from "./decision.queries";
+import { decisionActionTarget, decisionRefForDeposit, useDecisionQuery } from "./decision.queries";
 
 const NS = "decision";
 const SERIES_KEYS = ["price", "rangeLower", "rangeUpper", "entry", "bbLower", "bbUpper", "ma7", "ma30", "ma99", "ema7", "ema30", "ema99"];
@@ -25,18 +27,37 @@ const NOTE_KEYS = ["model", "expectedDays", "exit", "touch", "edgeLoss", "covera
 
 /**
  * Position cockpit of an open concentrated deposit (spec 020 FR-001, FR-011): open by default when the position is
- * out of range, on demand otherwise.
+ * out of range, on demand otherwise, and opened by a badge's `#decision-*` link, which scrolls to its section once the
+ * asynchronous content has mounted.
  */
 export function DecisionPanelContainer({ depositId, defaultOpen }: { depositId: string; defaultOpen: boolean }) {
   const { t, i18n } = useTranslation(["rebalance", "coverage"]);
   const { address } = useCabWallet();
   const walletAddress = address?.toLowerCase() ?? "";
   const [open, setOpen] = useState(defaultOpen);
+  /** Section a `#decision-*` link asked for, scrolled to once the panel content has mounted. */
+  const pendingSection = useRef<string | null>(null);
   const [widenPct, setWidenPct] = useState(2);
   const [widenText, setWidenText] = useState("2");
   const [timeframe, setTimeframe] = useState<Timeframe>("h1");
   const ref = open && walletAddress ? decisionRefForDeposit({ depositId, walletAddress, widenPct }) : null;
+  const actionTarget = ref ? decisionActionTarget(ref) : null;
+  const canTransact = actionTarget !== null;
   const query = useDecisionQuery(ref);
+
+  useEffect(() => {
+    const follow = () => {
+      const section = cockpitSectionFromHash(window.location.hash);
+      if (!section) return;
+      setOpen(true);
+      const target = document.getElementById(section);
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      else pendingSection.current = section;
+    };
+    follow();
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
   const locale = i18n.language;
   const translate = (key: string, options?: Record<string, unknown>) => t(key, options ?? {});
 
@@ -47,6 +68,7 @@ export function DecisionPanelContainer({ depositId, defaultOpen }: { depositId: 
     return {
       title: tr(`${NS}.title`),
       disclaimer: tr(`${NS}.disclaimer`),
+      liveAge: mapLiveAge(view, locale, tr),
       strip: mapStatusStrip(view, locale, tr, new Date()),
       tiles: mapWhereYouStand(view, locale, tr),
       market: {
@@ -61,7 +83,7 @@ export function DecisionPanelContainer({ depositId, defaultOpen }: { depositId: 
       summary: mapSummary(view, locale, tr),
       options: {
         title: tr(`${NS}.options.title`),
-        cards: mapOptions(view, locale, tr),
+        cards: mapOptions(view, locale, tr, { canTransact }),
         widenLabel: tr(`${NS}.options.widenLabel`),
         claimLabel: tr(`${NS}.actions.claim`),
         claimReason: tr("coverage:reasons.action_not_in_rebalance_plan"),
@@ -75,7 +97,14 @@ export function DecisionPanelContainer({ depositId, defaultOpen }: { depositId: 
       },
       notes: { title: tr(`${NS}.notes.title`), items: NOTE_KEYS.map((key) => tr(`${NS}.notes.${key}`)) },
     };
-  }, [query.data, locale, timeframe, t]);
+  }, [query.data, locale, timeframe, t, canTransact]);
+
+  const ready = viewModel !== null;
+  useEffect(() => {
+    if (!ready || !pendingSection.current) return;
+    document.getElementById(pendingSection.current)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    pendingSection.current = null;
+  }, [ready]);
 
   if (!open) {
     return (
@@ -106,7 +135,7 @@ export function DecisionPanelContainer({ depositId, defaultOpen }: { depositId: 
   return (
     <DecisionPanelView
       viewModel={viewModel}
-      position={ref}
+      position={actionTarget}
       timeframe={timeframe}
       onTimeframe={setTimeframe}
       widenText={widenText}

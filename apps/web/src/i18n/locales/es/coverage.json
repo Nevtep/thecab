@@ -259,6 +259,7 @@
     "exit_before_stored_history": "El precio salió del rango antes del precio horario guardado más antiguo.",
     "never_in_range_since_opening": "Ningún precio horario guardado desde la apertura de la posición estuvo dentro de su rango.",
     "capital_result_unavailable": "El resultado del depósito frente a su capital no está evidenciado.",
+    "rebalance_manager_unsupported": "El plan de rebalanceo solo firma posiciones del gestor de posiciones actual de la cadena; esta se analiza en modo lectura.",
     "exit_after_stored_history": "El precio salió del rango después del precio horario guardado más reciente.",
     "opened_at_unavailable": "Se desconoce la fecha de apertura de la posición.",
     "entry_price_unavailable": "No hay un precio horario guardado en la hora de apertura, así que no se marca el precio de entrada.",

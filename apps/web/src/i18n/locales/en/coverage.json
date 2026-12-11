@@ -259,6 +259,7 @@
     "exit_before_stored_history": "The price left the range before the oldest stored hourly price.",
     "never_in_range_since_opening": "No stored hourly price since the position opened was inside its range.",
     "capital_result_unavailable": "The deposit's result against its capital is not evidenced.",
+    "rebalance_manager_unsupported": "The rebalance plan only signs positions of the chain's current position manager; this one is analysed read-only.",
     "exit_after_stored_history": "The price left the range after the newest stored hourly price.",
     "opened_at_unavailable": "The opening date of the position is unknown.",
     "entry_price_unavailable": "No stored hourly price at the opening hour, so the entry price is not marked.",

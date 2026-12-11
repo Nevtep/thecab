@@ -253,7 +253,8 @@
         "ema7": "EMA 7",
         "ema30": "EMA 30",
         "ema99": "EMA 99"
-      }
+      },
+      "asOf": "al {{time}}"
     },
     "summary": "Mejor por cobertura: {{option}}. Con volatilidad de {{sigmaDay}} cubre {{coverageDay}} de la pérdida impermanente esperada; con {{sigmaWeek}}, {{coverageWeek}}. Esperar cuesta unos {{waitCost}} por hora de AERO, y el precio está a {{distance}} del rango.",
     "options": {
@@ -314,6 +315,10 @@
       "reRangeCovers": "Fuera de rango · rerangear cubre la PI esperada",
       "volatilityAbove": "Volatilidad sobre el equilibrio · AERO no cubre la PI esperada",
       "unavailable": "No disponible · {{reason}}"
+    },
+    "live": {
+      "fresh": "Estado vivo de la posición en el bloque {{block}}, de hace {{age}}.",
+      "lastGood": "Falló la lectura en vivo: se muestra el último estado válido de la posición en el bloque {{block}}, de hace {{age}}."
     }
   }
 }

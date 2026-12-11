@@ -25,6 +25,7 @@ const EMPTY = "—";
 const NS = "rebalance:decision";
 /** Inputs without which the model numbers are unavailable and re-range buttons stay disabled (FR-010). */
 const BLOCKING = new Set(["reward_rate_unavailable", "volatility_unavailable", "quote_price_unavailable"]);
+const UNSUPPORTED_MANAGER = "rebalance_manager_unsupported";
 
 function formatters(locale: string) {
   const pct = (value: number | null | undefined) => (value === null || value === undefined ? EMPTY : formatPercent(value, locale));
@@ -74,6 +75,15 @@ export function mapStatusStrip(view: DecisionView, locale: string, t: Translate,
   };
 }
 
+/** Age of the live position state; a last-good copy (the live read failed) says so. */
+export function mapLiveAge(view: DecisionView, locale: string, t: Translate) {
+  const minutes = view.live.ageSeconds / 60;
+  const age = minutes < 1
+    ? formatUnit(Math.max(0, Math.round(view.live.ageSeconds)), locale, "second")
+    : formatUnit(Math.round(minutes), locale, "minute");
+  return t(view.live.source === "last_good" ? `${NS}.live.lastGood` : `${NS}.live.fresh`, { age, block: view.live.blockNumber });
+}
+
 /** FR-002: the four "where you stand" tiles, each with its formula. */
 export function mapWhereYouStand(view: DecisionView, locale: string, t: Translate): FigureViewModel[] {
   const f = formatters(locale);
@@ -105,6 +115,10 @@ export function mapVolatility(view: DecisionView, locale: string, t: Translate) 
       state: state ? t(`${NS}.state.${state}`) : null,
       tone: (state === "above" ? "danger" : state === "near" ? "warning" : state === "below" ? "success" : "neutral") as DecisionTone,
       asOf: value.status === "ok" ? value.asOf : null,
+      // Stored prices may be hours old next to live position state: the window's end is always shown.
+      asOfLabel: value.status === "ok"
+        ? t(`${NS}.market.asOf`, { time: new Date(value.asOf).toLocaleString(locale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) })
+        : null,
       reasons: value.status === "ok" ? [] : reasonTexts(t, [value.reasonCode]),
     };
   };
@@ -165,7 +179,11 @@ function waitRows(option: WaitOption, view: DecisionView, locale: string, t: Tra
 }
 
 /** FR-006 to FR-008: one card per option, in the server's coverage order; the leader is highlighted only by its number. */
-export function mapOptions(view: DecisionView, locale: string, t: Translate): OptionViewModel[] {
+/**
+ * `canTransact` is transaction eligibility (the chain's rebalance position manager); read-only analysis does not
+ * depend on it, only the signing buttons do.
+ */
+export function mapOptions(view: DecisionView, locale: string, t: Translate, eligibility: { canTransact: boolean }): OptionViewModel[] {
   const leader = view.decision.options.find((option) => option.kind !== "wait" && option.kind !== "exit");
   const cards = view.decision.options.map((option): OptionViewModel => {
     if (option.kind === "wait") {
@@ -188,7 +206,10 @@ export function mapOptions(view: DecisionView, locale: string, t: Translate): Op
         reasons: [],
       };
     }
-    const blocked = option.reasonCodes.filter((code) => BLOCKING.has(code));
+    const blocked = [
+      ...option.reasonCodes.filter((code) => BLOCKING.has(code)),
+      ...(eligibility.canTransact ? [] : [UNSUPPORTED_MANAGER]),
+    ];
     return {
       key: option.kind,
       title: t(`${NS}.options.${option.kind}`, { distance: formatPercent(view.widenDistancePct, locale) }),

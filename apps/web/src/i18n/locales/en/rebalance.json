@@ -253,7 +253,8 @@
         "ema7": "EMA 7",
         "ema30": "EMA 30",
         "ema99": "EMA 99"
-      }
+      },
+      "asOf": "as of {{time}}"
     },
     "summary": "Best by coverage: {{option}}. At {{sigmaDay}} volatility it covers {{coverageDay}} of the expected impermanent loss; at {{sigmaWeek}}, {{coverageWeek}}. Waiting costs about {{waitCost}} an hour of AERO, and the price is {{distance}} from the range.",
     "options": {
@@ -314,6 +315,10 @@
       "reRangeCovers": "Out of range · re-ranging covers expected IL",
       "volatilityAbove": "Volatility above break-even · AERO does not cover expected IL",
       "unavailable": "Unavailable · {{reason}}"
+    },
+    "live": {
+      "fresh": "Live position state at block {{block}}, {{age}} old.",
+      "lastGood": "Live read failed: showing the last good position state at block {{block}}, {{age}} old."
     }
   }
 }
