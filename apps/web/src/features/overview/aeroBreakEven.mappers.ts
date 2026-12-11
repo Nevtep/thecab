@@ -54,7 +54,11 @@ export function mapPortfolioAeroBreakEvenToViewModel(input: {
     ...optional("unpricedSoldAero", earned?.unpricedSoldAero),
     ...optional("lockedAero", earned?.lockedAero),
     ...optional("lockUnresolvedAero", earned?.lockUnresolvedAero),
-    ...optional("sentAero", earned?.sentAero),
+    // A plain transfer out is a withdrawal of AERO from the wallet, counted as sold at the transfer-time price.
+    ...(earned?.withdrawnAero
+      ? [{ key: "withdrawnAero", label: label("withdrawnAero"), value: translate(key("soldFor"), { amount: aero(earned.withdrawnAero), usd: usd(earned.withdrawnProceedsUsd) }) }]
+      : []),
+    ...optional("unpricedWithdrawnAero", earned?.unpricedWithdrawnAero),
     ...optional("bridgedAero", earned?.bridgedAero),
     ...optional("unclassifiedAero", earned?.unclassifiedAero),
     { key: "averageBreakEvenPrice", label: label("averageBreakEvenPrice"), value: price(view.averageBreakEvenPriceUsd) },

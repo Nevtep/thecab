@@ -339,7 +339,7 @@
       },
       "notes": {
         "formula": "El precio donde la posición más sus recompensas iguala el capital puesto. Es una referencia, no un consejo de mantener o vender.",
-        "rewards": "Recompensas: otros ingresos como se reclamaron, AERO vendido a lo que trajo su swap, AERO en cartera o pendiente al precio actual."
+        "rewards": "Recompensas: otros ingresos como se reclamaron, AERO vendido a lo que trajo su swap o retirado de la wallet al precio de la transferencia, AERO en cartera o pendiente al precio actual."
       }
     }
   }

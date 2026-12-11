@@ -2384,6 +2384,30 @@ test("AERO a deposit claimed and locked is stored as the deposit's own, and adds
   assert.equal((portfolio?.rowJson as { lockedAero: number }).lockedAero, 400);
 });
 
+test("AERO a deposit claimed and withdrawn from the wallet counts as sold for the deposit and for the portfolio alike", () => {
+  const { accounting, context } = stableVolatileFixture({ earned: true });
+  const withdrawn = {
+    ...accounting,
+    earnedAero: {
+      ...accounting.earnedAero!,
+      outflows: [
+        { eventId: "s", txHash: "0xs", occurredAt: new Date(0), purpose: "swap", tokenAddress: NEW_AERO, amountRaw: "500000000000000000000", proceedsUsd: "400", claimEventId: "claim1" },
+        { eventId: "w", txHash: "0xw", occurredAt: new Date(0), purpose: "cash_out", tokenAddress: NEW_AERO, amountRaw: "100000000000000000000", proceedsUsd: "30", claimEventId: "claim1" },
+      ] as NonNullable<typeof accounting.earnedAero>["outflows"],
+    },
+  };
+  // The deposit sold 600 AERO (500 by a swap, 100 withdrawn) for 430 USD in all.
+  assert.deepEqual(positionInputs(withdrawn, context).earnedAero, {
+    soldAero: 600, soldProceedsUsd: 430, heldAero: 400, lockedAero: 0, unresolvedAero: 0, reasonCodes: [],
+  });
+  // The portfolio row reports the same AERO and USD, split by what happened to it.
+  const [portfolio] = materializePortfolioRows(withdrawn as unknown as Parameters<typeof materializePortfolioRows>[0]);
+  const row = portfolio?.rowJson as Record<string, number>;
+  assert.equal(row.soldAero + row.withdrawnAero, 600);
+  assert.equal(row.soldProceedsUsd + row.withdrawnProceedsUsd, 430);
+  assert.equal(row.unpricedWithdrawnAero, 0);
+});
+
 test("without a book of the earned AERO, a deposit that claimed AERO has no fate for it", () => {
   const { accounting, context } = stableVolatileFixture();
   assert.equal(positionInputs(accounting, context).earnedAero, null);

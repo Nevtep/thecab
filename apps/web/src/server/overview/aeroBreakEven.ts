@@ -21,11 +21,13 @@ const findEarnedRow = (rows: Array<Record<string, unknown>> | null) => rows?.fin
 
 /**
  * A row stored before locked AERO was followed by claim has no `lockUnresolvedAero`, and its locked
- * amount includes AERO whose origin was lost. It is not read as resolved until the wallet is analyzed again.
+ * amount includes AERO whose origin was lost. A row stored before transfers out counted as withdrawals
+ * has no `withdrawnAero`, and its sent AERO is outside the sales. Neither is read as resolved until the
+ * wallet is analyzed again.
  */
 export function isEarnedAeroSummaryOutdated(rows: Array<Record<string, unknown>> | null): boolean {
   const row = findEarnedRow(rows);
-  return Boolean(row) && !isNumber(row!.lockUnresolvedAero);
+  return Boolean(row) && (!isNumber(row!.lockUnresolvedAero) || !isNumber(row!.withdrawnAero));
 }
 
 /** The `earned_aero` row of the portfolio read model; null when no analysis stored a current one. */
@@ -41,7 +43,9 @@ export function toEarnedAeroSummary(rows: Array<Record<string, unknown>> | null)
     unpricedSoldAero: amount("unpricedSoldAero"),
     lockedAero: amount("lockedAero"),
     lockUnresolvedAero: amount("lockUnresolvedAero"),
-    sentAero: amount("sentAero"),
+    withdrawnAero: amount("withdrawnAero"),
+    withdrawnProceedsUsd: amount("withdrawnProceedsUsd"),
+    unpricedWithdrawnAero: amount("unpricedWithdrawnAero"),
     bridgedAero: amount("bridgedAero"),
     unclassifiedAero: amount("unclassifiedAero"),
     reasonCodes: Array.isArray(row.reasonCodes) ? row.reasonCodes.filter((code): code is string => typeof code === "string") : [],

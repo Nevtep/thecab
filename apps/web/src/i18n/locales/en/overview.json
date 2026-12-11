@@ -451,7 +451,8 @@
       "unpricedSoldAero": "AERO sold without a known price",
       "lockedAero": "AERO locked (still earned, same break-even)",
       "lockUnresolvedAero": "AERO in a lock that cannot be traced",
-      "sentAero": "AERO sent away (not sellable)",
+      "withdrawnAero": "AERO withdrawn from the wallet (counted as sold at the price of the transfer)",
+      "unpricedWithdrawnAero": "AERO withdrawn with no stored price at the transfer",
       "bridgedAero": "AERO bridged to another chain",
       "unclassifiedAero": "AERO moved in a way not classified",
       "averageBreakEvenPrice": "Average break-even, all AERO earned at the current price",
@@ -460,7 +461,7 @@
       "differenceVsHolding": "Difference vs holding"
     },
     "notes": {
-      "formula": "Break-even = (impermanent loss − other income − what sold AERO brought) / AERO held, locked and pending. A lock does not change the break-even of the AERO in it. Sent AERO still counts as earned but cannot be sold.",
+      "formula": "Break-even = (impermanent loss − other income − what sold AERO brought) / AERO held, locked and pending. A lock does not change the break-even of the AERO in it. AERO withdrawn from the wallet counts as sold at the AERO price of the transfer, whatever it was for.",
       "notAdvice": "A reference, not advice to sell or hold AERO."
     }
   },
@@ -577,7 +578,7 @@
       },
       "notes": {
         "formula": "The price where the position plus its rewards equals the capital put in. It is a reference, not advice to hold or sell.",
-        "rewards": "Rewards: other income as claimed, AERO sold at what its swap brought, AERO held or pending at the current price."
+        "rewards": "Rewards: other income as claimed, AERO sold at what its swap brought or withdrawn from the wallet at the price of the transfer, AERO held or pending at the current price."
       }
     }
   },

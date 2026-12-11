@@ -349,7 +349,7 @@ test("a pool's block aggregates its own manual deposits only", () => {
 
 const earnedRow = (overrides: Record<string, unknown> = {}) => ({
   claimedAero: 2000, heldAero: 1000, soldAero: 1000, soldProceedsUsd: 500, unpricedSoldAero: 0,
-  lockedAero: 0, lockUnresolvedAero: 0, sentAero: 0, bridgedAero: 0, unclassifiedAero: 0, reasonCodes: [] as string[], ...overrides,
+  lockedAero: 0, lockUnresolvedAero: 0, withdrawnAero: 0, withdrawnProceedsUsd: 0, unpricedWithdrawnAero: 0, bridgedAero: 0, unclassifiedAero: 0, reasonCodes: [] as string[], ...overrides,
 });
 
 test("the portfolio break-even is the IL left after sales over the AERO still held", () => {
@@ -415,6 +415,40 @@ test("locked earned AERO keeps its break-even basis: it counts with the held AER
   // 1,000 − 250 sold = 750 left, over 200 held + 300 locked.
   assert.equal(portfolio?.remainingToCoverUsd, 750);
   assert.equal(portfolio?.breakEvenPriceUsd, 1.5);
+});
+
+test("AERO withdrawn from the wallet counts as sold at its transfer-time price; the rest keeps its break-even", () => {
+  // Deposit A earned 100 AERO and its impermanent loss needs 30 USD: break-even 0.3 per AERO.
+  const loss = computeAeroBreakEven({ ...base, ilUsd: -30, aeroClaimed: 100, otherIncomeUsd: 0 });
+  // 50 AERO are sent out of the wallet when AERO was worth 0.3: sold for 15, the 50 left still need 0.3.
+  const atBreakEven = portfolioAeroBreakEven({
+    blocks: [loss],
+    earned: earnedRow({ claimedAero: 100, heldAero: 50, soldAero: 0, soldProceedsUsd: 0, withdrawnAero: 50, withdrawnProceedsUsd: 15 }),
+    price: { priceUsd: 0.4, reasonCodes: [] },
+  });
+  assert.equal(atBreakEven?.remainingToCoverUsd, 15);
+  assert.equal(atBreakEven?.breakEvenPriceUsd, 0.3);
+  assert.equal(atBreakEven?.coverage, "full");
+  // At another transfer-time price the sale counts at that price, as a swap does.
+  const higher = portfolioAeroBreakEven({
+    blocks: [loss],
+    earned: earnedRow({ claimedAero: 100, heldAero: 50, soldAero: 0, soldProceedsUsd: 0, withdrawnAero: 50, withdrawnProceedsUsd: 25 }),
+    price: { priceUsd: 0.4, reasonCodes: [] },
+  });
+  assert.ok(Math.abs((higher?.breakEvenPriceUsd ?? 0) - 0.1) < 1e-12);
+});
+
+test("a withdrawal with no stored price makes the figure partial and does not count as sold", () => {
+  const loss = computeAeroBreakEven({ ...base, ilUsd: -30, aeroClaimed: 100, otherIncomeUsd: 0 });
+  const portfolio = portfolioAeroBreakEven({
+    blocks: [loss],
+    earned: earnedRow({ claimedAero: 100, heldAero: 50, soldAero: 0, soldProceedsUsd: 0, unpricedWithdrawnAero: 50, reasonCodes: ["earned_aero_withdrawal_price_missing"] }),
+    price: { priceUsd: 0.4, reasonCodes: [] },
+  });
+  assert.equal(portfolio?.coverage, "partial");
+  assert.deepEqual(portfolio?.reasonCodes, ["earned_aero_withdrawal_price_missing"]);
+  assert.equal(portfolio?.remainingToCoverUsd, 30);
+  assert.equal(portfolio?.breakEvenPriceUsd, 0.6);
 });
 
 test("unclassified outflows make the figure partial", () => {
