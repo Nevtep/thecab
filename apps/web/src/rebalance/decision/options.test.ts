@@ -146,3 +146,27 @@ test("badge: unavailable with the reason code when an input is missing or no rul
   const gap = buildDecisionOptions({ ...REFERENCE, price: 1300, sigma: { day: 1.25, week: 0.1 }, rewardRatePerDayUsd: 30 });
   assert.deepEqual(statusBadge({ ...gap, inRange: false }), { kind: "unavailable", reasonCodes: ["status_rule_not_defined"] });
 });
+
+test("either missing volatility window marks the model unavailable", () => {
+  for (const sigma of [{ day: 0.81, week: null }, { day: null, week: 1.25 }]) {
+    const result = buildDecisionOptions({ ...REFERENCE, sigma });
+    assert.ok(result.reasonCodes.includes("volatility_unavailable"), JSON.stringify(sigma));
+    const centered = result.options.find((option) => option.kind === "centered");
+    assert.ok(centered && centered.reasonCodes.includes("volatility_unavailable"));
+  }
+});
+
+test("an invalid Bollinger band leaves only that option unavailable", () => {
+  const result = buildDecisionOptions({ ...REFERENCE, bands: { h1: { lower: -5, middle: 1460, upper: 1500 }, h4: REFERENCE.bands.h4 } });
+  assert.deepEqual(result.unavailableOptions.find((option) => option.kind === "band_1h")?.reasonCodes, ["band_unavailable"]);
+  assert.ok(result.options.some((option) => option.kind === "band_4h"));
+});
+
+test("badge: a missing input is reported before the out-of-range badge is chosen", () => {
+  const noRate = statusBadge({ ...buildDecisionOptions({ ...REFERENCE, rewardRatePerDayUsd: null }), inRange: false });
+  assert.deepEqual(noRate, { kind: "unavailable", reasonCodes: ["reward_rate_unavailable"] });
+  const noQuote = statusBadge({ ...buildDecisionOptions({ ...REFERENCE, quoteUsd: null }), inRange: false });
+  assert.deepEqual(noQuote, { kind: "unavailable", reasonCodes: ["quote_price_unavailable"] });
+  const noWeek = statusBadge({ ...buildDecisionOptions({ ...REFERENCE, sigma: { day: 0.81, week: null } }), inRange: false });
+  assert.deepEqual(noWeek, { kind: "unavailable", reasonCodes: ["volatility_unavailable"] });
+});

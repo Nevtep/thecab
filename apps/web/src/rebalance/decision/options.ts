@@ -31,6 +31,7 @@ export const DECISION_REASONS = {
   priceOutsideBand: "price_outside_band",
   inRange: "position_in_range",
   noRule: "status_rule_not_defined",
+  breakEvenVolatility: "break_even_volatility_unavailable",
 } as const;
 
 type Window<T> = { day: T; week: T };
@@ -113,7 +114,8 @@ function exitSide(price: number, range: PriceRange): "below" | "above" | null {
 function modelReasons(input: DecisionInputs) {
   return [
     ...(input.rewardRatePerDayUsd === null ? [DECISION_REASONS.rewardRate] : []),
-    ...(input.sigma.day === null && input.sigma.week === null ? [DECISION_REASONS.volatility] : []),
+    // FR-010: the model needs both windows; one missing is enough to withhold its actions.
+    ...(input.sigma.day === null || input.sigma.week === null ? [DECISION_REASONS.volatility] : []),
     ...(input.quoteUsd === null ? [DECISION_REASONS.quotePrice] : []),
   ];
 }
@@ -170,7 +172,10 @@ function targets(input: DecisionInputs): Array<{ kind: ReRangeKind; target: Pric
   const halfWidth = Math.log(range.upper / range.lower) / 2;
   const side = exitSide(price, range);
   const band = (kind: "band_1h" | "band_4h", value: Band | null) => {
-    if (!value) return { kind, target: null, reasonCodes: [DECISION_REASONS.band] };
+    // A band whose edges are not a positive price range has no ticks; it is unavailable, never clamped.
+    if (!value || !(value.lower > 0 && value.upper > value.lower && Number.isFinite(value.upper))) {
+      return { kind, target: null, reasonCodes: [DECISION_REASONS.band] };
+    }
     if (!(price > value.lower && price < value.upper)) return { kind, target: null, reasonCodes: [DECISION_REASONS.priceOutsideBand] };
     return { kind, target: { lower: value.lower, upper: value.upper }, reasonCodes: [] };
   };
@@ -294,17 +299,14 @@ export function statusBadge(input: DecisionResult & { inRange: boolean }): Statu
     const coverage = input.current.coverage.day;
     return { kind: "in_range", sigmaDay: sigma.day, covers: coverage === null ? null : coverage >= 1 };
   }
-  if (sigma.day === null) return { kind: "unavailable", reasonCodes: [DECISION_REASONS.volatility] };
+  // FR-012: missing inputs make the badge unavailable before any out-of-range row is chosen.
+  if (input.reasonCodes.length > 0) return { kind: "unavailable", reasonCodes: input.reasonCodes };
   const wait = input.options.find((option): option is WaitOption => option.kind === "wait");
   const touch = wait?.touch.day[24] ?? null;
-  if (touch === null) return { kind: "unavailable", reasonCodes: [DECISION_REASONS.volatility] };
+  if (sigma.day === null || sigma.week === null || touch === null) return { kind: "unavailable", reasonCodes: [DECISION_REASONS.volatility] };
   if (touch >= NEAR_RANGE_TOUCH) return { kind: "near_range", touch24h: touch };
-  if (sigmaStar === null) {
-    const reasons = input.reasonCodes.filter((code) => code !== DECISION_REASONS.volatility);
-    return { kind: "unavailable", reasonCodes: reasons.length ? reasons : [DECISION_REASONS.rewardRate] };
-  }
+  if (sigmaStar === null) return { kind: "unavailable", reasonCodes: [DECISION_REASONS.breakEvenVolatility] };
   if (sigma.day < sigmaStar) return { kind: "rerange_covers", sigmaDay: sigma.day, sigmaStar };
-  if (sigma.week === null) return { kind: "unavailable", reasonCodes: [DECISION_REASONS.volatility] };
   if (sigma.day > sigmaStar && sigma.week > sigmaStar) {
     return { kind: "volatility_above_break_even", sigmaDay: sigma.day, sigmaWeek: sigma.week, sigmaStar };
   }

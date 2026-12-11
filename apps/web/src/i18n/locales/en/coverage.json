@@ -254,6 +254,7 @@
     "price_outside_band": "The current price is outside this Bollinger band, so a range on it would start out of range.",
     "position_in_range": "The position is in range; this option applies only after an exit.",
     "status_rule_not_defined": "The approved badge rule has no row for this case: 24 h volatility is above break-even and 7-day volatility is not.",
+    "break_even_volatility_unavailable": "The break-even volatility cannot be computed: the centered re-range has no coverage.",
     "price_history_incomplete": "The stored hourly prices do not cover every sample of this window; it is never interpolated.",
     "exit_before_stored_history": "The price left the range before the oldest stored hourly price.",
     "exit_after_stored_history": "The price left the range after the newest stored hourly price.",

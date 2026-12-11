@@ -66,7 +66,7 @@ test("missing price, volatility and reward rate leave the numbers unavailable wi
   assert.deepEqual(view.rewardRate.reasonCodes, ["earned_shared_across_gauge_positions"]);
   assert.equal(view.position.valueUsd, null);
   assert.equal(view.decision.sigmaStar, null);
-  assert.deepEqual(view.badge, { kind: "unavailable", reasonCodes: ["volatility_unavailable"] });
+  assert.deepEqual(view.badge, { kind: "unavailable", reasonCodes: ["reward_rate_unavailable", "volatility_unavailable", "quote_price_unavailable"] });
   assert.equal(view.position.exitedAt, null);
 });
 

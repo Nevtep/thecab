@@ -254,6 +254,7 @@
     "price_outside_band": "El precio actual está fuera de esta banda de Bollinger, así que un rango sobre ella empezaría fuera de rango.",
     "position_in_range": "La posición está en rango; esta opción solo aplica después de una salida.",
     "status_rule_not_defined": "La regla aprobada del distintivo no tiene una fila para este caso: la volatilidad de 24 h está por encima del equilibrio y la de 7 días no.",
+    "break_even_volatility_unavailable": "No se puede calcular la volatilidad de equilibrio: el re-rango centrado no tiene cobertura.",
     "price_history_incomplete": "Los precios horarios guardados no cubren todas las muestras de esta ventana; nunca se interpola.",
     "exit_before_stored_history": "El precio salió del rango antes del precio horario guardado más antiguo.",
     "exit_after_stored_history": "El precio salió del rango después del precio horario guardado más reciente.",
