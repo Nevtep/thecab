@@ -34,7 +34,12 @@ function toBps(text: string, max: number) {
   return Number.isFinite(value) && bps >= 1 && bps <= max ? bps : null;
 }
 
-export function RebalancePanelContainer({ position, onClose }: { position: RebalancePositionRef; onClose: () => void }) {
+export function RebalancePanelContainer({ position, onClose, initialRange = null }: {
+  position: RebalancePositionRef;
+  onClose: () => void;
+  /** The range an option of the decision panel proposes (spec 020 FR-008); the user can still move it. */
+  initialRange?: TickRange | null;
+}) {
   const context = useRebalanceContextQuery(position);
   const queryClient = useQueryClient();
   const config = useConfig();
@@ -42,7 +47,7 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
   const { mutateAsync: switchChain } = useSwitchChain();
   const { mutateAsync: sendTransaction } = useSendTransaction();
 
-  const [chosenRange, setRange] = useState<TickRange | null>(null);
+  const [chosenRange, setRange] = useState<TickRange | null>(initialRange);
   const [inverted, setInverted] = useState(false);
   const [addFunds, setAddFunds] = useState(false);
   const [fundTexts, setFundTexts] = useState<Record<string, string>>({});

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -37,6 +38,8 @@ type DepositDetailComponentProps = {
   locale: string;
   onRetry: () => void;
   onClose?: () => void;
+  /** The position cockpit of an open concentrated deposit (spec 020 FR-011), rendered by the container. */
+  cockpit?: (deposit: DepositDetailResponse["deposit"]) => ReactNode;
 };
 
 function explorerUrl(chainId: number, tokenId: string | null) {
@@ -101,6 +104,8 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
         levelLabel={t(getDepositCoverageLabelKey(deposit.coverageStatus), { defaultValue: deposit.coverageStatus })}
         reasons={deposit.coverageReasonCodes.map((code) => t(`coverage:reasons.${code}`, { defaultValue: code }))}
       />
+
+      {input.cockpit?.(deposit) ?? null}
 
       <CabStack row gap="$3" flexWrap="wrap">
         <CabImpactMetricCard

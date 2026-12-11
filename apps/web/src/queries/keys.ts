@@ -53,12 +53,16 @@ export const queryKeys = {
       ["overview-protocol-positions", chainId, walletAddress ?? ""] as const,
       ["overview-balance-check", chainId, walletAddress ?? ""] as const,
       ["overview-aero-break-even", chainId, walletAddress ?? ""] as const,
+      ["rebalance-decision", chainId, walletAddress ?? ""] as const,
       // Every chain at once: refreshed with the overview of any selected chain.
       ["wallet-chains", walletAddress ?? ""] as const,
     ],
   /** One position's rebalance context; the token id only means something with its chain. */
   rebalanceContext: ({ chainId, walletAddress, tokenId }: BaseParams & { tokenId: string }) =>
     ["rebalance-context", chainId, walletAddress ?? "", tokenId] as const,
+  /** One deposit's out-of-range decision panel (spec 020); identities carry the chain. */
+  rebalanceDecision: ({ chainId, walletAddress, tokenId, depositId, widenPct }: BaseParams & { tokenId: string; depositId: string; widenPct: number }) =>
+    ["rebalance-decision", chainId, walletAddress ?? "", tokenId, depositId, widenPct] as const,
   analysisStatus: ({ chainId, walletAddress }: BaseParams) =>
     ["analysis-status", chainId, walletAddress ?? ""] as const,
   pools: ({ chainId, walletAddress, filters }: PoolsParams) =>
