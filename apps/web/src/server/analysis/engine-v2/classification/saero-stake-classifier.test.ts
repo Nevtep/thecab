@@ -20,16 +20,18 @@ function registry() {
   return withBundledAbis(8453, loadSnapshotAbiRegistry()) as Map<Address, AbiRegistryEntry>;
 }
 
-function call(functionName: string, args: unknown[]) {
-  const abi = registry().get(SAERO as Address)!.abi as Abi;
+const LEGACY_ESCROW = "0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4";
+
+function call(functionName: string, args: unknown[], escrow = SAERO) {
+  const abi = registry().get(escrow as Address)!.abi as Abi;
   return encodeFunctionData({ abi, functionName, args });
 }
 
-function escrowLog(label: string, params: Record<string, string>) {
-  return { address: SAERO, decoded_event: { label, params: Object.entries(params).map(([name, value]) => ({ name, value })) } };
+function escrowLog(label: string, params: Record<string, string>, escrow = SAERO) {
+  return { address: escrow, decoded_event: { label, params: Object.entries(params).map(([name, value]) => ({ name, value })) } };
 }
 
-function classify(input: string, logs: unknown[]) {
+function classify(input: string, logs: unknown[], escrow = SAERO) {
   return classifyTransactionsChronologically({
     chainId: 8453,
     walletAddress: WALLET,
@@ -37,7 +39,7 @@ function classify(input: string, logs: unknown[]) {
     transactions: [{
       hash: "0x1",
       from_address: WALLET,
-      to_address: SAERO,
+      to_address: escrow,
       receipt_status: "1",
       input,
       value: "0",
@@ -97,6 +99,26 @@ test("delegate records the delegated lock and the delegatee from the DelegateCha
 
 test("delegate without its DelegateChanged log stays partial", () => {
   const result = classify(call("delegate", [41n, 77n]), []);
+  assert.equal(result.eventType, "governance_lock_delegate");
+  assert.equal(result.coverageStatus, "partial");
+  assert.deepEqual(result.reasonCodes, ["missing_explicit_evidence"]);
+  assert.equal(result.metadataJson?.delegateTokenId, null);
+});
+
+test("a legacy VotingEscrow delegate reads its DelegateChanged fields without underscores", () => {
+  const result = classify(call("delegate", [41n, 77n], LEGACY_ESCROW), [
+    escrowLog("DelegateChanged", { delegator: WALLET, fromDelegate: "5", toDelegate: "77" }, LEGACY_ESCROW),
+  ], LEGACY_ESCROW);
+  assert.equal(result.eventType, "governance_lock_delegate");
+  assert.equal(result.coverageStatus, "full");
+  assert.equal(result.metadataJson?.delegateTokenId, "77");
+  assert.equal(result.metadataJson?.previousDelegateTokenId, "5");
+});
+
+test("a DelegateChanged log without the delegatee id never makes the delegation full", () => {
+  const result = classify(call("delegate", [41n, 77n], LEGACY_ESCROW), [
+    escrowLog("DelegateChanged", { _delegator: WALLET, _fromDelegate: "5", _toDelegate: "77" }, LEGACY_ESCROW),
+  ], LEGACY_ESCROW);
   assert.equal(result.eventType, "governance_lock_delegate");
   assert.equal(result.coverageStatus, "partial");
   assert.deepEqual(result.reasonCodes, ["missing_explicit_evidence"]);

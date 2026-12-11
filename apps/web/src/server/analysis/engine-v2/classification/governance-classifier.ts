@@ -34,6 +34,12 @@ function flattenAddresses(value: unknown): string[] {
   return address ? [address] : [];
 }
 
+/** DelegateChanged field names in each escrow's verified ABI. */
+const DELEGATE_CHANGED_FIELDS: Partial<Record<string, { from: string; to: string }>> = {
+  aero: { from: "_fromDelegate", to: "_toDelegate" },
+  aerodrome: { from: "fromDelegate", to: "toDelegate" },
+};
+
 /** Params of the escrow's only log with that name; null when there are none or several. */
 function soleEscrowLog(tx: MoralisDecodedTransaction, escrow: string, label: string) {
   const logs = (tx.logs ?? []).filter((log) => normalizeAddress(log.address) === normalizeAddress(escrow) && log.decoded_event?.label === label);
@@ -326,21 +332,26 @@ function governanceClassificationFromCall(input: {
       };
     }
     if (functionName === "delegate") {
-      // sAERO `delegate(_delegator, _delegatee)`: the escrow's DelegateChanged
-      // log confirms which lock now receives this lock's voting power.
+      // `delegate(delegator, delegatee)`: the escrow's DelegateChanged log
+      // confirms which lock now receives this lock's voting power. Each
+      // escrow's verified ABI names those fields differently.
+      const fields = DELEGATE_CHANGED_FIELDS[lookupProtocolContract(entry.chainId, input.call.entry.address)?.protocolVersion ?? ""];
       const changed = soleEscrowLog(input.tx, input.call.entry.address, "DelegateChanged");
+      const delegateTokenId = fields ? changed?.get(fields.to) ?? null : null;
+      const previousDelegateTokenId = fields ? changed?.get(fields.from) ?? null : null;
+      const proven = Boolean(tokenId && delegateTokenId);
       return {
         eventType: "governance_lock_delegate",
         eventFamily: "governance",
-        coverageStatus: tokenId && changed ? "full" : "partial",
+        coverageStatus: proven ? "full" : "partial",
         confidence: "high",
-        reasonCodes: tokenId && changed ? [] : ["missing_explicit_evidence"],
+        reasonCodes: proven ? [] : ["missing_explicit_evidence"],
         evidence,
         metadataJson: {
           tokenId,
           lockTokenId: tokenId,
-          delegateTokenId: changed?.get("_toDelegate") ?? null,
-          previousDelegateTokenId: changed?.get("_fromDelegate") ?? null,
+          delegateTokenId,
+          previousDelegateTokenId,
           votingEscrowAddress: input.call.entry.address,
         },
       };
