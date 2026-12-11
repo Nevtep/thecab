@@ -5,6 +5,7 @@ import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronolo
 import { eventEffect } from "./event-effects";
 import { addDecimal, subtractDecimal } from "./money";
 import { MIGRATION_EVENT_TYPES, MIGRATION_SOURCE_HISTORY_MISSING_REASON } from "./migration-links";
+import { earnedAeroReasonCodes, type EarnedAeroOutflow, type EarnedAeroProjection, type EarnedAeroPurpose } from "./earned-aero";
 
 export type EngineV2CashFlowProjection = {
   eventId: string | null;
@@ -251,6 +252,8 @@ type ResidualLotState = {
   consumedBySwapEventIds: string[];
   coverageStatus: string;
   reasonCodes: Set<string>;
+  /** Holds only AERO earned by manual deposits (spec 018 FR-012). */
+  earned?: boolean;
 };
 
 /** Balance that belongs to no pool: cash-ins, income and liquidation proceeds. */
@@ -260,11 +263,13 @@ type FreeFunds = {
   arrival: number;
   /** Also counted in its token's balance, so spending it debits that balance. */
   balanceBacked: boolean;
+  /** Holds only AERO earned by manual deposits (spec 018 FR-012). */
+  earned?: boolean;
 };
 
 type Consumption =
-  | { lot: ResidualLotState; amount: bigint; valueUsdAtEvent: string | null }
-  | { lot: null; amount: bigint; valueUsdAtEvent: string | null };
+  | { lot: ResidualLotState; amount: bigint; valueUsdAtEvent: string | null; earned: boolean }
+  | { lot: null; amount: bigint; valueUsdAtEvent: string | null; earned: boolean };
 
 function parseAmount(amountRaw: string | null | undefined) {
   if (!amountRaw) return 0n;
@@ -300,6 +305,8 @@ type AccountingResidualInput = {
   transactionFees?: readonly EngineV2TransactionFee[];
   links?: EngineV2EntityLinkLike[];
   poolTokensByPoolId?: ReadonlyMap<string, readonly string[]>;
+  /** AERO each claim event paid to manual deposits, by event id and token (`earnedAeroArrivals`). */
+  earnedArrivals?: ReadonlyMap<string, ReadonlyMap<string, bigint>>;
 };
 
 const LOCK_FUNDING_EVENT_TYPES = new Set(["governance_lock_created", "governance_lock_increase"]);
@@ -313,10 +320,31 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
   const residualValueChanges: EngineV2ResidualValueChange[] = [];
   let arrivals = 0;
   const tokensByPoolId = poolTokens(input);
+  const earnedOutflows: EarnedAeroOutflow[] = [];
+  let earnedClaimed = 0n;
+  let earnedExpected = 0n;
+  // What each claim still owes to earned funds; a working copy, the input stays untouched.
+  const earnedOwed = new Map([...(input.earnedArrivals ?? new Map<string, ReadonlyMap<string, bigint>>()).entries()]
+    .map(([eventId, tokens]) => [eventId, new Map(tokens)] as const));
+  for (const tokens of earnedOwed.values()) for (const amount of tokens.values()) earnedExpected += amount;
 
-  const addFreeFunds = (tokenAddress: string | null, amount: bigint, balanceBacked: boolean) => {
+  const addFreeFunds = (tokenAddress: string | null, amount: bigint, balanceBacked: boolean, earned = false) => {
     if (!tokenAddress || amount <= 0n) return;
-    freeFunds.push({ tokenAddress: tokenAddress.toLowerCase(), openAmount: amount, arrival: arrivals++, balanceBacked });
+    freeFunds.push({ tokenAddress: tokenAddress.toLowerCase(), openAmount: amount, arrival: arrivals++, balanceBacked, ...(earned ? { earned } : {}) });
+  };
+  /** An arrival whose AERO a manual deposit earned is split off, so its outflows can be followed. */
+  const addArrival = (event: EngineV2DomainEventLike, tokenAddress: string | null, amount: bigint, balanceBacked: boolean) => {
+    const token = tokenAddress?.toLowerCase() ?? null;
+    const owedTokens = event.id ? earnedOwed.get(event.id) : undefined;
+    const owed = token ? owedTokens?.get(token) ?? 0n : 0n;
+    const earned = owed < amount ? owed : amount;
+    if (earned > 0n) {
+      addFreeFunds(token, earned, balanceBacked, true);
+      earnedClaimed += earned;
+      // Each claim is credited once, even if a token arrives in several movements.
+      owedTokens!.set(token!, owed - earned);
+    }
+    addFreeFunds(token, amount - earned, balanceBacked);
   };
 
   const changePoolValue = (lot: ResidualLotState, amount: bigint, occurredAt: Date, sign: 1 | -1) => {
@@ -398,6 +426,8 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     markSwap: boolean;
     /** The event also debits the token balance itself. */
     debitsBalance: boolean;
+    /** What the outflow is, for earned AERO (spec 018 FR-012). */
+    purpose: EarnedAeroPurpose;
   }): Consumption[] => {
     if (!inputConsumption.movement.tokenAddress) return [];
     let remaining = parseAmount(inputConsumption.movement.amountRaw);
@@ -421,7 +451,19 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       source.openAmount -= amount;
       remaining -= amount;
       const lot = entry.lot;
-      consumed.push({ lot, amount, valueUsdAtEvent: inputConsumption.movement.valueUsdAtEvent });
+      const earned = Boolean(source.earned);
+      consumed.push({ lot, amount, valueUsdAtEvent: inputConsumption.movement.valueUsdAtEvent, earned } as Consumption);
+      if (earned) {
+        earnedOutflows.push({
+          eventId: inputConsumption.event.id ?? null,
+          txHash: inputConsumption.event.txHash,
+          occurredAt: inputConsumption.event.occurredAt,
+          purpose: inputConsumption.purpose,
+          tokenAddress,
+          amountRaw: amount.toString(),
+          proceedsUsd: null,
+        });
+      }
       // The token balance holds only balance-backed sources: spending one debits it once,
       // spending what it never held (a withdrawal lot, a migration, income) leaves it as it was.
       const backed = lot ? balanceBackedLots.has(lot) : entry.funds!.balanceBacked;
@@ -536,6 +578,24 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
   };
 
   /**
+   * Earned AERO a swap spent counts at its share of what the swap received (spec 018 FR-012).
+   * Only a swap that spent one token and received only priced tokens can be split that way.
+   */
+  const priceEarnedSwap = (
+    event: EngineV2DomainEventLike,
+    movements: ReturnType<typeof movementEntries>,
+    spent: Array<{ movement: ReturnType<typeof movementEntries>[number]; consumed: Consumption[] }>,
+  ) => {
+    const flows = earnedOutflows.filter((flow) => flow.purpose === "swap" && flow.eventId === (event.id ?? null) && flow.txHash === event.txHash);
+    if (flows.length === 0) return;
+    const received = movements.filter((movement) => movement.direction === "in");
+    const spentTotal = spent.length === 1 ? parseAmount(spent[0]!.movement.amountRaw) : 0n;
+    if (spentTotal <= 0n || received.length === 0 || received.some((movement) => movement.valueUsdAtEvent === null)) return;
+    const proceedsUsd = received.reduce((total, movement) => addDecimal(total, movement.valueUsdAtEvent!), "0");
+    for (const flow of flows) flow.proceedsUsd = shareOfUsd(proceedsUsd, BigInt(flow.amountRaw), spentTotal);
+  };
+
+  /**
    * Legacy AERO and AERO are one economic asset only from an evidenced 1:1
    * `liquid_migrated` event: open lots change token and keep their origin.
    */
@@ -586,12 +646,15 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     }
     // Free funds supply only what the pool lots did not.
     let freeRemaining = remaining;
+    // Earned AERO stays earned in the new token (spec 018 FR-012).
+    let earnedMigrated = 0n;
     for (const funds of freeFunds) {
       if (freeRemaining <= 0n) break;
       if (funds.openAmount <= 0n || funds.tokenAddress !== from) continue;
       const amount = funds.openAmount < freeRemaining ? funds.openAmount : freeRemaining;
       funds.openAmount -= amount;
       freeRemaining -= amount;
+      if (funds.earned) earnedMigrated += amount;
     }
     // What no lot supplied comes from the balance that is not already one of those lots.
     const fromLots = migrated - remaining;
@@ -601,7 +664,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     const debit = fromBackedLots + balanceOnly;
     const balanceReasons = [...(residualByToken.get(from)?.reasonCodes ?? [])];
     addResidual(from, (debit < held ? debit : held).toString(), "out", event.reasonCodes);
-    const addMigrationLot = (amount: bigint, reasonCodes: string[], coverageStatus: string) => {
+    const addLot = (amount: bigint, reasonCodes: string[], coverageStatus: string, earned: boolean) => {
       if (amount <= 0n) return;
       addResidualLot({
         event,
@@ -612,6 +675,15 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       });
       const lot = residualLots.at(-1)!;
       lot.coverageStatus = coverageStatus;
+      if (earned) lot.earned = true;
+    };
+    // The earned part of what free funds supplied becomes its own lot, spent first.
+    let earnedLeft = earnedMigrated;
+    const addMigrationLot = (amount: bigint, reasonCodes: string[], coverageStatus: string) => {
+      const earned = earnedLeft < amount ? earnedLeft : amount;
+      earnedLeft -= earned;
+      addLot(earned, reasonCodes, coverageStatus, true);
+      addLot(amount - earned, reasonCodes, coverageStatus, false);
     };
     addMigrationLot(
       balanceOnly,
@@ -727,7 +799,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
           reasonCodes: event.reasonCodes,
         });
         addResidual(movement.tokenAddress, movement.amountRaw, "out", event.reasonCodes);
-        consumeResidualLots({ event, movement, markSwap: false, debitsBalance: true });
+        consumeResidualLots({ event, movement, markSwap: false, debitsBalance: true, purpose: bridgeOut ? "bridge_out" : "cash_out" });
       }
       continue;
     }
@@ -736,8 +808,9 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
         .filter((movement) => movement.direction === "out")
         .map((movement) => ({
           movement,
-          consumed: consumeResidualLots({ event, movement, markSwap: true, debitsBalance: true }),
+          consumed: consumeResidualLots({ event, movement, markSwap: true, debitsBalance: true, purpose: "swap" }),
         }));
+      priceEarnedSwap(event, movements, spent);
       for (const movement of movements) {
         const flowKind = movement.direction === "in" ? "swap_in" : "swap_out";
         cashFlows.push({
@@ -786,7 +859,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     if (isProtocolDeployment(event)) {
       const poolId = eventPoolIds.length === 1 ? eventPoolIds[0]! : null;
       for (const movement of movements.filter((item) => item.direction === "out")) {
-        const consumed = consumeResidualLots({ event, movement, preferredPoolId: poolId, markSwap: false, debitsBalance: false });
+        const consumed = consumeResidualLots({ event, movement, preferredPoolId: poolId, markSwap: false, debitsBalance: false, purpose: "deployment" });
         for (const entry of consumed) {
           if (!entry.lot?.poolId || !poolId || entry.lot.poolId !== poolId || !entry.lot.sourceWithdrawalId || !event.id) {
             continue;
@@ -823,7 +896,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
 
     if (LOCK_FUNDING_EVENT_TYPES.has(event.eventType)) {
       for (const movement of movements.filter((item) => item.direction === "out")) {
-        consumeResidualLots({ event, movement, markSwap: false, debitsBalance: false });
+        consumeResidualLots({ event, movement, markSwap: false, debitsBalance: false, purpose: "lock" });
       }
       continue;
     }
@@ -834,20 +907,20 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       const reasons = [...event.reasonCodes, UNCLASSIFIED_MOVEMENT_REASON];
       for (const movement of movements.filter((item) => !item.positionOrLockNft && !item.nft)) {
         addResidual(movement.tokenAddress, movement.amountRaw, movement.direction, reasons);
-        if (movement.direction === "out") consumeResidualLots({ event, movement, markSwap: false, debitsBalance: true });
-        else addFreeFunds(movement.tokenAddress, parseAmount(movement.amountRaw), true);
+        if (movement.direction === "out") consumeResidualLots({ event, movement, markSwap: false, debitsBalance: true, purpose: "unclassified" });
+        else addArrival(event, movement.tokenAddress, parseAmount(movement.amountRaw), true);
       }
       continue;
     }
 
     // Whatever left the wallet in any other way is spent too, in the same order.
     for (const movement of movements.filter((item) => item.direction === "out" && !item.positionOrLockNft)) {
-      consumeResidualLots({ event, movement, markSwap: false, debitsBalance: false });
+      consumeResidualLots({ event, movement, markSwap: false, debitsBalance: false, purpose: "other" });
     }
 
     // Income and every other arrival belong to no pool.
     for (const movement of movements.filter((item) => item.direction === "in" && !item.positionOrLockNft)) {
-      addFreeFunds(movement.tokenAddress, parseAmount(movement.amountRaw), false);
+      addArrival(event, movement.tokenAddress, parseAmount(movement.amountRaw), false);
     }
   }
 
@@ -933,7 +1006,18 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     });
   }
 
+  const earnedHeld = [...residualLots, ...freeFunds]
+    .filter((source) => source.earned)
+    .reduce((total, source) => total + source.openAmount, 0n);
+  const earnedAero: EarnedAeroProjection = {
+    claimedRaw: earnedClaimed.toString(),
+    heldRaw: earnedHeld.toString(),
+    outflows: earnedOutflows,
+    reasonCodes: earnedAeroReasonCodes({ outflows: earnedOutflows, untracked: earnedClaimed < earnedExpected }),
+  };
+
   return {
+    earnedAero,
     idleLots,
     cashFlows,
     residualInventory,

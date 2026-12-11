@@ -2717,8 +2717,48 @@ export function materializeBalanceCheckRows(input: {
 
 /** Every surface `materializeAllDataViewRows` rebuilds. */
 export const DATAVIEW_SURFACES = [
-  "activity", "deposits", "strategies", "pools", "residuals", "rewards", "governance",
+  "activity", "deposits", "strategies", "pools", "residuals", "rewards", "governance", "portfolio",
 ] as const;
+
+/** Legacy and new AERO both have 18 decimals; `LiquidMigrated` converts them 1:1 in raw units. */
+const AERO_DECIMALS = 18;
+
+/**
+ * Wallet-wide figures. `earned_aero`: what happened to the AERO manual deposits earned after
+ * its claim (spec 018 FR-012), in AERO, with the USD a swap received for it.
+ */
+export function materializePortfolioRows(accounting: EngineV2AccountingOutput): EngineV2ReadModelRowInput[] {
+  const earned = accounting.earnedAero;
+  // Absent only when the books did not follow earned AERO; zero earned is still a row.
+  if (!earned || accounting.events.length === 0) return [];
+  const aero = (raw: bigint) => Number(formatUnits(raw, AERO_DECIMALS));
+  const total = (purpose: string, priced?: boolean) => earned.outflows
+    .filter((flow) => flow.purpose === purpose && (priced === undefined || (flow.proceedsUsd !== null) === priced))
+    .reduce((sum, flow) => sum + BigInt(flow.amountRaw), 0n);
+  const priced = earned.outflows.filter((flow) => flow.purpose === "swap" && flow.proceedsUsd !== null);
+  return [row({
+    chainId: accounting.events[0]?.chainId ?? 0,
+    walletAddress: accounting.events[0]?.walletAddress ?? "",
+    surface: "portfolio",
+    rowKey: "earned_aero",
+    sourceDomainEventId: null,
+    coverageStatus: earned.reasonCodes.length === 0 ? "full" : "partial",
+    confidence: "high",
+    rowJson: {
+      claimedAero: aero(BigInt(earned.claimedRaw)),
+      heldAero: aero(BigInt(earned.heldRaw)),
+      soldAero: aero(total("swap", true)),
+      soldProceedsUsd: Number(sumDecimals(priced.map((flow) => flow.proceedsUsd))),
+      unpricedSoldAero: aero(total("swap", false)),
+      lockedAero: aero(total("lock")),
+      sentAero: aero(total("cash_out")),
+      bridgedAero: aero(total("bridge_out")),
+      unclassifiedAero: aero(total("deployment") + total("unclassified") + total("other")),
+      reasonCodes: earned.reasonCodes,
+    },
+    evidenceJson: { outflowEventIds: earned.outflows.map((flow) => flow.eventId) },
+  })];
+}
 
 export function materializeAllDataViewRows(
   accounting: EngineV2AccountingOutput,
@@ -2732,5 +2772,6 @@ export function materializeAllDataViewRows(
     ...materializeResidualRows(accounting, context),
     ...materializeRewardRows(accounting, context),
     ...materializeGovernanceRows(accounting, context),
+    ...materializePortfolioRows(accounting),
   ];
 }

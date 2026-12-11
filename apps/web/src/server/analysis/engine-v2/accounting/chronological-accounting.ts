@@ -4,6 +4,7 @@ import { accountGovernance } from "./governance-accounting";
 import { accountPools } from "./pool-accounting";
 import { MISSING_PRICE_REASON, accountRewards, owningDeposit } from "./reward-accounting";
 import { accountStrategies } from "./strategy-accounting";
+import { earnedAeroArrivals } from "./earned-aero";
 
 export type EngineV2DomainEventLike = {
   id?: string | null;
@@ -51,6 +52,8 @@ export type EngineV2AccountingOutput = {
   idleLots?: ReturnType<typeof accountCashAndResidualInventory>["idleLots"];
   rebalances: ReturnType<typeof accountCashAndResidualInventory>["rebalances"];
   residualValueChanges?: ReturnType<typeof accountCashAndResidualInventory>["residualValueChanges"];
+  /** AERO earned by manual deposits, followed after its claim (spec 018 FR-012). */
+  earnedAero?: ReturnType<typeof accountCashAndResidualInventory>["earnedAero"];
   deposits: ReturnType<typeof accountManualDeposits>;
   strategies: ReturnType<typeof accountStrategies>;
   pools: ReturnType<typeof accountPools>;
@@ -69,12 +72,6 @@ export function sortDomainEventsChronologically(events: EngineV2DomainEventLike[
 export function runChronologicalAccounting(input: EngineV2AccountingInput): EngineV2AccountingOutput {
   const events = sortDomainEventsChronologically(input.events);
   const links = input.links ?? [];
-  const cash = accountCashAndResidualInventory({
-    events,
-    links,
-    poolTokensByPoolId: input.poolTokensByPoolId,
-    transactionFees: input.transactionFees,
-  });
   const deposits = accountManualDeposits({ events, links });
   const strategies = accountStrategies({ events, links });
   const rewards = accountRewards({
@@ -83,6 +80,14 @@ export function runChronologicalAccounting(input: EngineV2AccountingInput): Engi
     deposits,
     strategies,
     gaugePoolIdByGaugeAddress: input.gaugePoolIdByGaugeAddress,
+  });
+  // Rewards come first so the books can follow the AERO deposits earned (spec 018 FR-012).
+  const cash = accountCashAndResidualInventory({
+    events,
+    links,
+    poolTokensByPoolId: input.poolTokensByPoolId,
+    transactionFees: input.transactionFees,
+    earnedArrivals: earnedAeroArrivals(rewards, events[0]?.chainId ?? 0),
   });
   const depositsById = new Map(deposits.map((deposit) => [deposit.depositId, deposit] as const));
   for (const reward of rewards) {
@@ -110,6 +115,7 @@ export function runChronologicalAccounting(input: EngineV2AccountingInput): Engi
     idleLots: cash.idleLots,
     rebalances: cash.rebalances,
     residualValueChanges: cash.residualValueChanges,
+    earnedAero: cash.earnedAero,
     deposits,
     strategies,
     pools,

@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { runChronologicalAccounting } from "@/server/analysis/engine-v2/accounting";
 
-import { latestVotedPools, materializeDepositRows, materializePoolRows, materializeResidualRows, materializeStrategyRows } from "./dataview-materializers";
+import { latestVotedPools, materializeDepositRows, materializePoolRows, materializePortfolioRows, materializeResidualRows, materializeStrategyRows } from "./dataview-materializers";
 import { materializeAllDataViewRows } from "./index";
 import {
   collectMaterializationPoolIds,
@@ -2187,4 +2187,41 @@ test("AERO without known decimals has no quantity", () => {
   const inputs = (row?.rowJson as { aeroBreakEvenInputs: Record<string, unknown> }).aeroBreakEvenInputs;
   assert.equal(inputs.aeroClaimed, null);
   assert.deepEqual(inputs.reasonCodes, ["aero_quantity_unavailable"]);
+});
+
+test("the portfolio row says what happened to the AERO the deposits earned", () => {
+  const accounting = {
+    ...breakEvenAccounting(),
+    earnedAero: {
+      claimedRaw: "1000000000000000000000",
+      heldRaw: "400000000000000000000",
+      outflows: [
+        { eventId: "s", txHash: "0xs", occurredAt: new Date(0), purpose: "swap", tokenAddress: NEW_AERO, amountRaw: "300000000000000000000", proceedsUsd: "240" },
+        { eventId: "s2", txHash: "0xs2", occurredAt: new Date(0), purpose: "swap", tokenAddress: NEW_AERO, amountRaw: "100000000000000000000", proceedsUsd: null },
+        { eventId: "l", txHash: "0xl", occurredAt: new Date(0), purpose: "lock", tokenAddress: NEW_AERO, amountRaw: "100000000000000000000", proceedsUsd: null },
+        { eventId: "c", txHash: "0xc", occurredAt: new Date(0), purpose: "cash_out", tokenAddress: LEGACY_AERO, amountRaw: "50000000000000000000", proceedsUsd: null },
+        { eventId: "u", txHash: "0xu", occurredAt: new Date(0), purpose: "deployment", tokenAddress: NEW_AERO, amountRaw: "50000000000000000000", proceedsUsd: null },
+      ],
+      reasonCodes: ["earned_aero_swap_proceeds_unknown", "earned_aero_outflow_unclassified"],
+    },
+  } as unknown as Parameters<typeof materializePortfolioRows>[0];
+  const [row] = materializePortfolioRows(accounting);
+  assert.equal(row?.surface, "portfolio");
+  assert.equal(row?.rowKey, "earned_aero");
+  assert.deepEqual(row?.rowJson, {
+    claimedAero: 1000,
+    heldAero: 400,
+    soldAero: 300,
+    soldProceedsUsd: 240,
+    unpricedSoldAero: 100,
+    lockedAero: 100,
+    sentAero: 50,
+    bridgedAero: 0,
+    unclassifiedAero: 50,
+    reasonCodes: ["earned_aero_swap_proceeds_unknown", "earned_aero_outflow_unclassified"],
+  });
+});
+
+test("a wallet whose books did not follow earned AERO has no portfolio row", () => {
+  assert.deepEqual(materializePortfolioRows(breakEvenAccounting()), []);
 });

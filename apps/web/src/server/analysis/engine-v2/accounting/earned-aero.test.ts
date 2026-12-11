@@ -1,0 +1,164 @@
+/** Spec 018 FR-012: what happened to the AERO the deposits earned, in the engine's arrival order. */
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { accountCashAndResidualInventory } from "./cash-residual-accounting";
+import { earnedAeroArrivals } from "./earned-aero";
+
+const WALLET = "0x0000000000000000000000000000000000000001";
+const AERO = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
+const LEGACY = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const WETH = "0x4200000000000000000000000000000000000006";
+
+type Movement = { direction: "in" | "out"; tokenAddress: string; amountRaw: string; valueUsdAtEvent?: string };
+
+const event = (id: string, eventType: string, eventFamily: string, minute: number, movements: Movement[], metadata: Record<string, unknown> = {}) => ({
+  id, chainId: 8453, walletAddress: WALLET, eventFamily, eventType,
+  occurredAt: new Date(Date.UTC(2026, 0, 1, 0, minute)), txHash: `0x${id}`, sequenceIndex: 0,
+  coverageStatus: "full", confidence: "high", reasonCodes: [], metadataJson: metadata,
+  evidenceJson: { movements: movements.map((movement) => ({ assetType: "erc20", ...movement })) },
+});
+
+const claim = (id: string, minute: number, amountRaw: string, tokenAddress = AERO) =>
+  event(id, "manual_gauge_reward_claim", "reward", minute, [{ direction: "in", tokenAddress, amountRaw }]);
+
+const earned = (entries: Array<[string, string, string]>) => {
+  const map = new Map<string, Map<string, bigint>>();
+  for (const [eventId, token, amount] of entries) map.set(eventId, new Map([[token, BigInt(amount)]]));
+  return map;
+};
+
+test("earned AERO still in the wallet is held", () => {
+  const { earnedAero } = accountCashAndResidualInventory({
+    events: [claim("c1", 0, "100")],
+    earnedArrivals: earned([["c1", AERO, "100"]]),
+  });
+  assert.equal(earnedAero.claimedRaw, "100");
+  assert.equal(earnedAero.heldRaw, "100");
+  assert.deepEqual(earnedAero.outflows, []);
+  assert.deepEqual(earnedAero.reasonCodes, []);
+});
+
+test("a swap spends the oldest AERO first and counts earned AERO at its share of the proceeds", () => {
+  const { earnedAero } = accountCashAndResidualInventory({
+    events: [
+      event("buy", "cash_in_token_transfer", "cash", 0, [{ direction: "in", tokenAddress: AERO, amountRaw: "50" }]),
+      claim("c1", 1, "100"),
+      event("s", "swap_exact_tokens", "swap", 2, [
+        { direction: "out", tokenAddress: AERO, amountRaw: "100", valueUsdAtEvent: "80" },
+        { direction: "in", tokenAddress: USDC, amountRaw: "90000000", valueUsdAtEvent: "90" },
+      ]),
+    ],
+    earnedArrivals: earned([["c1", AERO, "100"]]),
+  });
+  // 50 bought AERO went first; 50 earned AERO were sold, for half of the 90 USD received.
+  assert.deepEqual(earnedAero.outflows.map((flow) => [flow.purpose, flow.amountRaw, flow.proceedsUsd]), [["swap", "50", "45"]]);
+  assert.equal(earnedAero.heldRaw, "50");
+});
+
+test("earned AERO that is locked or sent away is not sellable, by purpose", () => {
+  const { earnedAero } = accountCashAndResidualInventory({
+    events: [
+      claim("c1", 0, "100"),
+      event("lock", "governance_lock_created", "governance", 1, [{ direction: "out", tokenAddress: AERO, amountRaw: "30" }]),
+      event("send", "cash_out_token_transfer", "cash", 2, [{ direction: "out", tokenAddress: AERO, amountRaw: "20" }]),
+    ],
+    earnedArrivals: earned([["c1", AERO, "100"]]),
+  });
+  assert.deepEqual(earnedAero.outflows.map((flow) => [flow.purpose, flow.amountRaw]), [["lock", "30"], ["cash_out", "20"]]);
+  assert.equal(earnedAero.heldRaw, "50");
+  assert.deepEqual(earnedAero.reasonCodes, []);
+});
+
+test("a swap whose proceeds cannot be split, or are unpriced, leaves its earned AERO without proceeds", () => {
+  const { earnedAero } = accountCashAndResidualInventory({
+    events: [
+      claim("c1", 0, "100"),
+      event("s1", "swap_exact_tokens", "swap", 1, [
+        { direction: "out", tokenAddress: AERO, amountRaw: "10" },
+        { direction: "out", tokenAddress: WETH, amountRaw: "1" },
+        { direction: "in", tokenAddress: USDC, amountRaw: "5", valueUsdAtEvent: "5" },
+      ]),
+      event("s2", "swap_exact_tokens", "swap", 2, [
+        { direction: "out", tokenAddress: AERO, amountRaw: "10" },
+        { direction: "in", tokenAddress: USDC, amountRaw: "5" },
+      ]),
+    ],
+    earnedArrivals: earned([["c1", AERO, "100"]]),
+  });
+  assert.deepEqual(earnedAero.outflows.map((flow) => [flow.purpose, flow.proceedsUsd]), [["swap", null], ["swap", null]]);
+  assert.deepEqual(earnedAero.reasonCodes, ["earned_aero_swap_proceeds_unknown"]);
+});
+
+test("earned AERO deployed or moved in an unclassified way is not classified", () => {
+  const { earnedAero } = accountCashAndResidualInventory({
+    events: [
+      claim("c1", 0, "100"),
+      event("u", "unclassified_transaction", "activity", 1, [{ direction: "out", tokenAddress: AERO, amountRaw: "10" }]),
+      event("b", "bridge_transfer_out", "bridge", 2, [{ direction: "out", tokenAddress: AERO, amountRaw: "10" }]),
+    ],
+    earnedArrivals: earned([["c1", AERO, "100"]]),
+  });
+  assert.deepEqual(earnedAero.outflows.map((flow) => flow.purpose), ["unclassified", "bridge_out"]);
+  assert.deepEqual(earnedAero.reasonCodes, ["earned_aero_outflow_unclassified", "earned_aero_bridged"]);
+});
+
+test("earned legacy AERO stays earned through its 1:1 migration", () => {
+  const { earnedAero } = accountCashAndResidualInventory({
+    events: [
+      claim("c1", 0, "100", LEGACY),
+      event("m", "liquid_migrated", "migration", 1, [
+        { direction: "out", tokenAddress: LEGACY, amountRaw: "100" },
+        { direction: "in", tokenAddress: AERO, amountRaw: "100" },
+      ], { fromTokenAddress: LEGACY, toTokenAddress: AERO }),
+      event("s", "swap_exact_tokens", "swap", 2, [
+        { direction: "out", tokenAddress: AERO, amountRaw: "40" },
+        { direction: "in", tokenAddress: USDC, amountRaw: "30", valueUsdAtEvent: "30" },
+      ]),
+    ],
+    earnedArrivals: earned([["c1", LEGACY, "100"]]),
+  });
+  assert.deepEqual(earnedAero.outflows.map((flow) => [flow.purpose, flow.amountRaw, flow.proceedsUsd]), [["swap", "40", "30"]]);
+  assert.equal(earnedAero.heldRaw, "60");
+});
+
+test("earned AERO the books never saw arrive is reported, not assumed held", () => {
+  const { earnedAero } = accountCashAndResidualInventory({
+    events: [claim("c1", 0, "60")],
+    earnedArrivals: earned([["c1", AERO, "100"]]),
+  });
+  assert.equal(earnedAero.claimedRaw, "60");
+  assert.deepEqual(earnedAero.reasonCodes, ["earned_aero_arrival_untracked"]);
+});
+
+test("without earned arrivals nothing changes and nothing is earned", () => {
+  const events = [claim("c1", 0, "100"), event("s", "swap_exact_tokens", "swap", 1, [
+    { direction: "out", tokenAddress: AERO, amountRaw: "40" },
+    { direction: "in", tokenAddress: USDC, amountRaw: "30", valueUsdAtEvent: "30" },
+  ])];
+  const plain = accountCashAndResidualInventory({ events });
+  assert.deepEqual(plain.earnedAero, { claimedRaw: "0", heldRaw: "0", outflows: [], reasonCodes: [] });
+  // Following earned AERO changes no other figure of the books.
+  const followed = accountCashAndResidualInventory({ events, earnedArrivals: earned([["c1", AERO, "100"]]) });
+  const { earnedAero: _plain, ...plainRest } = plain;
+  const { earnedAero: _followed, ...followedRest } = followed;
+  assert.deepEqual(followedRest, plainRest);
+});
+
+test("earned arrivals are the AERO claims owned by manual deposits", () => {
+  const reward = (overrides: Record<string, unknown>) => ({
+    rewardId: "r", sourceDomainEventId: "c1", rewardType: "reward_claim", tokenAddress: AERO, amountRaw: "100", amountUsd: "1",
+    ownerStatus: "manual_deposit", linkedEntityId: "8453:0xpm:1", poolId: null, affectsTotals: true, poolContribution: "contributes",
+    coverageStatus: "full", confidence: "high", reasonCodes: [], txHash: "0x", occurredAt: new Date(0), ...overrides,
+  });
+  const arrivals = earnedAeroArrivals([
+    reward({}),
+    reward({ amountRaw: "5", tokenAddress: LEGACY }),
+    reward({ ownerStatus: "strategy" }),
+    reward({ affectsTotals: false }),
+    reward({ tokenAddress: USDC }),
+    reward({ sourceDomainEventId: null }),
+  ] as never, 8453);
+  assert.deepEqual([...arrivals.entries()].map(([id, tokens]) => [id, [...tokens.entries()]]), [["c1", [[AERO, 100n], [LEGACY, 5n]]]]);
+});
