@@ -11,7 +11,7 @@ import { aeroFacts } from "@/server/protocols/aero/basicPoolChain";
 import { walletInterchainAccount } from "@/server/protocols/aero/hyperlane";
 import { METAROUTER_FIXTURE_WALLET, metarouterTx } from "@/server/protocols/aero/metarouterFixtureTx";
 import {
-  THIRD_PARTY, TOKEN_A, WALLET, buildTx, commandInput, erc20, executeData, registry,
+  THIRD_PARTY, TOKEN_A, TOKEN_B, WALLET, buildTx, commandInput, erc20, executeData, registry,
 } from "@/server/protocols/aero/syntheticMetarouterTx";
 
 import { classifyTransactionsChronologically } from "./chronological-classifier";
@@ -46,7 +46,7 @@ test("a bridge to the wallet itself is a transfer out of Base, and the batch swa
 
   assert.deepEqual(events.map((event) => [event.eventType, event.coverageStatus, event.reasonCodes]), [
     ["swap", "full", []],
-    ["bridge_transfer_out", "full", []],
+    ["bridge_transfer_out", "partial", ["bridge_delivery_pending"]],
   ]);
   assert.deepEqual(flows(events[0]!.movements), [`in:${USDC}:38543225297`, `out:${CBBTC}:54000000`]);
   assert.deepEqual(flows(events[1]!.movements), [`out:${USDC}:38543224430`, "out:native:176165250000000"]);
@@ -59,11 +59,12 @@ test("a bridge to the wallet itself is a transfer out of Base, and the batch swa
     deliveredAmountRaw: "38537443814",
     bridgeFeeRaw: "5780616",
     messageFeeRaw: "176165250000000",
+    messageId: "0x33d84c0505376a5f128ee2d3bf540435d604d0a1e2f37b46dfde10ccd95e55b5",
     protocolVersion: "aero",
   });
 });
 
-test("a bridge to someone else is a cash out, not an internal transfer", () => {
+test("a bridge to an address this chain cannot verify as the wallet's stays unresolved, never a cash out", () => {
   const bridge = (recipient: string) => commandInput(0x12, {
     token: TOKEN_A, bridge: WARP_ROUTE, domain: 1, recipient,
   });
@@ -78,10 +79,12 @@ test("a bridge to someone else is a cash out, not an internal transfer", () => {
   });
 
   const own = classify(tx(WALLET), WALLET);
-  assert.deepEqual(own.map((event) => [event.eventType, event.coverageStatus]), [["bridge_transfer_out", "full"]]);
+  assert.deepEqual(own.map((event) => [event.eventType, event.coverageStatus]), [["bridge_transfer_out", "partial"]]);
 
   const foreign = classify(tx(THIRD_PARTY), WALLET);
-  assert.deepEqual(foreign.map((event) => [event.eventType, event.coverageStatus]), [["cash_out_bridge_transfer", "full"]]);
+  assert.deepEqual(foreign.map((event) => [event.eventType, event.coverageStatus, event.reasonCodes]), [
+    ["bridge_transfer_out", "unresolved", ["bridge_recipient_unverified", "bridge_delivery_pending"]],
+  ]);
   assert.deepEqual(flows(foreign[0]!.movements), [`out:${TOKEN_A}:100`]);
 });
 
@@ -89,6 +92,22 @@ test("a bridge command without its transfer log stays unresolved", () => {
   const events = classify(buildTx({
     data: executeData([{ byte: 0x12, input: commandInput(0x12, { token: TOKEN_A, bridge: WARP_ROUTE, domain: 1, recipient: WALLET }) }]),
     logs: [erc20(TOKEN_A, WALLET, WARP_ROUTE, 100n)],
+  }), WALLET);
+
+  assert.deepEqual(events.map((event) => [event.eventType, event.coverageStatus]), [["router_execute", "unresolved"]]);
+  assert.deepEqual(events[0]!.reasonCodes, ["metarouter_operation_without_evidence"]);
+});
+
+test("two bridges on one route with a single log are not paired by guess", () => {
+  const input = commandInput(0x12, { token: TOKEN_A, bridge: WARP_ROUTE, domain: 1, recipient: WALLET });
+  const events = classify(buildTx({
+    // The first command may revert; only one SentTransferRemote exists.
+    data: executeData([{ byte: 0x92, input }, { byte: 0x12, input }]),
+    logs: [erc20(TOKEN_A, WALLET, WARP_ROUTE, 100n), {
+      address: WARP_ROUTE,
+      topics: [SENT_TRANSFER_REMOTE, `0x${"1".padStart(64, "0")}`, `0x${WALLET.slice(2).padStart(64, "0")}`],
+      data: `0x${(100n).toString(16).padStart(64, "0")}` as `0x${string}`,
+    }],
   }), WALLET);
 
   assert.deepEqual(events.map((event) => [event.eventType, event.coverageStatus]), [["router_execute", "unresolved"]]);
@@ -140,4 +159,46 @@ test("a delivery by another wallet's interchain account is not the wallet's brid
 
   const events = classify(retargeted, OTHER_WALLET);
   assert.deepEqual(events.map((event) => event.eventType), ["cash_in_token_transfer"]);
+});
+
+test("a delivery counts only when the derived account itself executes, not when a topic names it", () => {
+  const tx = metarouterTx("bridge-return-delivery");
+  const account = "0x80904b15b8ba41d9905ab962ce648819f213aed6";
+  const mentionOnly: MoralisDecodedTransaction = { ...tx, logs: tx.logs!.filter((log) => log.address?.toLowerCase() !== account) };
+
+  assert.deepEqual(classify(mentionOnly).map((event) => event.eventType), ["cash_in_token_transfer"]);
+});
+
+test("an inflow outside the delivery's execution is not part of the bridge", () => {
+  const tx = metarouterTx("bridge-return-delivery");
+  const delivered = tx.logs!.find((log) => log.address?.toLowerCase() === CBBTC)!;
+  // The same kind of payment, but before the Mailbox delivers anything.
+  const unrelated: MoralisDecodedTransaction = { ...tx, logs: [{ ...delivered, log_index: "1" }, ...tx.logs!] };
+
+  const events = classify(unrelated);
+  assert.deepEqual(events.map((event) => [event.eventType, event.coverageStatus, event.reasonCodes]), [
+    ["third_party_transaction_unattributed", "unresolved", ["third_party_transaction", "bridge_delivery_mixed_with_other_inflows"]],
+  ]);
+});
+
+test("a swap that runs after the bridge is ordered after it", () => {
+  const events = classify(buildTx({
+    data: executeData([
+      { byte: 0x12, input: commandInput(0x12, { token: TOKEN_A, bridge: WARP_ROUTE, domain: 1, recipient: WALLET }) },
+      { byte: 0x08 },
+    ]),
+    logs: [
+      erc20(TOKEN_A, WALLET, WARP_ROUTE, 100n),
+      {
+        address: WARP_ROUTE,
+        topics: [SENT_TRANSFER_REMOTE, `0x${"1".padStart(64, "0")}`, `0x${WALLET.slice(2).padStart(64, "0")}`],
+        data: `0x${(100n).toString(16).padStart(64, "0")}` as `0x${string}`,
+      },
+      erc20(TOKEN_B, WALLET, THIRD_PARTY, 50n),
+      erc20(TOKEN_A, THIRD_PARTY, WALLET, 60n),
+    ],
+  }), WALLET);
+
+  assert.deepEqual(events.map((event) => event.eventType), ["bridge_transfer_out", "swap"]);
+  assert.deepEqual(flows(events[1]!.movements), [`in:${TOKEN_A}:60`, `out:${TOKEN_B}:50`]);
 });

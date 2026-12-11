@@ -52,7 +52,7 @@ import { positionClosure, splitCollect, type PositionStateBefore } from "./posit
 import { basicAmmIdentity } from "./basic-amm-identity";
 import type { EngineV2Classification } from "./base-classifiers";
 import { MIGRATION_SELECTORS, classifyMigrationTransaction, migrationDrafts } from "./aero-migration-classifier";
-import { BRIDGE_EVENT_TYPES, bridgeDrafts } from "./aero-bridge";
+import { bridgeDrafts } from "./aero-bridge";
 
 const EXECUTE_SELECTOR = "0x3593564c";
 const CLAIM_ABI = parseAbi([
@@ -589,9 +589,14 @@ function classifyMetarouterExecute(input: {
         ...(asset === "native" ? { tokenAddress: null, assetType: "native" } : {}),
       }))
       : [];
+    const position = (operation: MetarouterOperation) => decodedOperations.indexOf(operation);
+    const lastSwap = Math.max(...swaps.map(position));
+    const firstBridge = Math.min(...named("BRIDGE_TOKEN").map(position));
     const twoSided = swapMovements.some((movement) => movement.direction === "in")
       && swapMovements.some((movement) => movement.direction === "out");
-    const firstDeployment = drafts.filter((draft) => ["manual_position_created", "manual_position_increase", "manual_pool_deposit_router", "manual_gauge_stake", ...BRIDGE_EVENT_TYPES].includes(draft.eventType));
+    const firstDeployment = drafts.filter((draft) => ["manual_position_created", "manual_position_increase", "manual_pool_deposit_router", "manual_gauge_stake"].includes(draft.eventType)
+      // A bridge only follows the swap when every swap command runs before it.
+      || (draft.eventType === "bridge_transfer_out" && lastSwap < firstBridge));
     drafts.push({
       eventType: "swap",
       eventFamily: "swap",

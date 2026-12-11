@@ -381,9 +381,6 @@ test("a bridge of the wallet moves its funds between chains without booking capi
       event({ id: "bridge-in", eventType: "bridge_transfer_in", eventFamily: "transfer", sequenceIndex: 2, evidenceJson: { movements: [
         { direction: "in", tokenAddress: token, amountRaw: "95" },
       ] } }),
-      event({ id: "away", eventType: "cash_out_bridge_transfer", eventFamily: "cashflow", sequenceIndex: 3, evidenceJson: { movements: [
-        { direction: "out", tokenAddress: token, amountRaw: "15" },
-      ] } }),
     ],
   });
   assert.deepEqual(result.cashFlows.map((flow) => [flow.flowKind, flow.tokenAddress, flow.amountRaw]), [
@@ -391,7 +388,6 @@ test("a bridge of the wallet moves its funds between chains without booking capi
     ["bridge_out", token, "100"],
     ["bridge_out", null, "3"],
     ["bridge_in", token, "95"],
-    ["cash_out", token, "15"],
   ]);
-  assert.equal(result.residualInventory[0]?.amountRaw, "80");
+  assert.equal(result.residualInventory[0]?.amountRaw, "95");
 });

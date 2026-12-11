@@ -74,31 +74,37 @@ export type InterchainDelivery = {
 const topicAddress = (topic: string | null | undefined) =>
   topic ? `0x${topic.slice(-40)}`.toLowerCase() : null;
 
+const logIndex = (log: { log_index?: string | number | null }, fallback: number) => Number(log.log_index ?? fallback);
+
 /**
  * The deliveries of a transaction executed by the wallet's own interchain
- * account: a Mailbox `Process` to the local ICA router whose derived account
- * takes part in the transaction (emits a log or appears in a transfer).
+ * account. The Mailbox emits `Process` before it hands the message to the ICA
+ * router, so a delivery's execution is the logs after its `Process` and before
+ * the next one. It belongs to the wallet only when the account derived for the
+ * wallet emits a log in that range itself: a topic that merely names the account
+ * proves nothing. `fromLogIndex` is inclusive, `toLogIndex` exclusive (null: end).
  */
 export function walletInterchainDeliveries(input: {
   tx: MoralisDecodedTransaction;
   chainId: number;
   wallet: string;
-}): InterchainDelivery[] {
+}): Array<InterchainDelivery & { fromLogIndex: number; toLogIndex: number | null }> {
   const config = HYPERLANE_CHAINS[input.chainId];
   if (!config) return [];
-  const logs = input.tx.logs ?? [];
-  const participants = new Set(logs.flatMap((log) => [
-    log.address?.toLowerCase(),
-    ...[log.topic1, log.topic2, log.topic3].map(topicAddress),
-  ]).filter((value): value is string => Boolean(value)));
-  const deliveries: InterchainDelivery[] = [];
-  for (const log of logs) {
-    if (log.address?.toLowerCase() !== config.mailbox || log.topic0?.toLowerCase() !== MAILBOX_PROCESS_TOPIC) continue;
+  const logs = (input.tx.logs ?? []).map((log, index) => ({ log, index: logIndex(log, index) }));
+  const isProcess = (log: (typeof logs)[number]["log"]) =>
+    log.address?.toLowerCase() === config.mailbox && log.topic0?.toLowerCase() === MAILBOX_PROCESS_TOPIC;
+  const processes = logs.filter(({ log }) => isProcess(log));
+  const deliveries: Array<InterchainDelivery & { fromLogIndex: number; toLogIndex: number | null }> = [];
+  for (const [position, { log, index }] of processes.entries()) {
     if (topicAddress(log.topic3) !== config.icaRouter || !log.topic1 || !log.topic2) continue;
     const origin = Number(BigInt(log.topic1));
     const remoteRouter = log.topic2 as Hex;
     const account = walletInterchainAccount({ chainId: input.chainId, origin, remoteRouter, wallet: input.wallet });
-    if (account && participants.has(account)) deliveries.push({ origin, remoteRouter, account });
+    const toLogIndex = processes[position + 1]?.index ?? null;
+    const executed = logs.some((entry) => entry.index > index && (toLogIndex === null || entry.index < toLogIndex)
+      && entry.log.address?.toLowerCase() === account);
+    if (account && executed) deliveries.push({ origin, remoteRouter, account, fromLogIndex: index, toLogIndex });
   }
   return deliveries;
 }

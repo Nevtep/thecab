@@ -163,14 +163,27 @@ export function classifyThirdPartyTransaction(input: {
     };
   }
   const deliveries = walletInterchainDeliveries({ tx: input.tx, chainId: input.chainId, wallet });
-  if (deliveries.length > 0) {
+  // Only what moved inside the execution of the wallet's own delivery came back from its bridge.
+  const delivered = known.filter((movement) => {
+    const index = (movement.evidenceJson as { logIndex?: unknown } | null)?.logIndex;
+    if (index === null || index === undefined) return false;
+    return deliveries.some((delivery) => Number(index) > delivery.fromLogIndex
+      && (delivery.toLogIndex === null || Number(index) < delivery.toLogIndex));
+  });
+  if (delivered.length > 0 && delivered.length !== known.length) return unattributed("bridge_delivery_mixed_with_other_inflows");
+  if (delivered.length > 0) {
     return {
       eventType: "bridge_transfer_in",
       eventFamily: "transfer",
       coverageStatus: "full",
       confidence: "high",
       reasonCodes: ["third_party_transaction"],
-      evidence: { sourceClassifier: "hyperlane-delivery", source: "transfer_to_wallet", movementCount: known.length, deliveries },
+      evidence: {
+        sourceClassifier: "hyperlane-delivery",
+        source: "transfer_to_wallet",
+        movementCount: known.length,
+        deliveries: deliveries.map(({ origin, remoteRouter, account }) => ({ origin, remoteRouter, account })),
+      },
     };
   }
   return {
