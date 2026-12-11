@@ -42,3 +42,24 @@ test("with no tokens nothing is asked", async () => {
   await readCurrentTokenPrices({ result: null, chainId: 8453, tokens: [null], fetchPrices: fetcher(calls) });
   assert.deepEqual(calls, []);
 });
+
+test("accepted provider quotes are persisted as spot prices at the quote's own time", async () => {
+  const stored: Array<Record<string, unknown>> = [];
+  const quote = async (_chainId: number, addresses: string[]) => ({
+    data: addresses.map((address) => ({ address, prices: [{ currency: "usd", value: "1.01", lastUpdatedAt: "2026-12-11T10:00:00Z" }] })),
+  });
+  await readCurrentTokenPrices({ result: null, chainId: 8453, tokens: [STABLE], fetchPrices: quote, store: async (input) => { stored.push(input); } });
+  assert.deepEqual(stored.map((item) => [item.chainId, item.tokenAddress, item.priceUsd, item.resolution, (item.pricedAt as Date).toISOString()]),
+    [[8453, STABLE, "1.01", "spot", "2026-12-11T10:00:00.000Z"]]);
+});
+
+test("a quote with no timestamp is used but not persisted, and a failing store never fails the read", async () => {
+  const stored: unknown[] = [];
+  const untimed = async (_c: number, addresses: string[]) => ({ data: addresses.map((address) => ({ address, prices: [{ currency: "usd", value: "2" }] })) });
+  const prices = await readCurrentTokenPrices({ result: null, chainId: 8453, tokens: [VOL], fetchPrices: untimed, store: async (input) => { stored.push(input); } });
+  assert.equal(prices.get(VOL), 2);
+  assert.deepEqual(stored, []);
+  const timed = async (_c: number, addresses: string[]) => ({ data: addresses.map((address) => ({ address, prices: [{ currency: "usd", value: "2", lastUpdatedAt: "2026-12-11T10:00:00Z" }] })) });
+  const again = await readCurrentTokenPrices({ result: null, chainId: 8453, tokens: [VOL], fetchPrices: timed, store: async () => { throw new Error("db down"); } });
+  assert.equal(again.get(VOL), 2);
+});

@@ -1,8 +1,9 @@
+import { storePrice } from "@/server/prices/price-store";
 import { getCurrentTokenPricesByAddress } from "@/server/providers/alchemy";
 import { applyPositionBreakEven, positionBreakEvenTokens } from "@/server/deposits/positionBreakEven";
 import type { LiveSnapshotResult } from "@/server/live/snapshot";
 
-export type PriceFetcher = (chainId: number, addresses: string[]) => Promise<{ data?: Array<{ address: string; prices?: Array<{ currency?: string; value: string }> }> }>;
+export type PriceFetcher = (chainId: number, addresses: string[]) => Promise<{ data?: Array<{ address: string; prices?: Array<{ currency?: string; value: string; lastUpdatedAt?: string | null }> }> }>;
 
 /**
  * Current USD price of each token, from the shared live read when it carries one and from the
@@ -14,6 +15,8 @@ export async function readCurrentTokenPrices(input: {
   chainId: number;
   tokens: Array<string | null>;
   fetchPrices?: PriceFetcher;
+  /** Where accepted provider quotes are kept (default: the price store). */
+  store?: typeof storePrice;
 }): Promise<Map<string, number>> {
   const prices = new Map<string, number>();
   // A last-good copy is stale: its prices are not today's.
@@ -30,7 +33,15 @@ export async function readCurrentTokenPrices(input: {
     for (const item of response.data ?? []) {
       const usd = item.prices?.find((price) => price.currency?.toLowerCase() === "usd");
       const parsed = usd ? Number(usd.value) : Number.NaN;
-      if (Number.isFinite(parsed) && parsed > 0) prices.set(String(item.address).toLowerCase(), parsed);
+      if (!Number.isFinite(parsed) || parsed <= 0) continue;
+      const address = String(item.address).toLowerCase();
+      prices.set(address, parsed);
+      // Kept as a spot price at the quote's own time; a quote with no time is used but not stored.
+      const pricedAt = usd?.lastUpdatedAt ? new Date(usd.lastUpdatedAt) : null;
+      if (pricedAt && Number.isFinite(pricedAt.getTime())) {
+        await (input.store ?? storePrice)({ chainId: input.chainId, tokenAddress: address, pricedAt, priceUsd: String(usd!.value), resolution: "spot", confidence: "high" })
+          .catch(() => undefined);
+      }
     }
   } catch {
     // Price provider down: those tokens stay without a price.
