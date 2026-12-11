@@ -20,14 +20,16 @@ Delivery: single PR, work-unit commits. Test runner: `pnpm test:unit` in `apps/w
 ## Tasks
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 model: E[T], exit and touch probabilities, edge IL, coverage, σ*, realized vol, indicators | S4 S5 S13 | inline | pending | |
-| T2 options, ranking sentence, badge rule | S6 S7 S11 S13 | inline | pending | |
-| T3 hourly price history worker (stored, resolution `hourly`) | S3 | inline | pending | |
-| T4 decision service + `GET /api/rebalance/decision` | S1 S2 S3 S9 S12 | inline | pending | |
-| T5 cockpit UI in deposit detail, badge in lists, actions via phase 8 panel, i18n | S1–S12 | inline | pending | |
-| T6 spec open decisions, docs, PR | all | inline | pending | |
+| T1 model: E[T], exit and touch probabilities, edge IL, coverage, σ*, realized vol, indicators | S4 S5 S13 | inline | done (RED→GREEN) | 4602109 |
+| T2 options, ranking sentence, badge rule | S6 S7 S11 S13 | inline | done (RED→GREEN) | 7599932 |
+| T3 hourly price history worker (stored, resolution `hourly`) | S3 | inline | done (RED→GREEN) | 3447a4f |
+| T4 decision service + `GET /api/rebalance/decision` | S1 S2 S3 S9 S12 | inline | done (RED→GREEN) | 1be8711 |
+| T5 cockpit UI in deposit detail, badge in lists, actions via phase 8 panel, i18n | S1–S12 | inline | done (mapper/query RED→GREEN; UI not signed off manually) | e6c12c4, fb6b65a |
+| T6 spec open decisions, docs, PR | all | inline | done | (this commit) |
 
 ## Log
 - L1 (2026-12-11, user) "Implement specs/020-out-of-range-decision/spec.md completely and open a PR against upgrades."
 - L2 Exploration: no stored hourly prices exist (only daily backfill and event prices), so 24 h / 7 d volatility and 1h/4h candles need a worker (T3). Spec 019 (`/positions`) is not built on this branch: the cockpit lives in the deposit detail, the badge in the deposits table and Overview positions. Phase 8 plan route builds rebalance only (no exit-only, no claim-only, no AERO swap). Spec 018 FR-014/FR-015 are not implemented (no stablecoin config).
 - L3 Reference check (scratch script): measured rate = earned AERO USD / days open ($383 / 1.3 d = $294/d); centered re-range gives coverage 0.955 at 81% and 0.401 at 125%, σ* 79.2%; entry E[T] 1.33 d; touch within 24 h 90.8%. Matches the spec.
+- L4 Implemented T1–T6. Verdict per S#: S1 met; S2 partial (capital and asset break-even unavailable, spec 018 open decision 6); S3 met for stored data (1h/4h need an analysis run to store hourly prices); S4 met; S5 met; S6 partial (slippage and gas quoted when the action opens; new capital break-even unavailable); S7 met; S8 partial (re-range and widen open the phase 8 one-signature flow; exit-only, claim-only and the AERO swap toggle are disabled); S9 met (volatility at entry only inside the 17 days of hourly prices); S10 met for the deposit detail (spec 019 `/positions` not built); S11 met with one rule gap (`status_rule_not_defined`); S12 met; S13 met in unit tests (model, options, service and mapper reproduce 1.33 d, 91%, 0.96, 0.40, σ* 79%, −$789, +$129, $383, $294/d); live reproduction on position 7203233 not run.
+- L5 Checks at close: `pnpm test:unit` 1703 pass, 0 fail; `npx tsc --noEmit -p .` clean; eslint on changed files clean; `i18n:check` parity passed; `ds:check` passed (pre-existing hex advisory only). Open decisions 2–12 recorded in the spec.

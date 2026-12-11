@@ -1,6 +1,6 @@
 # Feature Spec 020: Out-of-Range Decision Panel
 
-**Status**: Draft. **Depends on**:
+**Status**: Implemented on 2026-12-11 with the open decisions below. **Depends on**:
 - spec 017 (live current-state reads, FR-006);
 - spec 018 (impermanent loss, net LP result, asset and capital break-even prices);
 - phase 8 (`docs/aero-migration/fases/fase-8-rebalanceo.md`: one-transaction rebalance through the Aero Metarouter).
@@ -160,4 +160,18 @@ Position 7203233 in WETH/USDC (pool `0x4a7af46b…366c`, fee 0.0343%, gauge `0x4
 
 ## Open decisions
 
-1. Whether the default option order is by coverage ratio or by fewest swaps.
+1. Whether the default option order is by coverage ratio or by fewest swaps. *Implemented*: coverage ratio (both windows give the same order, because coverage scales with 1/σ²).
+
+Questions found during implementation (2026-12-11), each implemented as stated until decided:
+
+2. **Measured reward rate (FR-006, FR-005).** The reference case gives $294 a day as $383 of AERO over 1.3 days open. *Implemented*: AERO earned by the deposit (claimed and pending, spec 018) × current AERO price / days since opening; non-AERO income is not included. Should the rate divide by the time in range instead of the time open, now that hourly prices are stored, and should fees or other rewards count?
+3. **Badge rule gap (FR-012).** Out of range, not near, 24 h volatility at or above `σ*` and 7-day volatility at or below it matches no row of the approved table. *Implemented*: "Unavailable" with `status_rule_not_defined`. Which badge applies to that case?
+4. **"Near the range" window (FR-012).** *Implemented*: the 24 h touch chance uses the 24 h volatility only, as in the example wording (91%). Should it also require, or use, the 7-day window?
+5. **Volatility freshness (FR-003).** Hourly prices are stored by the analysis worker (`backfill-hourly-prices.ts`), so the 24 h window ends at the newest stored hour and shows that time. *Implemented*: no maximum age. After how long should an old window count as missing?
+6. **Difference vs holding (FR-002).** The reference case (+$129) includes pending AERO, while the spec 018 block counts only claimed rewards. *Implemented*: impermanent loss + claimed rewards + pending AERO × current price. Should the spec 018 block include pending AERO as well?
+7. **Capital and asset break-even prices (FR-002, FR-006).** They depend on spec 018 FR-014 and FR-015, which wait for chain-scoped stablecoin legs (spec 018 open decision 6). *Implemented*: `unavailable` with `break_even_price_not_implemented`.
+8. **Exit, claim-only and the AERO swap toggle (FR-008).** The phase 8 plan builder only builds the rebalance batch. *Implemented*: "Re-range" and "Widen range" open the phase 8 panel with the option's range (one signature, rebuilt and simulated before signing); "Exit and keep tokens" and "Claim AERO" are disabled with `action_not_in_rebalance_plan`, and the AERO swap toggle is not offered. Should the plan builder add exit-only and claim-only batches?
+9. **Slippage and gas per option (FR-006).** *Implemented*: each card shows the swap amount and the pool fee; slippage and gas are quoted by the phase 8 plan with fresh state when the action opens. Is a quote per card at request time needed?
+10. **Widened distance default (FR-006).** *Implemented*: 2%, editable between 0.1% and 50%. Which default should it have?
+11. **Entry price marker (FR-003).** *Implemented*: the stored hourly pair price of the opening hour, or `entry_price_unavailable`. Should it read the pool tick at the mint instead?
+12. **Success criterion for 6338802, 6730644 and 7199926.** Not verified: their entries are older than the 17 days of hourly prices the worker stores.
