@@ -97,7 +97,7 @@ El historial se arma desde las transacciones del lock, no con fotos diarias: cre
 ## Criterios de aceptación
 - [x] Los precios se escriben y se leen solo en `engine_v2_price_points`, `price_points` ya no existe y no queda lectura doble.
 - [x] Cada bug confirmado tiene su test RED→GREEN; los descartados, evidencia.
-- [ ] Los 4 invariantes pasan en las wallets de referencia o fallan con motivo documentado.
+- [ ] Los 4 invariantes pasan en las wallets de referencia o fallan con motivo documentado. Parcial (2026-12-10): tras volver a analizar en local las dos wallets de referencia con el código de esta rama, las seis comprobaciones de base de datos de `reconcileAccounting` pasan en ambas (antes de re-analizar, la segunda fallaba 7 por read models materializados con código viejo). La comparación con las posiciones en vivo de Overview (parte del invariante 1) no se corrió: envía la wallet al proveedor RPC. La segunda wallet tiene historial solo hasta el 2026-06-02.
 - [ ] Diferencias contra baseline explicadas por ID de bug.
 - [x] Verificador independiente ejecutado (una ronda de corrección de bloqueantes).
 
