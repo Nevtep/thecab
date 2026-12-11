@@ -6,6 +6,7 @@ import { multicall, readLatestBlock } from "@/server/live/multicall";
 
 import { quoteExactInputSingle, simulateTransaction } from "./chainCalls";
 import { buildRebalancePlan, type PlanError, type PlanRequest, type RebalancePlan } from "./plan.service";
+import { serializeBigints as serialize } from "./serialize";
 import { readRebalanceState } from "./state";
 
 const address = z.string().regex(/^0x[a-fA-F0-9]{40}$/).transform((value) => value.toLowerCase());
@@ -27,14 +28,6 @@ const bodySchema = z.object({
 const UNAUTHORIZED = "REBALANCE_PLAN_REQUEST_FAILED:UNAUTHORIZED";
 
 type Deps = { buildPlan?: (request: PlanRequest) => Promise<RebalancePlan | PlanError> };
-
-/** Big numbers travel as decimal strings. */
-function serialize(value: unknown): unknown {
-  if (typeof value === "bigint") return value.toString();
-  if (Array.isArray(value)) return value.map(serialize);
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, serialize(entry)]));
-  return value;
-}
 
 function defaultBuildPlan(request: PlanRequest) {
   return buildRebalancePlan(request, {
