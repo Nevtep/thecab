@@ -109,6 +109,22 @@ function isAeroPositionOrLock(chainId: number, tokenAddress: string | null) {
 }
 
 const UNCLASSIFIED_EVENT_TYPE = "unclassified_transaction";
+const UNMAPPED_CALL_EVENT_TYPE = "protocol_contract_call_unmapped";
+
+/**
+ * Moves balances without a label: an unclassified transaction, or a call no rule
+ * maps on a contract outside every protocol (its ABI alone, like WETH's, proves
+ * nothing). Unresolved protocol calls keep their movements out of the books.
+ */
+function isBalanceOnlyEvent(event: EngineV2DomainEventLike) {
+  if (event.eventType === UNCLASSIFIED_EVENT_TYPE) return true;
+  if (event.eventType !== UNMAPPED_CALL_EVENT_TYPE) return false;
+  const metadata = asRecord(event.metadataJson);
+  // Classification writes `protocolVersion: null` only when no registry contract took part.
+  return "protocolVersion" in metadata && metadata.protocolVersion === null
+    && asStringArray(metadata.protocolVersions).length === 0;
+}
+
 /** A reverted transaction: its value and transfers never happened. */
 const FAILED_EVENT_TYPE = "failed_transaction";
 /** Marks a balance that moved through a transaction no rule recognised. */
@@ -712,7 +728,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
 
     // A transaction no rule recognised still moves the balances it was seen to move
     // (F7-T3). It is not income, expense or a swap, and never capital contributed.
-    if (event.eventType === UNCLASSIFIED_EVENT_TYPE) {
+    if (isBalanceOnlyEvent(event)) {
       const reasons = [...event.reasonCodes, UNCLASSIFIED_MOVEMENT_REASON];
       for (const movement of movements.filter((item) => !item.positionOrLockNft && !item.nft)) {
         addResidual(movement.tokenAddress, movement.amountRaw, movement.direction, reasons);

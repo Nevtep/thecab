@@ -106,3 +106,36 @@ test("a reverted transaction moves nothing, though it carries the value it tried
 
   assert.deepEqual(residualInventory.map((item) => [item.tokenAddress, item.amountRaw, item.poolId]), [[ETH, "100", "8453:0xpool"]]);
 });
+
+const unmapped = (id: string, minute: number, protocolVersion: string | null, movements: Movement[]) => ({
+  ...event(id, "protocol_contract_call_unmapped", "activity", minute, movements),
+  metadataJson: { protocolVersion },
+});
+
+test("a call no rule maps on a contract outside every protocol moves balances only, like an unclassified one", () => {
+  // WETH deposit() and withdraw() once WETH's ABI is loaded.
+  const { residualInventory, cashFlows } = accountCashAndResidualInventory({
+    events: [
+      event("a", "cash_in_native", "cash", 0, [{ direction: "in", tokenAddress: null, amountRaw: "1000", assetType: "native" }]),
+      unmapped("w", 1, null, [
+        { direction: "out", tokenAddress: null, amountRaw: "300", assetType: "native" },
+        { direction: "in", tokenAddress: WETH, amountRaw: "300", assetType: "erc20", movementKind: "wrap" } as Movement,
+      ]),
+      unmapped("u", 2, null, [
+        { direction: "out", tokenAddress: WETH, amountRaw: "100", assetType: "erc20", movementKind: "unwrap" } as Movement,
+        { direction: "in", tokenAddress: null, amountRaw: "100", assetType: "native", movementKind: "internal_transfer" } as Movement,
+      ]),
+    ],
+  });
+
+  assert.deepEqual(balances(residualInventory), { [ETH]: "800", [WETH]: "200" });
+  assert.deepEqual(cashFlows.map((flow) => flow.eventId), ["a"]);
+});
+
+test("an unmapped call with protocol evidence books nothing new", () => {
+  const { residualInventory } = accountCashAndResidualInventory({
+    events: [unmapped("p", 0, "aerodrome", [{ direction: "in", tokenAddress: USDC, amountRaw: "5", assetType: "erc20" }])],
+  });
+
+  assert.deepEqual(residualInventory, []);
+});
