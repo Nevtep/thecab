@@ -3,7 +3,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { reconcileWalletBalances } from "@/server/analysis/engine-v2/accounting/wallet-balance-reconciliation";
+import {
+  reconcileWalletBalances,
+  type WalletBalanceReconciliation,
+} from "@/server/analysis/engine-v2/accounting/wallet-balance-reconciliation";
 import { closeDb } from "@/server/db/client";
 
 function loadLocalEnvFile() {
@@ -31,9 +34,30 @@ function loadLocalEnvFile() {
   }
 }
 
-loadLocalEnvFile();
+/**
+ * What the CLI prints and its exit code. The check fails (exit 1) on any token that
+ * does not match, and is inconclusive (exit 1) while transactions were skipped for
+ * an unconfirmed receipt or lack the fee the wallet paid.
+ */
+export function reconciliationReport(result: WalletBalanceReconciliation) {
+  const { rows } = result;
+  const unconfirmed = result.unconfirmedReceiptCount ?? 0;
+  const missingFees = result.missingFeeCount ?? 0;
+  const count = (status: string) => rows.filter((row) => row.status === status).length;
+  const lines = [
+    `block ${result.block}, ${result.transactionCount} transactions, ${rows.length} tokens`,
+    ...rows.filter((row) => row.status !== "match").map((row) =>
+      `${row.status.toUpperCase()} ${row.tokenAddress} rebuilt=${row.rebuiltRaw} onChain=${row.onChainRaw ?? "-"} difference=${row.differenceRaw ?? "-"}`),
+    `match ${count("match")}, differs ${count("differs")}, unavailable ${count("on_chain_unavailable")}, incomplete ${count("rebuilt_incomplete")}`,
+    `unconfirmed receipts ${unconfirmed}, missing fees ${missingFees}`,
+  ];
+  if (unconfirmed > 0 || missingFees > 0) lines.push("INCONCLUSIVE: some transactions were not fully counted");
+  const exitCode = rows.some((row) => row.status !== "match") || unconfirmed > 0 || missingFees > 0 ? 1 : 0;
+  return { lines, exitCode };
+}
 
 async function main() {
+  loadLocalEnvFile();
   const walletAddress = process.argv[2]?.toLowerCase();
   const chainId = Number(process.argv[3] ?? 8453);
   if (!walletAddress) {
@@ -42,21 +66,19 @@ async function main() {
 
   const result = await reconcileWalletBalances({ chainId, walletAddress });
   if (!result) throw new Error("no analysed history for this wallet");
-  const { rows } = result;
-
-  console.log(`block ${result.block}, ${result.transactionCount} transactions, ${rows.length} tokens`);
-  for (const row of rows.filter((item) => item.status !== "match")) {
-    console.log(`${row.status.toUpperCase()} ${row.tokenAddress} rebuilt=${row.rebuiltRaw} onChain=${row.onChainRaw ?? "-"} difference=${row.differenceRaw ?? "-"}`);
-  }
-  console.log(`match ${rows.filter((row) => row.status === "match").length}, differs ${rows.filter((row) => row.status === "differs").length}, unavailable ${rows.filter((row) => row.status === "on_chain_unavailable").length}`);
-  if (rows.some((row) => row.status !== "match")) process.exitCode = 1;
+  const report = reconciliationReport(result);
+  for (const line of report.lines) console.log(line);
+  process.exitCode = report.exitCode;
 }
 
-main()
-  .catch((error) => {
-    console.error(error instanceof Error ? error.message : error);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    await closeDb();
-  });
+// Runs only as the CLI entry point, so tests can import the report.
+if (/reconcile-wallet-balances\.ts$/.test(process.argv[1] ?? "")) {
+  main()
+    .catch((error) => {
+      console.error(error instanceof Error ? error.message : error);
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      await closeDb();
+    });
+}
