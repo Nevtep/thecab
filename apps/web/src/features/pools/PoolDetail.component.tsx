@@ -17,6 +17,8 @@ import {
 } from "@/design-system";
 import { cabColors } from "@/design-system/tokens";
 import { coverageStatement } from "@/features/data-coverage/coverageStatement";
+import { AeroBreakEvenPanel } from "@/features/deposits/components/AeroBreakEvenPanel";
+import { mapAeroBreakEvenToViewModel } from "@/features/deposits/aeroBreakEven.mappers";
 import { PoolExposureBar } from "@/features/pools/components/PoolExposureBar";
 import { PoolHistoryChart } from "@/features/pools/components/PoolHistoryChart";
 import { PoolIdleBalances } from "@/features/pools/components/PoolIdleBalances";
@@ -228,6 +230,14 @@ export function PoolDetailComponent(input: PoolDetailComponentProps) {
           size="compact"
         />
       </div>
+      <AeroBreakEvenPanel
+        viewModel={mapAeroBreakEvenToViewModel({
+          block: header.aeroBreakEven,
+          ns: "pools",
+          locale: i18n.language,
+          translate: (key, options) => t(key, options ?? {}),
+        })}
+      />
       <PoolExposureBar
         title={t("pools:sections.exposure")}
         items={[

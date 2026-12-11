@@ -223,7 +223,21 @@
     "excluded_unrecognized_asset_transfer": "Excluded: transfer of an unrecognized asset",
     "explicitReturnUnavailable": "No explicit basis for a return",
     "missingGovernanceCurrentState": "The current lock state is not in the stored data",
-    "missingStrategyExposure": "No strategy position was found for this record."
+    "missingStrategyExposure": "No strategy position was found for this record.",
+    "break_even_inputs_not_materialized": "This deposit was analyzed before the AERO break-even existed; analyze the wallet again to see it.",
+    "il_unavailable_coverage": "The impermanent loss needs full coverage of the deposit.",
+    "il_unavailable_multiple_exits": "The deposit was withdrawn in several exits, so there is no single impermanent loss.",
+    "il_unavailable_partial_withdrawal": "The open deposit had a partial withdrawal, so its impermanent loss is not defined.",
+    "il_unavailable_transfer_in": "The position arrived by transfer or migration, so what was deposited is not listed.",
+    "il_unavailable_hold_unpriced": "A deposited token has no price, so holding it cannot be valued.",
+    "il_unavailable_migrated_position": "The position was migrated; its figures continue on the new position.",
+    "aero_quantity_unavailable": "The quantity of a reward could not be read, so the AERO earned is unknown.",
+    "aero_token_not_listed_for_chain": "AERO is not listed for this chain.",
+    "other_income_unpriced": "A non-AERO reward has no price, so other income is unknown.",
+    "pending_aero_unavailable": "The pending AERO could not be read live.",
+    "earned_shared_across_gauge_positions": "The gauge reports pending AERO for several positions together; it is never split between them.",
+    "aero_price_unavailable": "The current AERO price could not be read.",
+    "aero_price_stale": "The live read failed; an old AERO price is never used."
   },
   "confidence": {
     "high": "High confidence",

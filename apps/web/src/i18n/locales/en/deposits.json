@@ -245,5 +245,41 @@
     "closeDetail": "Close deposit detail",
     "clearFilter": "Clear filter",
     "sortBy": "Sort by {{column}}"
+  },
+  "aeroBreakEven": {
+    "title": "AERO break-even price",
+    "basis": {
+      "realized": "Realized",
+      "current": "At current price, changes with the market",
+      "mixed": "Realized and at current price"
+    },
+    "status": {
+      "covered_by_other_income": "Covered by other income",
+      "covered": "AERO covers the impermanent loss",
+      "not_covered": "AERO does not cover the impermanent loss",
+      "no_aero": "No AERO earned to cover it",
+      "unavailable": "Unavailable"
+    },
+    "labels": {
+      "breakEvenPrice": "Break-even AERO price",
+      "currentAeroPrice": "Current AERO price",
+      "margin": "Margin",
+      "aeroEarned": "AERO earned",
+      "aeroClaimed": "AERO claimed",
+      "aeroPending": "AERO pending",
+      "otherIncome": "Other income",
+      "rewards": "Rewards",
+      "impermanentLoss": "Impermanent loss",
+      "differenceVsHolding": "Difference vs holding",
+      "deposits": "Deposits included"
+    },
+    "anyPrice": "Any price",
+    "lowerBound": "At least {{amount}} (claimed only, partial)",
+    "depositCounts": "{{included}} included, {{excluded}} left out",
+    "notes": {
+      "formula": "Break-even = (−impermanent loss − other income) / AERO earned. Margin = current price / break-even − 1.",
+      "realizedReference": "For a closed deposit the break-even price is a reference, not advice to sell or hold AERO: the impermanent loss is already realized, and keeping the AERO is a separate bet on its price.",
+      "allAeroAtCurrentPrice": "All AERO earned is valued at the current price, including AERO already sold, locked or moved."
+    }
   }
 }
