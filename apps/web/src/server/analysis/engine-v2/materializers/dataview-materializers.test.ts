@@ -2353,6 +2353,7 @@ test("a closed USDC and volatile deposit row stores its capital, baskets and the
     // 0.5 volatile and 2500 USDC came out; 1 volatile and 2000 USDC went in.
     withdrawn: { stableUsd: 2500, volatile: 0.5 },
     hodl: { stableUsd: 2000, volatile: 1 },
+    rewardsPriced: true,
     reasonCodes: [],
     assetReasonCodes: [],
     earnedAero: { soldAero: 600, soldProceedsUsd: 480, heldAero: 400, unresolvedAero: 0, reasonCodes: [] },
@@ -2386,4 +2387,11 @@ test("a pair without a USD stablecoin leg stores no baskets", () => {
   const plain = buildContext();
   for (const [address, metadata] of context.tokenMetadataByAddress) plain.tokenMetadataByAddress.set(address, metadata);
   assert.deepEqual((positionInputs(accounting, plain) as { reasonCodes: string[] }).reasonCodes, ["pair_not_stable_volatile"]);
+});
+
+test("a claim without a claim-time price makes the stored rewards incomplete for the asset break-even", () => {
+  const { accounting, context } = stableVolatileFixture();
+  assert.equal(positionInputs(accounting, context).rewardsPriced, true);
+  const rewards = (accounting.rewards as unknown as Array<Record<string, unknown>>).map((reward) => (reward.tokenAddress === HELD_USDC ? { ...reward, amountUsd: null, priceUnavailable: true } : reward));
+  assert.equal(positionInputs({ ...accounting, rewards } as typeof accounting, context).rewardsPriced, false);
 });

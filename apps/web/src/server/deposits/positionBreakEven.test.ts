@@ -456,3 +456,24 @@ test("request time: the volatile asset's symbol travels with both blocks and the
   assert.equal(result.capitalBreakEven.volatileSymbol, "VOL");
   assert.equal(aggregateAssetBreakEven([result.assetBreakEven], 8453)[0]?.volatileSymbol, "VOL");
 });
+
+test("portfolio asset break-even keeps a group whose every closed deposit is excluded", () => {
+  const broken = (reason: string) => computeAssetBreakEven({ inputs: inputs({ hodl: null, assetReasonCodes: [reason] }), rewardsUsd: 0, currentPriceUsd: 1_200, priceReasonCodes: [] });
+  const groups = aggregateAssetBreakEven([broken("il_unavailable_coverage"), broken("il_unavailable_multiple_exits")], 8453);
+  assert.equal(groups.length, 1);
+  assert.deepEqual([groups[0]!.status, groups[0]!.includedCount, groups[0]!.excludedCount, groups[0]!.coverage], ["unavailable", 0, 2, "partial"]);
+  assert.deepEqual(groups[0]!.reasonCodes, ["il_unavailable_coverage", "il_unavailable_multiple_exits"]);
+  assert.equal(groups[0]!.breakEvenPriceUsd, null);
+});
+
+test("asset break-even is unavailable when a claim-time reward value is missing", () => {
+  const view = computeAssetBreakEven({ inputs: inputs({ rewardsPriced: false }), rewardsUsd: 500, currentPriceUsd: 1_200, priceReasonCodes: [] });
+  assert.equal(view.status, "unavailable");
+  assert.equal(view.breakEvenPriceUsd, null);
+  assert.deepEqual(view.reasonCodes, ["rewards_unpriced"]);
+});
+
+test("inputs: the completeness of the reward prices is stored", () => {
+  assert.equal(buildPositionBreakEvenInputs(history({ rewardsPriced: false })).rewardsPriced, false);
+  assert.equal(buildPositionBreakEvenInputs(history({ rewardsPriced: true })).rewardsPriced, true);
+});

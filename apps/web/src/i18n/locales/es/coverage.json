@@ -308,7 +308,8 @@
     "asset_break_even_open_deposit": "El equilibrio del activo es solo para depósitos cerrados.",
     "earned_aero_locked": "Parte del AERO que reclamó este depósito se bloqueó; el AERO bloqueado no se valúa acá como venta.",
     "earned_aero_sent": "Parte del AERO que reclamó este depósito se envió a otra dirección.",
-    "earned_aero_claim_shared_by_deposits": "Un reclamo pagó AERO a varios depósitos, así que no se puede saber el orden entre ellos."
+    "earned_aero_claim_shared_by_deposits": "Un reclamo pagó AERO a varios depósitos, así que no se puede saber el orden entre ellos.",
+    "rewards_unpriced": "Un reclamo de este depósito no tiene valor al momento del reclamo, así que sus recompensas están incompletas."
   },
   "confidence": {
     "high": "Confianza alta",

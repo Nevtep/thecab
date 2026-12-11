@@ -308,7 +308,8 @@
     "asset_break_even_open_deposit": "The asset break-even is for closed deposits only.",
     "earned_aero_locked": "Part of the AERO this deposit claimed was locked; locked AERO is not valued at a sale here.",
     "earned_aero_sent": "Part of the AERO this deposit claimed was sent to another address.",
-    "earned_aero_claim_shared_by_deposits": "One claim paid AERO to several deposits, so no order between them can be told."
+    "earned_aero_claim_shared_by_deposits": "One claim paid AERO to several deposits, so no order between them can be told.",
+    "rewards_unpriced": "A claim of this deposit has no value at claim time, so its rewards are incomplete."
   },
   "confidence": {
     "high": "High confidence",

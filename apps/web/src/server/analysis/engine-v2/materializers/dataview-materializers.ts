@@ -1595,6 +1595,11 @@ export function materializeDepositRows(
           capitalEnteredUsd: capitalEnteredUsd,
           exitHoldAvailable: exitHoldUsd !== null,
           earnedAero,
+          // Rewards travel with the newest deposit of a chain; every counted claim needs its claim-time value.
+          rewardsPriced: deposit.migratedToDepositId ? true : accounting.rewards
+            .filter((reward) => reward.ownerStatus === "manual_deposit" && reward.affectsTotals && reward.linkedEntityId !== null
+              && depositMigrationChain(accounting, deposit).some((item) => item.depositId === reward.linkedEntityId))
+            .every((reward) => !reward.priceUnavailable && reward.amountUsd !== null),
         });
         const totalReturnUsd = decomposition.totalReturnUsd;
         // Return is what the deposit paid; its value change is shown apart.
