@@ -216,7 +216,8 @@ export function capitalRewardsUsd(input: {
 }): { usd: number | null; reasonCodes: string[] } {
   const { fate } = input;
   if (input.otherIncomeUsd === null || input.aeroClaimed === null || fate === null || input.pendingAero === null) {
-    return { usd: null, reasonCodes: unique([...input.reasonCodes, ...(fate?.reasonCodes ?? [])]) };
+    const reasonCodes = unique([...input.reasonCodes, ...(fate?.reasonCodes ?? [])]);
+    return { usd: null, reasonCodes: reasonCodes.length > 0 ? reasonCodes : [POSITION_BREAK_EVEN_REASONS.inputsNotMaterialized] };
   }
   if (fate.unresolvedAero > 0) {
     return { usd: null, reasonCodes: unique([...fate.reasonCodes, POSITION_BREAK_EVEN_REASONS.saleUnresolved]) };
