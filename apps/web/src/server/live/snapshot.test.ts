@@ -177,3 +177,17 @@ test("claimable Relay rewards travel with the snapshot, its token info and its s
   assert.ok(stale.status === "stale" && stale.ageSeconds === 120);
   assert.deepEqual(stale.status === "stale" && stale.snapshot.relayRewards, [reward]);
 });
+
+test("the wallet's balances of its idle tokens are read at the snapshot block and travel with it", async () => {
+  clearLiveSnapshotMemoryForTests();
+  const token = "0x00000000000000000000000000000000000000e2";
+  const blocks: bigint[] = [];
+  const d = deps({
+    readIdleTokens: async () => [token],
+    readBalances: async ({ block, tokens }) => { blocks.push(block); return { balances: Object.fromEntries(tokens.map((item) => [item, "40"])), reasonCodes: [] }; },
+  });
+  const read = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d);
+  assert.ok(read.status === "ok");
+  assert.deepEqual(read.status === "ok" && read.snapshot.walletBalances, { [token]: "40" });
+  assert.deepEqual(blocks, [100n]);
+});

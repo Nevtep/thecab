@@ -1,5 +1,6 @@
 import { toMoneyValue } from "@/server/money/money-value";
 import { displayedPoolValueUsd, summarizePools } from "@/server/pools/poolsSummary";
+import { applyLiveIdleBalances } from "@/server/live/idle";
 import { applyLivePoolValues } from "@/server/live/overlay";
 import { getLiveSnapshot } from "@/server/live/snapshot";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
@@ -65,7 +66,12 @@ async function listCurrentPoolSummaries(input: { walletAddress: string; chainId:
     listPoolSummaries(input),
     getLiveSnapshot(input).catch(() => null),
   ]);
-  return applyLivePoolValues(rows, liveSnapshot);
+  // Idle lots only serve the live spending order; they are not part of the response.
+  return applyLiveIdleBalances(applyLivePoolValues(rows, liveSnapshot), liveSnapshot).map((row) => {
+    const shown = { ...row };
+    delete shown.idleLots;
+    return shown;
+  });
 }
 
 export async function getPoolsList(input: PoolsListRequest): Promise<PoolsListResponse> {

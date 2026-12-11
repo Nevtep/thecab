@@ -30,6 +30,21 @@ export type EngineV2ResidualInventoryProjection = {
   reasonCodes: string[];
 };
 
+/**
+ * An open idle lot of a pool and its place in the order its token is spent (first in, first
+ * out): how much of the token arrived before it, free funds and other pools' lots included,
+ * and how much the books say the wallet holds of that token. A live balance below the books
+ * spends that difference from the oldest amounts first.
+ */
+export type EngineV2IdleLotProjection = {
+  poolId: string;
+  tokenAddress: string;
+  amountRaw: string;
+  aheadRaw: string;
+  walletBookedRaw: string;
+  valueUsd: string | null;
+};
+
 export type EngineV2ResidualLotProjection = {
   residualId: string;
   poolId: string | null;
@@ -760,7 +775,31 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     }
   }
 
+  // Everything of each token still held by the books, in the order it arrived.
+  const held = [
+    ...residualLots.filter((lot) => lot.openAmount > 0n).map((lot) => ({ lot, tokenAddress: lot.tokenAddress, amount: lot.openAmount, arrival: lot.arrival })),
+    ...freeFunds.filter((funds) => funds.openAmount > 0n).map((funds) => ({ lot: null, tokenAddress: funds.tokenAddress, amount: funds.openAmount, arrival: funds.arrival })),
+  ].sort((left, right) => left.arrival - right.arrival);
+  const bookedByToken = new Map<string, bigint>();
+  for (const item of held) bookedByToken.set(item.tokenAddress, (bookedByToken.get(item.tokenAddress) ?? 0n) + item.amount);
+  const aheadByToken = new Map<string, bigint>();
+  const idleLots: EngineV2IdleLotProjection[] = [];
+  for (const item of held) {
+    const ahead = aheadByToken.get(item.tokenAddress) ?? 0n;
+    aheadByToken.set(item.tokenAddress, ahead + item.amount);
+    if (!item.lot?.poolId) continue;
+    idleLots.push({
+      poolId: item.lot.poolId,
+      tokenAddress: item.tokenAddress,
+      amountRaw: item.amount.toString(),
+      aheadRaw: ahead.toString(),
+      walletBookedRaw: bookedByToken.get(item.tokenAddress)!.toString(),
+      valueUsd: shareOfUsd(item.lot.openValueUsdAtEvent, item.lot.openAmount, item.lot.lotAmount),
+    });
+  }
+
   return {
+    idleLots,
     cashFlows,
     residualInventory,
     residualLots: residualLotProjections,

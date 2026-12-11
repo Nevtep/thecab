@@ -9,6 +9,7 @@ import { createDurableLastGoodStore } from "./persistedStore";
 import { readLivePositions, type LiveGaugeEmissions, type LivePosition, type LivePositionsResult } from "./positions";
 import { loadTokenInfo, unvaluedReasonCodes, valuePositions, type PositionValuation, type TokenInfo } from "./valuation";
 import { readLiveBasicPositions, type LiveBasicPosition, type LiveBasicPositionsResult } from "./basicPools";
+import { readIdleTokens, readLiveTokenBalances, type LiveBalancesResult } from "./balances";
 
 export const LIVE_SNAPSHOT_TTL_MS = 45_000;
 const LAST_GOOD_TTL_SECONDS = 24 * 60 * 60;
@@ -30,6 +31,8 @@ export type LiveSnapshot = {
   tokenInfo?: Record<string, TokenInfo>;
   /** Absent in fallbacks persisted before basic positions were part of the snapshot. */
   basicPositions?: LiveBasicPosition[];
+  /** The wallet's raw balance of each idle token, by lowercase address; absent in older fallbacks. */
+  walletBalances?: Record<string, string>;
   coverage: "full" | "partial";
   reasonCodes: string[];
 };
@@ -58,6 +61,9 @@ export type LiveSnapshotDeps = {
   readLocks?: (input: { chainId: number; walletAddress: string; block: bigint }) => Promise<LiveLocksResult>;
   loadInfo?: typeof loadTokenInfo;
   readBasicPositions?: (input: { chainId: number; walletAddress: string; block: bigint }) => Promise<LiveBasicPositionsResult>;
+  /** Tokens whose wallet balance is read: those the analysis left idle in pools. */
+  readIdleTokens?: (input: { chainId: number; walletAddress: string }) => Promise<string[]>;
+  readBalances?: (input: { chainId: number; walletAddress: string; block: bigint; tokens: string[] }) => Promise<LiveBalancesResult>;
 };
 
 /** Process-local copies, expired with their store's TTL and capped so wallets do not accumulate. */
@@ -120,10 +126,17 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
   // Injected readers mean no live environment, so nothing else is read behind the caller's back.
   const readBasic = deps.readBasicPositions
     ?? (deps.readPositions ? async () => ({ positions: [], reasonCodes: [] }) : readLiveBasicPositions);
-  const [positions, locks, basic] = await Promise.all([
+  const idleTokens = deps.readIdleTokens ?? (deps.readPositions ? async () => [] : readIdleTokens);
+  const readBalances = async () => {
+    const tokens = await idleTokens(input).catch(() => null);
+    if (tokens === null) return { balances: {}, reasonCodes: ["idle_tokens_unavailable"] };
+    return tokens.length === 0 ? { balances: {}, reasonCodes: [] } : (deps.readBalances ?? readLiveTokenBalances)({ ...args, tokens });
+  };
+  const [positions, locks, basic, balances] = await Promise.all([
     (deps.readPositions ?? readLivePositions)(args),
     (deps.readLocks ?? readLiveLocks)(args),
     readBasic(args),
+    readBalances(),
   ]);
   // Pool tokens plus what pending emissions and lock balances are denominated in (each protocol
   // version has its own AERO, priced separately: FR-009).
@@ -152,7 +165,7 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
     ...valuations.flatMap((v) => v.reasonCodes),
     ...unvaluedReasonCodes({ locks: locks.locks, lockTokens, rewards, infoByToken: info }),
   ];
-  const reasonCodes = new Set([...positions.reasonCodes, ...locks.reasonCodes, ...basic.reasonCodes, ...valuationCodes]);
+  const reasonCodes = new Set([...positions.reasonCodes, ...locks.reasonCodes, ...basic.reasonCodes, ...balances.reasonCodes, ...valuationCodes]);
 
   return {
     chainId: input.chainId,
@@ -166,6 +179,7 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
     relayRewards,
     tokenInfo: Object.fromEntries(info),
     basicPositions: basic.positions,
+    walletBalances: balances.balances,
     coverage: positions.coverage === "full" && locks.coverage === "full" && basic.reasonCodes.length === 0 && valuationCodes.length === 0 ? "full" : "partial",
     reasonCodes: [...reasonCodes].sort(),
   };
