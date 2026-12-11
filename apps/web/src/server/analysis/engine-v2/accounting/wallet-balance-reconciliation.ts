@@ -6,6 +6,7 @@ import { erc20Abi, type Address } from "viem";
 import { NATIVE_TOKEN_ADDRESS } from "@/chains/chains";
 import {
   compareWalletBalances,
+  countUnconfirmedReceipts,
   rebuildWalletBalances,
   type WalletBalanceComparison,
   type WalletBalanceTransaction,
@@ -18,6 +19,8 @@ import { alchemyRpc } from "@/server/providers/alchemy/rpc";
 export type WalletBalanceReconciliation = {
   block: string;
   transactionCount: number;
+  /** Transactions without a confirmed receipt: their movements are not counted. */
+  unconfirmedReceiptCount?: number;
   rows: WalletBalanceComparison[];
 };
 
@@ -112,6 +115,7 @@ export async function reconcileWalletBalances(input: { chainId: number; walletAd
   return {
     block: history.lastBlock.toString(),
     transactionCount: history.transactions.length,
+    unconfirmedReceiptCount: countUnconfirmedReceipts(history.transactions),
     rows: compareWalletBalances({ rebuilt, onChain, unavailable }),
   };
 }

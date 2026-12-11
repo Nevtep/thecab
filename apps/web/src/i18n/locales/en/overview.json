@@ -379,6 +379,7 @@
     "title": "Balance check",
     "description": "Balances rebuilt from the analysed history compared with the chain at block {{block}}: {{matchCount}} match, {{differsCount}} differ, {{unavailableCount}} could not be read. A difference is not explained.",
     "failedDescription": "The on-chain balances could not be read during the last analysis.",
+    "unconfirmedDescription": "{{count}} analysed transactions have no confirmed receipt status: their movements were not counted, so the check is not conclusive.",
     "unavailableAmount": "Unavailable",
     "rawUnits": "{{amount}} (raw units, token decimals unknown)",
     "onChainUnavailable": "Not read",

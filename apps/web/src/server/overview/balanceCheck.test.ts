@@ -26,3 +26,9 @@ test("there is no balance check before an analysis stored one", () => {
   assert.equal(toBalanceCheck(null), null);
   assert.equal(toBalanceCheck([]), null);
 });
+
+test("the balance check says how many transactions had no confirmed receipt", () => {
+  const summary = { status: "unavailable", block: "9", matchCount: 1, differsCount: 0, unavailableCount: 0 };
+  assert.equal(toBalanceCheck([{ ...summary, unconfirmedReceiptCount: 3 }])?.unconfirmedReceiptCount, 3);
+  assert.equal(toBalanceCheck([summary])?.unconfirmedReceiptCount, 0);
+});

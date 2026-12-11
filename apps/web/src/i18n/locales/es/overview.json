@@ -384,6 +384,7 @@
     "title": "Control de saldos",
     "description": "Saldos reconstruidos con el historial analizado, comparados con la cadena en el bloque {{block}}: {{matchCount}} coinciden, {{differsCount}} difieren y {{unavailableCount}} no se pudieron leer. Las diferencias no se explican.",
     "failedDescription": "No se pudieron leer los saldos on-chain durante el último análisis.",
+    "unconfirmedDescription": "{{count}} transacciones analizadas no tienen el estado del recibo confirmado: sus movimientos no se contaron y el control no es concluyente.",
     "unavailableAmount": "No disponible",
     "rawUnits": "{{amount}} (unidades mínimas, decimales del token desconocidos)",
     "onChainUnavailable": "Sin leer",

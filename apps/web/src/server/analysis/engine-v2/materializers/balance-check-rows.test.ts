@@ -68,3 +68,21 @@ test("a failed comparison is stored as unavailable, never as a match", () => {
 test("a wallet without analysed history has no balance check", () => {
   assert.deepEqual(materializeBalanceCheckRows({ chainId: 8453, walletAddress: WALLET, context, reconciliation: null }), []);
 });
+
+test("a check over transactions without a confirmed receipt is unavailable, even when every token matches", () => {
+  const rows = materializeBalanceCheckRows({
+    chainId: 8453,
+    walletAddress: WALLET,
+    context,
+    reconciliation: {
+      block: "123",
+      transactionCount: 3,
+      unconfirmedReceiptCount: 2,
+      rows: [{ tokenAddress: WETH, rebuiltRaw: "5", onChainRaw: "5", differenceRaw: "0", status: "match" }],
+    },
+  });
+
+  assert.deepEqual(rows.map((row) => row.rowJson), [
+    { status: "unavailable", block: "123", matchCount: 1, differsCount: 0, unavailableCount: 0, unconfirmedReceiptCount: 2 },
+  ]);
+});

@@ -25,11 +25,13 @@ export type BalanceCheckResponse = {
   matchCount: number;
   differsCount: number;
   unavailableCount: number;
+  /** Transactions without a confirmed receipt: their movements were not counted. */
+  unconfirmedReceiptCount: number;
   /** Differences first, then tokens whose on-chain balance could not be read. */
   tokens: BalanceCheckToken[];
 };
 
-type StoredSummary = Omit<BalanceCheckResponse, "tokens">;
+type StoredSummary = Omit<BalanceCheckResponse, "tokens" | "unconfirmedReceiptCount"> & { unconfirmedReceiptCount?: number };
 
 const isSummary = (row: Record<string, unknown>): row is StoredSummary => typeof row.matchCount === "number";
 
@@ -45,6 +47,7 @@ export function toBalanceCheck(rows: Array<Record<string, unknown>> | null): Bal
     matchCount: summary.matchCount,
     differsCount: summary.differsCount,
     unavailableCount: summary.unavailableCount,
+    unconfirmedReceiptCount: summary.unconfirmedReceiptCount ?? 0,
     tokens: [...tokens].sort((a, b) => rank(a) - rank(b) || a.tokenSymbol.localeCompare(b.tokenSymbol)),
   };
 }

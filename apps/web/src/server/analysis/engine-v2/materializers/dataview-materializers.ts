@@ -2580,14 +2580,17 @@ export function materializeBalanceCheckRows(input: {
   const base = { chainId: input.chainId, walletAddress: input.walletAddress, surface: BALANCE_CHECK_SURFACE, evidenceJson: {} };
   const comparisons = input.reconciliation === "failed" ? [] : input.reconciliation.rows;
   const count = (status: WalletBalanceComparison["status"]) => comparisons.filter((item) => item.status === status).length;
+  const unconfirmed = input.reconciliation === "failed" ? 0 : input.reconciliation.unconfirmedReceiptCount ?? 0;
   const summary = {
-    status: input.reconciliation === "failed"
+    // With unconfirmed receipts no result is conclusive; the token rows are still listed.
+    status: input.reconciliation === "failed" || unconfirmed > 0
       ? "unavailable"
       : count("differs") > 0 ? "differs" : count("on_chain_unavailable") > 0 ? "unavailable" : "match",
     block: input.reconciliation === "failed" ? null : input.reconciliation.block,
     matchCount: count("match"),
     differsCount: count("differs"),
     unavailableCount: count("on_chain_unavailable"),
+    ...(unconfirmed > 0 ? { unconfirmedReceiptCount: unconfirmed } : {}),
   };
   const decimal = (amountRaw: string | null, decimals: number | null) =>
     amountRaw === null || decimals === null ? null : formatUnits(BigInt(amountRaw), decimals);

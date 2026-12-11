@@ -18,14 +18,20 @@ export type WalletBalanceMovement = {
 
 export type WalletBalanceTransaction = {
   fromAddress: string | null;
-  /** "1" succeeded, "0" reverted; anything else is treated as succeeded. */
+  /** "1" succeeded, "0" reverted; anything else ("unknown") is unconfirmed and books no movement. */
   receiptStatus: string;
   /** Fee in native units, as a decimal string (gas plus L1 fee). */
   transactionFeeNative: string | null;
   movements: WalletBalanceMovement[];
 };
 
+const SUCCEEDED = "1";
 const REVERTED = "0";
+
+/** Transactions whose outcome is not known: a rebuild over them is not conclusive. */
+export function countUnconfirmedReceipts(transactions: Array<Pick<WalletBalanceTransaction, "receiptStatus">>) {
+  return transactions.filter((tx) => tx.receiptStatus !== SUCCEEDED && tx.receiptStatus !== REVERTED).length;
+}
 
 /**
  * The fee the wallet paid for a transaction, in native base units: only for the
@@ -53,8 +59,8 @@ export function rebuildWalletBalances(input: {
   for (const tx of input.transactions) {
     const fee = walletPaidFeeRaw(wallet, tx);
     if (fee !== null) add(NATIVE_TOKEN_ADDRESS, -fee);
-    // A reverted transaction moved nothing but its fee.
-    if (tx.receiptStatus === REVERTED) continue;
+    // A reverted transaction moved nothing but its fee; an unconfirmed one is not booked.
+    if (tx.receiptStatus !== SUCCEEDED) continue;
 
     for (const movement of tx.movements) {
       if (movement.direction !== "in" && movement.direction !== "out") continue;

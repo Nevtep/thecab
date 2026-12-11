@@ -49,6 +49,11 @@ export function OverviewBalanceCheck({ check }: OverviewBalanceCheckProps) {
                 unavailableCount: check.unavailableCount,
               })}
           </CabText>
+          {check.unconfirmedReceiptCount > 0 ? (
+            <CabText variant="caption" fontSize={13} color={cabColors.semantic.warning}>
+              {t("balanceCheck.unconfirmedDescription", { count: check.unconfirmedReceiptCount })}
+            </CabText>
+          ) : null}
         </CabStack>
 
         {check.tokens.length > 0 ? (

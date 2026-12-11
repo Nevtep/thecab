@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { compareWalletBalances, rebuildWalletBalances, walletPaidFeeRaw } from "@/server/analysis/engine-v2/accounting/wallet-balances";
+import { compareWalletBalances, countUnconfirmedReceipts, rebuildWalletBalances, walletPaidFeeRaw } from "@/server/analysis/engine-v2/accounting/wallet-balances";
 
 const WALLET = "0x0000000000000000000000000000000000000001";
 const OTHER = "0x0000000000000000000000000000000000000002";
@@ -80,4 +80,18 @@ test("native ETH is always rebuilt, so its on-chain balance is always read", () 
   });
 
   assert.deepEqual(Object.fromEntries(balances), { [ETH]: "0", [USDC]: "250" });
+});
+
+test("a transaction without a confirmed receipt moves nothing and is counted as unconfirmed", () => {
+  const transactions = [
+    {
+      fromAddress: WALLET, receiptStatus: "unknown", transactionFeeNative: null,
+      movements: [{ assetType: "native", tokenAddress: null, direction: "out", amountRaw: "5", movementKind: "native_transfer" }],
+    },
+    { fromAddress: WALLET, receiptStatus: "1", transactionFeeNative: null, movements: [] },
+    { fromAddress: WALLET, receiptStatus: "0", transactionFeeNative: null, movements: [] },
+  ];
+
+  assert.deepEqual(Object.fromEntries(rebuildWalletBalances({ walletAddress: WALLET, transactions })), { [ETH]: "0" });
+  assert.equal(countUnconfirmedReceipts(transactions), 1);
 });
