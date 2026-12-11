@@ -2,6 +2,7 @@
   "items": {
     "overview": "Overview",
     "pools": "Pools",
+    "positions": "Positions",
     "deposits": "Deposits",
     "strategies": "Strategies",
     "rewards": "Rewards",

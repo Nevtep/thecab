@@ -1,0 +1,101 @@
+.workspace {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+
+.listColumn {
+  min-width: 0;
+}
+
+.detailColumn {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  align-self: start;
+}
+
+.detailBody {
+  min-width: 0;
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 1279px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .kpiGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (min-width: 1024px) {
+  .withDetail {
+    grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+  }
+
+  .withDetail .detailColumn {
+    position: sticky;
+    top: 12px;
+  }
+}
+
+.kpiGrid4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 1279px) {
+  .kpiGrid4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .kpiGrid4 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.filtersBar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.searchInput {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+.filterGroup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 767px) {
+  .filtersBar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

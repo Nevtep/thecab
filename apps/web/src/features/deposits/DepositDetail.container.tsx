@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -25,6 +25,9 @@ type DepositDetailContainerProps = {
   depositId: string;
   onClose?: () => void;
   backHref?: string | null;
+  /** Rendered inside the Positions detail (spec 019 FR-015): no own header, figures or close action. */
+  embedded?: boolean;
+  rangeShare?: ReactNode;
 };
 
 export function DepositDetailContainer(input: DepositDetailContainerProps) {
@@ -87,7 +90,7 @@ export function DepositDetailContainer(input: DepositDetailContainerProps) {
       onCloseOverride();
       return;
     }
-    router.push(backHref ?? "/deposits");
+    router.push(backHref ?? "/positions?kind=deposit");
   }, [backHref, onCloseOverride, router]);
 
   return (
@@ -97,7 +100,9 @@ export function DepositDetailContainer(input: DepositDetailContainerProps) {
       errorCode={detailQuery.error instanceof Error ? detailQuery.error.message : null}
       locale={i18n.language}
       onRetry={onRetry}
-      onClose={onClose}
+      onClose={input.embedded ? undefined : onClose}
+      embedded={input.embedded}
+      rangeShare={input.rangeShare}
       cockpit={(deposit) => (deposit.status !== "closed" && deposit.poolKind === "cl"
         ? <DecisionPanelContainer depositId={deposit.depositId} defaultOpen={deposit.isInRange === false} />
         : null)}

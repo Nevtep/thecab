@@ -67,6 +67,11 @@
   padding: 10px 12px;
 }
 
+.compactTable .cellContent {
+  min-height: 36px;
+  padding: 6px 10px;
+}
+
 .headerContent {
   min-height: 42px;
   padding: 0;

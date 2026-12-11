@@ -22,9 +22,11 @@ function isSettledAnalysisStatus(status: string | null) {
 type StrategyDetailContainerProps = {
   strategyId: string;
   backHref?: string | null;
+  /** Rendered inside the Positions detail (spec 019 FR-015): no own header or close action. */
+  embedded?: boolean;
 };
 
-export function StrategyDetailContainer({ backHref, strategyId }: StrategyDetailContainerProps) {
+export function StrategyDetailContainer({ backHref, embedded, strategyId }: StrategyDetailContainerProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { i18n } = useTranslation(["strategies"]);
@@ -74,7 +76,7 @@ export function StrategyDetailContainer({ backHref, strategyId }: StrategyDetail
   }, [detailQuery]);
 
   const onClose = useCallback(() => {
-    router.push(backHref ?? "/strategies");
+    router.push(backHref ?? "/positions?kind=strategy");
   }, [backHref, router]);
 
   return (
@@ -84,7 +86,8 @@ export function StrategyDetailContainer({ backHref, strategyId }: StrategyDetail
       errorCode={detailQuery.error instanceof Error ? detailQuery.error.message : null}
       locale={i18n.language}
       onRetry={onRetry}
-      onClose={onClose}
+      onClose={embedded ? undefined : onClose}
+      embedded={embedded}
     />
   );
 }

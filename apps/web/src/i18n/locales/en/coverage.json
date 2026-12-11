@@ -265,6 +265,9 @@
     "opened_at_unavailable": "The opening date of the position is unknown.",
     "entry_price_unavailable": "No stored hourly price at the opening hour, so the entry price is not marked.",
     "break_even_price_not_implemented": "Needs USD-stablecoin legs configured per chain, which do not exist yet (spec 018, open decision 6).",
+    "range_share_formula_unverified": "The range share needs an on-chain check of which liquidity the pool pays (staked or unstaked) before its formula is fixed.",
+    "strategy_il_not_computed": "No impermanent-loss method exists for strategy exposures yet (spec 021).",
+    "strategy_composition_not_reconstructed": "Strategy value is reconstructed at share level only; the vault's holdings and their price curve are not known.",
     "il_unavailable": "The impermanent loss of this position is unavailable.",
     "no_loss_to_cover": "This position ended with no impermanent loss to cover.",
     "action_not_in_rebalance_plan": "The phase 8 transaction builder only rebalances; this action is not available yet."

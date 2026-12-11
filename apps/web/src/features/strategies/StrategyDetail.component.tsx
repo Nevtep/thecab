@@ -28,6 +28,8 @@ type StrategyDetailComponentProps = {
   locale: string;
   onRetry: () => void;
   onClose?: () => void;
+  /** Inside the Positions detail (spec 019 FR-015): the shared header replaces this one. */
+  embedded?: boolean;
 };
 
 export function StrategyDetailComponent(input: StrategyDetailComponentProps) {
@@ -62,7 +64,7 @@ export function StrategyDetailComponent(input: StrategyDetailComponentProps) {
 
   return (
     <CabStack gap="$4">
-      <CabCard density="compact">
+      {input.embedded ? null : <CabCard density="compact">
         <CabStack gap="$2">
           <CabStack row gap="$2" alignItems="center" flexWrap="wrap">
             <CabText variant="heading">{strategy.strategyLabel}</CabText>
@@ -96,7 +98,7 @@ export function StrategyDetailComponent(input: StrategyDetailComponentProps) {
             />
           </CabStack>
         </CabStack>
-      </CabCard>
+      </CabCard>}
 
       <StrategyExposureSummary
         strategy={strategy}

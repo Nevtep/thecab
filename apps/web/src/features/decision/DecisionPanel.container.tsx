@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { CabButton, CabErrorPanel, CabLoadingPanel } from "@/design-system";
-import { cockpitSectionFromHash } from "@/features/deposits/deposits.navigation";
+import { cockpitSectionFromHash } from "@/features/positions/positions.navigation";
 import { useCabWallet } from "@/wallet/useCabWallet";
 
 import { DecisionPanelView, type DecisionPanelViewModel } from "./DecisionPanel.component";

@@ -49,6 +49,9 @@ export type DataTableProps<TData extends RowData> = {
   expandedRowIds?: string[];
   getRowCanExpand?: (row: TData) => boolean;
   renderExpandedRow?: (row: TData) => ReactNode;
+  /** Rows arrive already sorted (server-side sorting): headers only report the requested sort. */
+  manualSorting?: boolean;
+  density?: "comfortable" | "compact";
 };
 
 export function DataTable<TData extends RowData>({
@@ -69,6 +72,8 @@ export function DataTable<TData extends RowData>({
   expandedRowIds,
   getRowCanExpand,
   renderExpandedRow,
+  manualSorting = false,
+  density = "comfortable",
 }: DataTableProps<TData>) {
   const [internalSorting, setInternalSorting] = useState<SortingState>([]);
   const resolvedSorting = sorting ?? internalSorting;
@@ -86,6 +91,9 @@ export function DataTable<TData extends RowData>({
       sorting: resolvedSorting,
     },
     onSortingChange: handleSortingChange,
+    manualSorting,
+    // A server-sorted table always has one sort: a header click toggles its direction, never clears it.
+    enableSortingRemoval: !manualSorting,
   });
 
   const rows = table.getRowModel().rows;
@@ -104,7 +112,7 @@ export function DataTable<TData extends RowData>({
       ) : (
         <div className={styles.tableShell}>
           <div className={styles.scrollArea}>
-            <table className={styles.table}>
+            <table className={[styles.table, density === "compact" ? styles.compactTable : ""].filter(Boolean).join(" ")}>
               <DataTableHeader table={table} stickyHeader={stickyHeader} />
               <tbody>
                 {rows.map((row) => (

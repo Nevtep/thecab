@@ -1,0 +1,202 @@
+{
+  "title": "Posiciones",
+  "subtitle": "Depósitos manuales y exposiciones a estrategias en una sola lista, cada uno con su propio modelo de lectura.",
+  "type": {
+    "label": "Tipo",
+    "deposit": "Depósito",
+    "strategy": "Estrategia"
+  },
+  "protocol": {
+    "mellow": "Mellow"
+  },
+  "status": {
+    "open_in_range": "En rango",
+    "open_out_of_range": "Fuera de rango",
+    "open": "Abierta",
+    "closed": "Cerrada",
+    "unknown": "Desconocido"
+  },
+  "cell": {
+    "notApplicable": "No aplica",
+    "notApplicableTitle": "No aplica a este tipo de posición",
+    "unavailableTitle": "No disponible"
+  },
+  "pool": {
+    "unavailable": "Pool sin mapear"
+  },
+  "value": {
+    "closed": "Valor al cierre",
+    "asOf": "Al {{value}}"
+  },
+  "rangeShare": {
+    "outOfRange": "fuera de rango, ahora no gana nada"
+  },
+  "columns": {
+    "position": "Posición",
+    "type": "Tipo",
+    "pool": "Pool",
+    "status": "Estado",
+    "opened": "Apertura",
+    "closed": "Cierre",
+    "netCapital": "Capital neto",
+    "value": "Valor actual o al cierre",
+    "rangeShare": "Participación en el rango",
+    "statusBadge": "Indicador de estado",
+    "rewards": "Recompensas",
+    "impermanentLoss": "Pérdida impermanente",
+    "differenceVsHolding": "Diferencia con holdear",
+    "realizedPnl": "PnL realizado",
+    "unrealizedPnl": "PnL no realizado",
+    "totalReturn": "Rendimiento total",
+    "estimatedApr": "APR estimado",
+    "aeroBreakEven": "Equilibrio de AERO",
+    "coverage": "Cobertura",
+    "confidence": "Confianza"
+  },
+  "kpis": {
+    "count": "Posiciones",
+    "countMeta": "{{open}} abiertas · {{closed}} cerradas · {{deposits}} depósitos · {{strategies}} estrategias",
+    "netCapital": "Capital neto",
+    "currentValue": "Valor actual",
+    "rewards": "Recompensas",
+    "impermanentLoss": "Pérdida impermanente",
+    "differenceVsHolding": "Diferencia con holdear",
+    "realizedPnl": "PnL realizado",
+    "totalReturn": "Rendimiento total",
+    "partial": "Parcial: incluye {{included}}, excluye {{excluded}}",
+    "full": "Cobertura completa"
+  },
+  "filters": {
+    "kind": {
+      "label": "Tipo",
+      "all": "Todos",
+      "deposit": "Depósito",
+      "strategy": "Estrategia"
+    },
+    "status": {
+      "label": "Estado",
+      "all": "Todos",
+      "open": "Abiertas",
+      "open_in_range": "En rango",
+      "open_out_of_range": "Fuera de rango",
+      "closed": "Cerradas"
+    },
+    "depositsOnly": "(solo depósitos)",
+    "strategiesOnly": "(solo estrategias)",
+    "protocol": {
+      "label": "Protocolo",
+      "all": "Todos"
+    },
+    "pool": "Pool",
+    "dates": {
+      "label": "Apertura",
+      "from": "Desde",
+      "to": "Hasta"
+    },
+    "returnSign": {
+      "label": "Rendimiento",
+      "all": "Todos",
+      "positive": "Positivo",
+      "negative": "Negativo"
+    },
+    "coverage": {
+      "label": "Cobertura",
+      "all": "Todas"
+    },
+    "search": "Búsqueda",
+    "searchPlaceholder": "Buscar etiqueta, pool, token ID o referencia de estrategia",
+    "sort": {
+      "label": "Orden",
+      "opened_desc": "Más recientes",
+      "opened_asc": "Más antiguas",
+      "value_desc": "Valor: de mayor a menor",
+      "value_asc": "Valor: de menor a mayor",
+      "return_desc": "Rendimiento: de mayor a menor",
+      "return_asc": "Rendimiento: de menor a mayor",
+      "returnpct_desc": "Rendimiento %: de mayor a menor",
+      "returnpct_asc": "Rendimiento %: de menor a mayor",
+      "coverage_asc": "Cobertura: mejor primero",
+      "coverage_desc": "Cobertura: peor primero"
+    },
+    "more": "Más filtros",
+    "remove": "Quitar filtro {{label}}",
+    "clearFilters": "Limpiar filtros"
+  },
+  "empty": {
+    "locked": {
+      "title": "Todavía no hay actividad analizada",
+      "description": "Las posiciones se habilitan después del primer análisis exitoso de esta wallet en esta cadena."
+    },
+    "noPositions": {
+      "title": "No hay posiciones",
+      "description": "Esta wallet no tiene depósitos manuales ni exposiciones a estrategias en esta cadena."
+    },
+    "noStrategy": {
+      "title": "No se detectó exposición a estrategias",
+      "description": "Ninguna estrategia automatizada tiene liquidez de esta wallet en esta cadena."
+    },
+    "filtered": {
+      "title": "Ninguna posición coincide con estos filtros",
+      "description": "Cambiá o limpiá los filtros para ver más posiciones.",
+      "action": "Limpiar filtros"
+    }
+  },
+  "notFound": {
+    "title": "Posición no encontrada",
+    "description": "El enlace apunta a una posición que no existe en el conjunto analizado. No se seleccionó ninguna otra posición."
+  },
+  "list": {
+    "loading": "Cargando posiciones…",
+    "error": {
+      "title": "No pudimos cargar las posiciones",
+      "description": "Reintentá, por favor.",
+      "action": "Reintentar"
+    }
+  },
+  "detail": {
+    "loading": "Cargando posición…",
+    "error": {
+      "title": "No pudimos cargar esta posición",
+      "description": "Reintentá, por favor.",
+      "action": "Reintentar"
+    },
+    "close": "Cerrar",
+    "back": "Volver a posiciones",
+    "openFullScreen": "Abrir en pantalla completa",
+    "header": {
+      "pool": "Pool",
+      "status": "Estado",
+      "opened": "Apertura",
+      "closed": "Cierre",
+      "tokenId": "Token ID del NFT",
+      "strategyExposure": "Exposición a la estrategia",
+      "strategy": "Estrategia",
+      "wrapper": "Wrapper",
+      "currentValue": "Valor actual",
+      "closedValue": "Valor al cierre",
+      "totalReturn": "Rendimiento total",
+      "coverage": "Cobertura",
+      "confidence": "Confianza"
+    },
+    "results": {
+      "title": "Resultados",
+      "rangeShare": "Participación en el rango"
+    },
+    "assetBreakEven": "Precio de equilibrio del activo",
+    "capitalBreakEven": "Precio de equilibrio del capital",
+    "kindSection": {
+      "deposit": "Detalle del depósito",
+      "strategy": "Detalle de la estrategia"
+    }
+  },
+  "view": {
+    "title": "Columnas y densidad",
+    "columns": "Columnas",
+    "density": {
+      "label": "Densidad",
+      "comfortable": "Cómoda",
+      "compact": "Compacta"
+    },
+    "reset": "Restablecer vista"
+  }
+}

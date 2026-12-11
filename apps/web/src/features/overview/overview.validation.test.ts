@@ -232,3 +232,21 @@ test("overview analysis action is available for first run and reruns", () => {
     labelKey: null,
   });
 });
+test("navigation shows one Positions item in place of Deposits and Strategies, with the same analysis gating", () => {
+  const pending = getOverviewNavigationItems("not_analyzed");
+  const ready = getOverviewNavigationItems("ready");
+  const stale = getOverviewNavigationItems("stale");
+  assert.deepEqual(ready.map((item) => item.key), ["overview", "pools", "positions", "rewards", "governance", "activity", "settings"]);
+  assert.deepEqual(ready[2], {
+    key: "positions",
+    iconName: "deposits",
+    labelKey: "navigation:items.positions",
+    href: "/positions",
+    stateKey: "active",
+    disabled: false,
+  });
+  assert.equal(stale[2]?.href, "/positions");
+  assert.equal(pending[2]?.href, undefined);
+  assert.equal(pending[2]?.stateKey, "requiresAnalysis");
+  assert.equal(pending[2]?.disabled, true);
+});

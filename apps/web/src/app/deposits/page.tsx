@@ -1,39 +1,9 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { useTranslation } from "react-i18next";
+import { toSearchParams } from "@/features/positions/legacyRoutes";
+import { legacyDepositsListTarget } from "@/features/positions/positions.navigation";
 
-import { DepositsContainer } from "@/features/deposits/Deposits.container";
-import { useCabWallet } from "@/wallet/useCabWallet";
-
-export default function DepositsPage() {
-  const router = useRouter();
-  const { t } = useTranslation(["navigation"]);
-  const { status, isAuthenticated, isAuthReady } = useCabWallet();
-
-  useEffect(() => {
-    if (!isAuthReady) {
-      return;
-    }
-
-    if (status === "disconnected" || !isAuthenticated) {
-      router.replace("/");
-    }
-  }, [isAuthenticated, isAuthReady, router, status]);
-
-  if (!isAuthReady || status === "disconnected" || !isAuthenticated) {
-    return null;
-  }
-
-  return (
-    <>
-      <a href="#deposits-content" className="cab-skip-link">
-        {t("navigation:a11y.skipToContent", { defaultValue: "Skip to main content" })}
-      </a>
-      <div id="deposits-content" tabIndex={-1}>
-        <DepositsContainer />
-      </div>
-    </>
-  );
+/** Spec 019 FR-023: the Deposits screen is now the Positions view filtered to deposits. */
+export default async function DepositsPage(input: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  redirect(legacyDepositsListTarget(toSearchParams(await input.searchParams)));
 }

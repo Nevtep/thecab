@@ -54,6 +54,11 @@ export const queryKeys = {
       ["overview-balance-check", chainId, walletAddress ?? ""] as const,
       ["overview-aero-break-even", chainId, walletAddress ?? ""] as const,
       ["rebalance-decision", chainId, walletAddress ?? ""] as const,
+      // Positions (spec 019) and the kind-specific detail sections it shows.
+      ["positions", chainId, walletAddress ?? ""] as const,
+      ["position", chainId, walletAddress ?? ""] as const,
+      ["deposit", chainId] as const,
+      ["strategy", chainId] as const,
       // Every chain at once: refreshed with the overview of any selected chain.
       ["wallet-chains", walletAddress ?? ""] as const,
     ],
@@ -71,6 +76,11 @@ export const queryKeys = {
     ["pools", chainId, walletAddress ?? "", JSON.stringify(filters ?? {})] as const,
   poolDetail: (chainId: number, poolId: string, range = "90d") =>
     ["pool", chainId, poolId, range] as const,
+  /** The merged Positions list (spec 019); filters exclude the selection. */
+  positions: ({ chainId, walletAddress, filters }: BaseParams & { filters?: Record<string, unknown> }) =>
+    ["positions", chainId, walletAddress ?? "", JSON.stringify(filters ?? {})] as const,
+  positionDetail: ({ chainId, walletAddress, positionKey }: BaseParams & { positionKey: string }) =>
+    ["position", chainId, walletAddress ?? "", positionKey] as const,
   deposits: ({ chainId, walletAddress, filters }: BaseParams & { filters?: Record<string, unknown> }) =>
     ["deposits", chainId, walletAddress ?? "", JSON.stringify(filters ?? {})] as const,
   depositDetail: (chainId: number, depositId: string) =>
