@@ -43,6 +43,7 @@ type Props = {
     rewardType: string;
     openTx: string;
     reason: string;
+    getReason: (code: string) => string;
     formatDateTime: (value: string) => string;
     formatAmount: (value: string | null) => string;
     formatUsd: (value: string | number | null) => string;

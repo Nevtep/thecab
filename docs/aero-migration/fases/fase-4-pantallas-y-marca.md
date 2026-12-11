@@ -40,7 +40,7 @@ Orden: Overview → Pools → Deposits → Strategies → Rewards → Governance
 
 ## Criterios de aceptación
 - [x] Cada ID de bug de UI tiene commit y test, o nota "no reproducible" con evidencia. (Todos salvo DEP-8, que es firma manual.)
-- [ ] Mismo valor en Overview, Pools, Deposits, Strategies y Rewards para la misma entidad.
+- [ ] Mismo valor en Overview, Pools, Deposits, Strategies y Rewards para la misma entidad. Parcial (2026-12-11, base local, lecturas en vivo apagadas): las recompensas coinciden en todas las pantallas (47.548,55 US$ en Rewards y Overview; 435,73 US$ de gobernanza en Rewards y Governance; cada pool de Pools igual a su fila de Rewards, total 47.112,82 US$, y a la suma de sus depósitos más sus estrategias). El valor actual coincide entre Pools y Deposits (170.302,16 US$); Overview mostraba 166.680,63 US$ porque estaba en modo "solo datos del proveedor" (el último análisis había fallado). Falta repetirlo con un análisis completo y lecturas en vivo, en el entorno del usuario.
 - [x] Diff vacío en `design-system/` y `branding/`. (Única excepción, decidida por el usuario: la dirección con checksum de los íconos de token.)
 
 ## Riesgos
@@ -50,10 +50,10 @@ Orden: Overview → Pools → Deposits → Strategies → Rewards → Governance
 | Regresión visual sin E2E | Capturas manuales en el `quickstart` |
 
 ## Defectos de diseño observados (2026-12-08, capturas del usuario)
-- [ ] Gobernanza: las tarjetas de epoch y el panel de detalle se enciman o quedan cortados; la información está apretada y no se lee.
-- [ ] Gobernanza: el monto bloqueado desborda su tarjeta; se muestran códigos internos (`partial`, `high`, `explicitReturnUnavailable`).
-- [ ] Rewards: el panel del reward seleccionado desborda (cantidad, valor y hash se superponen); porcentajes sin `%`.
-- [ ] Actividad: la leyenda de la distribución se superpone y el gráfico queda cortado; se muestran claves internas (`excluded_unrecognized_asset_transfer`).
+- [x] Gobernanza: las tarjetas de epoch y el panel de detalle se enciman o quedan cortados; la información está apretada y no se lee. Visto en pantalla el 2026-12-11 (1440 px, base local): las tarjetas se apilan sin encimarse y las tablas se desplazan en horizontal.
+- [x] Gobernanza: el monto bloqueado desborda su tarjeta; se muestran códigos internos (`partial`, `high`, `explicitReturnUnavailable`). Visto en pantalla el 2026-12-11: el monto entra y esos códigos se leen traducidos. Quedaban en inglés la semana bajo la fecha de cada reward y el tipo de los contextos vinculados; corregido en d7be993.
+- [x] Rewards: el panel del reward seleccionado desborda (cantidad, valor y hash se superponen); porcentajes sin `%`. Visto en pantalla el 2026-12-11. Corregido además en ca31ce3: el sparkline de la tarjeta de total tapaba su nota, los porcentajes usaban punto decimal en español y la lista de actividad no resuelta mostraba códigos de razón.
+- [x] Actividad: la leyenda de la distribución se superpone y el gráfico queda cortado; se muestran claves internas (`excluded_unrecognized_asset_transfer`). Corregido en 211faa3: la leyenda listaba superficies con los colores de la dona de acciones y los montos de movimientos se salían de la tarjeta; ahora la leyenda nombra los mismos segmentos que la dona, que suman el total del centro. Sin claves internas en pantalla (2026-12-11).
 - [x] Estados sin traducir (`CLOSED`, `ACTIVE`).
 
 ## Pendientes heredados de la Fase 3
@@ -63,22 +63,22 @@ La Fase 3 se cerró como parcial el 2026-12-08. Se resuelven antes de la Fase 5.
 - [x] F3-T6: clasificar liquidación y reasignación y aplicar el orden de reparto de la spec §2.7 (hoy el swap conserva la atribución al pool sea cual sea el token recibido; los tokens del par no llegan al accounting).
 - [x] F3-T4: mostrar pendientes en Rewards y Depósitos.
 - [x] F3-T5: retorno total e IL a nivel pool.
-- [ ] F3-T7: votos por epoch, tarjetas de epoch, base del retorno estimado y atribución.
+- [ ] F3-T7: votos por epoch, tarjetas de epoch, base del retorno estimado y atribución. Parcial (2026-12-11): votos de las semanas de la wallet y de la semana en curso, base del retorno (decisión B, 18d6248) y atribución por `GaugeCreated` están hechos. Falta: las semanas pasadas en que votó el Relay no tienen pools (habría que guardarlos desde un worker) y la tarjeta de epoch no muestra las recompensas del Relay (la semana 2026-12-03 dice "Cobrados" con fee, bribe y rebase no disponibles, aunque hay 100,86 US$ en USDC del Relay); hace falta un campo materializado por epoch, del lado del motor.
 - [x] F3-T8: sumas exactas también en los agregados de `materializers/`.
-- [ ] Depósitos manuales abiertos que la wallet ya no posee y consumo de residuales hasta el bloque del snapshot.
+- [ ] Depósitos manuales abiertos que la wallet ya no posee y consumo de residuales hasta el bloque del snapshot. Parcial: el consumo de residuales quedó hecho en la Fase 3 (168920a) y la pantalla marca los depósitos que la lectura en vivo no encuentra (5985078); cerrar los dos depósitos de `0x0ecd…0954` requiere un análisis nuevo de esa wallet, que corre el usuario.
 - [x] Comparación contra la línea base.
 - [x] Revisar: el clasificador marca el `withdraw(tokenId)` de gauges CL como `basic_amm` con el token AERO como pool.
 - [x] Governance: mostrar la antigüedad de los datos cuando son de la última lectura buena (hoy solo quedan marcados como parciales).
 - [x] F3-T9: comparar los pools con las posiciones en vivo de Overview y controlar también eventos de caja, swaps y gobernanza.
 - [x] Decisión del usuario: la serie histórica de Overview arrastra hacia atrás la cantidad bloqueada de hoy; la spec §10.20 excluye los locks hasta tener su historial.
-- [ ] F3-T7: las tarjetas de epoch no muestran los pools votados; en Governance se ven claves sin traducir y veAERO y vencimiento "No disponible". Pools votados: ver el pendiente de la Fase 3 (2026-12-10, semana en curso en vivo; semanas pasadas del Relay sin dato).
+- [ ] F3-T7: las tarjetas de epoch no muestran los pools votados; en Governance se ven claves sin traducir y veAERO y vencimiento "No disponible". Pools votados: ver el pendiente de la Fase 3 (2026-12-10, semana en curso en vivo; semanas pasadas del Relay sin dato). Estado (2026-12-11): pools votados como en F3-T7 de arriba; las claves sin traducir que quedaban se corrigieron en d7be993; el stake del Relay ya muestra poder de voto "Delegado" y vencimiento "Perpetuo". Los gauges que el catálogo no nombra se ven como `Pool-0x…`, sin inventar nombre.
 - [x] Retornos por pool (notas del verificador): una pool cerrada con residual muestra el capital promedio y no el residual; la columna Valor ordena las cerradas por valor actual; "Tiempo invertido" cuenta todo el período y no solo los días con capital; la tarjeta de resultado total omite sin aviso los depósitos sin porcentaje.
 - [x] Un depósito abierto sin valor en vivo sigue mostrando en dólares un resultado que solo contiene recompensas.
 - [x] El detalle de pool muestra valores de eventos de rebalanceo difíciles de interpretar y la serie de rendimiento parece omitir capital de estrategias (observado en capturas, sin diagnosticar).
 - [x] Rewards: se ven claves sin traducir (`rewards:evidence.resolvedOwner`, `rewards:countingRules.unresolved`), el hash de la transacción se superpone con el gráfico de tokens, hay dos filas "AERO" que no se distinguen y un reward de relay muestra contribución a pool "unresolved".
 - [x] Gobernanza: se ven `explicitReturnUnavailable` y `missingGovernanceCurrentState`; la segunda aparece junto a "Valor actual leído en vivo".
 - [x] Overview: la tarjeta de recompensas muestra la cantidad de marcadores del gráfico como si fueran eventos de reward (153; la pantalla de Rewards cuenta 119); dice que el análisis histórico está pendiente con el análisis al día; la actividad muestra nombres internos de eventos.
-- [ ] Actividad: la leyenda de la distribución se superpone; hay 268 eventos "Desconocido" aunque la tarjeta dice que excluye los no resueltos; se ven códigos de razón sin traducir.
+- [x] Actividad: la leyenda de la distribución se superpone; hay 268 eventos "Desconocido" aunque la tarjeta dice que excluye los no resueltos; se ven códigos de razón sin traducir. Leyenda: 211faa3. En la base local (2026-12-11) quedan 7 eventos de superficie desconocida (las filas de wallet ya no caen ahí) y no se ven códigos de razón.
 - [x] Depósitos: revisar la etiqueta de comisión (0,01 % en CL50 y 0 % en CL10) y el texto que dice Aerodrome.
 - [x] Clasificación: `engine-v2-classification.task.ts` borra eventos y vínculos y después inserta sin transacción (anterior a la Fase 3; un reintento los restaura).
 
@@ -146,3 +146,16 @@ La Fase 3 se cerró como parcial el 2026-12-08. Se resuelven antes de la Fase 5.
 - Los valores en vivo y los agregados en USD conservan sus propios tipos; el contrato `money` cubre los montos históricos.
 - La base local de `0x0ecd…0954` termina el 2026-06-02; por eso dos depósitos siguen figurando abiertos.
 - No hubo verificación independiente.
+
+## Pendientes de la Fase 4 (2026-12-11)
+
+Revisión en pantalla sobre la base local (wallet de referencia, modo DEBUG, lecturas en vivo y servicios externos apagados). Detalle en `odd/tasks/aero-fase-4-pendientes.md`.
+
+**Corregido**: d7be993 (Governance), ca31ce3 (Rewards), 211faa3 (Actividad), c8604c7 (Overview: con datos solo del proveedor, el total desplegado se mostraba como "Estrategias automatizadas").
+
+**Hallazgos sin corregir** (fuera del alcance de pantallas):
+- Actividad: el movimiento de la recompensa del Relay (USDC) está guardado sin símbolo ni decimales (`unknownTokenDecimals`), así que se ve `0x8335...2913` sin cantidad; la fila de la misma recompensa en Governance sí los tiene. Es del motor o los materializadores.
+- Rewards: "Pendiente de cobro" muestra direcciones en vez de símbolos con la última lectura buena guardada; no se pudo distinguir si es por las lecturas en vivo apagadas en la revisión.
+- Tarjeta de epoch sin recompensas del Relay (ver F3-T7 arriba).
+
+**Requiere al usuario**: un análisis completo y la revisión con lecturas en vivo para el criterio de mismo valor entre pantallas, y el análisis nuevo de `0x0ecd…0954`. Durante la revisión, la app inició sola dos análisis incrementales al entrar (`LoginRefreshTrigger`) que fallaron sin conexión a Trigger y quedaron como filas `failed` en `analysis_runs` de la base local (`16ccb892`, `09800ff6`); Overview muestra "Connection error." hasta el próximo análisis bueno.

@@ -16,6 +16,7 @@ import {
   DataTableValueCell,
 } from "@/design-system";
 import { CoverageCell } from "@/features/data-coverage/CoverageCell.component";
+import { governanceRewardContextText } from "@/features/governance/governance.labels";
 import type { GovernanceUrlState, GovernanceViewModel } from "@/features/governance/governance.types";
 
 import styles from "@/features/governance/GovernanceWorkspace.module.css";
@@ -78,7 +79,7 @@ export function GovernanceRewardsTable({ viewModel, state, labels, loading = fal
       cell: ({ row }) => (
         <DataTableValueCell
           primary={labels.formatDateTime(row.original.claimedAt)}
-          secondary={row.original.context.label}
+          secondary={governanceRewardContextText(row.original.context, labels.getEpochLabel)}
           align="left"
         />
       ),
@@ -123,7 +124,7 @@ export function GovernanceRewardsTable({ viewModel, state, labels, loading = fal
       cell: ({ row }) => (
         <DataTableStackedCell
           title={row.original.epochId ? labels.getEpochLabel(row.original.epochId) : labels.unavailable}
-          subtitle={row.original.pool?.label ?? labels.pool}
+          subtitle={row.original.pool?.label ?? `${labels.pool}: ${labels.unavailable}`}
         />
       ),
     },

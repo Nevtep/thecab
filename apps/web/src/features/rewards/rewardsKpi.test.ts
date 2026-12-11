@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildKpiSeries, formatPendingAmount, tokenOptionLabel, formatKpiContextValue } from "@/features/rewards/rewardsKpi";
+import { buildKpiSeries, formatPendingAmount, formatShare, tokenOptionLabel, formatKpiContextValue } from "@/features/rewards/rewardsKpi";
 import type { RewardsKpi, RewardsOverTimeBucket } from "@/features/rewards/rewards.types";
 
 const bucket = {
@@ -15,8 +15,19 @@ test("the reward APR card has no sparkline of one-day annualized spikes", () => 
 });
 
 test("a share of the total is shown as a percentage", () => {
-  assert.equal(formatKpiContextValue("rewards:kpis.ofTotal", "98.5"), " 98.5%");
-  assert.equal(formatKpiContextValue("rewards:kpis.allHistory", undefined), "");
+  assert.equal(formatKpiContextValue("rewards:kpis.ofTotal", "98.5", "en"), " 98.5%");
+  assert.equal(formatKpiContextValue("rewards:kpis.allHistory", undefined, "en"), "");
+});
+
+test("a share of the total uses the screen language's decimal separator", () => {
+  assert.equal(formatKpiContextValue("rewards:kpis.ofTotal", "80.6", "es"), " 80,6%");
+  assert.equal(formatKpiContextValue("rewards:kpis.ofTotal", "100.0", "es"), " 100%");
+});
+
+test("a card whose note lists a breakdown has no sparkline, so the wrapped note is not drawn over", () => {
+  const kpi = { id: "totalRewardsClaimed", breakdown: [{ labelKey: "rewards:sources.deposit", value: 1 }] } as unknown as RewardsKpi;
+  assert.deepEqual(buildKpiSeries(kpi, [bucket]), []);
+  assert.deepEqual(buildKpiSeries({ id: "totalRewardsClaimed" } as RewardsKpi, [bucket]), [10]);
 });
 
 test("a pending amount below the display precision reads as a lower bound", () => {
@@ -39,4 +50,10 @@ test("one token listed twice keeps its plain symbol", () => {
   const token = { tokenAddress: "0x1111111111111111111111111111111111111111", symbol: "AERO" };
 
   assert.equal(tokenOptionLabel(token, [token, token]), "AERO");
+});
+
+test("a breakdown share and the coverage share use the screen language's decimal separator", () => {
+  assert.equal(formatShare("80.6", "es"), "80,6%");
+  assert.equal(formatShare("64.7", "en"), "64.7%");
+  assert.equal(formatShare(null, "es"), "");
 });

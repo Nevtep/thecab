@@ -117,6 +117,7 @@ export function RewardsComponent(input: RewardsComponentProps) {
           getCoverageLabel: labels.getCoverage,
           formatValue: (kpi) => formatKpi(i18n.language, kpi),
           formatUsd: (value) => formatCompactUsd(value, i18n.language),
+          locale: i18n.language,
         }}
       />
       <PendingRewardsPanel pending={input.viewModel.pending} locale={i18n.language} />
@@ -266,6 +267,7 @@ export function RewardsComponent(input: RewardsComponentProps) {
             rewardType: t("rewards:claimDetails.rewardType"),
             openTx: t("rewards:claimDetails.openTx"),
             reason: t("rewards:coverageNotes.reason"),
+            getReason: (code: string) => t(`coverage:reasons.${code}`, { defaultValue: code }),
             getText: (key: string) => t(key, { defaultValue: key.slice(key.lastIndexOf(".") + 1) }),
             formatAmount: (value: string | null) => formatDecimalAmount(value, i18n.language, "—"),
             formatUsd: (value: string | number | null) => formatUsdValue(value, i18n.language, ""),

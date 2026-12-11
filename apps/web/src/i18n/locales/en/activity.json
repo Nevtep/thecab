@@ -82,7 +82,8 @@
     "timelineSubtitle": "Daily events by action family",
     "actionTitle": "Action distribution",
     "actionSubtitle": "Classification by interpreted action",
-    "totalEvents": "events"
+    "totalEvents": "events",
+    "otherActions": "Other actions"
   },
   "movements": {
     "in": "Inbound movements",

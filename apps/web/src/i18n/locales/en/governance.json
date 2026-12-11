@@ -236,7 +236,12 @@
     "amount": "Amount",
     "valueUsd": "USD value",
     "epochSummary": "Epoch summary",
-    "lockSummary": "Lock summary"
+    "lockSummary": "Lock summary",
+    "linkKinds": {
+      "activity": "Activity",
+      "reward": "Reward",
+      "pool": "Pool"
+    }
   },
   "notes": {
     "explicitPoolContributionNoDoubleCount": "Same reward identity is counted once and linked to this pool by explicit evidence.",

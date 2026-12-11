@@ -165,7 +165,7 @@ export type OverviewViewModel = {
     coverageStatus: OverviewCoverageStatus;
     coverageReasonCodes: OverviewCoverageReasonCode[] | null;
     slices: Array<{
-      dimension: "manual_deposit" | "staked_lp" | "strategy" | "idle" | "governance";
+      dimension: "manual_deposit" | "staked_lp" | "strategy" | "idle" | "governance" | "deployed";
       label: string;
       valueUsd: number;
       coverageStatus: OverviewCoverageStatus | null;

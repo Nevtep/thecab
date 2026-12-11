@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   buildCapitalAllocationStatusBadges,
   buildDistributionCompositionBreakdown,
+  getDistributionSliceLabel,
 } from "@/features/overview/capitalAllocation.utils";
 import type { OverviewViewModel } from "@/features/overview/overview.types";
 
@@ -169,4 +170,11 @@ test("a token with an address is never priced by another token that shares its s
   );
 
   assert.equal(breakdown!.tokens[0]!.estimatedValueUsd, null);
+});
+
+test("deployed positions without a breakdown are not labelled as automated strategies", () => {
+  const translate = (key: string) => `t(${key})`;
+  const slice = { dimension: "deployed", label: "Deployed positions", valueUsd: 1, coverageStatus: "partial", composition: null } as OverviewViewModel["distribution"]["slices"][number];
+
+  assert.equal(getDistributionSliceLabel(slice, translate), "t(distribution.slices.deployedPositions)");
 });

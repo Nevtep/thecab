@@ -236,7 +236,12 @@
     "amount": "Monto",
     "valueUsd": "Valor USD",
     "epochSummary": "Resumen de epoch",
-    "lockSummary": "Resumen del lock"
+    "lockSummary": "Resumen del lock",
+    "linkKinds": {
+      "activity": "Actividad",
+      "reward": "Reward",
+      "pool": "Pool"
+    }
   },
   "notes": {
     "explicitPoolContributionNoDoubleCount": "La misma identidad de reward se cuenta una vez y se vincula a este pool con evidencia explícita.",

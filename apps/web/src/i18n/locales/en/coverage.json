@@ -148,6 +148,8 @@
     "chain_stale": "This chain did not answer; the last values read are shown",
     "bridge_origin_unlinked": "A bridge arrived, but its origin is not one of this wallet's own bridges on another chain yet",
     "swap_order_unresolved": "The swap ran on both sides of a bridge, so its place in the batch is unknown",
+    "missing_explicit_owner": "The reward has no explicit owner, so it is not assigned to a deposit",
+    "relay_backing_unavailable": "The amount backing the Relay stake could not be read",
     "metarouter_input_decode_failed": "A router command could not be decoded",
     "metarouter_operation_not_supported": "A router operation is not supported yet",
     "metarouter_operation_without_evidence": "A router operation left no evidence of what it did",
