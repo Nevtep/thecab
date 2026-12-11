@@ -456,6 +456,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     if (!inputConsumption.movement.tokenAddress) return [];
     let remaining = parseAmount(inputConsumption.movement.amountRaw);
     if (remaining <= 0n) return [];
+    const movementTotal = remaining;
     const tokenAddress = inputConsumption.movement.tokenAddress.toLowerCase();
     const preferred = inputConsumption.preferredPoolId ?? null;
     const queue = [
@@ -485,7 +486,11 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
           purpose: inputConsumption.purpose,
           tokenAddress,
           amountRaw: amount.toString(),
-          proceedsUsd: null,
+          // A plain transfer out is a withdrawal, sold at the price stored for the transfer time: the
+          // movement's own value, already priced from the price store. No stored price, no proceeds.
+          proceedsUsd: inputConsumption.purpose === "cash_out"
+            ? shareOfUsd(inputConsumption.movement.valueUsdAtEvent, amount, movementTotal)
+            : null,
           claimEventId: source.earnedOrigin ?? null,
           arrival: entry.arrival,
         });
