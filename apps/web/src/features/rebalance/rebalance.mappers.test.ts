@@ -4,6 +4,8 @@ import test from "node:test";
 import enRebalance from "@/i18n/locales/en/rebalance.json";
 
 import {
+  createLatestGate,
+  rebuildRequest,
   REBALANCE_ERROR_CODES,
   buildPlanRequest,
   explorerTxUrl,
@@ -79,4 +81,23 @@ test("the browser re-checks every transaction of a plan against the allow-list b
   assert.equal(guardPlanTx(plan, "0xaa", approvePosition), true);
   assert.equal(guardPlanTx(plan, "0xaa", { ...approvePosition, to: "0x00000000000000000000000000000000000000ee" }), false);
   assert.equal(guardPlanTx(plan, "0xaa", { ...approvePosition, value: "1" }), false);
+});
+
+test("only the newest preview may land: an older response or one from before an edit is dropped", () => {
+  const gate = createLatestGate();
+  const first = gate.begin();
+  const second = gate.begin();
+  assert.equal(gate.isCurrent(first), false);
+  assert.equal(gate.isCurrent(second), true);
+  gate.invalidate();
+  assert.equal(gate.isCurrent(second), false, "an edit after the request makes its answer stale");
+});
+
+test("signing rebuilds from the reviewed request, not from what the form says now", () => {
+  const reviewed = buildPlanRequest({
+    chainId: 8453, walletAddress: "0xAA", tokenId: "42", range: { tickLower: 100, tickUpper: 300 },
+    slippageBps: 50, maxImpactBps: 100, addFunds: false, funds: [],
+  });
+  assert.deepEqual(rebuildRequest(reviewed, { sqrtPriceX96: "123" }), { ...reviewed, expectedSqrtPriceX96: "123" });
+  assert.equal(reviewed.expectedSqrtPriceX96, undefined, "the reviewed body is not mutated");
 });

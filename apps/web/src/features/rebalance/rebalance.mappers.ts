@@ -14,6 +14,7 @@ export const REBALANCE_ERROR_CODES = [
   "NOT_OWNER",
   "POOL_UNAVAILABLE",
   "GAUGE_UNVERIFIED",
+  "GAUGE_UNREADABLE",
   "PENALTY_UNREADABLE",
   "INVALID_RANGE",
   "EMPTY_POSITION",
@@ -21,6 +22,7 @@ export const REBALANCE_ERROR_CODES = [
   "INSUFFICIENT_BALANCE",
   "DUPLICATE_FUND_TOKEN",
   "NO_ACTIVE_LIQUIDITY",
+  "EXIT_SIMULATION_FAILED",
   "QUOTE_FAILED",
   "ROUND_TRIP_FAILED",
   "GUARD_REFUSED",
@@ -73,6 +75,26 @@ export function buildPlanRequest(input: {
     maxImpactBps: input.maxImpactBps,
     funds: input.addFunds ? input.funds.filter((fund) => fund.amount > 0n).map((fund) => ({ token: fund.token, amount: fund.amount.toString() })) : [],
     ...(input.expectedSqrtPriceX96 ? { expectedSqrtPriceX96: input.expectedSqrtPriceX96 } : {}),
+  };
+}
+
+/** The body the user reviewed, asked again at signing with the reviewed pool price as the expected one. */
+export function rebuildRequest(reviewed: RebalancePlanRequestBody, plan: { sqrtPriceX96: string }): RebalancePlanRequestBody {
+  return { ...reviewed, expectedSqrtPriceX96: plan.sqrtPriceX96 };
+}
+
+/**
+ * Lets only the newest request land: `begin` before asking, `isCurrent` when the answer arrives, `invalidate` when
+ * the user edits anything, so an older or pre-edit answer is dropped instead of shown as the plan to sign.
+ */
+export function createLatestGate() {
+  let latest = 0;
+  return {
+    begin: () => (latest += 1),
+    isCurrent: (token: number) => token === latest,
+    invalidate: () => {
+      latest += 1;
+    },
   };
 }
 

@@ -8,7 +8,7 @@ export type RebalanceStateDto = {
   walletAddress: string;
   position: { tokenId: string; staked: boolean; liquidity: string; tickLower: number; tickUpper: number; tokensOwed0: string; tokensOwed1: string; positionApproved: boolean };
   pool: { address: string; token0: RebalanceTokenDto; token1: RebalanceTokenDto; tickSpacing: number; feePips: number; sqrtPriceX96: string; tick: number; liquidity: string };
-  gauge: { address: string; routerApproved: boolean; pendingEmissions: string | null; penalty: { active: boolean; blocksLeft: string } } | null;
+  gauge: { address: string; routerApproved: boolean; claimApproved: boolean; pendingEmissions: string | null; penalty: { active: boolean; blocksLeft: string } } | null;
 };
 
 export type RebalanceContextDto = {
@@ -53,6 +53,6 @@ export type RebalancePlanDto = {
   leftovers: { amount0: string; amount1: string };
   permissions: PlanPermissionDto[];
   execute: SignableTxDto;
-  simulation: { status: "ok" } | { status: "failed"; reason: string } | { status: "pending_permissions" };
+  simulation: { status: "ok" } | { status: "failed"; reason: string };
   blockers: PlanBlocker[];
 };

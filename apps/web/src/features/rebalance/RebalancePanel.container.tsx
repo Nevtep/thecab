@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { formatUnits } from "viem";
 import { useAccount, useConfig, useSendTransaction, useSwitchChain } from "wagmi";
 import { waitForTransactionReceipt } from "wagmi/actions";
@@ -11,9 +11,9 @@ import { typicalDailyMove } from "@/rebalance/chartData";
 import type { TickRange } from "@/rebalance/tickMath";
 
 import { RebalancePanelView, type RebalanceSignPhase } from "./RebalancePanel.component";
-import { buildPlanRequest, explorerTxUrl, guardPlanTx, parseFundAmount, rebalanceErrorKey, walletErrorCode } from "./rebalance.mappers";
+import { buildPlanRequest, createLatestGate, explorerTxUrl, guardPlanTx, parseFundAmount, rebalanceErrorKey, rebuildRequest, walletErrorCode } from "./rebalance.mappers";
 import { requestRebalancePlan, useRebalanceContextQuery, type RebalancePositionRef } from "./rebalance.queries";
-import type { RebalancePlanDto, SignableTxDto } from "./rebalance.types";
+import type { RebalancePlanDto, RebalancePlanRequestBody, SignableTxDto } from "./rebalance.types";
 
 /** Percent text to basis points inside the allowed bounds; null when it is not a valid choice. */
 function toBps(text: string, max: number) {
@@ -36,7 +36,10 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
   const [fundTexts, setFundTexts] = useState<Record<string, string>>({});
   const [slippageText, setSlippageText] = useState("0.5");
   const [maxImpactText, setMaxImpactText] = useState("1");
-  const [plan, setPlan] = useState<RebalancePlanDto | null>(null);
+  // The plan shown is always paired with the exact request that produced it: signing rebuilds from that request.
+  const [reviewed, setReviewed] = useState<{ plan: RebalancePlanDto; body: RebalancePlanRequestBody } | null>(null);
+  const plan = reviewed?.plan ?? null;
+  const gate = useRef(createLatestGate()).current;
   const [phase, setPhase] = useState<RebalanceSignPhase>("idle");
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
@@ -67,18 +70,21 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
   const fundsValid = !addFunds || funds.every((fund) => fund.problem === null);
   const settingsValid = slippageBps !== null && maxImpactBps !== null && fundsValid && range !== null;
 
-  const request = (expectedSqrtPriceX96?: string) =>
-    requestRebalancePlan(
-      buildPlanRequest({
-        ...position,
-        range: range!,
-        slippageBps: slippageBps!,
-        maxImpactBps: maxImpactBps!,
-        addFunds,
-        funds: funds.map((fund) => ({ token: fund.token, amount: fund.amount })),
-        expectedSqrtPriceX96,
-      }),
-    );
+  const currentBody = () =>
+    buildPlanRequest({
+      ...position,
+      range: range!,
+      slippageBps: slippageBps!,
+      maxImpactBps: maxImpactBps!,
+      addFunds,
+      funds: funds.map((fund) => ({ token: fund.token, amount: fund.amount })),
+    });
+
+  /** Any edit drops the shown plan and any answer still on its way. */
+  const clearPlan = () => {
+    gate.invalidate();
+    setReviewed(null);
+  };
 
   const fail = (error: unknown) => {
     setErrorKey(rebalanceErrorKey(walletErrorCode(error)));
@@ -87,14 +93,19 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
 
   const preview = async () => {
     if (!settingsValid) return;
+    const token = gate.begin();
     setErrorKey(null);
     setTxHash(null);
     setPhase("previewing");
     try {
-      setPlan(await request());
+      const body = currentBody();
+      const next = await requestRebalancePlan(body);
+      if (!gate.isCurrent(token)) return;
+      setReviewed({ plan: next, body });
       setPhase("idle");
     } catch (error) {
-      setPlan(null);
+      if (!gate.isCurrent(token)) return;
+      setReviewed(null);
       fail(error);
     }
   };
@@ -108,7 +119,8 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
   };
 
   const sign = async () => {
-    if (!plan) return;
+    if (!reviewed) return;
+    const { plan, body } = reviewed;
     if (!address || address.toLowerCase() !== position.walletAddress.toLowerCase()) {
       setErrorKey(rebalanceErrorKey("WRONG_WALLET"));
       return;
@@ -121,8 +133,13 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
         await send(plan, permission);
       }
       setPhase("rebuilding");
-      const fresh = await request(plan.sqrtPriceX96);
-      setPlan(fresh);
+      const token = gate.begin();
+      const fresh = await requestRebalancePlan(rebuildRequest(body, plan));
+      if (!gate.isCurrent(token)) {
+        setPhase("idle");
+        return;
+      }
+      setReviewed({ plan: fresh, body });
       if (fresh.blockers.length > 0 || fresh.permissions.length > 0 || fresh.simulation.status !== "ok") {
         setPhase("idle");
         return;
@@ -154,7 +171,7 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
       range={range}
       onRangeChange={(next) => {
         setRange(next);
-        setPlan(null);
+        clearPlan();
       }}
       inverted={inverted}
       onInvertedChange={setInverted}
@@ -162,22 +179,22 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
       addFunds={addFunds}
       onAddFundsChange={(enabled) => {
         setAddFunds(enabled);
-        setPlan(null);
+        clearPlan();
       }}
       funds={funds}
       onFundChange={(token, text) => {
         setFundTexts((previous) => ({ ...previous, [token]: text }));
-        setPlan(null);
+        clearPlan();
       }}
       slippageText={slippageText}
       onSlippageChange={(text) => {
         setSlippageText(text);
-        setPlan(null);
+        clearPlan();
       }}
       maxImpactText={maxImpactText}
       onMaxImpactChange={(text) => {
         setMaxImpactText(text);
-        setPlan(null);
+        clearPlan();
       }}
       settingsValid={settingsValid}
       plan={plan}

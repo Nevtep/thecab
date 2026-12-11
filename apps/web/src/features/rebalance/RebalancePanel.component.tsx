@@ -279,9 +279,7 @@ export function RebalancePanelView(props: RebalancePanelViewProps) {
                 value={
                   plan.simulation.status === "ok"
                     ? t("preview.simulationOk")
-                    : plan.simulation.status === "pending_permissions"
-                      ? t("preview.simulationPending")
-                      : t("preview.simulationFailed", { reason: plan.simulation.reason })
+                    : t("preview.simulationFailed", { reason: plan.simulation.reason })
                 }
               />
               {plan.blockers.map((blocker) => (
