@@ -4,7 +4,7 @@
   "kpis": {
     "returnPeriod": "{{value}} over {{days}} days · annualized above",
     "lockedAero": "Locked AERO",
-    "veAeroExposure": "sAERO exposure",
+    "veAeroExposure": "Voting power",
     "lockExpiry": "Lock expiry",
     "governanceRewards": "Governance rewards",
     "estimatedReturn": "Estimated governance return",
@@ -52,7 +52,7 @@
     "createdAt": "Created",
     "expiresAt": "Expires",
     "lockedAero": "Locked AERO",
-    "veAero": "sAERO",
+    "veAero": "Voting power",
     "coverage": "Coverage",
     "confidence": "Confidence",
     "lifecycle": "Lock lifecycle",

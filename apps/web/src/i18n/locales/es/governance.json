@@ -4,7 +4,7 @@
   "kpis": {
     "returnPeriod": "{{value}} en {{days}} días · arriba, anualizado",
     "lockedAero": "AERO bloqueado",
-    "veAeroExposure": "Exposición sAERO",
+    "veAeroExposure": "Poder de voto",
     "lockExpiry": "Vencimiento del lock",
     "governanceRewards": "Rewards de gobernanza",
     "estimatedReturn": "Retorno de gobernanza estimado",
@@ -52,7 +52,7 @@
     "createdAt": "Creación",
     "expiresAt": "Vencimiento",
     "lockedAero": "AERO bloqueado",
-    "veAero": "sAERO",
+    "veAero": "Poder de voto",
     "coverage": "Cobertura",
     "confidence": "Confianza",
     "lifecycle": "Ciclo de vida del lock",
