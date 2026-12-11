@@ -463,5 +463,59 @@
       "formula": "Break-even = (impermanent loss − other income − what sold AERO brought) / AERO held and pending. Locked or sent AERO still counts as earned but cannot be sold.",
       "notAdvice": "A reference, not advice to sell or hold AERO."
     }
+  },
+  "walletResult": {
+    "title": "Wallet result in your own assets",
+    "referenceAsset": "In {{asset}}",
+    "openDetail": "See the detail by asset and month",
+    "back": "Back to Overview",
+    "loading": "Loading the wallet result",
+    "loadError": "The wallet result could not be loaded",
+    "capitalWithdrawal": "Capital withdrawal",
+    "labels": {
+      "today": "Wallet today (last analyzed day)",
+      "strategyResult": "Strategy result in the range",
+      "aeroSellPrice": "AERO price needed to offset impermanent loss",
+      "currentAeroPrice": "Current AERO price",
+      "start": "Units at the start",
+      "end": "Units at the end",
+      "contributed": "Units contributed",
+      "unsignedContributed": "Of which from transactions the wallet did not sign",
+      "withdrawn": "Units withdrawn",
+      "walletValue": "Wallet value",
+      "shadowValue": "Same tokens held without providing liquidity",
+      "difference": "Value added by the strategy",
+      "walletValueUsd": "Wallet value in USD",
+      "shadowValueUsd": "Held tokens value in USD",
+      "differenceUsd": "Value added in USD"
+    },
+    "sections": {
+      "reference": "Reference asset",
+      "quantities": "Quantity per underlying asset",
+      "series": "Daily wallet value in the reference asset",
+      "monthly": "Rewards against withdrawals, by month",
+      "breakdown": "Strategy result in units",
+      "shadow": "Strategy against holding the same tokens"
+    },
+    "columns": {
+      "asset": "Asset",
+      "quantity": "Quantity today",
+      "valueUsd": "Value today",
+      "change": "Change in the range",
+      "month": "Month",
+      "rewardsUsd": "Rewards (USD)",
+      "rewardsUnits": "Rewards (units)",
+      "withdrawalsUsd": "Withdrawals (USD)",
+      "withdrawalsUnits": "Withdrawals (units)",
+      "mark": "Notes"
+    },
+    "change": {
+      "up": "Up",
+      "down": "Down",
+      "flat": "Flat"
+    },
+    "assumptions": {
+      "cbbtc_as_btc_assumption": "Assumption: cbBTC is counted as BTC exposure."
+    }
   }
 }

@@ -23,6 +23,7 @@ import {
   useStartAnalysisMutation,
   useWarmOverviewMutation,
 } from "@/queries/hooks";
+import { useWalletResultQuery } from "@/features/overview/wallet-result/walletResult.queries";
 import { useWalletChainsQuery } from "@/features/overview/wallet-chains/walletChains.queries";
 import { queryKeys } from "@/queries/keys";
 import { SUPPORTED_CHAIN_ID } from "@/wallet/supportedChains";
@@ -125,6 +126,10 @@ export function OverviewContainer() {
   );
   const aeroBreakEvenQuery = useOverviewAeroBreakEvenQuery(
     { walletAddress: walletAddress ?? "", chainId: resolvedChainId },
+    { enabled: enableTertiarySlices },
+  );
+  const walletResultQuery = useWalletResultQuery(
+    { walletAddress: walletAddress ?? "", chainId: resolvedChainId, range: screenState.range },
     { enabled: enableTertiarySlices },
   );
   const analysisStatusQuery = useAnalysisStatusQuery(
@@ -279,6 +284,7 @@ export function OverviewContainer() {
     void activityQuery.refetch();
     void protocolPositionsQuery.refetch();
     void aeroBreakEvenQuery.refetch();
+    void walletResultQuery.refetch();
     void walletChainsQuery.refetch();
     void analysisStatusQuery.refetch();
   }
@@ -328,6 +334,7 @@ export function OverviewContainer() {
       protocolPositionsViewModel={protocolPositionsViewModel}
       balanceCheck={balanceCheckQuery.data ?? null}
       aeroBreakEven={aeroBreakEvenQuery.data ?? null}
+      walletResult={walletResultQuery.data ?? null}
       visibleAssetRows={visibleRows}
       hiddenAssetRows={hiddenRows}
       showHiddenAssets={showHiddenAssets}

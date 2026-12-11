@@ -1,0 +1,18 @@
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: 8px 12px 8px 0;
+  text-align: start;
+  vertical-align: top;
+  border-top: 1px solid rgba(184, 199, 230, 0.08);
+}
+
+.table thead th {
+  border-top: none;
+  font-weight: 600;
+}

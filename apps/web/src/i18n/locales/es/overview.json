@@ -463,5 +463,59 @@
       "formula": "Equilibrio = (pérdida impermanente − otros ingresos − lo que trajo el AERO vendido) / AERO conservado y pendiente. El AERO bloqueado o enviado sigue contando como ganado pero no se puede vender.",
       "notAdvice": "Una referencia, no un consejo para vender o conservar AERO."
     }
+  },
+  "walletResult": {
+    "title": "Resultado de la wallet en tus propios activos",
+    "referenceAsset": "En {{asset}}",
+    "openDetail": "Ver el detalle por activo y por mes",
+    "back": "Volver al resumen",
+    "loading": "Cargando el resultado de la wallet",
+    "loadError": "No se pudo cargar el resultado de la wallet",
+    "capitalWithdrawal": "Retiro de capital",
+    "labels": {
+      "today": "Wallet hoy (último día analizado)",
+      "strategyResult": "Resultado de la estrategia en el período",
+      "aeroSellPrice": "¿A cuánto tendría que vender mi AERO para compensar la impermanencia?",
+      "currentAeroPrice": "Precio actual de AERO",
+      "start": "Unidades al inicio",
+      "end": "Unidades al final",
+      "contributed": "Unidades aportadas",
+      "unsignedContributed": "De las cuales, de transacciones que la wallet no firmó",
+      "withdrawn": "Unidades retiradas",
+      "walletValue": "Valor de la wallet",
+      "shadowValue": "Los mismos tokens sin proveer liquidez",
+      "difference": "Valor que sumó la estrategia",
+      "walletValueUsd": "Valor de la wallet en USD",
+      "shadowValueUsd": "Valor de los tokens sin proveer liquidez en USD",
+      "differenceUsd": "Valor sumado en USD"
+    },
+    "sections": {
+      "reference": "Activo de referencia",
+      "quantities": "Cantidad por activo subyacente",
+      "series": "Valor diario de la wallet en el activo de referencia",
+      "monthly": "Recompensas contra retiros, por mes",
+      "breakdown": "Resultado de la estrategia en unidades",
+      "shadow": "Estrategia contra mantener los mismos tokens"
+    },
+    "columns": {
+      "asset": "Activo",
+      "quantity": "Cantidad hoy",
+      "valueUsd": "Valor hoy",
+      "change": "Cambio en el período",
+      "month": "Mes",
+      "rewardsUsd": "Recompensas (USD)",
+      "rewardsUnits": "Recompensas (unidades)",
+      "withdrawalsUsd": "Retiros (USD)",
+      "withdrawalsUnits": "Retiros (unidades)",
+      "mark": "Notas"
+    },
+    "change": {
+      "up": "Subió",
+      "down": "Bajó",
+      "flat": "Igual"
+    },
+    "assumptions": {
+      "cbbtc_as_btc_assumption": "Supuesto: el cbBTC se cuenta como exposición a BTC."
+    }
   }
 }

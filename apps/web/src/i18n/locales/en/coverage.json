@@ -270,7 +270,22 @@
     "strategy_composition_not_reconstructed": "Strategy value is reconstructed at share level only; the vault's holdings and their price curve are not known.",
     "il_unavailable": "The impermanent loss of this position is unavailable.",
     "no_loss_to_cover": "This position ended with no impermanent loss to cover.",
-    "action_not_in_rebalance_plan": "The phase 8 transaction builder only rebalances; this action is not available yet."
+    "action_not_in_rebalance_plan": "The phase 8 transaction builder only rebalances; this action is not available yet.",
+    "wallet_result_reference_price_missing": "No stored price of the reference asset for some dates; those figures are unavailable",
+    "wallet_result_daily_history_missing": "No daily analyzed history for this range",
+    "wallet_result_contribution_unsigned": "A contribution comes from a transaction the wallet did not sign and has no evidence of being new capital (for example a bridge return)",
+    "wallet_result_unresolved_cash_flow": "A cash flow in this period is unresolved",
+    "wallet_result_bridge_pending": "A bridge in this period is not fully linked yet",
+    "wallet_result_flow_value_missing": "A contribution or withdrawal has no USD value at its date",
+    "wallet_result_reward_value_missing": "A reward has no USD value at claim",
+    "stablecoin_list_unconfigured": "No stablecoin list is configured for this chain, so the default reference asset is USD",
+    "asset_quantity_history_not_stored": "Quantity history per asset is not stored yet, so the daily series and the change in the range are unavailable",
+    "shadow_start_quantities_not_stored": "Token quantities at the start of the range are not stored yet, so the comparison with holding is unavailable",
+    "wallet_result_live_unavailable": "Current quantities could not be read",
+    "wallet_result_live_stale": "Current quantities come from an earlier read",
+    "wallet_result_live_partial": "Part of the current positions could not be read",
+    "wallet_result_quantity_unknown": "Some token decimals are unknown, so their quantity is not shown",
+    "wallet_result_aero_break_even_unavailable": "The AERO break-even price is unavailable"
   },
   "confidence": {
     "high": "High confidence",
