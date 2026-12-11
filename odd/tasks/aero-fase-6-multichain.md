@@ -47,3 +47,10 @@ Branch: `aero/fase-6-multichain` from `upgrades`. Delivery: one PR to `upgrades`
   - Native pricing (9205597):
     - Each chain prices its native coin through its own verified wrapped token (`nativePriceTokenAddress` in `chains.ts`; `symbol()` WETH and `decimals()` 18 read on chain for Ethereum, OP and Arbitrum).
     - Ink (no prices), Robinhood (unverified), Arc (USDC) and Elysium (HYPE) stay unpriced.
+- L7 (2026-12-11): Copilot cycle 2 on PR #23 (5 findings), all fixed with RED tests first.
+  - c4d4781:
+    - `/api/wallet/chains` now uses the existing `assertAuthenticatedWallet` (`server/auth/walletAuth.ts`) and answers 401 when the session is missing or belongs to another wallet. Tested with the real guard in PROD mode and a mocked cookie.
+    - The wallet-chains query no longer carries placeholder data across wallets.
+  - e1f7a20: the shared live snapshot reader has a per-read deadline (`LIVE_SNAPSHOT_DEADLINE_MS` = 20 s, overridable). Past it, the chain returns its last good copy (stale) or unavailable, the in-flight entry is cleared, and a late answer is discarded.
+  - 06071a0: verified WETH9 deployments (`symbol()` WETH, `Deposit`/`Withdrawal` topics in the bytecode) are configured as `wrappedNativeAddress` on OP, Ethereum and Ink. Arbitrum's WETH emits no WETH9 events and stays null, as do Robinhood, Arc and Elysium.
+  - 5f9d752: a native warp delivery, which has no log index, stays unresolved (`bridge_delivery_attribution_unavailable`) like the ICA branch, never `cash_in_native_internal`.
