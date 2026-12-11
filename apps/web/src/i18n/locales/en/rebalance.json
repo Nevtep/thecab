@@ -48,6 +48,8 @@
     "fees": "Fees paid to your wallet",
     "feesToWallet": "The gauge pays the position's fees straight to your wallet when it releases it.",
     "emissions": "Pending AERO (paid to your wallet, estimate)",
+    "emissionsToRouter": "Pending AERO (paid to the Metarouter, estimate)",
+    "emissionsNotMeasured": "Your gauge approval (approvedForClaim) sends the AERO to the Metarouter. How much of it reaches your wallet is not measured.",
     "swap": "Swap",
     "swapNone": "No swap needed.",
     "swapDetail": "{{amountIn}} {{tokenIn}} → {{quotedOut}} {{tokenOut}} (minimum {{minOut}})",

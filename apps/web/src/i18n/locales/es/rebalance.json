@@ -48,6 +48,8 @@
     "fees": "Comisiones pagadas a tu wallet",
     "feesToWallet": "El gauge paga las comisiones de la posición directo a tu wallet cuando la libera.",
     "emissions": "AERO pendiente (va a tu wallet, estimado)",
+    "emissionsToRouter": "AERO pendiente (va al Metarouter, estimado)",
+    "emissionsNotMeasured": "Tu aprobación del gauge (approvedForClaim) manda el AERO al Metarouter. No se mide cuánto de eso llega a tu wallet.",
     "swap": "Swap",
     "swapNone": "No hace falta swap.",
     "swapDetail": "{{amountIn}} {{tokenIn}} → {{quotedOut}} {{tokenOut}} (mínimo {{minOut}})",

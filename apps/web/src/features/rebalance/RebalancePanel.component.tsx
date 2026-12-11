@@ -232,7 +232,15 @@ export function RebalancePanelView(props: RebalancePanelViewProps) {
                 </CabText>
               ) : null}
               {plan.exit.pendingEmissions !== null ? (
-                <Row label={t("preview.emissions")} value={shortNumber(tokenAmount(plan.exit.pendingEmissions, 18))} />
+                <Row
+                  label={t(plan.exit.emissionsTo === "router" ? "preview.emissionsToRouter" : "preview.emissions")}
+                  value={shortNumber(tokenAmount(plan.exit.pendingEmissions, 18))}
+                />
+              ) : null}
+              {plan.exit.emissionsTo === "router" ? (
+                <CabText variant="caption" color={cabColors.text.muted} fontSize={12}>
+                  {t("preview.emissionsNotMeasured")}
+                </CabText>
               ) : null}
               <Row
                 label={t("preview.swap")}
