@@ -284,3 +284,18 @@ test("fees are scheduled in one pass over a long history", () => {
   assert.equal(cashFlows.length, count);
   assert.ok(performance.now() - started < 2000, "fee scheduling must not scan every pending fee per event");
 });
+
+test("a router execute outside every protocol moves balances only, like an unclassified transaction", () => {
+  const routerExecute = (protocolVersion: string | null) => ({
+    ...event("x", "router_execute", "activity", 1, [
+      { direction: "out", tokenAddress: USDC, amountRaw: "40", assetType: "erc20" },
+      { direction: "in", tokenAddress: WETH, amountRaw: "7", assetType: "erc20" },
+    ]),
+    metadataJson: { protocolVersion },
+  });
+  const cashIn = event("a", "cash_in_token_transfer", "cash", 0, [{ direction: "in", tokenAddress: USDC, amountRaw: "100", assetType: "erc20" }]);
+
+  assert.deepEqual(balances(accountCashAndResidualInventory({ events: [cashIn, routerExecute(null)] }).residualInventory), { [USDC]: "60", [WETH]: "7" });
+  // With protocol evidence it keeps its previous treatment: the receipt is not a token balance.
+  assert.deepEqual(balances(accountCashAndResidualInventory({ events: [cashIn, routerExecute("aerodrome")] }).residualInventory), { [USDC]: "60" });
+});
