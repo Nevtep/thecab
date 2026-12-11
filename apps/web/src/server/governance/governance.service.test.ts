@@ -8,6 +8,7 @@ import {
   buildReadyGovernanceResponse,
   heldLockAmounts,
   createGovernanceActiveChips,
+  withLiveEpochDetail,
   withLiveLockDetail,
   withLockRegister,
 } from "@/server/governance/governance.service";
@@ -622,4 +623,22 @@ test("an accounted open lock the live read no longer holds leaves the return wit
   assert.deepEqual(heldLockAmounts([], 8453, [gone]).map((row) => row.amount), [null]);
   assert.deepEqual(heldLockAmounts([], 8453, [{ ...gone, status: "withdrawn" }]), []);
   assert.deepEqual(heldLockAmounts([absorbing], 8453, [gone]).map((row) => row.amount), [5]);
+});
+
+test("a selected epoch shows the card the live ballot left, and says its votes were read live", () => {
+  const card = {
+    epochId: "observed:2026-12-10", epochLabel: "Observed week 2026-12-10", epochStartAt: "2026-12-10T00:00:00.000Z", epochEndAt: null,
+    votedPools: [{ poolId: "8453:0xpool", label: "Pool", weightPercent: "100" }], voteMode: "relay", resetState: "unknown", rewardState: "unknown",
+    feesUsd: null, bribesUsd: null, rebasesUsd: null, coverageState: "partial", confidence: "high",
+    liveBallot: { asOf: "2026-12-10T15:00:00.000Z", storedCard: false },
+  };
+  // Resolved before the overlay, the new card was not there and another detail stood in.
+  const response = { chainId: 8453, epochTimeline: { epochs: [card] }, selectedDetail: { selectionKind: "lock", selectionId: "lock:1" } } as never;
+
+  const out = withLiveEpochDetail(response, { selectedKind: "epoch", selectedGovernanceId: "observed:2026-12-10" });
+
+  assert.equal(out.selectedDetail.selectionId, "observed:2026-12-10");
+  assert.deepEqual(out.selectedDetail.epochContext?.votedPools, card.votedPools);
+  assert.deepEqual(out.selectedDetail.classificationEvidence.basis, ["liveLockBallot"]);
+  assert.equal(withLiveEpochDetail(response, { selectedKind: "lock", selectedGovernanceId: "lock:1" }), response);
 });

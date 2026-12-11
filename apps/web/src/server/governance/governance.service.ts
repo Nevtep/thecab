@@ -533,7 +533,9 @@ function selectedDetailFromEpoch(row: GovernanceEpochSummary, chainId: number): 
       weightPercent: row.votedPools[0]!.weightPercent,
     } : null,
     classificationEvidence: {
-      basis: ["persistedGovernanceEpochSummary"],
+      basis: row.liveBallot
+        ? ["liveLockBallot", ...(row.liveBallot.storedCard ? ["persistedGovernanceEpochSummary"] : [])]
+        : ["persistedGovernanceEpochSummary"],
       reasonCodes,
       missingEvidenceReasonCodes: reasonCodes,
     },
@@ -768,8 +770,21 @@ export async function getGovernanceDataView(input: GovernanceRequest): Promise<G
     gaugePools: await votedGaugePools(snapshot, input.chainId),
     lock: input.lock,
   });
-  const live = withLiveLockDetail(withLockRegister(read, repository.allRewardRows), input);
+  const live = withLiveEpochDetail(withLiveLockDetail(withLockRegister(read, repository.allRewardRows), input), input);
   return withGovernanceReturn(live, repository, input).catch(() => live);
+}
+
+/**
+ * The selected epoch as its card shows it after the live ballot: a card the overlay added or
+ * changed is not among the stored rows the detail was first resolved from.
+ */
+export function withLiveEpochDetail(
+  response: GovernanceResponse,
+  request: Pick<GovernanceRequest, "selectedKind" | "selectedGovernanceId">,
+): GovernanceResponse {
+  if (request.selectedKind !== "epoch" || !request.selectedGovernanceId) return response;
+  const epoch = response.epochTimeline.epochs.find((item) => item.epochId === request.selectedGovernanceId);
+  return epoch ? { ...response, selectedDetail: selectedDetailFromEpoch(epoch, response.chainId) } : response;
 }
 
 /**

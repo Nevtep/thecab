@@ -207,7 +207,7 @@ export function applyLiveEpochVotes(
   // Every ballot was read and none votes: the week's earlier ballot no longer stands.
   if (voting.length === 0) {
     return stored
-      ? { ...response, epochTimeline: { ...response.epochTimeline, epochs: response.epochTimeline.epochs.map((epoch) => (epoch === stored ? { ...epoch, votedPools: [] } : epoch)) } }
+      ? { ...response, epochTimeline: { ...response.epochTimeline, epochs: response.epochTimeline.epochs.map((epoch) => (epoch === stored ? { ...epoch, votedPools: [], liveBallot: { asOf: snapshot.capturedAt, storedCard: true } } : epoch)) } }
       : response;
   }
   const current = {
@@ -225,6 +225,7 @@ export function applyLiveEpochVotes(
     }),
     votedPools,
     voteMode,
+    liveBallot: { asOf: snapshot.capturedAt, storedCard: Boolean(stored) },
     // A week the analysis has not covered yet is only as complete as its votes: its rewards are not booked.
     coverageState: covered && stored?.coverageState === "full" ? "full" as const : "partial" as const,
   };
