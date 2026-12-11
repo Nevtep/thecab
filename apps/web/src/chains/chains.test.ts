@@ -56,3 +56,17 @@ test("the native coin is priced through a verified wrapped token of its own chai
   ]);
   assert.equal(nativePriceToken(999_999), null);
 });
+
+test("a wrapped native token is configured only where a WETH9 deployment was verified on chain", () => {
+  assert.deepEqual(listSupportedChains().map((chain) => [chain.chainId, chain.wrappedNativeAddress]), [
+    [8453, "0x4200000000000000000000000000000000000006"],
+    [10, "0x4200000000000000000000000000000000000006"],
+    [1, "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"],
+    // Arbitrum's WETH emits no WETH9 Deposit/Withdrawal; Robinhood has none verified; Arc and Elysium are not ETH.
+    [42161, null],
+    [57073, "0x4200000000000000000000000000000000000006"],
+    [4663, null],
+    [5042, null],
+    [99901, null],
+  ]);
+});

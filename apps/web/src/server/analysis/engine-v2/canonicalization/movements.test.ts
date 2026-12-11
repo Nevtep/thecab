@@ -123,6 +123,23 @@ test("a wrap or unwrap made by the wallet moves its WETH balance", () => {
   );
 });
 
+test("a wrap on a leaf chain moves the WETH of that chain, and a chain without a verified WETH9 records none", () => {
+  const wrapOn = (chainId: number, weth: string) => extractCanonicalMovements({
+    chainId,
+    walletAddress,
+    transaction: {
+      hash: `0xwrap${chainId}`,
+      from_address: walletAddress,
+      to_address: weth,
+      value: "70",
+      logs: [{ address: weth, log_index: "0", topic0: DEPOSIT, topic1: topicOf(walletAddress), data: wad(70n) }],
+    },
+  }).filter((movement) => movement.movementKind === "wrap").map((movement) => [movement.tokenAddress, movement.amountRaw]);
+  assert.deepEqual(wrapOn(1, "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"), [["0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", "70"]]);
+  // Arbitrum's WETH is not a WETH9 deployment (no Deposit event): nothing is read as a wrap.
+  assert.deepEqual(wrapOn(42161, "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"), []);
+});
+
 test("a wrap made by another contract is not a wallet movement", () => {
   const movements = extractCanonicalMovements({
     chainId: 8453,
