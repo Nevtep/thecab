@@ -33,3 +33,17 @@ Branch: `aero/fase-6-multichain` from `upgrades`. Delivery: one PR to `upgrades`
 - L3 (2026-12-11): T3 evidence. Chain configuration lives in `apps/web/src/chains/chains.ts` only; the registry, HyperSync host, Alchemy RPC URL, Hyperlane addresses, bundled ABIs and explorer links read it by `chainId`. Fixed on the way: every non-Base chain used to hit the Base RPC URL. Suite after T3: 1392 tests, 4 failures that assumed chain 1 was unsupported; those tests now use an unsupported id (999999).
 - L4 (2026-12-11): T5 evidence. Ethereum tx 3 (`0x8fed945a…`) books `bridge_remote_call` (native fee 209748799225017) plus `bridge_transfer_out` to the wallet's interchain account (USDC 39392350597 + native 43694650045566, `bridge_delivery_pending` until the delivery is seen). Ethereum tx 2 (`0xb57410e9…`) is `bridge_transfer_in` (USDC 38537443814) linked to Base tx 1 by messageId `0x33d84c05…55b5`; an arrival whose messageId is not a wallet dispatch stays `third_party_transaction_unattributed` with `bridge_origin_unlinked`. Classification of a chain reads the messageIds that the wallet's other chains persisted. `bridge_remote_call` is booked as `bridge_out`, never capital out. Full suite: 1400/1400.
 - L5 (2026-12-11): real run blocked. An in-process run of the chain 1 pipeline on the local database failed at collection with `ALCHEMY_RPC_HTTP_FAILED:403` ("ETH_MAINNET is not enabled for this app"). A per-chain `eth_blockNumber` probe through the project's Alchemy client answers only on Base; every other chain answers 403. The project's Alchemy app must enable those networks (a user action on the Alchemy dashboard). Until then the live listing shows those chains as unavailable (S6), and the Ethereum legs cannot be re-analyzed against the real wallet.
+- L6 (2026-12-11): Copilot cycle 1 on PR #23 (11 findings), all fixed with RED tests first.
+  - Engine (7e9a52b):
+    - Optional `EXECUTE_CROSS_CHAIN` commands are paired with their dispatches like any other command.
+    - A dispatch with a nonzero destination ISM stays unexplained, because the account derivation assumes the default ISM.
+    - Batched arrivals (`messageIds`) count as delivered.
+  - Overview (c876b76):
+    - Managed escrows are excluded from the multichain locks.
+    - A snapshot discovery failure (the `DISCOVERY_FAILURES` prefixes of `server/live/pending.ts`) keeps the items it found, but leaves the chain total unknown and out of the wallet total.
+    - Row keys include the position manager and the lock generation.
+    - The section renders outside the selected-chain branch, and is refreshed by `handleRefresh` and by `overviewScope`.
+    - The "no positions" state shows only under full coverage.
+  - Native pricing (9205597):
+    - Each chain prices its native coin through its own verified wrapped token (`nativePriceTokenAddress` in `chains.ts`; `symbol()` WETH and `decimals()` 18 read on chain for Ethereum, OP and Arbitrum).
+    - Ink (no prices), Robinhood (unverified), Arc (USDC) and Elysium (HYPE) stay unpriced.
