@@ -13,7 +13,8 @@ import { matchLockByEscrow, votingEscrowFromLockKey } from "@/server/analysis/en
 import { deriveGovernanceLockKind, resolvePrimaryGovernanceLockPanel, selectPrimaryGovernanceLockId } from "@/server/governance/governance-locks";
 import type { GovernanceLockPanel } from "@/server/governance/governance.types";
 import { formatRawTokenAmount } from "@/server/tokens/token-amounts";
-import { aeroTokenAddresses, BREAK_EVEN_REASONS, type AeroBreakEvenInputs } from "@/server/deposits/aeroBreakEven";
+import { EARNED_AERO_REASONS } from "@/server/analysis/engine-v2/accounting/earned-aero";
+import { aeroTokenAddresses, aeroTokenVersions, BREAK_EVEN_REASONS, type AeroBreakEvenInputs } from "@/server/deposits/aeroBreakEven";
 
 import { materializeActivityRows, type EngineV2ReadModelRowInput } from "./activity-materializer";
 import type { EngineV2MaterializationContext, EngineV2MaterializationPoolState } from "./load-materialization-context";
@@ -1411,7 +1412,12 @@ function depositBreakEvenInputs(input: {
         known = false;
       }
     }
-    if (known) aeroClaimed = Number(formatUnits(total, 18));
+    // Legacy AERO is AERO only once `LiquidMigrated` converts it (spec 017 FR-009), and no claim
+    // says which of its AERO was migrated: its quantity stays unresolved.
+    const { legacyAero } = aeroTokenVersions(input.chainId);
+    const legacy = owned.some((reward) => reward.tokenAddress?.toLowerCase() === legacyAero && reward.amountRaw !== "0");
+    if (legacy) reasonCodes.push(BREAK_EVEN_REASONS.legacyAeroUnresolved);
+    else if (known) aeroClaimed = Number(formatUnits(total, 18));
     else reasonCodes.push(BREAK_EVEN_REASONS.aeroQuantity);
   }
 
@@ -2736,25 +2742,33 @@ export function materializePortfolioRows(accounting: EngineV2AccountingOutput): 
     .filter((flow) => flow.purpose === purpose && (priced === undefined || (flow.proceedsUsd !== null) === priced))
     .reduce((sum, flow) => sum + BigInt(flow.amountRaw), 0n);
   const priced = earned.outflows.filter((flow) => flow.purpose === "swap" && flow.proceedsUsd !== null);
+  const chainId = accounting.events[0]?.chainId ?? 0;
+  const { newAero, legacyAero } = aeroTokenVersions(chainId);
+  const heldOf = (token: string | null) => BigInt((token ? earned.heldByTokenRaw?.[token] : undefined) ?? "0");
+  // Legacy AERO is AERO only once `LiquidMigrated` converted it (spec 017 FR-009): shown apart, never summed.
+  const heldLegacy = heldOf(legacyAero);
+  const reasonCodes = [...earned.reasonCodes, ...(heldLegacy > 0n ? [EARNED_AERO_REASONS.legacyUnmigrated] : [])];
+  const locked = total("lock") - total("unlock");
   return [row({
-    chainId: accounting.events[0]?.chainId ?? 0,
+    chainId,
     walletAddress: accounting.events[0]?.walletAddress ?? "",
     surface: "portfolio",
     rowKey: "earned_aero",
     sourceDomainEventId: null,
-    coverageStatus: earned.reasonCodes.length === 0 ? "full" : "partial",
+    coverageStatus: reasonCodes.length === 0 ? "full" : "partial",
     confidence: "high",
     rowJson: {
       claimedAero: aero(BigInt(earned.claimedRaw)),
-      heldAero: aero(BigInt(earned.heldRaw)),
+      heldAero: aero(heldOf(newAero)),
+      heldLegacyAero: aero(heldLegacy),
       soldAero: aero(total("swap", true)),
       soldProceedsUsd: Number(sumDecimals(priced.map((flow) => flow.proceedsUsd))),
       unpricedSoldAero: aero(total("swap", false)),
-      lockedAero: aero(total("lock")),
+      lockedAero: aero(locked > 0n ? locked : 0n),
       sentAero: aero(total("cash_out")),
       bridgedAero: aero(total("bridge_out")),
       unclassifiedAero: aero(total("deployment") + total("unclassified") + total("other")),
-      reasonCodes: earned.reasonCodes,
+      reasonCodes,
     },
     evidenceJson: { outflowEventIds: earned.outflows.map((flow) => flow.eventId) },
   })];

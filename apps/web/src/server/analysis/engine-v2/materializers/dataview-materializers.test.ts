@@ -2147,13 +2147,15 @@ test("a closed deposit row stores its IL at exit prices, its claimed AERO and it
   assert.deepEqual(inputs, { ilUsd: -1000, ilReasonCodes: [], aeroClaimed: 1000, otherIncomeUsd: 200, reasonCodes: [] });
 });
 
-test("legacy and new AERO claims add up as one quantity", () => {
+test("legacy AERO claims are not summed with AERO: without LiquidMigrated evidence the quantity is unresolved", () => {
   const [row] = materializeDepositRows(breakEvenAccounting({ rewards: [
     { tokenAddress: LEGACY_AERO, amountRaw: "2939580000000000000000", amountUsd: "1000" },
     { tokenAddress: NEW_AERO, amountRaw: "500000000000000000", amountUsd: "1" },
   ] }), breakEvenContext());
-  const inputs = (row?.rowJson as { aeroBreakEvenInputs: { aeroClaimed: number; otherIncomeUsd: number } }).aeroBreakEvenInputs;
-  assert.equal(inputs.aeroClaimed, 2940.08);
+  const inputs = (row?.rowJson as { aeroBreakEvenInputs: { aeroClaimed: number | null; otherIncomeUsd: number; reasonCodes: string[] } }).aeroBreakEvenInputs;
+  assert.equal(inputs.aeroClaimed, null);
+  assert.deepEqual(inputs.reasonCodes, ["legacy_aero_unresolved"]);
+  // Legacy AERO is still AERO, never other income.
   assert.equal(inputs.otherIncomeUsd, 0);
 });
 
@@ -2194,8 +2196,11 @@ test("the portfolio row says what happened to the AERO the deposits earned", () 
     ...breakEvenAccounting(),
     earnedAero: {
       claimedRaw: "1000000000000000000000",
-      heldRaw: "400000000000000000000",
+      heldRaw: "450000000000000000000",
+      heldByTokenRaw: { [NEW_AERO]: "400000000000000000000", [LEGACY_AERO]: "50000000000000000000" },
       outflows: [
+        { eventId: "l2", txHash: "0xl2", occurredAt: new Date(0), purpose: "lock", tokenAddress: NEW_AERO, amountRaw: "70000000000000000000", proceedsUsd: null },
+        { eventId: "w", txHash: "0xw", occurredAt: new Date(0), purpose: "unlock", tokenAddress: NEW_AERO, amountRaw: "70000000000000000000", proceedsUsd: null },
         { eventId: "s", txHash: "0xs", occurredAt: new Date(0), purpose: "swap", tokenAddress: NEW_AERO, amountRaw: "300000000000000000000", proceedsUsd: "240" },
         { eventId: "s2", txHash: "0xs2", occurredAt: new Date(0), purpose: "swap", tokenAddress: NEW_AERO, amountRaw: "100000000000000000000", proceedsUsd: null },
         { eventId: "l", txHash: "0xl", occurredAt: new Date(0), purpose: "lock", tokenAddress: NEW_AERO, amountRaw: "100000000000000000000", proceedsUsd: null },
@@ -2211,6 +2216,7 @@ test("the portfolio row says what happened to the AERO the deposits earned", () 
   assert.deepEqual(row?.rowJson, {
     claimedAero: 1000,
     heldAero: 400,
+    heldLegacyAero: 50,
     soldAero: 300,
     soldProceedsUsd: 240,
     unpricedSoldAero: 100,
@@ -2218,7 +2224,7 @@ test("the portfolio row says what happened to the AERO the deposits earned", () 
     sentAero: 50,
     bridgedAero: 0,
     unclassifiedAero: 50,
-    reasonCodes: ["earned_aero_swap_proceeds_unknown", "earned_aero_outflow_unclassified"],
+    reasonCodes: ["earned_aero_swap_proceeds_unknown", "earned_aero_outflow_unclassified", "earned_aero_legacy_unmigrated"],
   });
 });
 

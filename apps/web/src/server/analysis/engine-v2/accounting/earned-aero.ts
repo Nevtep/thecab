@@ -7,7 +7,9 @@ import { listProtocolContracts } from "@/server/protocols/registry";
 import type { EngineV2RewardProjection } from "./reward-accounting";
 
 /** How earned AERO left the wallet, from the branch of the books that spent it. */
-export type EarnedAeroPurpose = "swap" | "lock" | "cash_out" | "bridge_out" | "deployment" | "unclassified" | "other";
+export type EarnedAeroPurpose = "swap" | "lock" | "cash_out" | "bridge_out" | "deployment" | "unclassified" | "other"
+  /** Not an outflow: earned AERO a withdrawn lock gave back. */
+  | "unlock";
 
 export type EarnedAeroOutflow = {
   eventId: string | null;
@@ -25,6 +27,8 @@ export type EarnedAeroProjection = {
   claimedRaw: string;
   /** Earned AERO still open in the books. */
   heldRaw: string;
+  /** `heldRaw` by token: legacy AERO counts as AERO only once `LiquidMigrated` converts it (spec 017 FR-009). */
+  heldByTokenRaw: Record<string, string>;
   outflows: EarnedAeroOutflow[];
   reasonCodes: string[];
 };
@@ -34,6 +38,8 @@ export const EARNED_AERO_REASONS = {
   outflowUnclassified: "earned_aero_outflow_unclassified",
   bridged: "earned_aero_bridged",
   arrivalUntracked: "earned_aero_arrival_untracked",
+  lockUnresolved: "earned_aero_lock_unresolved",
+  legacyUnmigrated: "earned_aero_legacy_unmigrated",
 } as const;
 
 /** AERO amounts each claim event paid to manual deposits, by event and token. */
@@ -57,7 +63,7 @@ export function earnedAeroArrivals(rewards: EngineV2RewardProjection[], chainId:
 }
 
 /** Reasons the earned AERO picture is partial: outflows it cannot classify or price. */
-export function earnedAeroReasonCodes(input: { outflows: EarnedAeroOutflow[]; untracked: boolean }) {
+export function earnedAeroReasonCodes(input: { outflows: EarnedAeroOutflow[]; untracked: boolean; lockUnresolved?: boolean }) {
   const codes = new Set<string>();
   for (const flow of input.outflows) {
     if (flow.purpose === "swap" && flow.proceedsUsd === null) codes.add(EARNED_AERO_REASONS.swapProceedsUnknown);
@@ -65,5 +71,6 @@ export function earnedAeroReasonCodes(input: { outflows: EarnedAeroOutflow[]; un
     if (flow.purpose === "bridge_out") codes.add(EARNED_AERO_REASONS.bridged);
   }
   if (input.untracked) codes.add(EARNED_AERO_REASONS.arrivalUntracked);
+  if (input.lockUnresolved) codes.add(EARNED_AERO_REASONS.lockUnresolved);
   return [...codes];
 }
