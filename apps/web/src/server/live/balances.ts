@@ -2,8 +2,10 @@ import type { Address } from "viem";
 
 import { readEngineV2SurfaceRows } from "@/server/analysis/engine-v2/materializers";
 
-import { erc20Abi } from "./abis";
-import { multicall as defaultMulticall } from "./multicall";
+import { NATIVE_TOKEN_ADDRESS } from "@/chains/chains";
+
+import { erc20Abi, multicall3Abi } from "./abis";
+import { MULTICALL3_ADDRESS, multicall as defaultMulticall } from "./multicall";
 
 export type LiveBalancesResult = {
   /** Raw balance per lowercase token address; a token whose read failed is absent. */
@@ -26,7 +28,10 @@ export async function readLiveTokenBalances(input: {
   const results = await (input.multicall ?? defaultMulticall)({
     chainId: input.chainId,
     block: input.block,
-    calls: tokens.map((token) => ({ target: token as Address, abi: erc20Abi, functionName: "balanceOf", args: [input.walletAddress as Address] })),
+    // The native coin has no contract: Multicall3 reports it with `getEthBalance`.
+    calls: tokens.map((token) => token === NATIVE_TOKEN_ADDRESS
+      ? { target: MULTICALL3_ADDRESS, abi: multicall3Abi, functionName: "getEthBalance", args: [input.walletAddress as Address] }
+      : { target: token as Address, abi: erc20Abi, functionName: "balanceOf", args: [input.walletAddress as Address] }),
   });
   const balances: Record<string, string> = {};
   const reasonCodes: string[] = [];

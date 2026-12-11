@@ -28,6 +28,7 @@ export const clGaugeAbi = parseAbi([
   // Aero (new) gauges only expose the wallet-level form (verified on Base, 2026-12-06).
   "function earned(address) view returns (uint256)",
 ]);
+export const multicall3Abi = parseAbi(["function getEthBalance(address) view returns (uint256)"]);
 export const erc20Abi = parseAbi(["function balanceOf(address) view returns (uint256)", "function decimals() view returns (uint8)"]);
 /** Aerodrome (legacy) VotingEscrow. */
 export const veAbi = parseAbi([
