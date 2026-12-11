@@ -1,8 +1,8 @@
 /**
  * Unified Positions list and detail (spec 019). Rows come only from the engine v2 deposits and strategies read
  * models; the only live reads are the ones the deposits screen already makes for open deposits (spec 017 FR-006,
- * spec 018 FR-006), through the shared cached reader. Strategy rows add no live read of their own (FR-031); the
- * spec 018 blocks of a strategy (spec 021) take the current AERO price from that same cached read.
+ * spec 018 FR-006), through the shared cached reader. Strategy rows add no live read (FR-031); the spec 018 blocks
+ * of a strategy (spec 021) take the current AERO price from a snapshot that read already cached.
  */
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
@@ -12,7 +12,7 @@ import { applyAeroBreakEven, liveAeroPrice } from "@/server/deposits/aeroBreakEv
 import { findDepositSummaries } from "@/server/deposits/deposits.repository";
 import { applyLiveDepositValues } from "@/server/live/overlay";
 import { pendingContext } from "@/server/live/pending";
-import { getLiveSnapshot } from "@/server/live/snapshot";
+import { getLiveSnapshot, peekLiveSnapshot } from "@/server/live/snapshot";
 import { parsePositionKey, type PositionStatus } from "@/server/positions/positions.contract";
 import { depositToPosition, strategyToPosition } from "@/server/positions/positions.mappers";
 import type {
@@ -192,13 +192,17 @@ async function assertPositionsAccessible(input: { walletAddress: string; chainId
   return readable;
 }
 
-const DEFAULT_ROW_DEPS = { findDepositSummaries, findStrategyExposures, getLiveSnapshot, pendingContext };
+const DEFAULT_ROW_DEPS = { findDepositSummaries, findStrategyExposures, getLiveSnapshot, peekLiveSnapshot, pendingContext };
+
+/** Spec 021: a strategy-only read never starts a live read, so without a cached snapshot it has no AERO price. */
+export const STRATEGY_AERO_PRICE_NOT_CACHED = "strategy_aero_price_not_cached";
 export type PositionRowDeps = typeof DEFAULT_ROW_DEPS;
 
 /**
  * Every position of a wallet on one chain: the deposits screen's rows plus the strategies screen's rows. The live
  * overlay of open deposits runs only when deposit values can be shown (`liveDeposits`); a strategy detail or a
- * strategy-only list stays DB-only (FR-031) and still reads every row, so the unfiltered counts stay right.
+ * strategy-only list stays DB-only (FR-031) and still reads every row, so the unfiltered counts stay right. It only
+ * reuses a snapshot another request already cached, for the AERO price of the strategies' break-even (spec 021).
  */
 export async function readPositionRows(
   input: { walletAddress: string; chainId: number; liveDeposits?: boolean },
@@ -212,16 +216,18 @@ export async function readPositionRows(
     live ? deps.getLiveSnapshot(scope).catch(() => null) : Promise.resolve(null),
   ]);
   // A strategy with a computed IL needs the current AERO price for its break-even status (spec 021 FR-004).
-  const needsPrice = strategies.some((row) => row.impermanentLossInputs?.ilUsd != null);
-  const liveSnapshot = live || !needsPrice ? depositSnapshot : await deps.getLiveSnapshot(scope).catch(() => null);
+  const needsPrice = !live && strategies.some((row) => row.impermanentLossInputs?.ilUsd != null);
+  const cachedSnapshot = needsPrice ? await deps.peekLiveSnapshot(scope).catch(() => null) : null;
   const depositRows = live
-    ? applyAeroBreakEven(applyLiveDepositValues(deposits, liveSnapshot), {
-      result: liveSnapshot,
+    ? applyAeroBreakEven(applyLiveDepositValues(deposits, depositSnapshot), {
+      result: depositSnapshot,
       chainId: input.chainId,
-      metadata: (await deps.pendingContext(liveSnapshot, input.chainId)).metadata,
+      metadata: (await deps.pendingContext(depositSnapshot, input.chainId)).metadata,
     })
     : deposits;
-  const aeroPrice = liveAeroPrice(liveSnapshot, input.chainId);
+  const aeroPrice = !live && !cachedSnapshot
+    ? { priceUsd: null, reasonCodes: [STRATEGY_AERO_PRICE_NOT_CACHED] }
+    : liveAeroPrice(live ? depositSnapshot : cachedSnapshot, input.chainId);
   return [
     ...depositRows.map((row) => depositToPosition(row, input.chainId)),
     ...withoutCurrentValueWhenClosed(strategies).map((row) => strategyToPosition(row, input.chainId, aeroPrice)),

@@ -272,6 +272,8 @@
     "strategy_entry_basket_unresolved": "The deposit transactions do not show which token quantities the vault accepted.",
     "strategy_exit_basket_unresolved": "The withdrawal transaction does not separate the returned tokens from rewards or other movements.",
     "strategy_share_transfer_out": "Shares left the wallet by transfer, so the withdrawal does not show everything that came out.",
+    "strategy_rewards_unpriced": "A reward this strategy owns has no price, so its rewards in USD and its difference vs holding are unknown.",
+    "strategy_aero_price_not_cached": "The current AERO price comes only from a recent live read of this wallet; open the full Positions list to load it.",
     "strategy_value_curve_unknown": "A vault can hold several ranges and change them at any rebalance, so an open strategy has no single value curve.",
     "il_unavailable": "The impermanent loss of this position is unavailable.",
     "no_loss_to_cover": "This position ended with no impermanent loss to cover.",

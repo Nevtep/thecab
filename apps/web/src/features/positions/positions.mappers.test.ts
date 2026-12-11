@@ -148,7 +148,7 @@ test("a closed strategy shows its IL and difference vs holding in the existing c
     status: "closed", currentEstimatedValueUsd: null, closeValueUsd: 4700, totalRewardsUsd: 400,
     impermanentLossInputs: {
       entryBasket: [], exitBasket: [], hodlValueUsd: 5000, exitValueUsd: 4700, ilUsd: -300, ilReasonCodes: [],
-      aeroClaimed: 100, otherIncomeUsd: 50, reasonCodes: [], coverageStatus: "share_level",
+      aeroClaimed: 100, otherIncomeUsd: 50, reasonCodes: [], rewardsUsd: 400, coverageStatus: "share_level",
     },
   }), 8453, { priceUsd: 4, reasonCodes: [] });
   const row = mapPositionRow(closed, "en", t);

@@ -159,6 +159,7 @@ const closedStrategyInputs: StrategyImpermanentLossInputs = {
   aeroClaimed: 100,
   otherIncomeUsd: 50,
   reasonCodes: [],
+  rewardsUsd: 400,
   coverageStatus: "share_level",
 };
 
@@ -231,4 +232,13 @@ test("a strategy whose share cost is unknown keeps its net capital unavailable i
   assert.equal(unknown.netCapitalUsd, null);
   // A known cost still subtracts withdrawals from deposits.
   assert.equal(strategyToPosition(strategyRow(), 8453).netCapitalUsd, 550);
+});
+
+test("a strategy with an unpriced owned reward keeps its IL but has no difference vs holding", () => {
+  const position = closedStrategy({ rewardsUsd: null });
+  assert.deepEqual(position.impermanentLossUsd.status === "available" ? position.impermanentLossUsd.value : null, -300);
+  assert.equal(position.aeroBreakEven.rewardsUsd, null);
+  assert.deepEqual(position.differenceVsHoldingUsd, { status: "unavailable", value: null, reasonCodes: ["strategy_rewards_unpriced"] });
+  // The break-even does not use rewards in USD and stays computed.
+  assert.equal(position.aeroBreakEven.breakEvenPriceUsd, 2.5);
 });

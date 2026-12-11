@@ -8,6 +8,7 @@ import { buildPositionsListResponse, findPosition, readPositionRows, type Positi
 import type { PositionSummaryView } from "@/server/positions/positions.types";
 
 const CHAIN = 8453;
+const NEW_AERO = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
 const PM = "0x827922686190790b37229fd06084350e74485b72";
 
 function query(overrides: Partial<PositionsListQuery> = {}): PositionsListQuery {
@@ -164,7 +165,7 @@ test("spec 021 FR-008: a strategy's own IL is shown per position only and the IL
     id: "exposure-9", strategyExposureId: "exposure-9", status: "closed", currentEstimatedValueUsd: null, closeValueUsd: 4700,
     impermanentLossInputs: {
       entryBasket: [], exitBasket: [], hodlValueUsd: 5000, exitValueUsd: 4700, ilUsd: -300, ilReasonCodes: [],
-      aeroClaimed: 10, otherIncomeUsd: 0, reasonCodes: [], coverageStatus: "share_level",
+      aeroClaimed: 10, otherIncomeUsd: 0, reasonCodes: [], rewardsUsd: 0, coverageStatus: "share_level",
     },
   }), CHAIN, { priceUsd: 1, reasonCodes: [] });
   assert.equal(withIl.impermanentLossUsd.value, -300);
@@ -201,6 +202,7 @@ function rowDeps(calls: string[]) {
     findStrategyExposures: async () => { calls.push("strategies"); return [strategyRow()]; },
     getLiveSnapshot: async () => { calls.push("live"); return null; },
     pendingContext: async () => { calls.push("pending"); return { metadata: new Map() } as never; },
+    peekLiveSnapshot: async () => { calls.push("peek"); return null; },
   };
 }
 
@@ -211,22 +213,37 @@ test("strategy details and strategy-only lists make no live read, and still coun
   assert.deepEqual(rows.map((row) => row.kind).sort(), ["deposit", "strategy"]);
 });
 
-test("a strategy-only read with a computed strategy IL reads the cached snapshot for the AERO price only", async () => {
+const closedStrategyWithIl = () => strategyRow({ status: "closed", impermanentLossInputs: {
+  entryBasket: [], exitBasket: [], hodlValueUsd: 5000, exitValueUsd: 4700, ilUsd: -300, ilReasonCodes: [],
+  aeroClaimed: 100, otherIncomeUsd: 0, reasonCodes: [], rewardsUsd: 20, coverageStatus: "share_level",
+} });
+
+test("a strategy-only read never starts a live read; without a cached snapshot the AERO price says so", async () => {
   const calls: string[] = [];
   const deps = {
     ...rowDeps(calls),
-    findStrategyExposures: async () => { calls.push("strategies"); return [strategyRow({ status: "closed", impermanentLossInputs: {
-      entryBasket: [], exitBasket: [], hodlValueUsd: 5000, exitValueUsd: 4700, ilUsd: -300, ilReasonCodes: [],
-      aeroClaimed: 100, otherIncomeUsd: 0, reasonCodes: [], coverageStatus: "share_level",
-    } })]; },
+    findStrategyExposures: async () => { calls.push("strategies"); return [closedStrategyWithIl()]; },
+    peekLiveSnapshot: async () => { calls.push("peek"); return null; },
   };
   const rows = await readPositionRows({ walletAddress: "0xabc", chainId: CHAIN, liveDeposits: false }, deps as never);
-  assert.deepEqual(calls.sort(), ["deposits", "live", "strategies"]);
+  assert.deepEqual(calls.sort(), ["deposits", "peek", "strategies"]);
   const strategyPosition = rows.find((row) => row.kind === "strategy")!;
-  // The snapshot had no price: the block says so instead of guessing.
-  assert.deepEqual(strategyPosition.aeroBreakEven.reasonCodes, ["aero_price_unavailable"]);
-  // Deposits keep their DB-only values on such a read.
-  assert.equal(rows.find((row) => row.kind === "deposit")!.currentValueUsd, depositToPosition(depositRow(), CHAIN).currentValueUsd);
+  assert.equal(strategyPosition.aeroBreakEven.status, "unavailable");
+  assert.deepEqual(strategyPosition.aeroBreakEven.reasonCodes, ["strategy_aero_price_not_cached"]);
+  assert.equal(strategyPosition.impermanentLossUsd.value, -300);
+});
+
+test("a strategy-only read takes the AERO price from a snapshot already cached", async () => {
+  const calls: string[] = [];
+  const snapshot = { status: "ok", source: "cache", ageSeconds: 5, snapshot: { tokenInfo: { [NEW_AERO]: { price: { usd: 4 } } }, positions: [] } };
+  const deps = {
+    ...rowDeps(calls),
+    findStrategyExposures: async () => { calls.push("strategies"); return [closedStrategyWithIl()]; },
+    peekLiveSnapshot: async () => { calls.push("peek"); return snapshot; },
+  };
+  const rows = await readPositionRows({ walletAddress: "0xabc", chainId: CHAIN, liveDeposits: false }, deps as never);
+  assert.ok(!calls.includes("live"));
+  assert.equal(rows.find((row) => row.kind === "strategy")!.aeroBreakEven.currentAeroPriceUsd, 4);
 });
 
 test("lists that can show deposits keep the deposits' live overlay", async () => {

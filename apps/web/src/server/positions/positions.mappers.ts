@@ -152,9 +152,16 @@ function strategyBlocks(row: StrategySummaryView, price: AeroPrice) {
     aeroPending: null,
     pendingUnknown: !closed,
     otherIncomeUsd: inputs.otherIncomeUsd,
-    rewardsUsd: row.totalRewardsUsd,
+    // A subtotal of the priced rewards is not the rewards: the difference vs holding then stays unavailable.
+    rewardsUsd: inputs.rewardsUsd,
     currentAeroPriceUsd: price.priceUsd,
-    reasonCodes: [...inputs.ilReasonCodes, ...inputs.reasonCodes, ...(closed ? [] : [BREAK_EVEN_REASONS.pendingUnavailable]), ...price.reasonCodes],
+    reasonCodes: [
+      ...inputs.ilReasonCodes,
+      ...inputs.reasonCodes,
+      ...(inputs.rewardsUsd === null ? [STRATEGY_IL_REASONS.rewardsUnpriced] : []),
+      ...(closed ? [] : [BREAK_EVEN_REASONS.pendingUnavailable]),
+      ...price.reasonCodes,
+    ],
   });
   const unsupported = inputs.ilReasonCodes.includes(STRATEGY_IL_REASONS.providerNotSupported) ? [STRATEGY_IL_REASONS.providerNotSupported] : [];
   const priceFigure = (code: string) => figure(null, [code, ...unsupported]);
