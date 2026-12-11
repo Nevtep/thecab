@@ -708,7 +708,8 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       }
       continue;
     }
-    const bridgeOut = event.eventType === "bridge_transfer_out";
+    // The message fee of the wallet's own cross-chain call leaves with its bridge flow.
+    const bridgeOut = event.eventType === "bridge_transfer_out" || event.eventType === "bridge_remote_call";
     if (bridgeOut || event.eventType.startsWith("cash_out") || event.eventType === "native_transfer_out") {
       const outbound = movements.length
         ? movements.filter((movement) => movement.direction === "out")

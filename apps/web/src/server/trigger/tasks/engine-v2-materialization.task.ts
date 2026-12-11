@@ -2,6 +2,7 @@ import { task, tasks } from "@trigger.dev/sdk/v3";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { decodeFunctionResult, encodeFunctionData, parseAbi } from "viem";
 
+import { nativePriceToken } from "@/chains/chains";
 import { strategyExitEmissions } from "@/server/analysis/engine-v2/accounting/reward-accounting";
 import { backfillWalletDailyPrices } from "@/server/analysis/backfill-wallet-daily-prices";
 import { resolveTransferredPoolShareContents, resolveTransferredShareContents, shareContentsKey } from "@/server/analysis/resolve-transferred-share-contents";
@@ -76,7 +77,6 @@ const HISTORICAL_PRICE_MATCH_WINDOW_MS = 60 * 60 * 1000;
 const LEGACY_AERO_ADDRESS = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
 const NEW_AERO_ADDRESS = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
 // Native ETH movements are valued with the WETH price.
-const BASE_WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
 /** Deposit and strategy events that move principal; custody moves (stake, approval) do not. */
 const CAPITAL_EVENT_PATTERN = /deposit|withdraw|increase|decrease|created/;
 const CUSTODY_EVENT_PATTERN = /stake|gauge|approval/;
@@ -646,6 +646,8 @@ function priceAtEvent(input: {
 }
 
 function movementUsdValue(input: {
+  /** Chain of the movement: its native coin is priced as that chain's wrapped token. */
+  chainId: number | undefined;
   movement: Record<string, unknown>;
   occurredAt: Date;
   migratedAt: Date | null;
@@ -656,7 +658,8 @@ function movementUsdValue(input: {
   const assetType = asString(input.movement.assetType);
   const native = assetType === "native";
   if ((direction !== "in" && direction !== "out") || (assetType !== "erc20" && !native)) return null;
-  const tokenAddress = native ? BASE_WETH_ADDRESS : normalizeAddress(input.movement.tokenAddress);
+  // A native coin without a verified price token of its own chain stays unpriced.
+  const tokenAddress = native ? (input.chainId === undefined ? null : nativePriceToken(input.chainId)) : normalizeAddress(input.movement.tokenAddress);
   const amountRaw = asString(input.movement.amountRaw);
   const decimals = native ? 18 : tokenAddress ? input.tokenDecimalsByAddress.get(tokenAddress) ?? null : null;
   const pricePoint = tokenAddress ? priceAtEvent({ ...input, tokenAddress }) : null;
@@ -696,6 +699,7 @@ export function shareArrivalValuesUsd(input: {
     const occurredAt = input.arrivedAtByKey.get(key);
     if (!occurredAt || quantities.length === 0) return [];
     const values = quantities.map((quantity) => quantity.amountRaw === "0" ? "0" : movementUsdValue({
+      chainId: undefined,
       movement: { direction: "in", assetType: "erc20", ...quantity },
       occurredAt,
       migratedAt: null,
@@ -754,6 +758,7 @@ export function hydrateAccountingInputWithPersistedPrices(input: {
       const hydratedMovements = movementRecords(evidence.movements).map((movement) => {
         if (asString(movement.valueUsdAtEvent)) return movement;
         const valueUsdAtEvent = movementUsdValue({
+          chainId: event.chainId,
           movement,
           occurredAt: event.occurredAt,
           migratedAt,
@@ -802,6 +807,7 @@ export function hydrateAccountingInputWithPersistedPrices(input: {
         nextMetadata.rewardItems = movementRecords(metadata.rewardItems).map((item) => {
           if (asString(item.valueUsdAtEvent)) return item;
           const valueUsdAtEvent = movementUsdValue({
+            chainId: event.chainId,
             movement: { ...item, direction: "in", assetType: "erc20" },
             occurredAt: event.occurredAt,
             migratedAt,
@@ -987,7 +993,7 @@ async function loadAccountingInputFromDb(input: { chainId: number; walletAddress
       return [
         normalizeAddress(metadata.tokenAddress),
         ...movementRecords(evidence.movements).map((movement) => (
-          movement.assetType === "native" ? BASE_WETH_ADDRESS : normalizeAddress(movement.tokenAddress)
+          movement.assetType === "native" ? nativePriceToken(input.chainId) : normalizeAddress(movement.tokenAddress)
         )),
         ...movementRecords(metadata.rewardItems).map((item) => normalizeAddress(item.tokenAddress)),
       ].filter((value): value is string => Boolean(value));

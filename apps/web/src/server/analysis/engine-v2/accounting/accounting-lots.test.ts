@@ -392,6 +392,21 @@ test("a bridge of the wallet moves its funds between chains without booking capi
   assert.equal(result.residualInventory[0]?.amountRaw, "95");
 });
 
+test("the native fee of the wallet's own cross-chain call leaves like a bridge, never as capital out", () => {
+  const result = accountCashAndResidualInventory({
+    events: [
+      event({ id: "in-1", eventType: "cash_in_native_internal", evidenceJson: { movements: [{ direction: "in", tokenAddress: null, assetType: "native", amountRaw: "10" }] } }),
+      event({ id: "call", eventType: "bridge_remote_call", eventFamily: "transfer", sequenceIndex: 1, evidenceJson: { movements: [
+        { direction: "out", tokenAddress: null, assetType: "native", amountRaw: "4" },
+      ] } }),
+    ],
+  });
+  assert.deepEqual(result.cashFlows.map((flow) => [flow.flowKind, flow.amountRaw]), [
+    ["cash_in", "10"],
+    ["bridge_out", "4"],
+  ]);
+});
+
 test("each idle lot says how much of its token arrived before it and how much the wallet holds by the books", () => {
   const result = accountCashAndResidualInventory({
     poolTokensByPoolId: pairs,

@@ -55,6 +55,7 @@ test("a bridge to the wallet itself is a transfer out of Base, and the batch swa
     bridge: WARP_ROUTE,
     destinationDomain: 1,
     recipient: METAROUTER_FIXTURE_WALLET,
+    recipientKind: "wallet",
     sentAmountRaw: "38543224430",
     deliveredAmountRaw: "38537443814",
     bridgeFeeRaw: "5780616",
@@ -114,8 +115,8 @@ test("two bridges on one route with a single log are not paired by guess", () =>
   assert.deepEqual(events[0]!.reasonCodes, ["metarouter_operation_without_evidence"]);
 });
 
-test("cross-chain commands other than the bridge stay unsupported", () => {
-  const events = classify(buildTx({ data: executeData([{ byte: 0x13 }]), logs: [] }), WALLET);
+test("cross-chain commands without a reader stay unsupported", () => {
+  const events = classify(buildTx({ data: executeData([{ byte: 0x14 }]), logs: [] }), WALLET);
 
   assert.deepEqual(events.map((event) => [event.eventType, event.coverageStatus]), [["router_execute", "unresolved"]]);
   assert.deepEqual(events[0]!.reasonCodes, ["metarouter_operation_not_supported"]);

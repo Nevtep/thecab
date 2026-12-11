@@ -459,6 +459,7 @@ test("event movements are valued with the WETH price for native ETH and with the
   const hydrated = hydrateAccountingInputWithPersistedPrices({
     accountingInput: {
       events: [{
+        chainId: 8453,
         eventType: "cash_in_native",
         occurredAt: new Date("2026-09-09T12:00:00Z"),
         metadataJson: {},
@@ -479,6 +480,25 @@ test("event movements are valued with the WETH price for native ETH and with the
 
   const movements = (hydrated.events[0]!.evidenceJson as { movements: Array<{ valueUsdAtEvent?: string }> }).movements;
   assert.deepEqual(movements.map((movement) => Number(movement.valueUsdAtEvent)), [200, 3]);
+});
+
+test("a native movement is valued with its own chain's wrapped token and stays unpriced where the chain has none", async () => {
+  const { hydrateAccountingInputWithPersistedPrices } = await import("./engine-v2-materialization.task");
+  const occurredAt = new Date("2026-09-09T12:00:00Z");
+  const native = { direction: "out", assetType: "native", tokenAddress: null, amountRaw: "1000000000000000000" };
+  const hydrated = hydrateAccountingInputWithPersistedPrices({
+    accountingInput: {
+      events: [1, 5042].map((chainId) => ({ chainId, eventType: "bridge_remote_call", occurredAt, metadataJson: {}, evidenceJson: { movements: [native] } })),
+    } as never,
+    tokenMetadataRows: [],
+    pricePointRows: [
+      // A Base WETH price must never stand for another chain's native coin.
+      { tokenAddress: "0x4200000000000000000000000000000000000006", pricedAt: occurredAt, priceUsd: "100" },
+      { tokenAddress: "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", pricedAt: occurredAt, priceUsd: "300" },
+    ],
+  });
+  const values = hydrated.events.map((event) => (event.evidenceJson as { movements: Array<{ valueUsdAtEvent?: string | null }> }).movements[0]!.valueUsdAtEvent ?? null);
+  assert.deepEqual(values.map((value) => (value === null ? null : Number(value))), [300, null]);
 });
 
 test("a strategy exit does not count its emissions as withdrawn capital", () => {

@@ -20,6 +20,7 @@
  */
 import { encodePacked, getContractAddress, keccak256, pad, type Address, type Hex } from "viem";
 
+import { getSupportedChain } from "@/chains/chains";
 import type { MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 
 import { METAROUTER_ADDRESS } from "./metarouterCommands";
@@ -30,21 +31,11 @@ export const MAILBOX_PROCESS_TOPIC = "0x0d381c2a574ae8f04e213db7cfb4df8df712cdbd
 /** `SentTransferRemote(uint32 indexed destination, bytes32 indexed recipient, uint256 amount)` of a warp route. */
 export const SENT_TRANSFER_REMOTE_TOPIC = "0xd229aacb94204188fe8042965fa6b269c62dc5818b21238779ab64bdd17efeec";
 
-type HyperlaneChainConfig = {
-  mailbox: Address;
-  icaRouter: Address;
-  /** `bytecodeHash()` of the local ICA router (immutable, read on-chain). */
-  icaBytecodeHash: Hex;
-};
-
-/** Read on-chain on Base: `bytecodeHash()` of 0x0ca10c09…58c4, and the Mailbox that emits `Process`. */
-const HYPERLANE_CHAINS: Record<number, HyperlaneChainConfig> = {
-  8453: {
-    mailbox: "0xea87ae93fa0019a82a727bfd3ebd1cfca8f64f1d",
-    icaRouter: "0x0ca10c09cad7afe01619a4a9acdf6481938258c4",
-    icaBytecodeHash: "0x4cec99b23be6dc808d76ded6ae3e1c9a92832036589269941980427c789d90c1",
-  },
-};
+/** The chain's Mailbox, ICA router and its `bytecodeHash()`, from the chain configuration (F6-T1). */
+function hyperlaneChain(chainId: number) {
+  const config = getSupportedChain(chainId)?.hyperlane;
+  return config ? { mailbox: config.mailbox, icaRouter: config.icaRouter as Address, icaBytecodeHash: config.icaBytecodeHash } : null;
+}
 
 const ZERO_BYTES32 = pad("0x0");
 
@@ -55,7 +46,7 @@ export function walletInterchainAccount(input: {
   remoteRouter: Hex;
   wallet: string;
 }): Address | null {
-  const config = HYPERLANE_CHAINS[input.chainId];
+  const config = hyperlaneChain(input.chainId);
   if (!config) return null;
   const salt = keccak256(encodePacked(
     ["uint32", "bytes32", "bytes32", "bytes32", "bytes32"],
@@ -99,7 +90,7 @@ export function walletInterchainDeliveries(input: {
   chainId: number;
   wallet: string;
 }): Array<InterchainDelivery & { fromLogIndex: number; toLogIndex: number }> {
-  const config = HYPERLANE_CHAINS[input.chainId];
+  const config = hyperlaneChain(input.chainId);
   if (!config) return [];
   const logs = (input.tx.logs ?? []).map((log, index) => ({ log, index: logIndex(log, index) }));
   const isProcess = (log: (typeof logs)[number]["log"]) =>
@@ -119,6 +110,56 @@ export function walletInterchainDeliveries(input: {
     if (account && executed) {
       deliveries.push({ origin, remoteRouter, account, fromLogIndex: index, toLogIndex: Math.max(...touched.map((entry) => entry.index)) + 1 });
     }
+  }
+  return deliveries;
+}
+
+/** `ProcessId(bytes32 indexed messageId)` of the Mailbox, logged right after `Process`. */
+export const MAILBOX_PROCESS_ID_TOPIC = "0x1cae38cdd3d3919489272725a5ae62a4f48b2989b0dae843d3c279fee18073a9";
+/** `ReceivedTransferRemote(uint32 indexed origin, bytes32 indexed recipient, uint256 amount)` of a warp route. */
+export const RECEIVED_TRANSFER_REMOTE_TOPIC = "0xba20947a325f450d232530e5f5fce293e7963499d5309a07cee84a269f2f15a6";
+
+export type WarpRouteDelivery = {
+  origin: number;
+  route: Address;
+  messageId: string;
+  /** Range of the delivery's logs: after its `Process`, before the next one. */
+  fromLogIndex: number;
+  toLogIndex: number;
+};
+
+/**
+ * Warp-route transfers this transaction delivered to the wallet: a Mailbox
+ * `Process` whose recipient (the route) then logs `ReceivedTransferRemote` naming
+ * the wallet. The delivery proves where the message came from (origin domain and
+ * `messageId`), not who sent it: only the `messageId` of one of the wallet's own
+ * dispatches makes it a transfer inside the wallet.
+ */
+export function warpRouteDeliveries(input: { tx: MoralisDecodedTransaction; chainId: number; wallet: string }): WarpRouteDelivery[] {
+  const config = hyperlaneChain(input.chainId);
+  if (!config) return [];
+  const wallet = input.wallet.toLowerCase();
+  const logs = (input.tx.logs ?? []).map((log, index) => ({ log, index: logIndex(log, index) }));
+  const processes = logs.filter(({ log }) =>
+    log.address?.toLowerCase() === config.mailbox && log.topic0?.toLowerCase() === MAILBOX_PROCESS_TOPIC);
+  const deliveries: WarpRouteDelivery[] = [];
+  for (const [position, { log, index }] of processes.entries()) {
+    const route = topicAddress(log.topic3);
+    if (!route || !log.topic1) continue;
+    const next = processes[position + 1]?.index ?? Number.POSITIVE_INFINITY;
+    const inRange = logs.filter((entry) => entry.index > index && entry.index < next);
+    const processId = inRange.find((entry) => entry.log.address?.toLowerCase() === config.mailbox
+      && entry.log.topic0?.toLowerCase() === MAILBOX_PROCESS_ID_TOPIC);
+    const received = inRange.some((entry) => entry.log.address?.toLowerCase() === route
+      && entry.log.topic0?.toLowerCase() === RECEIVED_TRANSFER_REMOTE_TOPIC && topicAddress(entry.log.topic2) === wallet);
+    if (!processId?.log.topic1 || !received) continue;
+    deliveries.push({
+      origin: Number(BigInt(log.topic1)),
+      route: route as Address,
+      messageId: processId.log.topic1.toLowerCase(),
+      fromLogIndex: index,
+      toLogIndex: next,
+    });
   }
   return deliveries;
 }

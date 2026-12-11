@@ -1,5 +1,5 @@
 import { task } from "@trigger.dev/sdk/v3";
-import { and, eq, gte } from "drizzle-orm";
+import { and, eq, gte, inArray, ne } from "drizzle-orm";
 
 import { updateAnalysisRunProgress } from "@/server/analysis/analysis-run.repository";
 import { normalizeAddress } from "@/server/analysis/decoded-history/address";
@@ -20,6 +20,8 @@ import {
 } from "@/server/analysis/engine-v2/classification";
 import { aeroTouchedContracts, mayInvolveAeroContracts } from "@/server/analysis/engine-v2/classification/aero-basic-contracts";
 import { basicAmmIdentity } from "@/server/analysis/engine-v2/classification/basic-amm-identity";
+import { NO_CROSS_CHAIN_MESSAGES, type CrossChainMessages } from "@/server/analysis/engine-v2/classification/chronological-classifier";
+import { crossChainMessagesFromEvents } from "@/server/analysis/engine-v2/classification/cross-chain-messages";
 import type { AbiRegistryEntry, Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { getDb } from "@/server/db/client";
@@ -45,6 +47,8 @@ export type EngineV2ClassificationDeps = {
   loadRegistry?: (input: { chainId: number; walletAddress: string }) => Promise<Map<Address, AbiRegistryEntry>>;
   persistClassifications?: (items: ReturnType<typeof classifyTransactionsChronologically>) => Promise<void>;
   trigger?: (taskId: string, payload: Record<string, unknown>, options: { idempotencyKey: string }) => Promise<unknown>;
+  /** Hyperlane messages the wallet's other chains recorded; they link the ends of its bridges. */
+  loadCrossChainMessages?: (input: { chainId: number; walletAddress: string }) => Promise<CrossChainMessages>;
   /** Reads that verify basic pools and gauges on chain. */
   ethCall?: EthCall;
   aeroCatalog?: AeroCatalogSource;
@@ -52,6 +56,21 @@ export type EngineV2ClassificationDeps = {
 
 const alchemyEthCall: EthCall = (chainId, to, data) =>
   alchemyRpc<`0x${string}`>("eth_call", [{ to, data }, "latest"], { chainId });
+
+/** The wallet's bridge events on every other chain, as their own runs persisted them. */
+async function loadCrossChainMessagesFromDb(input: { chainId: number; walletAddress: string }): Promise<CrossChainMessages> {
+  const rows = await getDb().select({
+    eventType: engineV2DomainEvents.eventType,
+    metadataJson: engineV2DomainEvents.metadataJson,
+  }).from(engineV2DomainEvents).where(and(
+    eq(engineV2DomainEvents.walletAddress, input.walletAddress.toLowerCase()),
+    ne(engineV2DomainEvents.chainId, input.chainId),
+    inArray(engineV2DomainEvents.eventType, [
+      "bridge_transfer_out", "bridge_remote_call", "bridge_transfer_in", "third_party_transaction_unattributed",
+    ]),
+  ));
+  return crossChainMessagesFromEvents(rows.map((row) => ({ eventType: row.eventType, metadataJson: row.metadataJson as Record<string, unknown> | null })));
+}
 
 async function loadTransactionsFromProviderPages(input: { collectionRunId?: string | null }) {
   if (!input.collectionRunId) return [];
@@ -599,8 +618,13 @@ export async function runEngineV2ClassifyChronological(
       store: aeroCatalog.store,
     })
     : undefined;
+  // Injected transactions mean no live environment: other chains are only read when asked.
+  const crossChainMessages = await (deps.loadCrossChainMessages?.({ chainId: payload.chainId, walletAddress: payload.walletAddress })
+    ?? (deps.loadTransactions ? Promise.resolve(NO_CROSS_CHAIN_MESSAGES)
+      : loadCrossChainMessagesFromDb({ chainId: payload.chainId, walletAddress: payload.walletAddress })));
   const classified = classifyTransactionsChronologically({
     basicFacts,
+    crossChainMessages,
     historyTransactions,
     transactions,
     walletAddress: payload.walletAddress as Address,

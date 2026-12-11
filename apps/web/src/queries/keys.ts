@@ -36,6 +36,8 @@ export const queryKeys = {
     ["overview-activity", chainId, walletAddress ?? "", range] as const,
   overviewChart: ({ chainId, walletAddress, range }: OverviewParams) =>
     ["overview-chart", chainId, walletAddress ?? "", range] as const,
+  /** Every supported chain at once: each item of the response carries its own chainId. */
+  walletChains: ({ walletAddress }: { walletAddress?: string }) => ["wallet-chains", walletAddress ?? ""] as const,
   overviewProtocolPositions: ({ chainId, walletAddress, range }: OverviewParams) =>
     ["overview-protocol-positions", chainId, walletAddress ?? "", range] as const,
   overviewBalanceCheck: ({ chainId, walletAddress }: BaseParams) =>
@@ -48,6 +50,8 @@ export const queryKeys = {
       ["overview-chart", chainId, walletAddress ?? ""] as const,
       ["overview-protocol-positions", chainId, walletAddress ?? ""] as const,
       ["overview-balance-check", chainId, walletAddress ?? ""] as const,
+      // Every chain at once: refreshed with the overview of any selected chain.
+      ["wallet-chains", walletAddress ?? ""] as const,
     ],
   analysisStatus: ({ chainId, walletAddress }: BaseParams) =>
     ["analysis-status", chainId, walletAddress ?? ""] as const,

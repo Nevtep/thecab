@@ -52,7 +52,7 @@ import { positionClosure, splitCollect, type PositionStateBefore } from "./posit
 import { basicAmmIdentity } from "./basic-amm-identity";
 import type { EngineV2Classification } from "./base-classifiers";
 import { MIGRATION_SELECTORS, classifyMigrationTransaction, migrationDrafts } from "./aero-migration-classifier";
-import { bridgeDrafts } from "./aero-bridge";
+import { bridgeDrafts, remoteCallDrafts } from "./aero-bridge";
 
 const EXECUTE_SELECTOR = "0x3593564c";
 const CLAIM_ABI = parseAbi([
@@ -66,7 +66,7 @@ const GET_REWARD_TOKEN_SELECTOR = "0x1c4b774b";
 const CLAIM_SELECTORS = new Set([CL_CLAIM_SELECTOR, "0x8ed86282", GET_REWARD_TOKEN_SELECTOR, "0xc00007b0"]);
 const SUPPORTED_CLASSES = new Set(["swap", "payment", "assertion", "sub_plan", "cl_position", "gauge_stake", "claim", "v2_liquidity", "relay"]);
 /** Commands of otherwise unsupported classes that have their own reader. */
-const SUPPORTED_COMMANDS = new Set(["BRIDGE_TOKEN"]);
+const SUPPORTED_COMMANDS = new Set(["BRIDGE_TOKEN", "EXECUTE_CROSS_CHAIN"]);
 
 const newAeroAddress = (chainId: number) =>
   listProtocolContracts({ chainId, role: "aero_token", protocolVersion: "aero" })[0]?.address ?? null;
@@ -449,6 +449,8 @@ function classifyMetarouterExecute(input: {
   chainId: number;
   positionsBefore: PositionStateBefore;
   basicFacts: AeroBasicFacts;
+  /** Hyperlane `messageId`s the wallet's history on other chains shows as delivered. */
+  deliveredMessages?: ReadonlySet<string>;
 }): EngineV2Classification[] {
   const movements = extractCanonicalMovements({ walletAddress: input.wallet, transaction: input.tx })
     .filter((movement) => movement.movementKind !== "failed_internal_transfer");
@@ -526,8 +528,12 @@ function classifyMetarouterExecute(input: {
     ...basic.drafts,
     ...relay.drafts,
   ];
-  const bridges = bridgeDrafts({ tx: input.tx, wallet: input.wallet, movements, operations: named("BRIDGE_TOKEN") });
+  const bridges = bridgeDrafts({
+    chainId: input.chainId, delivered: input.deliveredMessages, tx: input.tx, wallet: input.wallet, movements, operations: named("BRIDGE_TOKEN"),
+  });
   drafts.push(...bridges.drafts);
+  const remoteCalls = remoteCallDrafts({ chainId: input.chainId, tx: input.tx, wallet: input.wallet, operations: named("EXECUTE_CROSS_CHAIN") });
+  drafts.push(...remoteCalls.drafts);
 
   drafts.push(...batchClaimDrafts({
     tx: input.tx,
@@ -565,6 +571,7 @@ function classifyMetarouterExecute(input: {
     ...gauges.unexplained,
     ...basic.unexplained,
     ...bridges.unexplained,
+    ...remoteCalls.unexplained,
     ...required("CLAIM_V2_POOL_FEES")
       .filter((operation) => !poolFees.claimedPools.has(String(operation.args!.pool).toLowerCase())),
     ...Object.entries(evidenced).flatMap(([name, found]) => (found ? [] : required(name))),
@@ -644,6 +651,7 @@ export function classifyAeroTransaction(input: {
   chainId: number;
   positionsBefore: PositionStateBefore;
   basicFacts?: AeroBasicFacts;
+  deliveredMessages?: ReadonlySet<string>;
 }): EngineV2Classification[] | null {
   const wallet = input.walletAddress.toLowerCase();
   const basicFacts = input.basicFacts ?? NO_AERO_BASIC_FACTS;
@@ -658,7 +666,7 @@ export function classifyAeroTransaction(input: {
   }
   if (target.role === "metarouter" && selector === EXECUTE_SELECTOR) {
     return classifyMetarouterExecute({
-      tx: input.tx, wallet, chainId: input.chainId, positionsBefore: input.positionsBefore, basicFacts,
+      tx: input.tx, wallet, chainId: input.chainId, positionsBefore: input.positionsBefore, basicFacts, deliveredMessages: input.deliveredMessages,
     });
   }
   if (target.role === "gauge" && CLAIM_SELECTORS.has(selector)) {

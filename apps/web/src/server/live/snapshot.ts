@@ -12,6 +12,11 @@ import { readLiveBasicPositions, type LiveBasicPosition, type LiveBasicPositions
 import { readIdleTokens, readLiveTokenBalances, type LiveBalancesResult } from "./balances";
 
 export const LIVE_SNAPSHOT_TTL_MS = 45_000;
+/**
+ * Longest wait for one chain's live read. Past it the read counts as failed: the last good copy
+ * (or "unavailable") is returned, so one stalled network cannot hold the other chains' answers.
+ */
+export const LIVE_SNAPSHOT_DEADLINE_MS = 20_000;
 const LAST_GOOD_TTL_SECONDS = 24 * 60 * 60;
 /** How long a fallback copy is protected from a read that fails in ways it did not. */
 export const LAST_GOOD_PROTECT_MS = 60 * 60 * 1000;
@@ -54,6 +59,8 @@ export type SnapshotStore = {
 export type LiveSnapshotDeps = {
   now?: () => number;
   ttlMs?: number;
+  /** Deadline of one live read (default `LIVE_SNAPSHOT_DEADLINE_MS`). */
+  deadlineMs?: number;
   /** Fresh-snapshot cache (short TTL). */
   cache?: SnapshotStore;
   /** Last successfully computed snapshot (long TTL), used when the RPC fails. */
@@ -246,8 +253,13 @@ export async function getLiveSnapshot(input: { chainId: number; walletAddress: s
   if (pending) return pending;
 
   const run = (async (): Promise<LiveSnapshotResult> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const computed = await compute(input, deps, now());
+      // A read that misses the deadline is dropped: nothing it returns later is stored.
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("live_read_timeout")), deps.deadlineMs ?? LIVE_SNAPSHOT_DEADLINE_MS);
+      });
+      const computed = await Promise.race([compute(input, deps, now()), deadline]);
       const previous = await lastGood.get(key);
       const snapshot = computed.failedBalances === null || computed.failedBalances.length > 0
         ? carryBalances(computed.snapshot, computed.failedBalances, previous?.snapshot ?? null)
@@ -271,6 +283,7 @@ export async function getLiveSnapshot(input: { chainId: number; walletAddress: s
       }
       return { status: "unavailable", error: message };
     } finally {
+      clearTimeout(timer);
       inFlight.delete(key);
     }
   })();

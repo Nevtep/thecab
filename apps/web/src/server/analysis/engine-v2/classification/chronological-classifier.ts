@@ -1,4 +1,4 @@
-import { walletInterchainDeliveries } from "@/server/protocols/aero/hyperlane";
+import { walletInterchainDeliveries, warpRouteDeliveries } from "@/server/protocols/aero/hyperlane";
 import { toFunctionSelector } from "viem";
 import type { AbiRegistryEntry, Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization/canonical-movements";
@@ -82,6 +82,9 @@ const unattributed = (reason: string): EngineV2Classification => ({
  * - Only known fungible assets in: capital in (cash-in), unless the wallet's own
  *   Hyperlane interchain account delivers them: then they come back from a
  *   bridge of the wallet (`bridge_transfer_in`, see protocols/aero/hyperlane.ts).
+ *   A warp-route delivery is a `bridge_transfer_in` only when its `messageId` is
+ *   one the wallet dispatched on another chain (`crossChainMessages`); otherwise
+ *   it is unresolved (`bridge_origin_unlinked`), never capital in by default.
  * - Only known fungible assets out: capital out (product spec: a transfer out
  *   of the wallet is a cash out).
  * - Only known protocol NFTs in (positions, locks): received by transfer; the
@@ -89,11 +92,73 @@ const unattributed = (reason: string): EngineV2Classification => ({
  * - Anything else (in and out together, known and unknown mixed, NFTs out):
  *   unresolved, because the transaction gives no wallet-scoped evidence.
  */
+/**
+ * Inflows a warp route delivered to the wallet: the token leaves the route (a
+ * collateral route) or is minted by it (a synthetic one) inside the delivery.
+ * Null when the transaction has no such delivery.
+ */
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+function warpRouteDelivery(input: {
+  tx: MoralisDecodedTransaction;
+  chainId: number;
+  wallet: string;
+  known: ReturnType<typeof extractCanonicalMovements>;
+  crossChainMessages?: CrossChainMessages;
+}): EngineV2Classification | null {
+  const deliveries = warpRouteDeliveries({ tx: input.tx, chainId: input.chainId, wallet: input.wallet });
+  if (deliveries.length === 0) return null;
+  const indexOf = (movement: (typeof input.known)[number]) => (movement.evidenceJson as { logIndex?: unknown } | null)?.logIndex;
+  const deliveryOf = (movement: (typeof input.known)[number]) => deliveries.find((delivery) => {
+    const index = indexOf(movement);
+    return index !== null && index !== undefined && Number(index) > delivery.fromLogIndex && Number(index) < delivery.toLogIndex
+      && (movement.fromAddress === delivery.route || (movement.fromAddress === ZERO_ADDRESS && movement.tokenAddress?.toLowerCase() === delivery.route));
+  });
+  const delivered = input.known.filter((movement) => deliveryOf(movement));
+  // A native delivery is an internal transfer without a log index: with a warp delivery to the
+  // wallet in the transaction it cannot be scoped either way, so it is neither capital nor a bridge.
+  if (delivered.length === 0 && input.known.some((movement) => movement.assetType === "native")) {
+    return {
+      ...unattributed("bridge_delivery_attribution_unavailable"),
+      evidence: { sourceClassifier: "hyperlane-warp-delivery", deliveries: deliveries.map(({ origin, route, messageId }) => ({ origin, route, messageId })) },
+    };
+  }
+  if (delivered.length === 0) return null;
+  if (delivered.length !== input.known.length) return unattributed("bridge_delivery_mixed_with_other_inflows");
+  const used = [...new Set(delivered.map((movement) => deliveryOf(movement)!))];
+  const metadataJson = used.length === 1
+    ? { messageId: used[0]!.messageId, originDomain: used[0]!.origin, route: used[0]!.route }
+    : { messageIds: used.map((delivery) => delivery.messageId) };
+  const evidence = { sourceClassifier: "hyperlane-warp-delivery", deliveries: used.map(({ origin, route, messageId }) => ({ origin, route, messageId })) };
+  const linked = used.every((delivery) => input.crossChainMessages?.dispatched.has(delivery.messageId));
+  if (!linked) return { ...unattributed("bridge_origin_unlinked"), evidence, metadataJson };
+  return {
+    eventType: "bridge_transfer_in",
+    eventFamily: "transfer",
+    coverageStatus: "full",
+    confidence: "high",
+    reasonCodes: ["third_party_transaction"],
+    evidence: { ...evidence, source: "transfer_to_wallet", movementCount: delivered.length },
+    metadataJson,
+  };
+}
+
+/** Hyperlane `messageId`s of the wallet's bridges recorded on its other chains. */
+export type CrossChainMessages = {
+  /** Sent by the wallet's own bridges (`bridge_transfer_out`, `bridge_remote_call`). */
+  dispatched: ReadonlySet<string>;
+  /** Delivered to the wallet (warp-route deliveries, linked or not). */
+  delivered: ReadonlySet<string>;
+};
+
+export const NO_CROSS_CHAIN_MESSAGES: CrossChainMessages = { dispatched: new Set(), delivered: new Set() };
+
 export function classifyThirdPartyTransaction(input: {
   tx: MoralisDecodedTransaction;
   walletAddress: Address;
   chainId: number;
   registry: Map<Address, AbiRegistryEntry>;
+  crossChainMessages?: CrossChainMessages;
 }): EngineV2Classification {
   const wallet = input.walletAddress.toLowerCase();
   const namedMovements = extractCanonicalMovements({ walletAddress: wallet, transaction: input.tx })
@@ -162,6 +227,8 @@ export function classifyThirdPartyTransaction(input: {
       evidence: { sourceClassifier: "third-party-guard", source: "transfer_from_wallet", movementCount: known.length },
     };
   }
+  const warp = warpRouteDelivery({ tx: input.tx, chainId: input.chainId, wallet, known, crossChainMessages: input.crossChainMessages });
+  if (warp) return warp;
   const deliveries = walletInterchainDeliveries({ tx: input.tx, chainId: input.chainId, wallet });
   // Only what moved inside the execution of the wallet's own delivery came back from its bridge.
   const delivered = known.filter((movement) => {
@@ -377,7 +444,10 @@ export function classifyTransactionsChronologically(input: {
   historyTransactions?: MoralisDecodedTransaction[];
   /** The Aero catalog and the basic pools the wallet touched, as the caller read them. */
   basicFacts?: AeroBasicFacts;
+  /** The wallet's Hyperlane messages recorded on its other chains: they link the two ends of a bridge. */
+  crossChainMessages?: CrossChainMessages;
 }) {
+  const crossChainMessages = input.crossChainMessages ?? NO_CROSS_CHAIN_MESSAGES;
   const registry = input.registry ?? new Map();
   const basicFacts = input.basicFacts ?? NO_AERO_BASIC_FACTS;
   const positionsBefore = buildPositionLedger({
@@ -391,10 +461,11 @@ export function classifyTransactionsChronologically(input: {
   });
   const classifyCall = (tx: MoralisDecodedTransaction): EngineV2Classification[] => {
     if (isThirdPartyTransaction(tx, input.walletAddress)) {
-      return [classifyThirdPartyTransaction({ tx, walletAddress: input.walletAddress, chainId: input.chainId, registry })];
+      return [classifyThirdPartyTransaction({ tx, walletAddress: input.walletAddress, chainId: input.chainId, registry, crossChainMessages })];
     }
     const aero = {
       tx, walletAddress: input.walletAddress, chainId: input.chainId, positionsBefore: positionsBefore(tx.hash), basicFacts,
+      deliveredMessages: crossChainMessages.delivered,
     };
     return classifyAeroDirectTransaction(aero) ?? classifyAeroTransaction(aero) ?? [unresolvedAeroCall(
       classifyManualDepositTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
