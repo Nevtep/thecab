@@ -1,3 +1,5 @@
+import { eq } from "drizzle-orm";
+
 import { topicAddress, ZERO_ADDRESS, type MoralisDecodedLog, type MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { getSupportedChain } from "@/chains/chains";
 import { canonicalAssetMovements } from "@/server/db/schema";
@@ -143,19 +145,23 @@ export async function persistCanonicalMovements(input: {
     transaction: input.transaction,
   });
 
-  if (movements.length === 0) {
-    return { movementCount: 0 };
-  }
-
-  await input.db
-    .insert(canonicalAssetMovements)
-    .values(movements.map((movement) => ({
-      ...movement,
-      canonicalTransactionId: input.canonicalTransactionId,
-      chainId: input.chainId,
-      walletAddress: input.walletAddress.toLowerCase(),
-    })))
-    .onConflictDoNothing();
+  // Indexes follow extraction order, so a movement the extraction learned to see
+  // shifts the ones after it: the transaction's set is replaced as a whole.
+  await input.db.transaction(async (tx) => {
+    await tx
+      .delete(canonicalAssetMovements)
+      .where(eq(canonicalAssetMovements.canonicalTransactionId, input.canonicalTransactionId));
+    if (movements.length === 0) return;
+    await tx
+      .insert(canonicalAssetMovements)
+      .values(movements.map((movement) => ({
+        ...movement,
+        canonicalTransactionId: input.canonicalTransactionId,
+        chainId: input.chainId,
+        walletAddress: input.walletAddress.toLowerCase(),
+      })))
+      .onConflictDoNothing();
+  });
 
   return { movementCount: movements.length };
 }

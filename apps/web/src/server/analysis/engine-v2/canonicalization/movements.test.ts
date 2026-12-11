@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization";
+import { extractCanonicalMovements, persistCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization";
 
 const walletAddress = "0x0000000000000000000000000000000000000001";
 
@@ -135,4 +135,49 @@ test("a wrap made by another contract is not a wallet movement", () => {
   });
 
   assert.equal(movements.length, 0);
+});
+
+type StoredMovement = { canonicalTransactionId: string; movementIndex: number; movementKind: string };
+
+/** Keeps rows unique by movement index, like the table's identity index. */
+function movementTable(rows: StoredMovement[]) {
+  const insert = () => ({
+    values: (values: StoredMovement[]) => ({
+      onConflictDoNothing: async () => {
+        for (const value of values) {
+          if (!rows.some((row) => row.movementIndex === value.movementIndex)) rows.push(value);
+        }
+      },
+    }),
+  });
+  const db = {
+    insert,
+    delete: () => ({ where: async () => { rows.splice(0, rows.length); } }),
+    transaction: async (work: (tx: unknown) => Promise<unknown>) => work(db),
+  };
+  return db;
+}
+
+test("re-canonicalizing a transaction replaces its stored movements, so a new movement never shifts old ones", async () => {
+  // Stored before unwraps were extracted: the ETH receipt alone, at index 0.
+  const rows: StoredMovement[] = [{ canonicalTransactionId: "ct-1", movementIndex: 0, movementKind: "internal_transfer" }];
+  await persistCanonicalMovements({
+    db: movementTable(rows) as never,
+    canonicalTransactionId: "ct-1",
+    chainId: 8453,
+    walletAddress,
+    transaction: {
+      hash: "0xunwrap",
+      from_address: walletAddress,
+      to_address: WETH,
+      value: "0",
+      logs: [{ address: WETH, log_index: "0", topic0: WITHDRAWAL, topic1: topicOf(walletAddress), data: wad(20n) }],
+      internal_transactions: [{ from: WETH, to: walletAddress, value: "20" }],
+    } as never,
+  });
+
+  assert.deepEqual(
+    rows.map((row) => [row.movementIndex, row.movementKind]).sort(),
+    [[0, "unwrap"], [1, "internal_transfer"]],
+  );
 });
