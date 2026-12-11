@@ -102,12 +102,14 @@ export function classifyDecodedTransaction(input: {
     };
   }
 
-  // ETH sent to the wrapped-native contract without calldata is wrapped for the
-  // wallet: it comes back as WETH, so it is not a cash-out.
+  // A plain ETH send is a cash-out only when nothing came back: a wrap credited to
+  // the wallet (WETH's fallback) or any token or ETH it received means an exchange.
   const wrappedNative = input.chainId === undefined ? null : getSupportedChain(input.chainId)?.wrappedNativeAddress ?? null;
-  const wrapsForWallet = (tx.logs ?? []).some((log) => walletWrapLog(log, walletAddress, wrappedNative));
+  const receivedSomething = inboundTransfers.length > 0
+    || hasInboundNativeTransfer(tx, walletAddress)
+    || (tx.logs ?? []).some((log) => walletWrapLog(log, walletAddress, wrappedNative));
 
-  if (initiatedByWallet && decoded.selector === "0x" && BigInt(tx.value ?? "0") > 0n && !wrapsForWallet) {
+  if (initiatedByWallet && decoded.selector === "0x" && BigInt(tx.value ?? "0") > 0n && !receivedSomething) {
     return {
       classification: "cash_out_native",
       confidence: "high",

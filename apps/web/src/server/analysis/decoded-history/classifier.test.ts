@@ -59,3 +59,8 @@ test("a plain ETH send is still a cash-out", () => {
   const other = [{ address: WETH, log_index: "0", topic0: DEPOSIT, topic1: topicOf(ROUTER), data: "0x64" }];
   assert.equal(classify(sendEth(WETH, other) as never), "cash_out_native");
 });
+
+test("ETH paid to a fallback that sends a token back is not a cash-out", () => {
+  const tokenBack = [{ address: USDC, log_index: "0", topic0: TRANSFER, topic1: topicOf(ROUTER), topic2: topicOf(WALLET), data: "0x64" }];
+  assert.equal(classify(sendEth(ROUTER, tokenBack) as never), "unclassified_transaction");
+});
