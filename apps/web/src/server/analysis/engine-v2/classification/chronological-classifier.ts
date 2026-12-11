@@ -115,6 +115,14 @@ function warpRouteDelivery(input: {
       && (movement.fromAddress === delivery.route || (movement.fromAddress === ZERO_ADDRESS && movement.tokenAddress?.toLowerCase() === delivery.route));
   });
   const delivered = input.known.filter((movement) => deliveryOf(movement));
+  // A native delivery is an internal transfer without a log index: with a warp delivery to the
+  // wallet in the transaction it cannot be scoped either way, so it is neither capital nor a bridge.
+  if (delivered.length === 0 && input.known.some((movement) => movement.assetType === "native")) {
+    return {
+      ...unattributed("bridge_delivery_attribution_unavailable"),
+      evidence: { sourceClassifier: "hyperlane-warp-delivery", deliveries: deliveries.map(({ origin, route, messageId }) => ({ origin, route, messageId })) },
+    };
+  }
   if (delivered.length === 0) return null;
   if (delivered.length !== input.known.length) return unattributed("bridge_delivery_mixed_with_other_inflows");
   const used = [...new Set(delivered.map((movement) => deliveryOf(movement)!))];

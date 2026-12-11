@@ -94,3 +94,21 @@ test("tx 1: once the destination recorded the delivery, the Base bridge-out is n
   assert.deepEqual(bridge?.reasonCodes, []);
   assert.deepEqual(flows(bridge?.movements), [`out:${BASE_USDC}:38543224430`, "out:native:176165250000000"]);
 });
+
+test("a native warp delivery cannot be scoped by log, so it stays unresolved and is never capital in", () => {
+  const tx = metarouterTx("ethereum-bridge-in");
+  const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+  // SYNTHETIC: the route delivers native coin (an internal transfer, no log) instead of USDC.
+  const native = {
+    ...tx,
+    logs: (tx.logs ?? []).filter((log) => !(log.topic0?.toLowerCase() === TRANSFER
+      && `0x${log.topic2?.slice(-40)}`.toLowerCase() === METAROUTER_FIXTURE_WALLET.toLowerCase())),
+    internal_transactions: [{ from: "0xe1de9910fe71cc216490ac7fcf019e13a34481d7", to: METAROUTER_FIXTURE_WALLET, value: "1000" }] as never,
+  };
+  for (const messages of [NO_MESSAGES, { dispatched: new Set([BASE_BRIDGE_MESSAGE]), delivered: new Set<string>() }]) {
+    const events = classify(native, 1, messages);
+    assert.deepEqual(events.map((event) => [event.eventType, event.coverageStatus, event.reasonCodes]), [
+      ["third_party_transaction_unattributed", "unresolved", ["third_party_transaction", "bridge_delivery_attribution_unavailable"]],
+    ]);
+  }
+});
