@@ -36,3 +36,11 @@ test("a failed read of the cash flows makes the figure unavailable, never a pric
   assert.deepEqual(view.coverage.reasonCodes, ["capital_net_capital_unavailable"]);
   assert.equal(view.rows.every((row) => row.breakEvenPriceUsd === null), true);
 });
+
+test("an incomplete wallet-token read reaches the figure's coverage", async () => {
+  const view = await readCapitalBreakEven(
+    { chainId: BASE, walletAddress: "0xw", assets: [asset], rows: [], walletTokensIncomplete: true },
+    { readCashFlows: async () => [flow("cash_in", 1000)], getLiveSnapshot: async () => null },
+  );
+  assert.ok(view.coverage.reasonCodes.includes("capital_wallet_tokens_incomplete"));
+});

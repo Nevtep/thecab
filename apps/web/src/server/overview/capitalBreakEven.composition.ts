@@ -6,6 +6,7 @@
 import { NATIVE_TOKEN_ADDRESS, getSupportedChain } from "@/chains/chains";
 import { aeroTokenAddresses } from "@/server/deposits/aeroBreakEven";
 import type { LiveSnapshot, LiveSnapshotResult } from "@/server/live/snapshot";
+import { DISCOVERY_FAILURE } from "@/server/protocol-positions/buildLiveProtocolPositions";
 import type { OverviewProtocolPosition } from "@/server/protocol-positions/protocolPositions.types";
 
 import { CAPITAL_REASONS, type WalletComposition, type WalletCurve } from "./capitalBreakEven";
@@ -25,6 +26,8 @@ export function compositionFromOverview(input: {
   assets: IdleAssetInput[];
   rows: OverviewProtocolPosition[];
   live: LiveSnapshotResult | null;
+  /** The wallet-token read was truncated or lost balances: idle assets may be missing. */
+  walletTokensIncomplete?: boolean;
 }): WalletComposition {
   const { chainId } = input;
   const aero = aeroTokenAddresses(chainId);
@@ -33,6 +36,9 @@ export function compositionFromOverview(input: {
   const snapshot: LiveSnapshot | null = input.live && input.live.status !== "unavailable" ? input.live.snapshot : null;
   if (!snapshot) codes.add(CAPITAL_REASONS.liveUnavailable);
   else if (input.live?.status === "stale") codes.add(CAPITAL_REASONS.liveStale);
+  // Discovery or position reads that failed leave positions or locks out; a rewards-only failure does not.
+  if (snapshot?.reasonCodes.some((code) => DISCOVERY_FAILURE.test(code))) codes.add(CAPITAL_REASONS.liveDiscoveryIncomplete);
+  if (input.walletTokensIncomplete) codes.add(CAPITAL_REASONS.walletTokensIncomplete);
 
   const prices = new Map<string, number>();
   const symbols = new Map<string, string | null>();
@@ -95,7 +101,7 @@ export function compositionFromOverview(input: {
         kind: "concentrated", token0: position.token0.toLowerCase(), token1: position.token1.toLowerCase(), liquidity: BigInt(position.liquidity),
         tickLower: position.tickLower, tickUpper: position.tickUpper, sqrtPriceX96: BigInt(position.sqrtPriceX96), decimals0, decimals1,
       });
-    } else if (row.metadata.isFullRange && primary && secondary && finite(row.primaryTokenAmount) && finite(row.secondaryTokenAmount)) {
+    } else if (row.metadata.isFullRange && row.metadata.feeTierLabel !== "stable" && primary && secondary && finite(row.primaryTokenAmount) && finite(row.secondaryTokenAmount)) {
       curves.push({ kind: "full_range", token0: primary, token1: secondary, amount0: row.primaryTokenAmount, amount1: row.secondaryTokenAmount });
     } else {
       // The position's value is known today but not how it moves with a price: it stays fixed and its assets get no figure.

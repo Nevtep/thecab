@@ -3385,6 +3385,7 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
     walletAddress: input.walletAddress,
     assets: assetRows,
     rows: protocolPositions.block.rows,
+    walletTokensIncomplete: isWalletTokenReadIncomplete(tokensResult.value),
   }).catch(() => unavailableCapitalBreakEven(input.chainId));
 
   if (analyzedActivityRows.length > 0) {

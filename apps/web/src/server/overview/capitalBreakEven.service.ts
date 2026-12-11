@@ -23,7 +23,7 @@ const defaultDeps: CapitalBreakEvenDeps = {
  * read, already used by the Overview's own protocol rows. Nothing is written.
  */
 export async function readCapitalBreakEven(
-  input: { chainId: number; walletAddress: string; assets: IdleAssetInput[]; rows: OverviewProtocolPosition[] },
+  input: { chainId: number; walletAddress: string; assets: IdleAssetInput[]; rows: OverviewProtocolPosition[]; walletTokensIncomplete?: boolean },
   overrides: Partial<CapitalBreakEvenDeps> = {},
 ): Promise<CapitalBreakEvenView> {
   const deps = { ...defaultDeps, ...overrides };
@@ -35,7 +35,7 @@ export async function readCapitalBreakEven(
   const netCapital: NetCapital = flows
     ? netCapitalFromFlows(flows.rows)
     : { usd: null, reasonCodes: ["capital_net_capital_unavailable"], unavailable: true };
-  const composition = compositionFromOverview({ chainId: input.chainId, assets: input.assets, rows: input.rows, live });
+  const composition = compositionFromOverview({ chainId: input.chainId, assets: input.assets, rows: input.rows, live, walletTokensIncomplete: input.walletTokensIncomplete });
   return buildCapitalBreakEven({ chainId: input.chainId, netCapital, composition });
 }
 

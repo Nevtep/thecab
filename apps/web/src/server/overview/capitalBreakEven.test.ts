@@ -246,3 +246,31 @@ test("unresolved, unsigned, partial and bridge flows keep the net capital partia
     "capital_net_capital_unresolved_flow",
   ]);
 });
+
+test("a row shows the current value of its holdings, not the loss if the asset went to zero", () => {
+  const c = composition({
+    curves: [{ kind: "full_range", token0: TOK1, token1: USDC, amount0: 10, amount1: 1000 }],
+    prices: new Map([[TOK1, 100], [USDC, 1]]),
+  });
+  const tok = row(buildCapitalBreakEven({ chainId: BASE, netCapital: capital(4000), composition: c }), `token:${TOK1}`);
+  assert.equal(tok.quantity, 10);
+  assert.equal(tok.valueUsd, 1000);
+});
+
+test("a wallet whose only AERO is locked still gets an AERO row that says so", () => {
+  const view = buildCapitalBreakEven({
+    chainId: BASE,
+    netCapital: capital(150),
+    composition: composition({ fixedUsd: 200, lockedAero: { quantity: 100, usd: 200 }, prices: new Map([[NEW_AERO, 2]]) }),
+  });
+  const aeroRow = row(view, "AERO");
+  assert.equal(aeroRow.status, "covered_at_any_price");
+  assert.equal(aeroRow.lockedAero?.quantity, 100);
+  assert.ok(aeroRow.reasonCodes.includes("capital_locked_aero_at_current_price"));
+  const short = buildCapitalBreakEven({
+    chainId: BASE,
+    netCapital: capital(500),
+    composition: composition({ fixedUsd: 200, lockedAero: { quantity: 100, usd: 200 }, prices: new Map([[NEW_AERO, 2]]) }),
+  });
+  assert.equal(row(short, "AERO").status, "unreachable");
+});

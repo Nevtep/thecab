@@ -35,6 +35,8 @@ export const CAPITAL_REASONS = {
   walletCompositionUnknown: "capital_wallet_composition_unknown",
   liveStale: "capital_live_snapshot_stale",
   liveUnavailable: "capital_live_snapshot_unavailable",
+  liveDiscoveryIncomplete: "capital_live_discovery_incomplete",
+  walletTokensIncomplete: "capital_wallet_tokens_incomplete",
 } as const;
 
 const unique = (codes: Iterable<string>) => [...new Set(codes)].sort();
@@ -112,6 +114,9 @@ function groupsOf(chainId: number, composition: WalletComposition): Group[] {
     ...composition.unsolvable,
   ]);
   const groups = new Map<string, Group>();
+  // Locked AERO has no token amount here, but its row must exist to say it counts at the current price.
+  const newAeroToken = listProtocolContracts({ chainId, role: "aero_token" }).find((entry) => entry.protocolVersion === "aero")?.address.toLowerCase();
+  if (composition.lockedAero && newAeroToken) tokens.add(newAeroToken);
   for (const token of tokens) {
     if (isUsdStablecoin(chainId, token)) continue;
     const resolved = aero.has(token)
@@ -260,10 +265,12 @@ export function buildCapitalBreakEven(input: {
   const rows = groups.flatMap((group): CapitalBreakEvenAssetRow[] => {
     const exposureUsd = valueAtMultiple(composition, group, 1) - valueAtMultiple(composition, group, 0);
     const quantity = [...group.tokens].reduce((sum, token) => sum + assetQuantity(composition, token), 0);
+    // What the asset is worth now; `exposureUsd` above is only the scenario delta the solve uses.
+    const holdingsUsd = [...group.tokens].reduce((sum, token) => sum + assetQuantity(composition, token) * (priceOf(composition, token) ?? 0), 0);
     const ref = referencePrice(composition, group);
     const locked = group.key === "AERO" ? composition.lockedAero : null;
     const base: CapitalBreakEvenAssetRow = {
-      assetKey: group.key, label: group.label, quantity, valueUsd: exposureUsd, currentPriceUsd: ref, breakEvenPriceUsd: null,
+      assetKey: group.key, label: group.label, quantity, valueUsd: holdingsUsd, currentPriceUsd: ref, breakEvenPriceUsd: null,
       moveNeededPct: null, status: "unavailable", reasonCodes: [...group.assumptionCodes], lockedAero: locked,
     };
     if (locked) base.reasonCodes.push(CAPITAL_REASONS.lockedAeroAtCurrentPrice);
@@ -272,7 +279,7 @@ export function buildCapitalBreakEven(input: {
     if ([...group.tokens].some((token) => unsolvable.has(token))) {
       return [{ ...base, reasonCodes: unique([...base.reasonCodes, CAPITAL_REASONS.positionCurveUnavailable]) }];
     }
-    if (!(exposureUsd > 0)) return [];
+    if (!(exposureUsd > 0) && !locked) return [];
     const solution = solveAsset(composition, group, netCapital.usd);
     const covered = walletValueUsd >= netCapital.usd || close(walletValueUsd - netCapital.usd, netCapital.usd);
     if (solution.kind === "unreachable") return [{ ...base, status: "unreachable", reasonCodes: unique(base.reasonCodes) }];

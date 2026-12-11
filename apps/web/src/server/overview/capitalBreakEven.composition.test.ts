@@ -111,3 +111,35 @@ test("a full-range pool position follows its constant-product curve from the row
   });
   assert.deepEqual(composition.curves, [{ kind: "full_range", token0: TOK, token1: USDC, amount0: 10, amount1: 1000 }]);
 });
+
+test("a stable pool (x3y+xy3=k) is not valued as a constant-product curve", () => {
+  const composition = compositionFromOverview({
+    chainId: BASE,
+    assets: [],
+    rows: [row({
+      valueUsd: 2000, primaryTokenAddress: TOK, secondaryTokenAddress: USDC, primaryTokenAmount: 10, secondaryTokenAmount: 1000,
+      primaryTokenValueUsd: 1000, secondaryTokenValueUsd: 1000, metadata: { ...row({}).metadata, isFullRange: true, feeTierLabel: "stable" },
+    })],
+    live: live("ok"),
+  });
+  assert.deepEqual(composition.curves, []);
+  assert.equal(composition.fixedUsd, 2000);
+  assert.ok(composition.unsolvable.includes(TOK));
+});
+
+test("an ok live read that missed positions or locks keeps the wallet value partial; a rewards-only failure does not", () => {
+  const withReasons = (reasonCodes: string[]): LiveSnapshotResult => {
+    const result = live("ok");
+    if (result.status === "ok") result.snapshot.reasonCodes = reasonCodes;
+    return result;
+  };
+  const missed = compositionFromOverview({ chainId: BASE, assets: [], rows: [], live: withReasons(["lock_enumeration_failed", "position_read_failed:7"]) });
+  assert.deepEqual(missed.reasonCodes, ["capital_live_discovery_incomplete"]);
+  const rewardsOnly = compositionFromOverview({ chainId: BASE, assets: [], rows: [], live: withReasons(["pending_rewards_unavailable"]) });
+  assert.deepEqual(rewardsOnly.reasonCodes, []);
+});
+
+test("an incomplete wallet-token read keeps the wallet value partial", () => {
+  const composition = compositionFromOverview({ chainId: BASE, assets: [], rows: [], live: live("ok"), walletTokensIncomplete: true });
+  assert.deepEqual(composition.reasonCodes, ["capital_wallet_tokens_incomplete"]);
+});

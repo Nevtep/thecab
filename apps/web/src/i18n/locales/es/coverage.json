@@ -325,7 +325,9 @@
     "capital_live_snapshot_stale": "La lectura en vivo de las posiciones viene de un momento anterior",
     "capital_live_snapshot_unavailable": "La lectura en vivo de las posiciones no está disponible, así que las posiciones de liquidez abiertas no tienen curva de valor",
     "capital_break_even_unavailable": "No se pudo construir el precio de equilibrio del capital",
-    "cbbtc_as_btc_assumption": "Supuesto: cbBTC se cuenta como exposición a BTC."
+    "cbbtc_as_btc_assumption": "Supuesto: cbBTC se cuenta como exposición a BTC.",
+    "capital_live_discovery_incomplete": "La lectura en vivo omitió algunas posiciones o bloqueos, así que el valor de la billetera puede estar incompleto",
+    "capital_wallet_tokens_incomplete": "La lectura de tokens de la billetera está incompleta, así que pueden faltar activos libres en el valor de la billetera"
   },
   "confidence": {
     "high": "Confianza alta",
