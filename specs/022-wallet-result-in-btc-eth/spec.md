@@ -63,6 +63,8 @@ The reference wallet's figures stay out of this repository at the user's request
 - With the bridge still misclassified, the affected periods show the FR-006 flag instead of a confident figure.
 - FR-005 shows the same price as spec 018 FR-011 for the same wallet.
 
-## Open decision
+## Layout
 
-- Where FR-002 to FR-004 live: an Overview card that links to a detail screen, or a full section in the Overview.
+- **FR-008** (user decision, 2026-12-10) The Overview shows one card that links to a detail screen.
+  - The card shows the wallet in BTC and ETH equivalents today (FR-001), the strategy result in units for the selected range (FR-003), the AERO sell price next to the current AERO price (FR-005), and a "retiro de capital" mark if any month in the range has one (FR-002).
+  - The detail screen shows the daily series (FR-001), the monthly rewards-against-withdrawals table (FR-002), the unit breakdown (FR-003) and the shadow portfolio comparison (FR-004).
