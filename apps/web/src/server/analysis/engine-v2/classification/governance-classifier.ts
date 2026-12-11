@@ -215,13 +215,18 @@ function governanceClassificationFromCall(input: {
   }
 
   if (input.call.entry?.expectedKind === "governance-lock") {
-    if (functionName === "createLock" || functionName === "increaseAmount") {
+    // sAERO names its calls `createStake`, `increaseStakeAmount` and
+    // `increaseStakingPeriod`; they create, fund and extend a lock like the
+    // legacy escrow's `createLock`, `increaseAmount` and `increaseUnlockTime`.
+    const creates = functionName === "createLock" || functionName === "createStake";
+    const increases = functionName === "increaseAmount" || functionName === "increaseStakeAmount";
+    if (creates || increases) {
       // The escrow's own `Deposit` log says which lock got how much.
       const deposit = soleEscrowLog(input.tx, input.call.entry.address, "Deposit");
-      const lockTokenId = deposit?.get("tokenId") ?? (functionName === "increaseAmount" ? tokenId : null);
+      const lockTokenId = deposit?.get("tokenId") ?? (increases ? tokenId : null);
       const lockAmountRaw = deposit?.get("value") ?? null;
       return {
-        eventType: functionName === "createLock" ? "governance_lock_created" : "governance_lock_increase",
+        eventType: creates ? "governance_lock_created" : "governance_lock_increase",
         eventFamily: "governance",
         coverageStatus: lockTokenId && lockAmountRaw ? "full" : "partial",
         confidence: "high",
@@ -250,7 +255,27 @@ function governanceClassificationFromCall(input: {
         },
       };
     }
-    if (functionName === "increaseUnlockTime") {
+    if (functionName === "delegate") {
+      // sAERO `delegate(_delegator, _delegatee)`: the escrow's DelegateChanged
+      // log confirms which lock now receives this lock's voting power.
+      const changed = soleEscrowLog(input.tx, input.call.entry.address, "DelegateChanged");
+      return {
+        eventType: "governance_lock_delegate",
+        eventFamily: "governance",
+        coverageStatus: tokenId && changed ? "full" : "partial",
+        confidence: "high",
+        reasonCodes: tokenId && changed ? [] : ["missing_explicit_evidence"],
+        evidence,
+        metadataJson: {
+          tokenId,
+          lockTokenId: tokenId,
+          delegateTokenId: changed?.get("_toDelegate") ?? null,
+          previousDelegateTokenId: changed?.get("_fromDelegate") ?? null,
+          votingEscrowAddress: input.call.entry.address,
+        },
+      };
+    }
+    if (functionName === "increaseUnlockTime" || functionName === "increaseStakingPeriod") {
       return {
         eventType: "governance_lock_extend",
         eventFamily: "governance",
