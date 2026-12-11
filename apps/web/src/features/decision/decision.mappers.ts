@@ -24,7 +24,7 @@ export type OptionViewModel = {
 const EMPTY = "—";
 const NS = "rebalance:decision";
 /** Inputs without which the model numbers are unavailable and re-range buttons stay disabled (FR-010). */
-const BLOCKING = new Set(["reward_rate_unavailable", "volatility_unavailable", "quote_price_unavailable"]);
+const BLOCKING = new Set(["reward_rate_unavailable", "volatility_unavailable", "volatility_not_positive", "quote_price_unavailable"]);
 const UNSUPPORTED_MANAGER = "rebalance_manager_unsupported";
 
 function formatters(locale: string) {
@@ -88,12 +88,23 @@ export function mapLiveAge(view: DecisionView, locale: string, t: Translate) {
 export function mapWhereYouStand(view: DecisionView, locale: string, t: Translate): FigureViewModel[] {
   const f = formatters(locale);
   const stand = view.whereYouStand;
+  const orReasons = (value: number | null, reasonCodes: string[], text: string) => (value === null
+    ? t(`${NS}.unavailable`, { reason: reasonTexts(t, reasonCodes).join(" · ") })
+    : text);
   return [
     {
-      ...figure(t, "againstCapital", f.signed(stand.resultVsCapitalUsd.withAero.value)),
+      ...figure(t, "againstCapital", orReasons(
+        stand.resultVsCapitalUsd.withAero.value,
+        stand.resultVsCapitalUsd.withAero.reasonCodes,
+        f.signed(stand.resultVsCapitalUsd.withAero.value),
+      )),
       tooltip: t(`${NS}.figures.againstCapital.tooltip`, { withoutAero: f.signed(stand.resultVsCapitalUsd.withoutAero.value) }),
     },
-    figure(t, "againstHolding", f.signed(stand.differenceVsHoldingUsd.value), { il: f.signed(stand.ilUsd) }),
+    figure(t, "againstHolding", orReasons(
+      stand.differenceVsHoldingUsd.value,
+      stand.differenceVsHoldingUsd.reasonCodes,
+      f.signed(stand.differenceVsHoldingUsd.value),
+    ), { il: f.signed(stand.ilUsd) }),
     figure(t, "capitalBreakEven", stand.capitalBreakEven.value === null
       ? t(`${NS}.unavailable`, { reason: reasonTexts(t, stand.capitalBreakEven.reasonCodes).join(" · ") })
       : f.price(stand.capitalBreakEven.value), { symbol: view.tokens.token0.symbol }),

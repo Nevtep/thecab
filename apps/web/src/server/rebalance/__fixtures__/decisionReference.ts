@@ -105,12 +105,13 @@ export const deposit = {
   },
 } as unknown as DepositDetailView;
 
-// Hourly closes alternate ±r so the 24 h volatility is exactly 81%; the latest close is outside the range.
-const r = 0.81 / Math.sqrt(24 * 365);
+// Hourly closes cycle over three levels (returns −r, −r, +2r) so the 24 h volatility is exactly 81% and the 4-hour
+// samples of the 7-day window still move; the latest close is outside the range, the one before it inside.
+const r = 0.81 / Math.sqrt(24 * 365) / Math.sqrt(2);
 const hourly = Array.from({ length: 17 * 24 + 1 }, (_, index) => {
   const time = LAST - (17 * 24 - index) * HOUR;
   const fromLast = 17 * 24 - index;
-  return { time, price: fromLast % 2 ? 1462.2 * Math.exp(r) : 1462.2 };
+  return { time, price: 1462.2 * Math.exp(r * (fromLast % 3)) };
 });
 const priceRows = (resolution: "hourly" | "daily") => (resolution === "daily" ? [] : hourly.flatMap((point) => [
   { tokenAddress: WETH, pricedAt: new Date(point.time), priceUsd: String(point.price) },

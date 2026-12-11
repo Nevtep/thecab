@@ -53,3 +53,9 @@ test("the exit is searched only within the deposit's lifetime", () => {
   assert.deepEqual(exitTime(points.slice(2), range, START), { exitedAt: null, reasonCode: "exit_before_stored_history" });
   assert.deepEqual(exitTime(points, range, null), { exitedAt: null, reasonCode: "opened_at_unavailable" });
 });
+
+test("an exit whose next stored close is not the following hour is unavailable", () => {
+  const points = [100, 105, 108, 95, 94].map((price, index) => ({ time: START + index * HOUR, price }));
+  const gap = [...points.slice(0, 3), ...points.slice(4)];
+  assert.deepEqual(exitTime(gap, { lower: 100, upper: 110 }, START), { exitedAt: null, reasonCode: "price_history_incomplete" });
+});

@@ -170,3 +170,27 @@ test("badge: a missing input is reported before the out-of-range badge is chosen
   const noWeek = statusBadge({ ...buildDecisionOptions({ ...REFERENCE, sigma: { day: 0.81, week: null } }), inRange: false });
   assert.deepEqual(noWeek, { kind: "unavailable", reasonCodes: ["volatility_unavailable"] });
 });
+
+test("a nonpositive volatility window blocks the model like a missing one", () => {
+  for (const sigma of [{ day: 0, week: 1.25 }, { day: 0.81, week: 0 }]) {
+    const result = buildDecisionOptions({ ...REFERENCE, sigma });
+    assert.ok(result.reasonCodes.includes("volatility_not_positive"), JSON.stringify(sigma));
+    const centered = result.options.find((option) => option.kind === "centered");
+    assert.ok(centered && centered.reasonCodes.includes("volatility_not_positive"));
+  }
+});
+
+test("the swap is solved against the fee-adjusted composition: exposure is exactly what the swap leaves", () => {
+  const fee = 343 / 1_000_000;
+  for (const option of buildDecisionOptions(REFERENCE).options) {
+    if (option.kind === "wait" || option.kind === "exit") continue;
+    assert.ok(option.swap && option.swap.sellToken === 0, option.kind);
+    near(option.exposure.amount0, 23.833 - option.swap.amountIn, 1e-9);
+    near(option.exposure.amount1, option.swap.amountIn * 1462.2 * (1 - fee), 1e-6);
+    // The kept amounts are in the target range's own ratio, so none is left over.
+    const ratio = option.exposure.amount0 / option.exposure.amount1;
+    const unit = buildDecisionOptions({ ...REFERENCE, feePips: 0 }).options.find((other) => other.kind === option.kind);
+    assert.ok(unit && unit.kind !== "wait" && unit.kind !== "exit");
+    near(ratio, unit.exposure.amount0 / unit.exposure.amount1, 1e-9 * ratio);
+  }
+});

@@ -93,6 +93,8 @@ export function buildMarket(input: { hourly: Pair; daily: Pair; now: Date }): Ma
  * no close since the opening is inside (never in range, or the exit predates the stored history), or the last one is
  * still inside.
  */
+const EXIT_STEP_MS = 60 * 60 * 1000;
+
 export function exitTime(points: TimedPrice[], range: { lower: number; upper: number }, openedAt: number | null) {
   if (openedAt === null) return { exitedAt: null, reasonCode: "opened_at_unavailable" };
   const lifetime = points.filter((point) => point.time >= openedAt);
@@ -104,5 +106,8 @@ export function exitTime(points: TimedPrice[], range: { lower: number; upper: nu
     return { exitedAt: null, reasonCode: coversOpening ? "never_in_range_since_opening" : "exit_before_stored_history" };
   }
   const exit = lifetime[lastInside + 1];
-  return exit ? { exitedAt: exit.time, reasonCode: null } : { exitedAt: null, reasonCode: "exit_after_stored_history" };
+  if (!exit) return { exitedAt: null, reasonCode: "exit_after_stored_history" };
+  // A missing close between the last inside and the next one leaves the exit hour unknown; it is never assumed.
+  if (exit.time - lifetime[lastInside]!.time !== EXIT_STEP_MS) return { exitedAt: null, reasonCode: "price_history_incomplete" };
+  return { exitedAt: exit.time, reasonCode: null };
 }

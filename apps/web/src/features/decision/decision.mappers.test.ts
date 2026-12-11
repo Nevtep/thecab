@@ -36,7 +36,7 @@ test("where you stand shows −$789 against capital, +$129 against holding, and 
 test("volatility shows both windows with their state against σ*", async () => {
   const volatility = mapVolatility(await reference(), "en-US", t);
   assert.equal(volatility.rows[0].value, "81%");
-  assert.equal(volatility.rows[1].value, "0%");
+  assert.equal(volatility.rows[1].value, "40.5%");
   assert.equal(volatility.rows[0].tone, "warning");
   assert.match(volatility.sigmaStar.value, /^79/);
 });
@@ -101,4 +101,22 @@ test("the live state states its block and age, and says when it is the last good
   assert.equal(mapLiveAge(view, "en-US", t), 'rebalance:decision.live.fresh{"age":"30 sec","block":"100"}');
   const stale = { ...view, live: { ...view.live, source: "last_good" as const, ageSeconds: 900 } };
   assert.equal(mapLiveAge(stale, "en-US", t), 'rebalance:decision.live.lastGood{"age":"15 min","block":"100"}');
+});
+
+test("unavailable capital and holding tiles show their translated reasons", async () => {
+  const view = await reference();
+  const unavailable = {
+    ...view,
+    whereYouStand: {
+      ...view.whereYouStand,
+      resultVsCapitalUsd: {
+        withAero: { value: null, reasonCodes: ["position_cost_incomplete"] },
+        withoutAero: { value: null, reasonCodes: ["position_cost_incomplete"] },
+      },
+      differenceVsHoldingUsd: { value: null, reasonCodes: ["il_unavailable"] },
+    },
+  };
+  const tiles = mapWhereYouStand(unavailable, "en-US", t);
+  assert.match(tiles[0].value, /coverage:reasons\.position_cost_incomplete/);
+  assert.match(tiles[1].value, /coverage:reasons\.il_unavailable/);
 });

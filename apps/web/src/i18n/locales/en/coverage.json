@@ -255,6 +255,7 @@
     "position_in_range": "The position is in range; this option applies only after an exit.",
     "status_rule_not_defined": "The approved badge rule has no row for this case: 24 h volatility is above break-even and 7-day volatility is not.",
     "break_even_volatility_unavailable": "The break-even volatility cannot be computed: the centered re-range has no coverage.",
+    "volatility_not_positive": "A volatility window measured zero: the driftless model has no expected time in range for it, so re-range actions stay disabled.",
     "price_history_incomplete": "The stored hourly prices do not cover every sample of this window; it is never interpolated.",
     "exit_before_stored_history": "The price left the range before the oldest stored hourly price.",
     "never_in_range_since_opening": "No stored hourly price since the position opened was inside its range.",

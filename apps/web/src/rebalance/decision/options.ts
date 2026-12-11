@@ -32,6 +32,7 @@ export const DECISION_REASONS = {
   inRange: "position_in_range",
   noRule: "status_rule_not_defined",
   breakEvenVolatility: "break_even_volatility_unavailable",
+  volatilityNotPositive: "volatility_not_positive",
 } as const;
 
 type Window<T> = { day: T; week: T };
@@ -111,11 +112,15 @@ function exitSide(price: number, range: PriceRange): "below" | "above" | null {
   return null;
 }
 
+const nonPositive = (sigma: Window<number | null>) => [sigma.day, sigma.week].some((value) => value !== null && !(value > 0));
+
 function modelReasons(input: DecisionInputs) {
   return [
     ...(input.rewardRatePerDayUsd === null ? [DECISION_REASONS.rewardRate] : []),
     // FR-010: the model needs both windows; one missing is enough to withhold its actions.
     ...(input.sigma.day === null || input.sigma.week === null ? [DECISION_REASONS.volatility] : []),
+    // A flat window (σ = 0) has no expected time in range in the driftless model: unsupported, not infinite.
+    ...(nonPositive(input.sigma) ? [DECISION_REASONS.volatilityNotPositive] : []),
     ...(input.quoteUsd === null ? [DECISION_REASONS.quotePrice] : []),
   ];
 }
@@ -124,24 +129,29 @@ function buildReRange(kind: ReRangeKind, target: PriceRange, input: DecisionInpu
   const { price, amounts, quoteUsd } = input;
   const ticks = rangeFromPrices(target.lower, target.upper, input.decimals.token0, input.decimals.token1, input.tickSpacing);
   const snapped = rangePrices(ticks, input.decimals.token0, input.decimals.token1, false);
-  const value = amounts.amount0 * price + amounts.amount1;
-  const ideal = rangeComposition({ price, ...snapped, valueQuote: value });
   const fee = input.feePips / 1_000_000;
+  // Unit composition of the target range (one quote unit of value): the post-swap amounts must keep its ratio.
+  const unit = rangeComposition({ price, ...snapped, valueQuote: 1 });
   let swap: ReRangeOption["swap"] = null;
-  let feeQuote = 0;
-  if (ideal && amounts.amount0 > ideal.amount0) {
-    const amountIn = amounts.amount0 - ideal.amount0;
-    feeQuote = amountIn * price * fee;
-    swap = { sellToken: 0, amountIn, feeCostUsd: times(feeQuote, quoteUsd) };
-  } else if (ideal && amounts.amount1 > ideal.amount1) {
-    const amountIn = amounts.amount1 - ideal.amount1;
-    feeQuote = amountIn * fee;
-    swap = { sellToken: 1, amountIn, feeCostUsd: times(feeQuote, quoteUsd) };
+  let exposure = { ...amounts };
+  if (unit) {
+    const { amount0: c0, amount1: c1 } = unit;
+    // Selling x token0 receives x·p·(1−fee) token1: solve (A0 − x)·c1 = (A1 + x·p·(1−fee))·c0, and the mirror for token1.
+    const sell0 = (amounts.amount0 * c1 - amounts.amount1 * c0) / (c1 + price * (1 - fee) * c0);
+    const sell1 = (amounts.amount1 * c0 - amounts.amount0 * c1) / (c0 + (c1 * (1 - fee)) / price);
+    if (sell0 > 0) {
+      const amountIn = Math.min(sell0, amounts.amount0);
+      swap = { sellToken: 0, amountIn, feeCostUsd: times(amountIn * price * fee, quoteUsd) };
+      exposure = { amount0: amounts.amount0 - amountIn, amount1: amounts.amount1 + amountIn * price * (1 - fee) };
+    } else if (sell1 > 0) {
+      const amountIn = Math.min(sell1, amounts.amount1);
+      swap = { sellToken: 1, amountIn, feeCostUsd: times(amountIn * fee, quoteUsd) };
+      exposure = { amount0: amounts.amount0 + (amountIn * (1 - fee)) / price, amount1: amounts.amount1 - amountIn };
+    }
   }
-  const composition = rangeComposition({ price, ...snapped, valueQuote: value - feeQuote });
-  const exposure = composition ? { amount0: composition.amount0, amount1: composition.amount1 } : { ...amounts };
-  const rate = composition && currentLiquidity && input.rewardRatePerDayUsd !== null
-    ? input.rewardRatePerDayUsd * (composition.liquidity / currentLiquidity)
+  const liquidity = liquidityOfAmounts({ price, ...snapped, ...exposure });
+  const rate = liquidity && currentLiquidity && input.rewardRatePerDayUsd !== null
+    ? input.rewardRatePerDayUsd * (liquidity / currentLiquidity)
     : null;
   const edge = edgeImpermanentLoss({ price, ...snapped, ...exposure });
   const ilUsd = { below: times(edge.below, quoteUsd), above: times(edge.above, quoteUsd) };
@@ -213,6 +223,7 @@ function buildWait(input: DecisionInputs): WaitOption {
       ...(side === null ? [DECISION_REASONS.inRange] : []),
       ...(input.rewardRatePerDayUsd === null ? [DECISION_REASONS.rewardRate] : []),
       ...(input.sigma.day === null || input.sigma.week === null ? [DECISION_REASONS.volatility] : []),
+      ...(nonPositive(input.sigma) ? [DECISION_REASONS.volatilityNotPositive] : []),
     ]),
   };
 }
