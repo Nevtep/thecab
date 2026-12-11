@@ -51,6 +51,12 @@ export type SupportedChain = {
   nativeSymbol: string;
   /** Wrapped native token (WETH9 interface: `Deposit`/`Withdrawal`); null when not verified for the chain. */
   wrappedNativeAddress: string | null;
+  /**
+   * Token whose price stands for the native coin (same unit, 18 decimals), verified on chain
+   * (`symbol()` WETH, `decimals()` 18, read 2026-12-11). Null when the native coin is not ETH
+   * or no wrapped token was verified: the native coin is then left unpriced.
+   */
+  nativePriceTokenAddress: string | null;
   /** Small chain-scoped bootstrap of core assets (lowercase address -> symbol), spec 004 FR-023. */
   coreTokens: Readonly<Record<string, string>>;
   aero: AeroChainContracts;
@@ -62,14 +68,15 @@ const AERO_LEAF_VOTER = "0x382409fad8503fbcdbb27a4211551fa03e884078";
 const AERO_POSITION_MANAGER = "0x4857db576ee0e45f10525ec59527bfd10beec60b";
 const AERO_METAROUTER = "0x0fef9e88a7b76bcdbf451780c6774fe32965ee98";
 
-function leafChain(input: Omit<SupportedChain, "aerodromePositionManagerAddress" | "rpcUrlEnvVar" | "wrappedNativeAddress" | "coreTokens" | "aero">
-  & { coreTokens?: Record<string, string>; aero: Omit<AeroChainContracts, "role" | "leafVoter" | "metarouter" | "positionManagers"> & { extraPositionManagers?: string[] } }): SupportedChain {
+function leafChain(input: Omit<SupportedChain, "aerodromePositionManagerAddress" | "rpcUrlEnvVar" | "wrappedNativeAddress" | "nativePriceTokenAddress" | "coreTokens" | "aero">
+  & { nativePriceTokenAddress?: string; coreTokens?: Record<string, string>; aero: Omit<AeroChainContracts, "role" | "leafVoter" | "metarouter" | "positionManagers"> & { extraPositionManagers?: string[] } }): SupportedChain {
   const { extraPositionManagers = [], ...aero } = input.aero;
   return {
     ...input,
     aerodromePositionManagerAddress: null,
     rpcUrlEnvVar: null,
     wrappedNativeAddress: null,
+    nativePriceTokenAddress: input.nativePriceTokenAddress ?? null,
     coreTokens: input.coreTokens ?? {},
     aero: { ...aero, role: "leaf", leafVoter: AERO_LEAF_VOTER, metarouter: AERO_METAROUTER, positionManagers: [AERO_POSITION_MANAGER, ...extraPositionManagers] },
   };
@@ -89,6 +96,7 @@ export const SUPPORTED_CHAINS: Record<SupportedChainKey, SupportedChain> = {
     aerodromePositionManagerAddress: "0x827922686190790b37229fd06084350e74485b72",
     nativeSymbol: "ETH",
     wrappedNativeAddress: "0x4200000000000000000000000000000000000006",
+    nativePriceTokenAddress: "0x4200000000000000000000000000000000000006",
     coreTokens: {
       "0x4200000000000000000000000000000000000006": "WETH",
       "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": "USDC",
@@ -115,6 +123,7 @@ export const SUPPORTED_CHAINS: Record<SupportedChainKey, SupportedChain> = {
     },
   },
   optimism: leafChain({
+    nativePriceTokenAddress: "0x4200000000000000000000000000000000000006",
     key: "optimism",
     chainId: 10,
     name: "OP Mainnet",
@@ -138,6 +147,7 @@ export const SUPPORTED_CHAINS: Record<SupportedChainKey, SupportedChain> = {
     },
   }),
   ethereum: leafChain({
+    nativePriceTokenAddress: "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
     key: "ethereum",
     chainId: 1,
     name: "Ethereum",
@@ -163,6 +173,7 @@ export const SUPPORTED_CHAINS: Record<SupportedChainKey, SupportedChain> = {
     },
   }),
   arbitrum: leafChain({
+    nativePriceTokenAddress: "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
     key: "arbitrum",
     chainId: 42161,
     name: "Arbitrum",
@@ -289,6 +300,12 @@ export function listSupportedChains(): SupportedChain[] {
 /** The chain whose Hyperlane domain is `domain`; Aero chains use their chainId as domain. */
 export function getChainByHyperlaneDomain(domain: number): SupportedChain | undefined {
   return listSupportedChains().find((chain) => chain.hyperlane.domain === domain);
+}
+
+/** The token priced for the chain's native coin; null when it cannot be priced (no verified token or no prices). */
+export function nativePriceToken(chainId: number): string | null {
+  const chain = getSupportedChain(chainId);
+  return chain?.alchemyPricesSupported ? chain.nativePriceTokenAddress : null;
 }
 
 export function getSupportedChain(chainId: number): SupportedChain | undefined {

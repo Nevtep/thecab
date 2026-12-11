@@ -40,3 +40,19 @@ test("explorer links follow the chain", () => {
   assert.equal(getExplorerTxUrl(1, "0xabc"), "https://etherscan.io/tx/0xabc");
   assert.equal(getExplorerTxUrl(8453, "0xabc"), "https://basescan.org/tx/0xabc");
 });
+
+test("the native coin is priced through a verified wrapped token of its own chain, or not at all", async () => {
+  const { nativePriceToken } = await import("@/chains/chains");
+  assert.deepEqual(listSupportedChains().map((chain) => [chain.chainId, nativePriceToken(chain.chainId)]), [
+    [8453, "0x4200000000000000000000000000000000000006"],
+    [10, "0x4200000000000000000000000000000000000006"],
+    [1, "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"],
+    [42161, "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"],
+    // Ink has no Alchemy prices; Robinhood's wrapped token is not verified; Arc (USDC) and Elysium (HYPE) are not ETH.
+    [57073, null],
+    [4663, null],
+    [5042, null],
+    [99901, null],
+  ]);
+  assert.equal(nativePriceToken(999_999), null);
+});
