@@ -79,3 +79,8 @@ export function badgeFor(rows: DecisionBadgeRow[], depositId: string) {
   const id = depositId.toLowerCase();
   return rows.find((row) => row.depositId.toLowerCase() === id) ?? null;
 }
+
+/** FR-001: a mounted cockpit opens when its deposit becomes out of range; it never closes on its own. */
+export function opensOnDefaultChange(previous: boolean, next: boolean) {
+  return !previous && next;
+}

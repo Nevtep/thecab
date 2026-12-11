@@ -5,6 +5,7 @@ import { queryKeys } from "@/queries/keys";
 
 import {
   badgeFor,
+  opensOnDefaultChange,
   buildDecisionBadgesPath,
   buildDecisionPath,
   decisionActionTarget,
@@ -45,4 +46,10 @@ test("every badge of a wallet's chain comes from one shared request", () => {
 test("decisions are refreshed with the rest of the overview", () => {
   const scope = queryKeys.overviewScope({ chainId: 8453, walletAddress: WALLET });
   assert.ok(scope.some((key) => JSON.stringify(key) === JSON.stringify(["rebalance-decision", 8453, WALLET])));
+});
+
+test("the cockpit opens when its deposit becomes out of range while mounted, and never closes on its own", () => {
+  assert.equal(opensOnDefaultChange(false, true), true);
+  assert.equal(opensOnDefaultChange(true, false), false);
+  assert.equal(opensOnDefaultChange(true, true), false);
 });

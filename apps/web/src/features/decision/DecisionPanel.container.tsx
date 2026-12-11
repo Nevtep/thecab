@@ -19,7 +19,7 @@ import {
   mapWhereYouStand,
   type Timeframe,
 } from "./decision.mappers";
-import { decisionActionTarget, decisionRefForDeposit, useDecisionQuery } from "./decision.queries";
+import { decisionActionTarget, decisionRefForDeposit, opensOnDefaultChange, useDecisionQuery } from "./decision.queries";
 
 const NS = "decision";
 const SERIES_KEYS = ["price", "rangeLower", "rangeUpper", "entry", "bbLower", "bbUpper", "ma7", "ma30", "ma99", "ema7", "ema30", "ema99"];
@@ -35,6 +35,12 @@ export function DecisionPanelContainer({ depositId, defaultOpen }: { depositId: 
   const { address } = useCabWallet();
   const walletAddress = address?.toLowerCase() ?? "";
   const [open, setOpen] = useState(defaultOpen);
+  // A refreshed deposit can leave its range while mounted: follow `defaultOpen` turning true (adjusted during render).
+  const [previousDefaultOpen, setPreviousDefaultOpen] = useState(defaultOpen);
+  if (previousDefaultOpen !== defaultOpen) {
+    setPreviousDefaultOpen(defaultOpen);
+    if (opensOnDefaultChange(previousDefaultOpen, defaultOpen)) setOpen(true);
+  }
   /** Section a `#decision-*` link asked for, scrolled to once the panel content has mounted. */
   const pendingSection = useRef<string | null>(null);
   const [widenPct, setWidenPct] = useState(2);
