@@ -68,3 +68,20 @@ test("a fully spent unpriced lot does not hide the value of the priced lot that 
   assert.deepEqual(row.residualTokens.map((token) => [token.amountFormatted, token.valueUsd]), [["100", 50]]);
   assert.equal(row.currentResidualValueUsd, 50);
 });
+
+test("a token with no balance keeps its analyzed amount while another token's live balance is still spent", () => {
+  const OTHER = "0x00000000000000000000000000000000000000b2";
+  const lots = [lot({ aheadRaw: "0", walletBookedRaw: "100" }), lot({ tokenAddress: OTHER, symbol: "B", aheadRaw: "0", walletBookedRaw: "100" })];
+  const residualTokens = [
+    { tokenAddress: TOKEN, symbol: "A", amountFormatted: "100", valueUsd: 50 },
+    { tokenAddress: OTHER, symbol: "B", amountFormatted: "100", valueUsd: 50 },
+  ];
+  // A is read live at zero; B could not be read at all.
+  const [row] = applyLiveIdleBalances([pool({ idleLots: lots, currentResidualValueUsd: 100, residualTokens })], read("0"));
+  assert.deepEqual(row.residualTokens.map((token) => [token.symbol, token.amountFormatted, token.valueUsd]), [["B", "100", 50]]);
+  assert.equal(row.currentResidualValueUsd, 50);
+  assert.equal(row.coverageStatus, "partial");
+  assert.deepEqual(row.coverageReasonCodes, ["live_idle_balance", "live_idle_balance_unavailable"]);
+  // B is dated with the last analyzed day, the oldest of the two.
+  assert.equal(row.idleValueAsOf, "2026-12-01");
+});

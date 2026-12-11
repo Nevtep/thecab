@@ -50,8 +50,8 @@ function remainingOf(lot: IdleLot, spent: bigint) {
  * wallet's live balance of each token, when below what the books hold, spends the difference
  * first in, first out over the lots the analysis left open. Display only: nothing is stored.
  * A last-good read, or a balance carried from an earlier read, spends it too, flagged with its
- * age; with no balance the idle stays as analyzed, dated with the last analyzed day and flagged as
- * not live. Lots keep the value of the events that left them idle.
+ * age; a token with no balance stays as analyzed, dated with the last analyzed day and flagged as
+ * not live, while the pool's other tokens are still spent. Lots keep the value of the events that left them idle.
  */
 export function applyLiveIdleBalances<T extends IdleRow>(rows: T[], result: LiveSnapshotResult | null): Array<T & { idleValueAsOf?: string | null }> {
   const snapshot = result && result.status !== "unavailable" ? result.snapshot : null;
@@ -59,19 +59,28 @@ export function applyLiveIdleBalances<T extends IdleRow>(rows: T[], result: Live
   return rows.map((row) => {
     const lots = row.idleLots ?? [];
     if (lots.length === 0) return row;
-    const readable = snapshot !== null && lots.every((lot) => balances[lot.tokenAddress.toLowerCase()] !== undefined);
-    if (!readable) return { ...withReason(row, LIVE_IDLE_UNAVAILABLE_REASON, true), idleValueAsOf: row.coveredEndDayUtc ?? null };
+    const balanceOf = (token: string) => (snapshot === null ? undefined : balances[token.toLowerCase()]);
+    // Each token stands on its own read: one unreadable token does not stop another being spent.
+    const unreadable = new Set(lots.filter((lot) => balanceOf(lot.tokenAddress) === undefined).map((lot) => lot.tokenAddress.toLowerCase()));
+    if (unreadable.size === new Set(lots.map((lot) => lot.tokenAddress.toLowerCase())).size) {
+      return { ...withReason(row, LIVE_IDLE_UNAVAILABLE_REASON, true), idleValueAsOf: row.coveredEndDayUtc ?? null };
+    }
 
     const byToken = new Map<string, { lot: IdleLot; remaining: bigint }[]>();
     for (const lot of lots) {
+      const live = balanceOf(lot.tokenAddress);
       const booked = BigInt(lot.walletBookedRaw);
-      const live = BigInt(balances[lot.tokenAddress.toLowerCase()]!);
-      const spent = booked > live ? booked - live : 0n;
+      const spent = live === undefined ? 0n : booked > BigInt(live) ? booked - BigInt(live) : 0n;
       const entries = byToken.get(lot.tokenAddress) ?? [];
       entries.push({ lot, remaining: remainingOf(lot, spent) });
       byToken.set(lot.tokenAddress, entries);
     }
     const residualTokens = [...byToken].flatMap(([tokenAddress, entries]) => {
+      // A token not read keeps what the analysis left, as analyzed.
+      if (unreadable.has(tokenAddress.toLowerCase())) {
+        const analyzed = row.residualTokens?.find((token) => token.tokenAddress.toLowerCase() === tokenAddress.toLowerCase());
+        if (analyzed) return [analyzed];
+      }
       const amount = entries.reduce((sum, entry) => sum + entry.remaining, 0n);
       if (amount === 0n) return [];
       // A lot spent in full holds nothing to value, priced or not.
@@ -86,12 +95,12 @@ export function applyLiveIdleBalances<T extends IdleRow>(rows: T[], result: Live
         valueUsd: values.some((value) => value === null) ? null : Number(sumDecimals(values)),
       }];
     });
-    // Balances carried from an earlier read date the idle with the oldest of them.
-    const carried = lots.flatMap((lot) => snapshot!.walletBalancesAsOf?.[lot.tokenAddress.toLowerCase()] ?? []).sort();
+    // Balances carried from an earlier read, and tokens left as analyzed, date the idle with the oldest.
+    const carried = [...byToken.keys()].flatMap((token) => (unreadable.has(token.toLowerCase()) ? [] : snapshot!.walletBalancesAsOf?.[token.toLowerCase()] ?? []));
+    const dates = [...carried, ...(unreadable.size > 0 && row.coveredEndDayUtc ? [row.coveredEndDayUtc] : [])].sort();
     const stale = result!.status === "stale" || carried.length > 0;
-    return {
-      ...withReason({ ...row, residualTokens, currentResidualValueUsd: Number(sumDecimals(residualTokens.map((token) => token.valueUsd ?? 0))) }, stale ? LIVE_IDLE_STALE_REASON : LIVE_IDLE_BALANCE_REASON, stale),
-      idleValueAsOf: carried[0] ?? snapshot!.capturedAt,
-    };
+    let shown = withReason({ ...row, residualTokens, currentResidualValueUsd: Number(sumDecimals(residualTokens.map((token) => token.valueUsd ?? 0))) }, stale ? LIVE_IDLE_STALE_REASON : LIVE_IDLE_BALANCE_REASON, stale);
+    if (unreadable.size > 0) shown = withReason(shown, LIVE_IDLE_UNAVAILABLE_REASON, true);
+    return { ...shown, idleValueAsOf: dates[0] ?? snapshot!.capturedAt };
   });
 }
