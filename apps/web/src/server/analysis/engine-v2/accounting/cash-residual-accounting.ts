@@ -632,22 +632,24 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       reasonCodes,
     });
   };
-  // Each transaction's fee is paid once, before its own events and after earlier ones.
-  const pendingFees = [...new Map((input.transactionFees ?? []).map((fee) => [fee.txHash.toLowerCase(), fee] as const)).values()]
-    .sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime());
+  // Each transaction's fee is paid once, before its own events and after earlier ones:
+  // a cursor walks the fees in time order and a lookup finds the event's own fee.
+  const feesByTx = new Map((input.transactionFees ?? []).map((fee) => [fee.txHash.toLowerCase(), fee] as const));
+  const feesInOrder = [...feesByTx.values()].sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime());
+  const paidFees = new Set<EngineV2TransactionFee>();
+  let feeCursor = 0;
+  const payOnce = (fee: EngineV2TransactionFee | undefined) => {
+    if (!fee || paidFees.has(fee)) return;
+    paidFees.add(fee);
+    payTransactionFee(fee);
+  };
   const payFeesDueBefore = (event: EngineV2DomainEventLike | null) => {
-    for (let index = 0; index < pendingFees.length;) {
-      const fee = pendingFees[index]!;
-      const due = !event
-        || fee.occurredAt.getTime() < event.occurredAt.getTime()
-        || fee.txHash.toLowerCase() === event.txHash.toLowerCase();
-      if (!due) {
-        index += 1;
-        continue;
-      }
-      pendingFees.splice(index, 1);
-      payTransactionFee(fee);
+    while (feeCursor < feesInOrder.length
+      && (!event || feesInOrder[feeCursor]!.occurredAt.getTime() < event.occurredAt.getTime())) {
+      payOnce(feesInOrder[feeCursor]);
+      feeCursor += 1;
     }
+    if (event) payOnce(feesByTx.get(event.txHash.toLowerCase()));
   };
 
   for (const event of input.events) {

@@ -253,3 +253,34 @@ test("other unattributed relayed transactions still book nothing new", () => {
 
   assert.deepEqual(residualInventory, []);
 });
+
+test("each fee is paid once, before its own transaction's events, also for same-block transactions", () => {
+  const { cashFlows } = accountCashAndResidualInventory({
+    events: [
+      event("a", "cash_in_native", "cash", 0, [{ direction: "in", tokenAddress: null, amountRaw: "100", assetType: "native" }]),
+      { ...event("b", "unclassified_transaction", "activity", 1, [{ direction: "out", tokenAddress: null, amountRaw: "1", assetType: "native" }]), txHash: "0xsame" },
+    ],
+    // Same block as "b": the other transaction's fee waits for a later timestamp or the end.
+    transactionFees: [fee("0xother", 1, "3"), fee("0xsame", 1, "2"), fee("0xsame", 1, "2"), fee("0xlate", 5, "4")],
+  });
+
+  assert.deepEqual(
+    cashFlows.map((flow) => [flow.flowKind, flow.txHash, flow.amountRaw]),
+    [["cash_in", "0xa", "100"], ["gas_fee", "0xsame", "2"], ["gas_fee", "0xother", "3"], ["gas_fee", "0xlate", "4"]],
+  );
+});
+
+test("fees are scheduled in one pass over a long history", () => {
+  const count = 50000;
+  const events = Array.from({ length: count }, (_, index) => ({
+    ...event(`e${index}`, "approval_router", "approval", 0, []),
+    occurredAt: new Date(index * 1000),
+    txHash: `0x${index}`,
+  }));
+  const transactionFees = events.map((item) => ({ txHash: item.txHash, occurredAt: item.occurredAt, feeRaw: "1" }));
+  const started = performance.now();
+  const { cashFlows } = accountCashAndResidualInventory({ events, transactionFees });
+
+  assert.equal(cashFlows.length, count);
+  assert.ok(performance.now() - started < 2000, "fee scheduling must not scan every pending fee per event");
+});
