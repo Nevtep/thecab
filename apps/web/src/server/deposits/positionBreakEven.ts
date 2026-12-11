@@ -1,0 +1,358 @@
+/**
+ * Asset and capital break-even prices of a deposit in a pair with one USD-stablecoin leg and one
+ * volatile leg (spec 018 FR-014, FR-015). Pure calculation: the baskets and capital come from the
+ * deposits read model, the current prices and an open position's liquidity from the live read.
+ *
+ * - FR-014 (closed deposits): the volatile price at which the withdrawn basket plus the rewards
+ *   equals the basket of what was deposited. Forward looking; it never changes the accounting IL.
+ * - FR-015: the volatile price at which the position plus its rewards equals the capital put in.
+ *   An open position follows its own concentrated-liquidity value curve in exact bigint math.
+ */
+import { getAmount0ForLiquidity, getAmount1ForLiquidity, getAmountsForLiquidity, getSqrtRatioAtTick, Q96 } from "@/server/live/clMath";
+import type { DepositEarnedAeroFate } from "@/server/analysis/engine-v2/accounting/earned-aero";
+
+/** What the deposits read model stores for these figures. */
+export type PositionBreakEvenInputs = {
+  stableAddress: string | null;
+  volatileAddress: string | null;
+  /** Net capital put in, in USD at the deposit events. */
+  entryUsd: number | null;
+  /** Closed deposits: what came out. Stable in USD at each exit's price, volatile in units. */
+  withdrawn: { stableUsd: number; volatile: number } | null;
+  /** FR-014: what was deposited, valued at the exit-implied prices. Null where the engine has no IL. */
+  hodl: { stableUsd: number; volatile: number } | null;
+  /** Why the capital break-even (FR-015) cannot be built. */
+  reasonCodes: string[];
+  /** Why the asset break-even (FR-014) cannot be built. */
+  assetReasonCodes: string[];
+  /** What happened to the AERO the deposit claimed; null when its claims are not known. */
+  earnedAero: DepositEarnedAeroFate | null;
+};
+
+export const POSITION_BREAK_EVEN_REASONS = {
+  stablecoinListUnconfigured: "stablecoin_list_unconfigured",
+  pairNotStableVolatile: "pair_not_stable_volatile",
+  basketTokensUnexpected: "basket_tokens_unexpected",
+  basketUnpriced: "basket_unpriced",
+  migratedPosition: "break_even_migrated_position",
+  volatileIsAero: "volatile_asset_is_aero",
+  assetPriceUnavailable: "asset_price_unavailable",
+  liquidityUnavailable: "position_liquidity_unavailable",
+  saleUnresolved: "earned_aero_sale_unresolved",
+  inputsNotMaterialized: "break_even_inputs_not_materialized",
+} as const;
+
+const unique = (codes: string[]) => [...new Set(codes)];
+const isZero = (value: number, scale: number) => Math.abs(value) <= 1e-12 * Math.max(1, Math.abs(scale));
+
+// FR-014 -----------------------------------------------------------------------------------
+
+export type AssetBreakEvenStatus = "ahead" | "behind" | "not_price_dependent" | "unreachable" | "unavailable";
+
+export type AssetBreakEvenComponents = {
+  hodlStableUsd: number;
+  hodlVolatile: number;
+  withdrawnStableUsd: number;
+  withdrawnVolatile: number;
+  rewardsUsd: number;
+};
+
+export type AssetBreakEvenView = {
+  volatileAddress: string | null;
+  /** `p* = (hodlStable − withdrawnStable − rewards) / (withdrawnVolatile − hodlVolatile)`. */
+  breakEvenPriceUsd: number | null;
+  currentPriceUsd: number | null;
+  /** Withdrawn basket plus rewards, minus the HODL basket, at the current price. */
+  differenceAtCurrentUsd: number | null;
+  /** currentPrice / p* − 1. */
+  marginPct: number | null;
+  /** Above `p*` the LP is ahead when it holds more volatile than HODL; below it when it holds less. */
+  direction: "ahead_above" | "ahead_below" | null;
+  status: AssetBreakEvenStatus;
+  reasonCodes: string[];
+  components: AssetBreakEvenComponents | null;
+};
+
+function assetFromComponents(input: {
+  volatileAddress: string | null;
+  components: AssetBreakEvenComponents;
+  currentPriceUsd: number | null;
+  reasonCodes: string[];
+}): AssetBreakEvenView {
+  const { components: c, currentPriceUsd } = input;
+  const denominator = c.withdrawnVolatile - c.hodlVolatile;
+  const base: AssetBreakEvenView = {
+    volatileAddress: input.volatileAddress,
+    breakEvenPriceUsd: null,
+    currentPriceUsd,
+    differenceAtCurrentUsd: currentPriceUsd === null ? null
+      : c.withdrawnStableUsd + c.withdrawnVolatile * currentPriceUsd + c.rewardsUsd - c.hodlStableUsd - c.hodlVolatile * currentPriceUsd,
+    marginPct: null,
+    direction: null,
+    status: "unavailable",
+    reasonCodes: unique(input.reasonCodes),
+    components: c,
+  };
+  if (isZero(denominator, c.withdrawnVolatile + c.hodlVolatile)) {
+    // Both baskets hold the same volatile quantity: the difference is the same at every price.
+    return { ...base, status: "not_price_dependent" };
+  }
+  const breakEvenPriceUsd = (c.hodlStableUsd - c.withdrawnStableUsd - c.rewardsUsd) / denominator;
+  // A price at or below zero is no price the asset can have.
+  if (!(breakEvenPriceUsd > 0)) return { ...base, status: "unreachable" };
+  const direction = denominator > 0 ? "ahead_above" : "ahead_below";
+  const withPrice = { ...base, breakEvenPriceUsd, direction } as const;
+  if (currentPriceUsd === null || base.differenceAtCurrentUsd === null) return withPrice;
+  return {
+    ...withPrice,
+    marginPct: currentPriceUsd / breakEvenPriceUsd - 1,
+    status: base.differenceAtCurrentUsd >= 0 ? "ahead" : "behind",
+  };
+}
+
+/** Asset break-even of one closed deposit (FR-014). `rewardsUsd` is what the deposit's rewards show (FR-013). */
+export function computeAssetBreakEven(input: {
+  inputs: PositionBreakEvenInputs;
+  rewardsUsd: number | null;
+  currentPriceUsd: number | null;
+  priceReasonCodes: string[];
+}): AssetBreakEvenView {
+  const { inputs, rewardsUsd, currentPriceUsd } = input;
+  const unavailable = (reasonCodes: string[]): AssetBreakEvenView => ({
+    volatileAddress: inputs.volatileAddress, breakEvenPriceUsd: null, currentPriceUsd, differenceAtCurrentUsd: null,
+    marginPct: null, direction: null, status: "unavailable", reasonCodes: unique(reasonCodes), components: null,
+  });
+  if (!inputs.hodl || !inputs.withdrawn) {
+    return unavailable(inputs.assetReasonCodes.length > 0 ? inputs.assetReasonCodes : [POSITION_BREAK_EVEN_REASONS.inputsNotMaterialized]);
+  }
+  if (rewardsUsd === null) return unavailable([POSITION_BREAK_EVEN_REASONS.inputsNotMaterialized]);
+  return assetFromComponents({
+    volatileAddress: inputs.volatileAddress,
+    components: {
+      hodlStableUsd: inputs.hodl.stableUsd, hodlVolatile: inputs.hodl.volatile,
+      withdrawnStableUsd: inputs.withdrawn.stableUsd, withdrawnVolatile: inputs.withdrawn.volatile, rewardsUsd,
+    },
+    currentPriceUsd,
+    reasonCodes: input.priceReasonCodes,
+  });
+}
+
+export type PortfolioAssetBreakEvenView = AssetBreakEvenView & {
+  chainId: number;
+  includedCount: number;
+  excludedCount: number;
+  /** `partial` when deposits of this asset were left out. */
+  coverage: "full" | "partial";
+};
+
+/**
+ * The same figure over the closed deposits that share one volatile asset on one chain. A deposit
+ * with no figure is left out and counted; the group is then partial, never a confident total.
+ */
+export function aggregateAssetBreakEven(views: AssetBreakEvenView[], chainId: number): PortfolioAssetBreakEvenView[] {
+  const groups = new Map<string, AssetBreakEvenView[]>();
+  for (const view of views) {
+    if (!view.volatileAddress) continue;
+    groups.set(view.volatileAddress, [...(groups.get(view.volatileAddress) ?? []), view]);
+  }
+  return [...groups].flatMap(([volatileAddress, group]) => {
+    const included = group.filter((view) => view.components !== null);
+    if (included.length === 0) return [];
+    const sum = (pick: (c: AssetBreakEvenComponents) => number) => included.reduce((total, view) => total + pick(view.components!), 0);
+    // The deposits of one asset are priced from the same read, so any of them carries its price.
+    const currentPriceUsd = included[0]!.currentPriceUsd;
+    const view = assetFromComponents({
+      volatileAddress,
+      components: {
+        hodlStableUsd: sum((c) => c.hodlStableUsd), hodlVolatile: sum((c) => c.hodlVolatile),
+        withdrawnStableUsd: sum((c) => c.withdrawnStableUsd), withdrawnVolatile: sum((c) => c.withdrawnVolatile),
+        rewardsUsd: sum((c) => c.rewardsUsd),
+      },
+      currentPriceUsd,
+      reasonCodes: [...included.flatMap((item) => item.reasonCodes), ...group.filter((item) => item.components === null).flatMap((item) => item.reasonCodes)],
+    });
+    const excludedCount = group.length - included.length;
+    return [{ ...view, chainId, includedCount: included.length, excludedCount, coverage: excludedCount > 0 ? "partial" as const : "full" as const }];
+  });
+}
+
+// FR-015 -----------------------------------------------------------------------------------
+
+export type CapitalBreakEvenStatus =
+  | "covered" | "not_covered" | "covered_at_any_price" | "not_price_dependent" | "unreachable" | "unavailable";
+
+export type CapitalBreakEvenView = {
+  basis: "realized" | "current";
+  volatileAddress: string | null;
+  entryUsd: number | null;
+  rewardsUsd: number | null;
+  breakEvenPriceUsd: number | null;
+  currentPriceUsd: number | null;
+  /** Move from the current price to the break-even: `p / current − 1`. */
+  moveNeededPct: number | null;
+  /** Closed deposits: position plus rewards minus capital at the current price (no volatile withdrawn: at any price). */
+  resultUsd: number | null;
+  status: CapitalBreakEvenStatus;
+  reasonCodes: string[];
+};
+
+/**
+ * Rewards of a deposit as spec 018 FR-012 values them (decision 3 of the product owner): other income
+ * at claim time, sold AERO at its swap proceeds, held and pending AERO at the current price. AERO whose
+ * sale the books cannot attribute leaves the rewards unknown.
+ */
+export function capitalRewardsUsd(input: {
+  otherIncomeUsd: number | null;
+  aeroClaimed: number | null;
+  /** Pending AERO of an open deposit; 0 for a closed one. */
+  pendingAero: number | null;
+  currentAeroPriceUsd: number | null;
+  fate: DepositEarnedAeroFate | null;
+  reasonCodes: string[];
+}): { usd: number | null; reasonCodes: string[] } {
+  const { fate } = input;
+  if (input.otherIncomeUsd === null || input.aeroClaimed === null || fate === null || input.pendingAero === null) {
+    return { usd: null, reasonCodes: unique([...input.reasonCodes, ...(fate?.reasonCodes ?? [])]) };
+  }
+  if (fate.unresolvedAero > 0) {
+    return { usd: null, reasonCodes: unique([...fate.reasonCodes, POSITION_BREAK_EVEN_REASONS.saleUnresolved]) };
+  }
+  const aeroAtCurrent = fate.heldAero + input.pendingAero;
+  if (aeroAtCurrent > 0 && input.currentAeroPriceUsd === null) return { usd: null, reasonCodes: unique(input.reasonCodes) };
+  return { usd: input.otherIncomeUsd + fate.soldProceedsUsd + aeroAtCurrent * (input.currentAeroPriceUsd ?? 0), reasonCodes: [] };
+}
+
+/** Closed deposit (FR-015): `p = (entry − withdrawn stable − rewards) / withdrawn volatile`. */
+export function computeClosedCapitalBreakEven(input: {
+  inputs: PositionBreakEvenInputs;
+  rewardsUsd: number | null;
+  rewardReasonCodes: string[];
+  currentPriceUsd: number | null;
+  priceReasonCodes: string[];
+}): CapitalBreakEvenView {
+  const { inputs, rewardsUsd, currentPriceUsd } = input;
+  const view: CapitalBreakEvenView = {
+    basis: "realized", volatileAddress: inputs.volatileAddress, entryUsd: inputs.entryUsd, rewardsUsd,
+    breakEvenPriceUsd: null, currentPriceUsd, moveNeededPct: null, resultUsd: null, status: "unavailable", reasonCodes: [],
+  };
+  if (inputs.entryUsd === null || !inputs.withdrawn) {
+    return { ...view, reasonCodes: unique(inputs.reasonCodes.length > 0 ? inputs.reasonCodes : [POSITION_BREAK_EVEN_REASONS.inputsNotMaterialized]) };
+  }
+  if (rewardsUsd === null) return { ...view, reasonCodes: unique(input.rewardReasonCodes) };
+  const { stableUsd, volatile } = inputs.withdrawn;
+  const toCover = inputs.entryUsd - stableUsd - rewardsUsd;
+  if (isZero(volatile, 1)) {
+    // No volatile asset came out: its price no longer changes the result.
+    return { ...view, status: "not_price_dependent", resultUsd: stableUsd + rewardsUsd - inputs.entryUsd };
+  }
+  const resultUsd = currentPriceUsd === null ? null : stableUsd + volatile * currentPriceUsd + rewardsUsd - inputs.entryUsd;
+  if (toCover <= 0) return { ...view, status: "covered_at_any_price", resultUsd };
+  const breakEvenPriceUsd = toCover / volatile;
+  if (currentPriceUsd === null) {
+    return { ...view, breakEvenPriceUsd, reasonCodes: unique(input.priceReasonCodes) };
+  }
+  return {
+    ...view,
+    breakEvenPriceUsd,
+    moveNeededPct: breakEvenPriceUsd / currentPriceUsd - 1,
+    resultUsd,
+    status: currentPriceUsd >= breakEvenPriceUsd ? "covered" : "not_covered",
+  };
+}
+
+// Open position curve ----------------------------------------------------------------------
+
+export type PositionCurve = {
+  liquidity: bigint;
+  tickLower: number;
+  tickUpper: number;
+  decimals0: number;
+  decimals1: number;
+  volatileIsToken0: boolean;
+  /** Current USD price of the stablecoin leg: a depeg shows. */
+  stablePriceUsd: number;
+};
+
+export type PositionPriceSolution = { kind: "price"; priceUsd: number } | { kind: "any_price" } | { kind: "unreachable" };
+
+const Q96_NUMBER = Number(Q96);
+
+/**
+ * The volatile price at which a concentrated-liquidity position is worth `targetUsd`, from its
+ * liquidity and ticks (exact bigint token amounts, Uniswap v3 / Slipstream math). The value never
+ * falls as the volatile price rises. Below the range the position is all volatile asset (linear
+ * in the price); above it, all stablecoin, which caps its value: a target above that cap has no price.
+ */
+export function solveOpenPositionPrice(input: PositionCurve & { targetUsd: number }): PositionPriceSolution {
+  if (!(input.targetUsd > 0)) return { kind: "any_price" };
+  const { liquidity, tickLower, tickUpper, volatileIsToken0, stablePriceUsd } = input;
+  if (!(liquidity > 0n) || !(stablePriceUsd > 0)) return { kind: "unreachable" };
+  const sqrtLower = getSqrtRatioAtTick(tickLower);
+  const sqrtUpper = getSqrtRatioAtTick(tickUpper);
+  const unit0 = 10 ** input.decimals0;
+  const unit1 = 10 ** input.decimals1;
+  const amount0Max = Number(getAmount0ForLiquidity(sqrtLower, sqrtUpper, liquidity)) / unit0;
+  const amount1Max = Number(getAmount1ForLiquidity(sqrtLower, sqrtUpper, liquidity)) / unit1;
+  const volatileMax = volatileIsToken0 ? amount0Max : amount1Max;
+  const ceilingUsd = (volatileIsToken0 ? amount1Max : amount0Max) * stablePriceUsd;
+
+  const priceAt = (sqrt: bigint) => {
+    const ratio = (Number(sqrt) / Q96_NUMBER) ** 2 * 10 ** (input.decimals0 - input.decimals1);
+    return volatileIsToken0 ? stablePriceUsd * ratio : stablePriceUsd / ratio;
+  };
+  const valueAt = (sqrt: bigint) => {
+    const { amount0, amount1 } = getAmountsForLiquidity({ sqrtRatioX96: sqrt, tickLower, tickUpper, liquidity });
+    const price = priceAt(sqrt);
+    const a0 = Number(amount0) / unit0;
+    const a1 = Number(amount1) / unit1;
+    return volatileIsToken0 ? a0 * price + a1 * stablePriceUsd : a0 * stablePriceUsd + a1 * price;
+  };
+
+  if (input.targetUsd > ceilingUsd * (1 + 1e-12)) return { kind: "unreachable" };
+  const volatileEdge = volatileIsToken0 ? sqrtLower : sqrtUpper;
+  const stableEdge = volatileIsToken0 ? sqrtUpper : sqrtLower;
+  // At and beyond the range edge where it is all volatile asset, value = amount × price.
+  if (input.targetUsd <= volatileMax * priceAt(volatileEdge)) return { kind: "price", priceUsd: input.targetUsd / volatileMax };
+  if (input.targetUsd >= ceilingUsd) return { kind: "price", priceUsd: priceAt(stableEdge) };
+  // Inside the range the value moves one way with the square-root price: bisect on the exact value.
+  let low = sqrtLower;
+  let high = sqrtUpper;
+  while (high - low > 1n) {
+    const middle = (low + high) / 2n;
+    const below = valueAt(middle) < input.targetUsd;
+    if (below === volatileIsToken0) low = middle;
+    else high = middle;
+  }
+  return { kind: "price", priceUsd: priceAt(low) };
+}
+
+/** Open deposit (FR-015): `p` solves `positionValue(p) + rewards = entry` on the position's own curve. */
+export function computeOpenCapitalBreakEven(input: {
+  inputs: PositionBreakEvenInputs;
+  rewardsUsd: number | null;
+  rewardReasonCodes: string[];
+  currentPriceUsd: number | null;
+  priceReasonCodes: string[];
+  curve: PositionCurve | null;
+}): CapitalBreakEvenView {
+  const { inputs, rewardsUsd, currentPriceUsd } = input;
+  const view: CapitalBreakEvenView = {
+    basis: "current", volatileAddress: inputs.volatileAddress, entryUsd: inputs.entryUsd, rewardsUsd,
+    breakEvenPriceUsd: null, currentPriceUsd, moveNeededPct: null, resultUsd: null, status: "unavailable", reasonCodes: [],
+  };
+  if (inputs.entryUsd === null) {
+    return { ...view, reasonCodes: unique(inputs.reasonCodes.length > 0 ? inputs.reasonCodes : [POSITION_BREAK_EVEN_REASONS.inputsNotMaterialized]) };
+  }
+  if (rewardsUsd === null) return { ...view, reasonCodes: unique(input.rewardReasonCodes) };
+  if (!input.curve) return { ...view, reasonCodes: [POSITION_BREAK_EVEN_REASONS.liquidityUnavailable] };
+  const solution = solveOpenPositionPrice({ ...input.curve, targetUsd: inputs.entryUsd - rewardsUsd });
+  if (solution.kind === "unreachable") return { ...view, status: "unreachable" };
+  if (solution.kind === "any_price") return { ...view, status: "covered_at_any_price" };
+  if (currentPriceUsd === null) return { ...view, breakEvenPriceUsd: solution.priceUsd, reasonCodes: unique(input.priceReasonCodes) };
+  return {
+    ...view,
+    breakEvenPriceUsd: solution.priceUsd,
+    moveNeededPct: solution.priceUsd / currentPriceUsd - 1,
+    status: currentPriceUsd >= solution.priceUsd ? "covered" : "not_covered",
+  };
+}

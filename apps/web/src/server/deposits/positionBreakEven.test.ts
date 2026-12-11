@@ -1,0 +1,253 @@
+/** Spec 018 FR-014 (asset break-even price) and FR-015 (capital break-even price). */
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  aggregateAssetBreakEven,
+  capitalRewardsUsd,
+  computeAssetBreakEven,
+  computeClosedCapitalBreakEven,
+  computeOpenCapitalBreakEven,
+  solveOpenPositionPrice,
+  type PositionBreakEvenInputs,
+} from "./positionBreakEven";
+
+const VOL = "0x00000000000000000000000000000000000000aa";
+const noFate = { soldAero: 0, soldProceedsUsd: 0, heldAero: 0, unresolvedAero: 0, reasonCodes: [] };
+
+const inputs = (overrides: Partial<PositionBreakEvenInputs> = {}): PositionBreakEvenInputs => ({
+  stableAddress: "0xs", volatileAddress: VOL, entryUsd: 10_000,
+  withdrawn: { stableUsd: 2_000, volatile: 4 }, hodl: { stableUsd: 5_000, volatile: 1.5 },
+  reasonCodes: [], assetReasonCodes: [], earnedAero: noFate, ...overrides,
+});
+
+// FR-014 ------------------------------------------------------------------------------
+
+test("asset break-even: the price where the withdrawn basket plus rewards equals the HODL basket", () => {
+  // p* = (5000 − 2000 − 500) / (4 − 1.5) = 1000. The deposit holds more volatile, so it is ahead above p*.
+  const view = computeAssetBreakEven({ inputs: inputs(), rewardsUsd: 500, currentPriceUsd: 1_200, priceReasonCodes: [] });
+  assert.equal(view.breakEvenPriceUsd, 1_000);
+  assert.equal(view.direction, "ahead_above");
+  assert.equal(view.status, "ahead");
+  // At 1200: 2000 + 4800 + 500 − 5000 − 1800 = 500.
+  assert.equal(view.differenceAtCurrentUsd, 500);
+  assert.ok(Math.abs((view.marginPct ?? 0) - 0.2) < 1e-12);
+});
+
+test("asset break-even: a deposit with less volatile than HODL is ahead below p*", () => {
+  const view = computeAssetBreakEven({
+    inputs: inputs({ withdrawn: { stableUsd: 9_000, volatile: 0.5 }, hodl: { stableUsd: 5_000, volatile: 1.5 } }),
+    rewardsUsd: 500, currentPriceUsd: 3_000, priceReasonCodes: [],
+  });
+  // p* = (5000 − 9000 − 500) / (0.5 − 1.5) = 4500; ahead below it, and 3000 is below.
+  assert.equal(view.breakEvenPriceUsd, 4_500);
+  assert.equal(view.direction, "ahead_below");
+  assert.equal(view.status, "ahead");
+  assert.equal(view.differenceAtCurrentUsd, 9_000 + 1_500 + 500 - 5_000 - 4_500);
+});
+
+test("asset break-even: equal volatile quantities do not depend on the price", () => {
+  const view = computeAssetBreakEven({
+    inputs: inputs({ withdrawn: { stableUsd: 2_000, volatile: 1.5 } }), rewardsUsd: 100, currentPriceUsd: 1_200, priceReasonCodes: [],
+  });
+  assert.equal(view.status, "not_price_dependent");
+  assert.equal(view.breakEvenPriceUsd, null);
+  assert.equal(view.differenceAtCurrentUsd, 2_000 + 100 - 5_000);
+});
+
+test("asset break-even: a price at or below zero cannot happen, so it is unreachable", () => {
+  const view = computeAssetBreakEven({ inputs: inputs(), rewardsUsd: 4_000, currentPriceUsd: 1_200, priceReasonCodes: [] });
+  // (5000 − 2000 − 4000) / 2.5 < 0.
+  assert.equal(view.status, "unreachable");
+  assert.equal(view.breakEvenPriceUsd, null);
+});
+
+test("asset break-even: no basket, no price or no rewards leaves it unavailable with its reasons", () => {
+  const noBasket = computeAssetBreakEven({ inputs: inputs({ hodl: null, assetReasonCodes: ["il_unavailable_multiple_exits"] }), rewardsUsd: 0, currentPriceUsd: 1, priceReasonCodes: [] });
+  assert.equal(noBasket.status, "unavailable");
+  assert.deepEqual(noBasket.reasonCodes, ["il_unavailable_multiple_exits"]);
+  const noPrice = computeAssetBreakEven({ inputs: inputs(), rewardsUsd: 0, currentPriceUsd: null, priceReasonCodes: ["asset_price_unavailable"] });
+  // The price comes from history; only the comparison with today needs the current price.
+  assert.equal(noPrice.status, "unavailable");
+  assert.equal(noPrice.breakEvenPriceUsd, 1_200);
+  assert.equal(noPrice.differenceAtCurrentUsd, null);
+  assert.deepEqual(noPrice.reasonCodes, ["asset_price_unavailable"]);
+  assert.equal(computeAssetBreakEven({ inputs: inputs(), rewardsUsd: null, currentPriceUsd: 1, priceReasonCodes: [] }).status, "unavailable");
+});
+
+test("asset break-even of the portfolio sums the closed deposits that share the volatile asset", () => {
+  const a = computeAssetBreakEven({ inputs: inputs(), rewardsUsd: 500, currentPriceUsd: 1_200, priceReasonCodes: [] });
+  const b = computeAssetBreakEven({
+    inputs: inputs({ withdrawn: { stableUsd: 1_000, volatile: 3 }, hodl: { stableUsd: 4_000, volatile: 1 } }), rewardsUsd: 100, currentPriceUsd: 1_200, priceReasonCodes: [],
+  });
+  const other = computeAssetBreakEven({ inputs: inputs({ volatileAddress: "0x00000000000000000000000000000000000000cc" }), rewardsUsd: 0, currentPriceUsd: 5, priceReasonCodes: [] });
+  const broken = computeAssetBreakEven({ inputs: inputs({ hodl: null, assetReasonCodes: ["il_unavailable_coverage"] }), rewardsUsd: 0, currentPriceUsd: 1_200, priceReasonCodes: [] });
+  const groups = aggregateAssetBreakEven([a, b, other, broken], 8453);
+  const group = groups.find((item) => item.volatileAddress === VOL)!;
+  // Σ hodlStable 9000, Σ withdrawnStable 3000, Σ rewards 600, Σ withdrawn 7, Σ hodl 2.5: p* = (9000 − 3000 − 600) / 4.5 = 1200.
+  assert.equal(group.breakEvenPriceUsd, 1_200);
+  assert.deepEqual([group.includedCount, group.excludedCount, group.coverage], [2, 1, "partial"]);
+  assert.equal(group.status, "ahead");
+  assert.equal(groups.length, 2);
+});
+
+// FR-015 ------------------------------------------------------------------------------
+
+test("capital rewards: other income, sold AERO at proceeds, held AERO at the current price", () => {
+  const rewards = capitalRewardsUsd({
+    otherIncomeUsd: 100, aeroClaimed: 300, pendingAero: 0, currentAeroPriceUsd: 2, reasonCodes: [],
+    fate: { soldAero: 100, soldProceedsUsd: 150, heldAero: 200, unresolvedAero: 0, reasonCodes: [] },
+  });
+  assert.deepEqual(rewards, { usd: 100 + 150 + 400, reasonCodes: [] });
+});
+
+test("capital rewards: pending AERO counts at the current price", () => {
+  const rewards = capitalRewardsUsd({
+    otherIncomeUsd: 0, aeroClaimed: 0, pendingAero: 10, currentAeroPriceUsd: 2, reasonCodes: [],
+    fate: noFate,
+  });
+  assert.equal(rewards.usd, 20);
+});
+
+test("capital rewards: unresolved AERO leaves the rewards unknown, never a guess", () => {
+  const rewards = capitalRewardsUsd({
+    otherIncomeUsd: 100, aeroClaimed: 300, pendingAero: 0, currentAeroPriceUsd: 2, reasonCodes: [],
+    fate: { soldAero: 0, soldProceedsUsd: 0, heldAero: 200, unresolvedAero: 100, reasonCodes: ["earned_aero_bridged"] },
+  });
+  assert.equal(rewards.usd, null);
+  assert.deepEqual(rewards.reasonCodes, ["earned_aero_bridged", "earned_aero_sale_unresolved"]);
+});
+
+test("capital rewards: held AERO needs the current AERO price", () => {
+  const rewards = capitalRewardsUsd({
+    otherIncomeUsd: 0, aeroClaimed: 5, pendingAero: 0, currentAeroPriceUsd: null, reasonCodes: ["aero_price_unavailable"],
+    fate: { soldAero: 0, soldProceedsUsd: 0, heldAero: 5, unresolvedAero: 0, reasonCodes: [] },
+  });
+  assert.equal(rewards.usd, null);
+  assert.deepEqual(rewards.reasonCodes, ["aero_price_unavailable"]);
+});
+
+test("closed capital break-even: p = (entry − withdrawn stable − rewards) / withdrawn volatile", () => {
+  // (10000 − 2000 − 500) / 4 = 1875.
+  const view = computeClosedCapitalBreakEven({ inputs: inputs(), rewardsUsd: 500, rewardReasonCodes: [], currentPriceUsd: 1_500, priceReasonCodes: [] });
+  assert.equal(view.breakEvenPriceUsd, 1_875);
+  assert.equal(view.status, "not_covered");
+  assert.ok(Math.abs((view.moveNeededPct ?? 0) - 0.25) < 1e-12);
+  assert.equal(view.resultUsd, 2_000 + 4 * 1_500 + 500 - 10_000);
+  assert.equal(computeClosedCapitalBreakEven({ inputs: inputs(), rewardsUsd: 500, rewardReasonCodes: [], currentPriceUsd: 2_000, priceReasonCodes: [] }).status, "covered");
+});
+
+test("closed capital break-even: no volatile asset withdrawn does not depend on its price", () => {
+  const view = computeClosedCapitalBreakEven({
+    inputs: inputs({ withdrawn: { stableUsd: 9_000, volatile: 0 } }), rewardsUsd: 500, rewardReasonCodes: [], currentPriceUsd: 1_500, priceReasonCodes: [],
+  });
+  assert.equal(view.status, "not_price_dependent");
+  assert.equal(view.breakEvenPriceUsd, null);
+  assert.equal(view.resultUsd, 9_000 + 500 - 10_000);
+});
+
+test("closed capital break-even: capital already recovered at any price", () => {
+  const view = computeClosedCapitalBreakEven({
+    inputs: inputs({ withdrawn: { stableUsd: 9_800, volatile: 1 } }), rewardsUsd: 500, rewardReasonCodes: [], currentPriceUsd: 1_500, priceReasonCodes: [],
+  });
+  assert.equal(view.status, "covered_at_any_price");
+  assert.equal(view.breakEvenPriceUsd, null);
+});
+
+test("closed capital break-even: missing inputs or rewards leave it unavailable with their reasons", () => {
+  const noEntry = computeClosedCapitalBreakEven({ inputs: inputs({ entryUsd: null, reasonCodes: ["il_unavailable_coverage"] }), rewardsUsd: 0, rewardReasonCodes: [], currentPriceUsd: 1, priceReasonCodes: [] });
+  assert.deepEqual([noEntry.status, noEntry.reasonCodes], ["unavailable", ["il_unavailable_coverage"]]);
+  const noRewards = computeClosedCapitalBreakEven({ inputs: inputs(), rewardsUsd: null, rewardReasonCodes: ["earned_aero_bridged"], currentPriceUsd: 1, priceReasonCodes: [] });
+  assert.deepEqual([noRewards.status, noRewards.reasonCodes], ["unavailable", ["earned_aero_bridged"]]);
+  const noPrice = computeClosedCapitalBreakEven({ inputs: inputs(), rewardsUsd: 0, rewardReasonCodes: [], currentPriceUsd: null, priceReasonCodes: ["asset_price_unavailable"] });
+  assert.equal(noPrice.status, "unavailable");
+  assert.equal(noPrice.breakEvenPriceUsd, 1_000 * 2);
+});
+
+// Open position curve -----------------------------------------------------------------
+
+const DEC0 = 18;
+const DEC1 = 6;
+const tickOf = (usdcPerEth: number) => Math.round(Math.log(usdcPerEth * 10 ** (DEC1 - DEC0)) / Math.log(1.0001) / 10) * 10;
+const LOWER = tickOf(2_000);
+const UPPER = tickOf(4_000);
+const LIQUIDITY = 10n ** 15n;
+
+/** The same curve in floating point, from the Uniswap v3 formulas, to check the exact solver against. */
+function floatValue(priceUsd: number, stableUsd = 1) {
+  const sqrt = (p: number) => Math.sqrt(p * 10 ** (DEC1 - DEC0));
+  const a = Math.sqrt(1.0001 ** LOWER);
+  const b = Math.sqrt(1.0001 ** UPPER);
+  const s = Math.min(Math.max(sqrt(priceUsd / stableUsd), a), b);
+  const l = Number(LIQUIDITY);
+  const amount0 = l * (1 / s - 1 / b) / 10 ** DEC0;
+  const amount1 = l * (s - a) / 10 ** DEC1;
+  return amount0 * priceUsd + amount1 * stableUsd;
+}
+const solve = (targetUsd: number, extra: Partial<Parameters<typeof solveOpenPositionPrice>[0]> = {}) => solveOpenPositionPrice({
+  liquidity: LIQUIDITY, tickLower: LOWER, tickUpper: UPPER, decimals0: DEC0, decimals1: DEC1, volatileIsToken0: true, stablePriceUsd: 1, targetUsd, ...extra,
+});
+
+test("open position curve: the price where the position is worth the target, inside the range", () => {
+  const result = solve(floatValue(3_000));
+  assert.equal(result.kind, "price");
+  assert.ok(Math.abs((result as { priceUsd: number }).priceUsd / 3_000 - 1) < 1e-4);
+});
+
+test("open position curve: below the range the position is all volatile and its value is linear in the price", () => {
+  const target = floatValue(1_000);
+  const result = solve(target);
+  assert.equal(result.kind, "price");
+  assert.ok(Math.abs((result as { priceUsd: number }).priceUsd / 1_000 - 1) < 1e-4);
+});
+
+test("open position curve: more than the all-stable value above the range is unreachable", () => {
+  const ceiling = floatValue(100_000);
+  assert.equal(solve(ceiling * 1.01).kind, "unreachable");
+  assert.equal(solve(ceiling * 0.99).kind, "price");
+});
+
+test("open position curve: nothing left to recover is covered at any price", () => {
+  assert.equal(solve(0).kind, "any_price");
+  assert.equal(solve(-5).kind, "any_price");
+});
+
+test("open position curve: the stable token as token0 gives the mirrored curve", () => {
+  // token0 = stable (6 decimals), token1 = volatile (18): the pool price is volatile per stable.
+  const tickLower = -tickOf(4_000) - 0;
+  const tickUpper = -tickOf(2_000);
+  const result = solveOpenPositionPrice({
+    liquidity: LIQUIDITY, tickLower, tickUpper, decimals0: DEC1, decimals1: DEC0, volatileIsToken0: false, stablePriceUsd: 1, targetUsd: floatValue(3_000),
+  });
+  assert.equal(result.kind, "price");
+  assert.ok(Math.abs((result as { priceUsd: number }).priceUsd / 3_000 - 1) < 2e-3);
+});
+
+test("open capital break-even: rewards lower the value the position must reach", () => {
+  const entry = floatValue(3_000) + 400;
+  const view = computeOpenCapitalBreakEven({
+    inputs: inputs({ entryUsd: entry, withdrawn: null, hodl: null }), rewardsUsd: 400, rewardReasonCodes: [], currentPriceUsd: 2_500, priceReasonCodes: [],
+    curve: { liquidity: LIQUIDITY, tickLower: LOWER, tickUpper: UPPER, decimals0: DEC0, decimals1: DEC1, volatileIsToken0: true, stablePriceUsd: 1 },
+  });
+  assert.equal(view.status, "not_covered");
+  assert.ok(Math.abs((view.breakEvenPriceUsd ?? 0) / 3_000 - 1) < 1e-4);
+  assert.ok(Math.abs((view.moveNeededPct ?? 0) - 0.2) < 1e-3);
+  assert.equal(view.basis, "current");
+});
+
+test("open capital break-even: no liquidity or ticks leaves it unavailable, never an estimate", () => {
+  const view = computeOpenCapitalBreakEven({
+    inputs: inputs({ withdrawn: null, hodl: null }), rewardsUsd: 0, rewardReasonCodes: [], currentPriceUsd: 2_500, priceReasonCodes: [], curve: null,
+  });
+  assert.equal(view.status, "unavailable");
+  assert.deepEqual(view.reasonCodes, ["position_liquidity_unavailable"]);
+});
+
+test("open capital break-even: capital above what the position can ever be worth is unreachable", () => {
+  const view = computeOpenCapitalBreakEven({
+    inputs: inputs({ entryUsd: floatValue(100_000) * 2, withdrawn: null, hodl: null }), rewardsUsd: 0, rewardReasonCodes: [], currentPriceUsd: 2_500, priceReasonCodes: [],
+    curve: { liquidity: LIQUIDITY, tickLower: LOWER, tickUpper: UPPER, decimals0: DEC0, decimals1: DEC1, volatileIsToken0: true, stablePriceUsd: 1 },
+  });
+  assert.equal(view.status, "unreachable");
+  assert.equal(view.breakEvenPriceUsd, null);
+});
