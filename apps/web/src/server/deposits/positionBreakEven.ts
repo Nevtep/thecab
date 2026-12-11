@@ -25,6 +25,8 @@ export type PositionBreakEvenInputs = {
   withdrawn: { stableUsd: number; volatile: number } | null;
   /** FR-014: what was deposited, valued at the exit-implied prices. Null where the engine has no IL. */
   hodl: { stableUsd: number; volatile: number } | null;
+  /** Every claim counted in the deposit's rewards has a claim-time value; absent on rows stored before it. */
+  rewardsPriced?: boolean;
   /** Why the capital break-even (FR-015) cannot be built. */
   reasonCodes: string[];
   /** Why the asset break-even (FR-014) cannot be built. */
@@ -45,6 +47,7 @@ export const POSITION_BREAK_EVEN_REASONS = {
   saleUnresolved: "earned_aero_sale_unresolved",
   inputsNotMaterialized: "break_even_inputs_not_materialized",
   assetOpenDeposit: "asset_break_even_open_deposit",
+  rewardsUnpriced: "rewards_unpriced",
 } as const;
 
 const unique = (codes: string[]) => [...new Set(codes)];
@@ -133,6 +136,8 @@ export function computeAssetBreakEven(input: {
     return unavailable(inputs.assetReasonCodes.length > 0 ? inputs.assetReasonCodes : [POSITION_BREAK_EVEN_REASONS.inputsNotMaterialized]);
   }
   if (rewardsUsd === null) return unavailable([POSITION_BREAK_EVEN_REASONS.inputsNotMaterialized]);
+  // A claim without a claim-time value would count as zero in the rewards: no figure instead.
+  if (inputs.rewardsPriced === false) return unavailable([POSITION_BREAK_EVEN_REASONS.rewardsUnpriced]);
   return assetFromComponents({
     volatileAddress: inputs.volatileAddress,
     components: {
@@ -162,9 +167,15 @@ export function aggregateAssetBreakEven(views: AssetBreakEvenView[], chainId: nu
     if (!view.volatileAddress) continue;
     groups.set(view.volatileAddress, [...(groups.get(view.volatileAddress) ?? []), view]);
   }
-  return [...groups].flatMap(([volatileAddress, group]) => {
+  return [...groups].flatMap(([volatileAddress, group]): PortfolioAssetBreakEvenView[] => {
     const included = group.filter((view) => view.components !== null);
-    if (included.length === 0) return [];
+    if (included.length === 0) {
+      return [{
+        ...group[0]!, breakEvenPriceUsd: null, differenceAtCurrentUsd: null, marginPct: null, direction: null, status: "unavailable" as const,
+        reasonCodes: unique(group.flatMap((view) => view.reasonCodes)), components: null,
+        chainId, includedCount: 0, excludedCount: group.length, coverage: "partial" as const,
+      }];
+    }
     const sum = (pick: (c: AssetBreakEvenComponents) => number) => included.reduce((total, view) => total + pick(view.components!), 0);
     // The deposits of one asset are priced from the same read, so any of them carries its price.
     const currentPriceUsd = included[0]!.currentPriceUsd;
@@ -390,10 +401,12 @@ type BasketInput = {
   /** The engine has an IL at the exit's prices: FR-014 can use the same prices. */
   exitHoldAvailable: boolean;
   earnedAero: DepositEarnedAeroFate | null;
+  /** Every claim counted in the deposit's rewards has a claim-time value. */
+  rewardsPriced?: boolean;
 };
 
 export function buildPositionBreakEvenInputs(input: BasketInput): PositionBreakEvenInputs {
-  const result = basketInputs(input);
+  const result = { ...basketInputs(input), ...(input.rewardsPriced === undefined ? {} : { rewardsPriced: input.rewardsPriced }) };
   // The rewards of a deposit in an AERO pair would move with the volatile price itself, and no rule says how to solve that.
   if (result.volatileAddress && aeroTokenAddresses(input.chainId).has(result.volatileAddress)) {
     return { ...result, entryUsd: null, reasonCodes: unique([...result.reasonCodes, POSITION_BREAK_EVEN_REASONS.volatileIsAero]) };
