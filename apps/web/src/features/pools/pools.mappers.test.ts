@@ -360,3 +360,20 @@ test("the status column never shows a raw status code", () => {
   assert.equal(getPoolStatusColumnKey({ status: "inactive", isInRange: false }), "pools:table.outOfRange");
   assert.equal(getPoolStatusColumnKey({ status: "something_new", isInRange: null }), "pools:values.statusUnknown");
 });
+
+test("idle balances carry their own date in the pool list and the pool detail", () => {
+  const list = createListResponse();
+  list.items[0] = { ...list.items[0]!, currentResidualValueUsd: 30, idleValueAsOf: "2026-12-01" };
+  const item = mapPoolsListResponseToViewModel(list, "en-US").items[0]!;
+  // A plain analyzed day is shown in UTC, like other dated values.
+  assert.equal(item.formattedIdleValueAsOf, "Dec 1, 2026");
+  // No idle, nothing to date.
+  list.items[0] = { ...list.items[0]!, currentResidualValueUsd: 0 };
+  assert.equal(mapPoolsListResponseToViewModel(list, "en-US").items[0]!.formattedIdleValueAsOf, null);
+
+  const detail = createDetailResponse();
+  detail.segments.residual = { ...detail.segments.residual, asOf: "2026-12-01" };
+  assert.equal(mapPoolDetailResponseToViewModel(detail, "en-US").segments.residual.formattedAsOf, "Dec 1, 2026");
+  detail.segments.residual = { ...detail.segments.residual, asOf: null };
+  assert.equal(mapPoolDetailResponseToViewModel(detail, "en-US").segments.residual.formattedAsOf, null);
+});

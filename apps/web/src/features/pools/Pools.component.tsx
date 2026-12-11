@@ -156,6 +156,7 @@ export function PoolsComponent(input: PoolsComponentProps) {
               averageCapital: t("pools:table.averageCapital"),
               valueAsOf: (value) => t("pools:valueAsOf", { value }),
               idleValue: (value) => t("pools:values.idleValueAmount", { value }),
+              idleValueAsOf: (value, date) => t("pools:values.idleValueAmountAsOf", { value, date }),
               portfolioShare: t("pools:table.portfolioShare"),
               rewards: t("pools:table.rewards"),
               apr: t("pools:table.apr"),

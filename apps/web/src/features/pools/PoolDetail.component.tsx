@@ -259,6 +259,7 @@ export function PoolDetailComponent(input: PoolDetailComponentProps) {
       />
       <PoolIdleBalances
         title={t("pools:sections.idleBalances")}
+        asOf={input.viewModel.segments.residual.formattedAsOf ? t("pools:valueAsOf", { value: input.viewModel.segments.residual.formattedAsOf }) : null}
         rows={input.viewModel.segments.residual.tokens.map((token) => ({
           key: token.tokenAddress,
           token: tokenOptionLabel(token, input.viewModel!.segments.residual.tokens),
