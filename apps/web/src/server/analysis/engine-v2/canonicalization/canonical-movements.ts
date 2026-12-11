@@ -1,6 +1,12 @@
 import { eq } from "drizzle-orm";
 
-import { topicAddress, ZERO_ADDRESS, type MoralisDecodedLog, type MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
+import {
+  topicAddress,
+  walletWrapLog,
+  ZERO_ADDRESS,
+  type MoralisDecodedLog,
+  type MoralisDecodedTransaction,
+} from "@/server/analysis/decoded-history";
 import { getSupportedChain } from "@/chains/chains";
 import { canonicalAssetMovements } from "@/server/db/schema";
 
@@ -21,26 +27,6 @@ function movementDirection(from: string | null | undefined, to: string | null | 
   if (sender === walletAddress && recipient === walletAddress) return "internal";
   if (recipient === walletAddress) return "in";
   return sender === walletAddress ? "out" : "internal";
-}
-
-// WETH9 `Deposit(address indexed dst, uint256 wad)` and `Withdrawal(address indexed src, uint256 wad)`.
-const WRAP_TOPIC = "0xe1fffcc4923d04b559f4d29a8bfc6cda04eb5b0d3c460751c2402c5c5cc9109c";
-const UNWRAP_TOPIC = "0x7fcf532c15f0a6db0bd6d0e038bea71d30d808c7d98cb3bf7268a95bf5081b65";
-
-/**
- * A wrap or unwrap emits no `Transfer`: the wrapped token is minted to, or burned
- * from, the account named in the event. Only the wallet's own count.
- */
-function wrapMovement(log: MoralisDecodedLog, walletAddress: string, wrappedNativeAddress: string | null) {
-  if (!wrappedNativeAddress || log.address?.toLowerCase() !== wrappedNativeAddress) return null;
-  const topic = log.topic0?.toLowerCase();
-  if (topic !== WRAP_TOPIC && topic !== UNWRAP_TOPIC) return null;
-  if (!log.topic1 || topicAddress(log.topic1).toLowerCase() !== walletAddress || !log.data) return null;
-  return {
-    direction: topic === WRAP_TOPIC ? "in" as const : "out" as const,
-    movementKind: topic === WRAP_TOPIC ? "wrap" : "unwrap",
-    amountRaw: BigInt(log.data).toString(),
-  };
 }
 
 export function extractCanonicalMovements(input: {
@@ -76,7 +62,7 @@ export function extractCanonicalMovements(input: {
   }
 
   for (const log of tx.logs ?? []) {
-    const wrap = wrapMovement(log, walletAddress, wrappedNativeAddress);
+    const wrap = walletWrapLog(log, walletAddress, wrappedNativeAddress);
     if (wrap) {
       movements.push({
         assetType: "erc20",

@@ -1,11 +1,12 @@
 import { decodeFunctionData } from "viem";
 
+import { getSupportedChain } from "@/chains/chains";
 import { lookupProtocolContract } from "@/server/protocols/registry";
 
 import { normalizeAddress, normalizeTxHash, shortHash } from "./address";
 import { registryKind } from "./abi-registry";
 import { CORE_BASE_TOKENS } from "./constants";
-import { approvalLogs, hasInboundNativeTransfer, hasInternalError, hasSwapLog, transferLogs } from "./log-evidence";
+import { approvalLogs, hasInboundNativeTransfer, hasInternalError, hasSwapLog, transferLogs, walletWrapLog } from "./log-evidence";
 import type {
   AbiRegistryEntry,
   Address,
@@ -101,7 +102,12 @@ export function classifyDecodedTransaction(input: {
     };
   }
 
-  if (initiatedByWallet && decoded.selector === "0x" && BigInt(tx.value ?? "0") > 0n) {
+  // ETH sent to the wrapped-native contract without calldata is wrapped for the
+  // wallet: it comes back as WETH, so it is not a cash-out.
+  const wrappedNative = input.chainId === undefined ? null : getSupportedChain(input.chainId)?.wrappedNativeAddress ?? null;
+  const wrapsForWallet = (tx.logs ?? []).some((log) => walletWrapLog(log, walletAddress, wrappedNative));
+
+  if (initiatedByWallet && decoded.selector === "0x" && BigInt(tx.value ?? "0") > 0n && !wrapsForWallet) {
     return {
       classification: "cash_out_native",
       confidence: "high",

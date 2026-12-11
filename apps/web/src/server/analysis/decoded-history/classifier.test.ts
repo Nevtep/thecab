@@ -40,3 +40,22 @@ test("a token sent with nothing back is still a cash-out", () => {
   // A reverted internal transfer paid nothing.
   assert.equal(classify(sendUsdc([{ from: ROUTER, to: WALLET, value: "5", error: "Reverted" }])), "cash_out_token_transfer");
 });
+
+const WETH = "0x4200000000000000000000000000000000000006";
+const DEPOSIT = "0xe1fffcc4923d04b559f4d29a8bfc6cda04eb5b0d3c460751c2402c5c5cc9109c";
+
+const sendEth = (to: string, logs: unknown[]) => ({
+  hash: "0x02", from_address: WALLET, to_address: to, value: "100", input: "0x", receipt_status: "1", logs,
+});
+
+test("ETH sent to WETH without calldata is a wrap, not a cash-out", () => {
+  const tx = sendEth(WETH, [{ address: WETH, log_index: "0", topic0: DEPOSIT, topic1: topicOf(WALLET), data: "0x64" }]);
+  assert.equal(classify(tx as never), "unclassified_transaction");
+});
+
+test("a plain ETH send is still a cash-out", () => {
+  assert.equal(classify(sendEth(ROUTER, []) as never), "cash_out_native");
+  // A wrap credited to someone else gives the wallet nothing.
+  const other = [{ address: WETH, log_index: "0", topic0: DEPOSIT, topic1: topicOf(ROUTER), data: "0x64" }];
+  assert.equal(classify(sendEth(WETH, other) as never), "cash_out_native");
+});
