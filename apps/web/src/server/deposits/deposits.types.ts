@@ -1,4 +1,5 @@
 import type { MoneyValue } from "@/server/money/money-value";
+import type { AeroBreakEvenInputs, AeroBreakEvenView } from "@/server/deposits/aeroBreakEven";
 import type {
   DepositConfidence,
   DepositCoverageStatus,
@@ -91,6 +92,10 @@ export type DepositSummaryView = {
   mellowStrategyCrossLinkId?: string | null;
   mellowStrategyExternalPositionReference?: string | null;
   mellowStrategyExternalPositionReferenceStatus?: "resolved" | "unresolved" | null;
+  /** Persisted inputs of the AERO break-even (spec 018); absent on rows analyzed before it. */
+  aeroBreakEvenInputs?: AeroBreakEvenInputs | null;
+  /** AERO break-even at request time (spec 018 FR-001). */
+  aeroBreakEven?: AeroBreakEvenView;
 };
 
 export type DepositsListSummary = {

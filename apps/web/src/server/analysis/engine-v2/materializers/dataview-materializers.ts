@@ -13,6 +13,7 @@ import { matchLockByEscrow, votingEscrowFromLockKey } from "@/server/analysis/en
 import { deriveGovernanceLockKind, resolvePrimaryGovernanceLockPanel, selectPrimaryGovernanceLockId } from "@/server/governance/governance-locks";
 import type { GovernanceLockPanel } from "@/server/governance/governance.types";
 import { formatRawTokenAmount } from "@/server/tokens/token-amounts";
+import { aeroTokenAddresses, BREAK_EVEN_REASONS, type AeroBreakEvenInputs } from "@/server/deposits/aeroBreakEven";
 
 import { materializeActivityRows, type EngineV2ReadModelRowInput } from "./activity-materializer";
 import type { EngineV2MaterializationContext, EngineV2MaterializationPoolState } from "./load-materialization-context";
@@ -1364,6 +1365,69 @@ function depositRowLifecycle(accounting: EngineV2AccountingOutput, deposit: Engi
   return [...inherited, ...deposit.lifecycle].sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime());
 }
 
+/**
+ * What the AERO break-even of a deposit needs from history (spec 018): its IL where the engine
+ * computes it (a closed deposit with a single exit, at exit prices), the AERO it claimed (legacy
+ * and new, 1:1) and its other income. An open deposit's IL is read live at request time.
+ */
+function depositBreakEvenInputs(input: {
+  accounting: EngineV2AccountingOutput;
+  deposit: EngineV2AccountingOutput["deposits"][number];
+  context: EngineV2MaterializationContext;
+  chainId: number;
+  evidenced: boolean;
+  singleExit: boolean;
+  exitLifecycle: DepositReturnLifecycle;
+  ilUsd: number | null;
+  coverageReasonCodes: string[];
+}): AeroBreakEvenInputs {
+  const { deposit } = input;
+  const ilReasonCodes = deposit.status !== "closed" || input.ilUsd !== null ? []
+    : deposit.migratedToDepositId ? [BREAK_EVEN_REASONS.ilMigrated]
+    : !input.evidenced ? [BREAK_EVEN_REASONS.ilCoverage, ...input.coverageReasonCodes]
+    : !input.singleExit ? [BREAK_EVEN_REASONS.ilMultipleExits]
+    : input.exitLifecycle.some((event) => event.eventType === "transfer_in") ? [BREAK_EVEN_REASONS.ilTransferIn]
+    : [BREAK_EVEN_REASONS.ilHoldUnpriced];
+  // Rewards travel with the position: a migration source has none of its own.
+  const chainIds = deposit.migratedToDepositId ? new Set<string>() : new Set(depositMigrationChain(input.accounting, deposit).map((item) => item.depositId));
+  const owned = input.accounting.rewards.filter((reward) => reward.ownerStatus === "manual_deposit"
+    && reward.affectsTotals && reward.linkedEntityId !== null && chainIds.has(reward.linkedEntityId));
+  const aero = aeroTokenAddresses(input.chainId);
+  const isAero = (reward: (typeof owned)[number]) => Boolean(reward.tokenAddress && aero.has(reward.tokenAddress.toLowerCase()));
+  const reasonCodes: string[] = [];
+
+  // AERO quantity in 18-decimal units; a claim of unknown token or amount leaves it unknown.
+  let aeroClaimed: number | null = null;
+  if (aero.size === 0) reasonCodes.push(BREAK_EVEN_REASONS.aeroTokenNotListed);
+  else {
+    let total = 0n;
+    let known = owned.every((reward) => reward.tokenAddress !== null);
+    for (const reward of owned.filter(isAero)) {
+      const decimals = getTokenMetadata(input.context, reward.tokenAddress)?.decimals ?? null;
+      if (!reward.amountRaw || decimals === null || decimals > 18) { known = false; continue; }
+      try {
+        total += BigInt(reward.amountRaw) * 10n ** BigInt(18 - decimals);
+      } catch {
+        known = false;
+      }
+    }
+    if (known) aeroClaimed = Number(formatUnits(total, 18));
+    else reasonCodes.push(BREAK_EVEN_REASONS.aeroQuantity);
+  }
+
+  const others = owned.filter((reward) => reward.tokenAddress !== null && !isAero(reward));
+  const otherPriced = others.every((reward) => !reward.priceUnavailable && reward.amountUsd !== null);
+  if (!otherPriced) reasonCodes.push(BREAK_EVEN_REASONS.otherIncomeUnpriced);
+
+  return {
+    ilUsd: input.ilUsd,
+    ilReasonCodes,
+    aeroClaimed,
+    otherIncomeUsd: otherPriced ? Number(sumDecimals(others.map((reward) => reward.amountUsd))) : null,
+    reasonCodes,
+  };
+}
+
 export function materializeDepositRows(
   accounting: EngineV2AccountingOutput,
   context: EngineV2MaterializationContext = defaultMaterializationContext(),
@@ -1444,6 +1508,17 @@ export function materializeDepositRows(
           decomposition.rebalanceEffectUsd = capitalWithdrawnUsd - exitHoldUsd;
           decomposition.realizedPnlUsd = 0;
         }
+        const aeroBreakEvenInputs = depositBreakEvenInputs({
+          accounting,
+          deposit,
+          context,
+          chainId: accounting.events[0]?.chainId ?? 0,
+          evidenced,
+          singleExit,
+          exitLifecycle,
+          ilUsd: exitHoldUsd === null ? null : decomposition.rebalanceEffectUsd,
+          coverageReasonCodes: costIncomplete ? [...new Set([...deposit.reasonCodes, "position_cost_incomplete"])] : deposit.reasonCodes,
+        });
         const totalReturnUsd = decomposition.totalReturnUsd;
         // Return is what the deposit paid; its value change is shown apart.
         const totalReturnPct = evidenced ? resolvedRewardsUsd / capitalEnteredUsd : null;
@@ -1496,6 +1571,7 @@ export function materializeDepositRows(
       token0Address: poolState?.token0Address ?? null,
       token1Address: poolState?.token1Address ?? null,
       decomposition,
+      aeroBreakEvenInputs,
       lifecycle: lifecycle.map((event, index) => ({
         id: event.eventId ?? `${deposit.depositId}:${index}`,
         sequenceIndex: index,

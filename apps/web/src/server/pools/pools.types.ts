@@ -217,6 +217,8 @@ export type PoolDetailResponse = {
     strategyLabels: string[];
     metricsEstimated: boolean;
     currentValueAsOf?: string | null;
+    /** AERO break-even over the pool's manual deposits (spec 018 FR-007); null without any. */
+    aeroBreakEven?: import("@/server/deposits/aeroBreakEven").PoolAeroBreakEvenView | null;
   };
   segments: {
     manual: { currentValueUsd: number; coverageStatus: "full" | "share_level" | "partial" | "unknown" };
