@@ -195,7 +195,8 @@ Lo que no se pudo comprobar: la clasificación del rebalanceo en una sola transa
 - Salida de la posición: no se estima con `tokensOwed`. Se simula sola (unstake, retiro, cobro y quema) sobre el bloque del plan y se suman las transferencias al router: así entran todas las comisiones pendientes, y se respeta `approvedForClaim(wallet, router)` del gauge, que decide si el gauge le paga las comisiones y el AERO al router o a la wallet. Si la salida no se puede simular, no se arma el plan (`EXIT_SIMULATION_FAILED`).
 - El Metaquoter cotiza en la misma simulación, después de la salida, así que ve el pool sin la liquidez de la posición. Su salida fija el `minOut` y su precio final fija el impacto y los mínimos del mint. Reemplaza al «peor entre Quoter y modelo» del ciclo anterior.
 - La firma reconstruye el plan con el pedido que el usuario revisó, no con el formulario actual; una respuesta vieja o anterior a un cambio se descarta.
-- La lista blanca se aplica en el servidor y otra vez en el navegador antes de cada firma, atada a la posición, al pool, al espaciado y a los montos exactos de fondos; un token fondeado dos veces se rechaza.
+- La lista blanca se aplica en el servidor y otra vez en el navegador antes de cada firma, atada a la posición, al pool, al espaciado, a los montos exactos de fondos, al rango revisado y a los mínimos exactos del plan; un token fondeado dos veces, un segundo swap o un segundo mint se rechazan. En el navegador, la cadena, la wallet, la posición, el rango y los fondos salen del pedido que el usuario revisó, no de la respuesta del servidor que se está controlando.
+- AERO pendiente: con `approvedForClaim(wallet, router)` el gauge lo paga al Metarouter; la vista lo indica y aclara que no se mide cuánto llega a la wallet.
 
 ### Preguntas abiertas para el usuario
 
