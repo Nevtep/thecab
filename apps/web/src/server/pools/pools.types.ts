@@ -224,6 +224,8 @@ export type PoolDetailResponse = {
     residual: {
       currentValueUsd: number;
       coverageStatus: "full" | "share_level" | "partial" | "unknown";
+      /** When the idle balance was read live, from the last good read, or the last analyzed day. */
+      asOf?: string | null;
       tokens: PoolResidualToken[];
     };
   };
