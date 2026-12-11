@@ -1,6 +1,7 @@
 import { formatDatedValue } from "@/features/deposits/deposits.mappers";
 import { getExplorerBaseUrl } from "@/chains/chains";
 import { getGovernanceHref } from "@/features/governance/governance.navigation";
+import { depositRebalanceTarget } from "@/features/rebalance/rebalanceEligibility";
 import { formatCompactNumber, formatDateParts, formatDateTime, formatDayRange, formatNumber, formatPercent, formatUnit, formatUsd } from "@/i18n/formatters";
 
 import type { PoolDetailResponse, PoolsListResponse } from "@/features/pools/pools.types";
@@ -322,6 +323,7 @@ export function mapPoolDetailResponseToViewModel(response: PoolDetailResponse, l
         .filter((position) => position.status !== "closed")
         .map((position) => ({
         rowId: position.depositId,
+        rebalance: depositRebalanceTarget({ depositId: position.depositId, walletAddress: response.walletAddress, status: position.status }),
         idLabel: position.tokenId ? `#${position.tokenId}` : formatCompactIdentifier(position.depositId),
         idMeta: position.tokenId ? formatCompactIdentifier(position.depositId) : null,
         type: "manual" as const,
@@ -349,6 +351,7 @@ export function mapPoolDetailResponseToViewModel(response: PoolDetailResponse, l
       })),
       automatedStrategies: response.positions.automatedStrategies.map((position) => ({
         rowId: position.exposureId,
+        rebalance: null,
         idLabel: position.strategyLabel.trim().length > 0
           ? position.strategyLabel.trim()
           : formatCompactIdentifier(position.strategyId),

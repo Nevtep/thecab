@@ -17,6 +17,7 @@ import {
 import { CoverageCell } from "@/features/data-coverage/CoverageCell.component";
 import type { PoolsExpandedBreakdown } from "@/features/pools/Pools.component";
 import type { PoolsListViewModel } from "@/features/pools/pools.types";
+import { RebalanceButton } from "@/features/rebalance/RebalanceButton";
 
 import styles from "@/features/pools/components/PoolsTable.module.css";
 
@@ -236,6 +237,11 @@ function CompositionSection(input: {
           tone="neutral"
         />
       ),
+    }),
+    compositionColumnHelper.display({
+      id: "actions",
+      header: () => null,
+      cell: ({ row }) => (row.original.rebalance ? <RebalanceButton position={row.original.rebalance} /> : null),
     }),
   ], [input.labels]);
 

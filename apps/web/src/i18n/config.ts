@@ -17,6 +17,7 @@ import enLanding from "@/i18n/locales/en/landing.json";
 import enNavigation from "@/i18n/locales/en/navigation.json";
 import enOverview from "@/i18n/locales/en/overview.json";
 import enPools from "@/i18n/locales/en/pools.json";
+import enRebalance from "@/i18n/locales/en/rebalance.json";
 import enRewards from "@/i18n/locales/en/rewards.json";
 import enSettings from "@/i18n/locales/en/settings.json";
 import enStrategies from "@/i18n/locales/en/strategies.json";
@@ -35,6 +36,7 @@ import esLanding from "@/i18n/locales/es/landing.json";
 import esNavigation from "@/i18n/locales/es/navigation.json";
 import esOverview from "@/i18n/locales/es/overview.json";
 import esPools from "@/i18n/locales/es/pools.json";
+import esRebalance from "@/i18n/locales/es/rebalance.json";
 import esRewards from "@/i18n/locales/es/rewards.json";
 import esSettings from "@/i18n/locales/es/settings.json";
 import esStrategies from "@/i18n/locales/es/strategies.json";
@@ -51,6 +53,7 @@ const resources = {
     overview: enOverview,
     analysis: enAnalysis,
     pools: enPools,
+    rebalance: enRebalance,
     deposits: enDeposits,
     strategies: enStrategies,
     trust: enTrust,
@@ -71,6 +74,7 @@ const resources = {
     overview: esOverview,
     analysis: esAnalysis,
     pools: esPools,
+    rebalance: esRebalance,
     deposits: esDeposits,
     strategies: esStrategies,
     trust: esTrust,
@@ -93,6 +97,7 @@ const namespaces = [
   "overview",
   "analysis",
   "pools",
+  "rebalance",
   "deposits",
   "strategies",
   "trust",

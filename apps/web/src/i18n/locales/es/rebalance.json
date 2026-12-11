@@ -1,0 +1,110 @@
+{
+  "open": "Rebalancear",
+  "title": "Rebalancear la posición #{{tokenId}}",
+  "close": "Cerrar",
+  "loading": "Leyendo la posición…",
+  "chain": "Posición en {{chain}}",
+  "wrongNetwork": "Tu wallet está en otra red. Cambiá a {{chain}} para firmar.",
+  "switchNetwork": "Cambiar a {{chain}}",
+  "manualSigning": "The Cab arma y simula la transacción; la firmás vos en tu propia wallet.",
+  "picker": {
+    "title": "Rango nuevo",
+    "quote": "{{quote}} por {{base}}",
+    "min": "Precio mínimo",
+    "max": "Precio máximo",
+    "currentPrice": "Precio actual",
+    "invert": "Invertir",
+    "decrease": "Bajar",
+    "increase": "Subir",
+    "liquidity": "Liquidez",
+    "priceHistory": "Precio del pool, últimos 90 días",
+    "liquidityUnavailable": "No se pudo leer la liquidez del pool.",
+    "priceHistoryUnavailable": "No hay historial de precios guardado para este par.",
+    "shortcuts": {
+      "current_width": "Mismo ancho",
+      "one_tick": "±1 tick",
+      "daily_move": "± movimiento diario típico",
+      "full": "Rango completo"
+    }
+  },
+  "funds": {
+    "toggle": "Sumar saldos libres",
+    "available": "Disponible: {{amount}} {{symbol}}",
+    "amount": "{{symbol}} a sumar",
+    "invalid": "Ingresá una cantidad con {{decimals}} decimales como máximo.",
+    "exceeds": "Supera el saldo libre."
+  },
+  "settings": {
+    "slippage": "Slippage (%)",
+    "maxImpact": "Impacto máximo en el precio (%)",
+    "stakeAsNow": "La posición nueva queda en el gauge solo si esta lo está."
+  },
+  "preview": {
+    "build": "Vista previa",
+    "building": "Armando el plan…",
+    "currentRange": "Rango actual",
+    "newRange": "Rango nuevo",
+    "exit": "Sale de la posición",
+    "fees": "Comisiones sin cobrar",
+    "feesToWallet": "El gauge las paga a tu wallet cuando libera la posición.",
+    "emissions": "AERO pendiente (va a tu wallet, estimado)",
+    "swap": "Swap",
+    "swapNone": "No hace falta swap.",
+    "swapDetail": "{{amountIn}} {{tokenIn}} → {{quotedOut}} {{tokenOut}} (mínimo {{minOut}})",
+    "impact": "Impacto en el precio: {{impact}}%",
+    "newPosition": "Posición nueva",
+    "staked": "En el gauge",
+    "unstaked": "Fuera del gauge",
+    "leftovers": "Vuelve a tu wallet (estimado)",
+    "permissions": "Permisos a firmar primero",
+    "noPermissions": "No hace falta ningún permiso.",
+    "simulation": "Simulación",
+    "simulationOk": "La transacción sale bien tal como está armada.",
+    "simulationPending": "Corre cuando estén firmados los permisos.",
+    "simulationFailed": "Falla: {{reason}}"
+  },
+  "permission": {
+    "approve_gauge": "Permitir que el Metarouter retire tus posiciones de este gauge.",
+    "approve_position": "Permitir que el Metarouter tome la posición #{{tokenId}}.",
+    "approve_token": "Permitir que el Metarouter gaste exactamente {{amount}} {{symbol}}."
+  },
+  "blockers": {
+    "PENALTY_ACTIVE": "El gauge penaliza el retiro durante {{blocks}} bloques más. Probá más tarde.",
+    "IMPACT_TOO_HIGH": "El impacto del swap supera el límite elegido.",
+    "PRICE_MOVED": "El precio se movió más que el slippage desde la vista previa. Revisá el plan nuevo.",
+    "SIMULATION_FAILED": "La simulación falló, así que no se puede firmar."
+  },
+  "sign": {
+    "permission": "Firmar permiso",
+    "execute": "Firmar rebalanceo",
+    "rebuilding": "Reconstruyendo el plan con el estado actual…",
+    "waiting": "Esperando la confirmación…",
+    "done": "Rebalanceo confirmado.",
+    "viewTx": "Ver transacción",
+    "after": "El historial lo clasifica en el próximo análisis."
+  },
+  "errors": {
+    "UNSUPPORTED_CHAIN": "El rebalanceo todavía no está disponible en esta cadena.",
+    "POSITION_UNAVAILABLE": "No se pudo leer la posición.",
+    "NOT_OWNER": "Esta wallet no tiene esta posición.",
+    "POOL_UNAVAILABLE": "No se pudo leer el pool.",
+    "GAUGE_UNVERIFIED": "El gauge de la posición no coincide con su pool; no se arma nada.",
+    "PENALTY_UNREADABLE": "No se pudo leer la penalidad del gauge; no se arma nada.",
+    "INVALID_RANGE": "El rango no es válido para este pool.",
+    "EMPTY_POSITION": "La posición no tiene liquidez.",
+    "FUND_TOKEN_NOT_IN_POOL": "Solo se pueden sumar los dos tokens del pool.",
+    "INSUFFICIENT_BALANCE": "La cantidad a sumar supera el saldo libre.",
+    "NO_ACTIVE_LIQUIDITY": "El pool no tiene otra liquidez contra la que hacer el swap.",
+    "QUOTE_FAILED": "No se pudo cotizar el swap.",
+    "ROUND_TRIP_FAILED": "La transacción no se decodificó igual al plan; no se firma.",
+    "GUARD_REFUSED": "La transacción apunta a un contrato o comando fuera de la lista permitida; no se firma.",
+    "VALIDATION_FAILED": "La solicitud no es válida.",
+    "UNAUTHORIZED": "Primero iniciá sesión con esta wallet.",
+    "REBALANCE_PLAN_FAILED": "No se pudo armar el plan.",
+    "REBALANCE_CONTEXT_FAILED": "No se pudo cargar la posición.",
+    "USER_REJECTED": "La firma se rechazó en la wallet.",
+    "TX_REVERTED": "La transacción revirtió en la cadena.",
+    "WRONG_WALLET": "Conectá la wallet que tiene esta posición para firmar.",
+    "UNKNOWN": "Algo salió mal. No se firmó nada."
+  }
+}
