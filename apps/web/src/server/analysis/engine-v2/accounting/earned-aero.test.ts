@@ -248,6 +248,54 @@ test("earned AERO in a lock whose identity is unknown, or that was merged, canno
   assert.deepEqual(merged.earnedAero.reasonCodes, ["earned_aero_lock_unresolved"]);
 });
 
+const ESCROW_ADDR = "0xebf418fe2512e7e6bd9b87a8f0f294acdc67e6b4";
+const lostLock = (events: ReturnType<typeof event>[], links: unknown) => accountCashAndResidualInventory({
+  events: [
+    claim("c1", 0, "100"),
+    event("lk", "governance_lock_created", "governance", 1, [{ direction: "out", tokenAddress: AERO, amountRaw: "100" }]),
+    ...events,
+  ],
+  links: links as never,
+  earnedArrivals: earned([["c1", AERO, "100"]]),
+}).earnedAero;
+
+test("joining a Relay with a lock that held earned AERO leaves that AERO unresolved", () => {
+  const earnedAero = lostLock(
+    [event("join", "governance_relay_join", "governance", 2, [], { lockTokenId: "7", tokenId: "7", relaySourceTokenId: "7", votingEscrowAddress: ESCROW_ADDR })],
+    lockLinks("lk"),
+  );
+  assert.deepEqual(earnedAero.lockedClaims, []);
+  assert.deepEqual(earnedAero.lockUnresolvedClaims, [{ claimEventId: "c1", tokenAddress: AERO, amountRaw: "100" }]);
+  assert.deepEqual(earnedAero.reasonCodes, ["earned_aero_lock_unresolved"]);
+});
+
+test("a Relay join whose source lock is named only by the request still unresolves it", () => {
+  const earnedAero = lostLock(
+    [event("join", "governance_relay_join", "governance", 2, [], { relaySourceTokenId: "7", votingEscrowAddress: ESCROW_ADDR })],
+    lockLinks("lk"),
+  );
+  assert.deepEqual(earnedAero.lockedClaims, []);
+  assert.equal(earnedAero.lockUnresolvedClaims?.length, 1);
+});
+
+test("a stake reallocation unresolves the locks it names as sources, and only those", () => {
+  const earnedAero = lostLock(
+    [event("re", "governance_stake_reallocation", "governance", 2, [], {
+      votingEscrowAddress: ESCROW_ADDR, sourceStakes: [{ tokenId: "7", amountRaw: "100" }], destinationStakes: [{ tokenId: "9", amountRaw: "100" }],
+    })],
+    lockLinks("lk"),
+  );
+  assert.deepEqual(earnedAero.lockedClaims, []);
+  assert.deepEqual(earnedAero.lockUnresolvedClaims, [{ claimEventId: "c1", tokenAddress: AERO, amountRaw: "100" }]);
+  const other = lostLock(
+    [event("re", "governance_stake_reallocation", "governance", 2, [], {
+      votingEscrowAddress: ESCROW_ADDR, sourceStakes: [{ tokenId: "8", amountRaw: "100" }], destinationStakes: [],
+    })],
+    lockLinks("lk"),
+  );
+  assert.deepEqual(other.lockedClaims, [{ claimEventId: "c1", tokenAddress: AERO, amountRaw: "100" }]);
+});
+
 test("held earned AERO is reported per token version", () => {
   const { earnedAero } = accountCashAndResidualInventory({
     events: [claim("c1", 0, "100", LEGACY), claim("c2", 1, "30")],

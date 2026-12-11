@@ -810,6 +810,23 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
         }
       }
     }
+    // A Relay join consumes its source stake, and a reallocation moves AERO between the stakes it names:
+    // the earned AERO those locks held can no longer be told apart.
+    if (earnedInLock.size > 0 && (event.eventType === "governance_relay_join" || event.eventType === "governance_stake_reallocation")) {
+      const metadata = asRecord(event.metadataJson);
+      const escrow = governanceLockIdentity(input.links ?? [], event).votingEscrowAddress;
+      const keyOf = (tokenId: unknown) => (typeof tokenId === "string" && tokenId && escrow ? `${event.chainId}:${escrow.toLowerCase()}:${tokenId}` : null);
+      const keys = event.eventType === "governance_relay_join"
+        ? [governanceLockIdentity(input.links ?? [], event).lockKey, keyOf(metadata.relaySourceTokenId)]
+        : (Array.isArray(metadata.sourceStakes) ? metadata.sourceStakes : []).map((stake) => keyOf(asRecord(stake).tokenId));
+      for (const key of keys) {
+        const pieces = key ? earnedInLock.get(key) : undefined;
+        if (key && pieces) {
+          earnedInLock.delete(key);
+          loseLockedPieces(pieces);
+        }
+      }
+    }
     const movements = movementEntries(event);
     if (MIGRATION_EVENT_TYPES.has(event.eventType)) {
       if (event.eventType === "liquid_migrated") migrateResidualToken(event, movements);
