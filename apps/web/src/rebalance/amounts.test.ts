@@ -4,6 +4,8 @@ import test from "node:test";
 import { getAmountsForLiquidity, getSqrtRatioAtTick } from "@/server/live/clMath";
 
 import {
+  executableShare,
+  lacksPriceProtection,
   depositedAmounts,
   getLiquidityForAmounts,
   minimumOut,
@@ -85,4 +87,16 @@ test("minimum out and shares in pips round down", () => {
   assert.equal(shareInPips(6n, 5n), 1_000_000n);
   assert.equal(shareInPips(0n, 5n), 0n);
   assert.equal(shareInPips(1n, 0n), 0n);
+});
+
+test("a swap share is encoded first and its executable amount is what the router will spend", () => {
+  // FundsLib: Math.mulDiv(balance, pips, MAX_PIPS), rounded down.
+  assert.deepEqual(executableShare(976_562n, 1_000_000_000n), { sharePips: 976n, amount: 976_000n });
+  assert.deepEqual(executableShare(5n, 5n), { sharePips: 1_000_000n, amount: 5n });
+  assert.deepEqual(executableShare(0n, 5n), { sharePips: 0n, amount: 0n });
+});
+
+test("a minimum that rounds to zero while the token is expected means no price protection", () => {
+  assert.equal(lacksPriceProtection([{ expected: 10n, minimum: 0n }]), true);
+  assert.equal(lacksPriceProtection([{ expected: 0n, minimum: 0n }, { expected: 10n, minimum: 9n }]), false);
 });

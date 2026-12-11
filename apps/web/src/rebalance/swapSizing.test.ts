@@ -53,3 +53,9 @@ test("a range below the price sells all token0, and nothing to swap or no liquid
   assert.equal(sizeRebalanceSwap({ ...deepPool, range, amount0: 0n, amount1: 0n }), null);
   assert.throws(() => sizeRebalanceSwap({ ...deepPool, liquidity: 0n, range, amount0: 10n ** 18n, amount1: 0n }), /NO_ACTIVE_LIQUIDITY/);
 });
+
+test("a token the new range needs but the balance lacks always gets a swap, however small its share", () => {
+  // At tick 1, [0, 10000] needs very little token1; with none of it the mint would get zero liquidity.
+  const swap = sizeRebalanceSwap({ sqrtPriceX96: getSqrtRatioAtTick(1), liquidity: 10n ** 30n, feePips: 500, range: { tickLower: 0, tickUpper: 10000 }, amount0: 10n ** 18n, amount1: 0n });
+  assert.ok(swap && swap.zeroForOne && swap.amountIn > 0n, JSON.stringify(swap, (_k, v) => (typeof v === "bigint" ? String(v) : v)));
+});

@@ -252,3 +252,30 @@ test("the swap is sized without the position's own liquidity, which leaves the p
   const plan = await buildRebalancePlan(request, deps({ with: state({ pool: { ...state().pool, liquidity: 10n ** 12n } }) }));
   assert.deepEqual(plan, { status: "error", code: "NO_ACTIVE_LIQUIDITY" });
 });
+
+test("a range and slippage whose minimums round to zero are blocked for lack of price protection", async () => {
+  // The position spans [-100, 100] at tick 0: a 5 % band leaves the range on both sides, so both removal minimums are zero.
+  const plan = await buildRebalancePlan({ ...request, slippageBps: 500 }, deps());
+  assert.equal(plan.status === "ready" && plan.blockers.includes("NO_PRICE_PROTECTION"), true);
+  const fine = await buildRebalancePlan(request, deps());
+  assert.equal(fine.status === "ready" && fine.blockers.includes("NO_PRICE_PROTECTION"), false);
+});
+
+test("the quote, the preview and the mint use the amount the encoded share will really spend", async () => {
+  const d = deps();
+  // A range that needs part of a token, so the share is below 100 % and rounds.
+  const plan = await buildRebalancePlan({ ...request, tickLower: -100, tickUpper: 900 }, d);
+  assert.equal(plan.status, "ready");
+  if (plan.status !== "ready" || !plan.swap) return assert.fail("expected a swap");
+  assert.ok(plan.swap.tokenIn === CBBTC);
+  const quoteCall = d.runs[1].calls.at(-1)!;
+  const quoted = decodeFunctionData({ abi: metaquoterAbi, data: quoteCall.data }).args[2] as bigint;
+  const balance1 = plan.exit.amount1;
+  const decoded = decodeMetarouterExecute(plan.execute.data);
+  if (decoded.status !== "decoded") return assert.fail("not decoded");
+  const swapOp = decoded.operations.find((operation) => operation.name === "CL_SWAP_EXACT_IN")!;
+  const pips = ((swapOp.args as { params: { amountIn: { value: bigint } } }).params.amountIn.value);
+  const executable = (balance1 * pips) / 1_000_000n;
+  assert.equal(quoted, executable, "quoted amount = what the router spends");
+  assert.equal(plan.swap.amountIn, executable, "preview amount = what the router spends");
+});

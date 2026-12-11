@@ -73,6 +73,7 @@
     "PENALTY_ACTIVE": "El gauge penaliza el retiro durante {{blocks}} bloques más. Probá más tarde.",
     "IMPACT_TOO_HIGH": "El impacto del swap supera el límite elegido.",
     "PRICE_MOVED": "El precio se movió más que el slippage desde la vista previa. Revisá el plan nuevo.",
+    "NO_PRICE_PROTECTION": "Con este rango y este slippage algún mínimo queda en cero, así que un movimiento del precio no se detectaría. Bajá el slippage o ampliá el rango.",
     "SIMULATION_FAILED": "La simulación falló, así que no se puede firmar."
   },
   "sign": {
@@ -82,7 +83,8 @@
     "waiting": "Esperando la confirmación…",
     "done": "Rebalanceo confirmado.",
     "viewTx": "Ver transacción",
-    "after": "El historial lo clasifica en el próximo análisis."
+    "after": "El historial lo clasifica en el próximo análisis.",
+    "unconfirmed": "La transacción se envió, pero no se pudo leer su confirmación. Revisala en el explorador antes de reintentar; todavía puede confirmarse."
   },
   "errors": {
     "UNSUPPORTED_CHAIN": "El rebalanceo todavía no está disponible en esta cadena.",
@@ -109,6 +111,6 @@
     "USER_REJECTED": "La firma se rechazó en la wallet.",
     "TX_REVERTED": "La transacción revirtió en la cadena.",
     "WRONG_WALLET": "Conectá la wallet que tiene esta posición para firmar.",
-    "UNKNOWN": "Algo salió mal. No se firmó nada."
+    "UNKNOWN": "Algo salió mal. Revisá la actividad de tu wallet antes de reintentar."
   }
 }

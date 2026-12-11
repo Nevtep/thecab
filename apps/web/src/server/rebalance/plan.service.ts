@@ -8,8 +8,8 @@
 import { encodeFunctionData, type Hex } from "viem";
 
 import { getRebalanceChain, type RebalanceChain } from "@/chains/rebalance";
-import { isInRange } from "@/server/live/clMath";
-import { depositedAmounts, minimumOut, mintMinimums, removalMinimums, shareInPips } from "@/rebalance/amounts";
+import { getAmountsForLiquidity, isInRange } from "@/server/live/clMath";
+import { depositedAmounts, executableShare, lacksPriceProtection, minimumOut, mintMinimums, removalMinimums } from "@/rebalance/amounts";
 import { buildExitOps, buildRebalanceOps, encodeRebalanceExecute, verifyRebalanceRoundTrip } from "@/rebalance/commands";
 import { guardRebalanceTx, type GuardContext, type SignableTx } from "@/rebalance/guard";
 import { sizeRebalanceSwap } from "@/rebalance/swapSizing";
@@ -45,7 +45,7 @@ export type PlanDeps = {
   now: () => Date;
 };
 
-export type PlanBlocker = "PENALTY_ACTIVE" | "IMPACT_TOO_HIGH" | "PRICE_MOVED" | "SIMULATION_FAILED";
+export type PlanBlocker = "PENALTY_ACTIVE" | "IMPACT_TOO_HIGH" | "PRICE_MOVED" | "NO_PRICE_PROTECTION" | "SIMULATION_FAILED";
 export type PlanPermission = SignableTx & { kind: "approve_token" | "approve_position" | "approve_gauge"; token?: string; amount?: bigint };
 
 export type RebalancePlan = {
@@ -214,15 +214,19 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
   // 3. The Metaquoter on the state after the exit: its output sets `minOut` and its price after the swap, walking the
   //    real tick curve, sets the impact and the mint minimums.
   let swap: RebalancePlan["swap"] = null;
+  let share = { sharePips: 0n, amount: 0n };
   let sqrtAfter = pool.sqrtPriceX96;
   let mint0 = balance0;
   let mint1 = balance1;
   if (sized) {
     const tokenIn = sized.zeroForOne ? pool.token0.address : pool.token1.address;
+    // The swap is encoded as a share of the router's balance; what it really spends is that share, rounded down.
+    share = executableShare(sized.amountIn, sized.zeroForOne ? balance0 : balance1);
+    const amountIn = share.amount;
     const quoteRun = await deps.simulate({
       chainId: chain.chainId,
       block: state.block,
-      calls: [...prefix, exitCall, { to: chain.metaquoter, data: encodeQuote({ pool: pool.address, tokenIn, amountIn: sized.amountIn }) }],
+      calls: [...prefix, exitCall, { to: chain.metaquoter, data: encodeQuote({ pool: pool.address, tokenIn, amountIn }) }],
     });
     const quoteResult = quoteRun?.at(-1);
     if (!quoteRun || !quoteRun.slice(0, -1).every((result) => result.ok)) return fail("EXIT_SIMULATION_FAILED");
@@ -231,15 +235,15 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
     swap = {
       tokenIn,
       tokenOut: sized.zeroForOne ? pool.token1.address : pool.token0.address,
-      amountIn: sized.amountIn,
+      amountIn,
       quotedOut: quote.amountOut,
       minAmountOut: minimumOut(quote.amountOut, request.slippageBps),
       impactBps: priceMoveBps(pool.sqrtPriceX96, quote.sqrtPriceX96After),
       ticksCrossed: quote.initializedTicksCrossed,
     };
     sqrtAfter = quote.sqrtPriceX96After;
-    mint0 = sized.zeroForOne ? balance0 - sized.amountIn : balance0 + quote.amountOut;
-    mint1 = sized.zeroForOne ? balance1 + quote.amountOut : balance1 - sized.amountIn;
+    mint0 = sized.zeroForOne ? balance0 - amountIn : balance0 + quote.amountOut;
+    mint1 = sized.zeroForOne ? balance1 + quote.amountOut : balance1 - amountIn;
   }
 
   const deposit = depositedAmounts(sqrtAfter, newRange, mint0, mint1);
@@ -253,7 +257,7 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
     exitMinimums,
     funds: funds.map((fund) => ({ token: fund.token.toLowerCase(), amount: fund.amount })),
     swap: swap && sized
-      ? { pool: pool.address, tokenIn: swap.tokenIn, sharePips: shareInPips(sized.amountIn, sized.zeroForOne ? balance0 : balance1), minAmountOut: swap.minAmountOut }
+      ? { pool: pool.address, tokenIn: swap.tokenIn, sharePips: share.sharePips, minAmountOut: swap.minAmountOut }
       : null,
     mint: {
       token0: pool.token0.address,
@@ -293,6 +297,16 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
   const penalty = state.gauge?.penalty ?? { active: false, blocksLeft: 0n };
   if (position.staked && penalty.active) blockers.push("PENALTY_ACTIVE");
   if (swap && swap.impactBps > request.maxImpactBps) blockers.push("IMPACT_TOO_HIGH");
+  // Minimums are the only price bound the batch carries: one at zero for a token that is expected leaves a move of
+  // the price that way unprotected (a wide band against a narrow range), so it is not signed.
+  const exitExpected = getAmountsForLiquidity({ sqrtRatioX96: pool.sqrtPriceX96, ...currentRange, liquidity: position.liquidity });
+  if (lacksPriceProtection([
+    { expected: exitExpected.amount0, minimum: exitMinimums.amount0Min },
+    { expected: exitExpected.amount1, minimum: exitMinimums.amount1Min },
+    { expected: deposit.amount0, minimum: mintMins.amount0Min },
+    { expected: deposit.amount1, minimum: mintMins.amount1Min },
+    ...(swap ? [{ expected: swap.quotedOut, minimum: swap.minAmountOut }] : []),
+  ])) blockers.push("NO_PRICE_PROTECTION");
   if (request.expectedSqrtPriceX96 !== undefined && priceMoveBps(request.expectedSqrtPriceX96, pool.sqrtPriceX96) > request.slippageBps) {
     blockers.push("PRICE_MOVED");
   }

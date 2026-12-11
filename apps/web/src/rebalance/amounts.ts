@@ -94,4 +94,21 @@ export function shareInPips(part: bigint, whole: bigint) {
   return part >= whole ? PIPS : (part * PIPS) / whole;
 }
 
+/**
+ * The share a swap is encoded with and the amount the router will really spend for it: FundsLib computes a pips
+ * spend as `Math.mulDiv(balance, pips, MAX_PIPS)`, rounded down. Quote, preview and mint math use `amount`.
+ */
+export function executableShare(part: bigint, balance: bigint) {
+  const sharePips = shareInPips(part, balance);
+  return { sharePips, amount: (balance * sharePips) / PIPS };
+}
+
+/**
+ * True when some token the operation is expected to deliver has a minimum of zero: the band left the range on that
+ * side, so a price move that way is not caught by any minimum.
+ */
+export function lacksPriceProtection(entries: ReadonlyArray<{ expected: bigint; minimum: bigint }>) {
+  return entries.some((entry) => entry.expected > 0n && entry.minimum === 0n);
+}
+
 export { PIPS };

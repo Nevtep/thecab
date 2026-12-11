@@ -56,7 +56,12 @@ export function sizeRebalanceSwap(input: {
   const amount0 = Number(input.amount0);
   const amount1 = Number(input.amount1);
   const start = gap(s, input.range, amount0, amount1);
-  if (!(start.value > 0) || Math.abs(start.diff) < start.value * NEEDS_SWAP) return null;
+  if (!(start.value > 0)) return null;
+  // The tolerance only skips a swap when every token the range needs is already there: minting an in-range position
+  // with none of one token gives zero liquidity, however small that token's share.
+  const needs = perLiquidity(s, input.range);
+  const hasNeeded = (needs.x <= 0 || amount0 > 0) && (needs.y <= 0 || amount1 > 0);
+  if (hasNeeded && Math.abs(start.diff) < start.value * NEEDS_SWAP) return null;
 
   const zeroForOne = start.diff > 0;
   const held = zeroForOne ? amount0 : amount1;

@@ -73,6 +73,7 @@
     "PENALTY_ACTIVE": "The gauge penalises withdrawing for {{blocks}} more blocks. Try again later.",
     "IMPACT_TOO_HIGH": "The swap impact is above the limit you chose.",
     "PRICE_MOVED": "The price moved more than the slippage since the preview. Review the new plan.",
+    "NO_PRICE_PROTECTION": "With this range and slippage some minimum rounds to zero, so a price move would not be caught. Lower the slippage or widen the range.",
     "SIMULATION_FAILED": "The simulation failed, so it cannot be signed."
   },
   "sign": {
@@ -82,7 +83,8 @@
     "waiting": "Waiting for confirmation…",
     "done": "Rebalance confirmed.",
     "viewTx": "View transaction",
-    "after": "The history classifies it in the next analysis."
+    "after": "The history classifies it in the next analysis.",
+    "unconfirmed": "The transaction was sent, but its confirmation could not be read. Check it in the explorer before trying again; it may still confirm."
   },
   "errors": {
     "UNSUPPORTED_CHAIN": "Rebalancing is not available on this chain yet.",
@@ -109,6 +111,6 @@
     "USER_REJECTED": "The signature was rejected in the wallet.",
     "TX_REVERTED": "The transaction reverted on chain.",
     "WRONG_WALLET": "Connect the wallet that holds this position to sign.",
-    "UNKNOWN": "Something went wrong. Nothing was signed."
+    "UNKNOWN": "Something went wrong. Check your wallet's activity before trying again."
   }
 }

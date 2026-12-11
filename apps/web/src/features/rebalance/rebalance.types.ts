@@ -32,7 +32,7 @@ export type RebalancePlanRequestBody = {
 
 export type SignableTxDto = { to: string; data: `0x${string}`; value: string };
 export type PlanPermissionDto = SignableTxDto & { kind: "approve_token" | "approve_position" | "approve_gauge"; token?: string; amount?: string };
-export type PlanBlocker = "PENALTY_ACTIVE" | "IMPACT_TOO_HIGH" | "PRICE_MOVED" | "SIMULATION_FAILED";
+export type PlanBlocker = "PENALTY_ACTIVE" | "IMPACT_TOO_HIGH" | "PRICE_MOVED" | "NO_PRICE_PROTECTION" | "SIMULATION_FAILED";
 
 export type RebalancePlanDto = {
   status: "ready";
