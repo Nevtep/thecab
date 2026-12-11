@@ -180,7 +180,7 @@
     "notes": {
       "formula": "Break-even = (−impermanent loss − other income) / AERO earned. Margin = current price / break-even − 1.",
       "realizedReference": "For a closed deposit the break-even price is a reference, not advice to sell or hold AERO: the impermanent loss is already realized, and keeping the AERO is a separate bet on its price.",
-      "allAeroAtCurrentPrice": "All AERO earned is valued at the current price, including AERO already sold, locked or moved."
+      "allAeroAtCurrentPrice": "All AERO earned is valued at the current price, including AERO already sold, staked or moved."
     }
   }
 }
