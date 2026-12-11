@@ -80,7 +80,7 @@
         "body": "Understand claimed value by source: manual deposits, strategies, governance fees, bribes, rebases, and pool-linked rewards."
       },
       "governance": {
-        "title": "veAERO and voting returns",
+        "title": "sAERO and voting returns",
         "body": "Monitor locks, votes, relays, voting fees, bribes, and governance reward flows without mixing them into deposit performance."
       }
     }

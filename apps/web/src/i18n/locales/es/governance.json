@@ -1,10 +1,10 @@
 {
   "title": "Gobernanza",
-  "subtitle": "Inspeccione locks veAERO, votos, relays, fees, bribes, rebases y rewards de gobernanza.",
+  "subtitle": "Inspeccione stakes sAERO, votos, relays, fees, bribes, rebases y rewards de gobernanza.",
   "kpis": {
     "returnPeriod": "{{value}} en {{days}} días · arriba, anualizado",
     "lockedAero": "AERO bloqueado",
-    "veAeroExposure": "Exposición veAERO",
+    "veAeroExposure": "Exposición sAERO",
     "lockExpiry": "Vencimiento del lock",
     "governanceRewards": "Rewards de gobernanza",
     "estimatedReturn": "Retorno de gobernanza estimado",
@@ -46,13 +46,13 @@
   },
   "lock": {
     "platform": "Plataforma",
-    "empty": "No se materializó exposición veAERO para esta wallet.",
+    "empty": "No se materializó exposición sAERO para esta wallet.",
     "status": "Estado",
     "lockId": "Lock ID",
     "createdAt": "Creación",
     "expiresAt": "Vencimiento",
     "lockedAero": "AERO bloqueado",
-    "veAero": "veAERO",
+    "veAero": "sAERO",
     "coverage": "Cobertura",
     "confidence": "Confianza",
     "lifecycle": "Ciclo de vida del lock",
@@ -177,7 +177,7 @@
   },
   "locked": {
     "title": "Gobernanza requiere análisis completo",
-    "description": "Ejecutá el análisis histórico para inspeccionar locks veAERO, votos, epochs y rewards de gobernanza."
+    "description": "Ejecutá el análisis histórico para inspeccionar la exposición sAERO, votos, epochs y rewards de gobernanza."
   },
   "empty": {
     "title": "No se encontró actividad de gobernanza",
