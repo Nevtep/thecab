@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { encodeAbiParameters, encodeFunctionData, parseAbi, type Hex } from "viem";
+
+import { getRebalanceChain } from "@/chains/rebalance";
+
+import { buildRebalanceOps, encodeRebalanceExecute, encodeRebalanceOp } from "./commands";
+import { guardRebalanceTx } from "./guard";
+
+const chain = getRebalanceChain(8453)!;
+const WALLET = "0x00000000000000000000000000000000000000aa";
+const GAUGE = "0x74a30b3357121a822adb91a539f4b11b5fb7cb3f";
+const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const CBBTC = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
+const STRANGER = "0x00000000000000000000000000000000000000ee";
+const context = { chain, wallet: WALLET, gauge: GAUGE, tokens: [USDC, CBBTC] };
+const abi = parseAbi([
+  "function approve(address,uint256)",
+  "function setApprovalForAll(address,bool)",
+  "function transfer(address,uint256)",
+  "function execute(bytes,bytes[],uint256)",
+]);
+
+const plan = (overrides: Partial<Parameters<typeof buildRebalanceOps>[0]> = {}) => buildRebalanceOps({
+  metarouter: chain.metarouter,
+  clFactory: chain.clFactory,
+  wallet: WALLET,
+  position: { tokenId: 42n, liquidity: 1000n, gauge: GAUGE, staked: true },
+  exitMinimums: { amount0Min: 1n, amount1Min: 2n },
+  funds: [{ token: USDC, amount: 5n }],
+  swap: { pool: "0x00000000000000000000000000000000000000bb", tokenIn: USDC, sharePips: 400_000n, minAmountOut: 7n },
+  mint: { token0: USDC, token1: CBBTC, tickSpacing: 100, tickLower: -62200, tickUpper: -61300, amount0Min: 8n, amount1Min: 9n },
+  stakeNewPosition: true,
+  deadline: 1_800_000_000n,
+  ...overrides,
+});
+const execute = (data: Hex) => ({ to: chain.metarouter, data, value: 0n });
+
+test("the plan's execute and its permissions pass the guard", () => {
+  assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(plan(), 1_800_000_000n)), context), { ok: true, kind: "execute" });
+  const approveToken = encodeFunctionData({ abi, functionName: "approve", args: [chain.metarouter as Hex, 5n] });
+  assert.deepEqual(guardRebalanceTx({ to: USDC, data: approveToken, value: 0n }, context), { ok: true, kind: "approve_token" });
+  const approvePosition = encodeFunctionData({ abi, functionName: "approve", args: [chain.metarouter as Hex, 42n] });
+  assert.deepEqual(guardRebalanceTx({ to: chain.positionManager, data: approvePosition, value: 0n }, context), { ok: true, kind: "approve_position" });
+  const approveGauge = encodeFunctionData({ abi, functionName: "setApprovalForAll", args: [chain.metarouter as Hex, true] });
+  assert.deepEqual(guardRebalanceTx({ to: GAUGE.toUpperCase().replace("0X", "0x"), data: approveGauge, value: 0n }, context), { ok: true, kind: "approve_gauge" });
+});
+
+test("targets, selectors and spenders outside the whitelist are refused", () => {
+  const approveStranger = encodeFunctionData({ abi, functionName: "approve", args: [STRANGER as Hex, 5n] });
+  assert.deepEqual(guardRebalanceTx({ to: USDC, data: approveStranger, value: 0n }, context), { ok: false, reason: "SPENDER_NOT_ALLOWED" });
+  const transfer = encodeFunctionData({ abi, functionName: "transfer", args: [STRANGER as Hex, 5n] });
+  assert.deepEqual(guardRebalanceTx({ to: USDC, data: transfer, value: 0n }, context), { ok: false, reason: "SELECTOR_NOT_ALLOWED" });
+  assert.deepEqual(guardRebalanceTx({ to: STRANGER, data: transfer, value: 0n }, context), { ok: false, reason: "TARGET_NOT_ALLOWED" });
+  const revoke = encodeFunctionData({ abi, functionName: "setApprovalForAll", args: [chain.metarouter as Hex, false] });
+  assert.deepEqual(guardRebalanceTx({ to: GAUGE, data: revoke, value: 0n }, context), { ok: false, reason: "SPENDER_NOT_ALLOWED" });
+  assert.deepEqual(guardRebalanceTx({ ...execute(encodeRebalanceExecute(plan(), 1_800_000_000n)), value: 1n }, context), { ok: false, reason: "VALUE_NOT_ALLOWED" });
+});
+
+test("an execute with a command, recipient, gauge or token outside the plan rules is refused", () => {
+  const deadline = 1_800_000_000n;
+  const sweepToStranger = encodeFunctionData({
+    abi,
+    functionName: "execute",
+    args: ["0x04", [encodeAbiParameters([{ type: "address" }, { type: "address" }, { type: "uint256" }], [USDC, STRANGER as Hex, 0n])], deadline],
+  });
+  assert.deepEqual(guardRebalanceTx(execute(sweepToStranger), context), { ok: false, reason: "COMMAND_NOT_ALLOWED" });
+  const swapToStranger = plan().map((op) => (op.name === "CL_SWAP_EXACT_IN" ? { ...op, recipient: STRANGER } : op));
+  assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(swapToStranger, deadline)), context), { ok: false, reason: "RECIPIENT_NOT_ALLOWED" });
+  const mintToStranger = plan({ wallet: STRANGER, stakeNewPosition: false });
+  assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(mintToStranger, deadline)), context), { ok: false, reason: "RECIPIENT_NOT_ALLOWED" });
+  const otherGauge = plan({ position: { tokenId: 42n, liquidity: 1000n, gauge: STRANGER, staked: true } });
+  assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(otherGauge, deadline)), context), { ok: false, reason: "GAUGE_NOT_ALLOWED" });
+  const otherToken = plan({ funds: [{ token: STRANGER, amount: 1n }] });
+  assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(otherToken, deadline)), context), { ok: false, reason: "TOKEN_NOT_ALLOWED" });
+  const otherFactory = plan({ clFactory: STRANGER });
+  assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(otherFactory, deadline)), context), { ok: false, reason: "FACTORY_NOT_ALLOWED" });
+  // The allow-revert flag on a command is refused.
+  const encoded = plan().map(encodeRebalanceOp);
+  const flaggedCommands = `0x${encoded.map((entry, index) => (index === 0 ? entry.commandByte | 0x80 : entry.commandByte).toString(16).padStart(2, "0")).join("")}` as Hex;
+  const flagged = encodeFunctionData({ abi, functionName: "execute", args: [flaggedCommands, encoded.map((entry) => entry.input), deadline] });
+  assert.deepEqual(guardRebalanceTx(execute(flagged), context), { ok: false, reason: "COMMAND_NOT_ALLOWED" });
+  assert.deepEqual(guardRebalanceTx(execute("0x3593564c" as Hex), context), { ok: false, reason: "NOT_DECODED" });
+});
