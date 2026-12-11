@@ -52,10 +52,10 @@ test("every re-range sells the surplus token, charges the pool fee and scales th
     assert.ok(option.swap, option.kind);
     assert.equal(option.swap.sellToken, 0);
     near(option.swap.feeCostUsd, option.swap.amountIn * 1462.2 * 343 / 1_000_000, 1e-6);
-    near(option.exposure.amount0 * 1462.2 + option.exposure.amount1, 23.833 * 1462.2 - option.swap.feeCostUsd, 1e-6);
+    near(option.exposure.amount0 * 1462.2 + option.exposure.amount1, 23.833 * 1462.2 - option.swap.feeCostUsd!, 1e-6);
     assert.ok(option.rewardRatePerDayUsd! > 0);
-    near(option.daysToCover.below, option.ilUsd.below / option.rewardRatePerDayUsd!, 1e-9);
-    near(option.daysToCover.above, option.ilUsd.above / option.rewardRatePerDayUsd!, 1e-9);
+    near(option.daysToCover.below, option.ilUsd.below! / option.rewardRatePerDayUsd!, 1e-9);
+    near(option.daysToCover.above, option.ilUsd.above! / option.rewardRatePerDayUsd!, 1e-9);
     assert.ok(option.range.lower < 1462.2 && option.range.upper > 1462.2, option.kind);
   }
 });
@@ -77,8 +77,7 @@ test("band options take the edges of the chosen Bollinger band", () => {
 
 test("options are ranked by coverage, re-ranges first, with wait and exit after them", () => {
   const result = buildDecisionOptions(REFERENCE);
-  const reranges = result.options.filter((option) => option.kind !== "wait" && option.kind !== "exit");
-  const coverages = reranges.map((option) => (option.kind === "wait" || option.kind === "exit" ? 0 : option.coverage.day ?? -1));
+  const coverages = result.options.flatMap((option) => (option.kind === "wait" || option.kind === "exit" ? [] : [option.coverage.day ?? -1]));
   assert.deepEqual(coverages, [...coverages].sort((a, b) => b - a));
   assert.deepEqual(result.options.slice(-2).map((option) => option.kind), ["wait", "exit"]);
 });
