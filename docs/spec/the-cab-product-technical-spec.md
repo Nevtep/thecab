@@ -4358,10 +4358,9 @@ The model must support:
 User-facing UI naming:
 
 - Use `Pools` for market-level aggregation.
-- Use `Deposits` for manual/user-owned deposit lifecycle analytics.
-- Use `Strategies` for automated strategy analytics.
+- Use `Positions` for the one screen that lists manual deposits and automated strategy exposures together (spec 019, user decision 2026-12-10). Each row says its type: `Deposit` (manual, user-owned) or `Strategy` (automated, with its provider, such as Mellow or a future Aero automated strategy).
+- Use `Deposit` and `Strategy` as the type labels inside `Positions`. They remain separate analytical concepts (§10.1 principle 2): one row has one type, and rewards keep their owners.
 - Use `Activity` for transaction-level ledger.
-- Avoid using `Positions` as the primary user-facing term.
 
 Internal/backend naming:
 
