@@ -26,7 +26,11 @@ Branch: `feat/spec-018-aero-break-even` from `origin/upgrades` (one PR → `upgr
 - T3 [S7] pool aggregation on pool detail. Route: inline. Status: done (5c21c35).
 - T4 [S8 S9 S13] deposit and pool UI + i18n en/es. Route: inline. Status: done (27bd1a8); list tables not changed.
 - T5 [S11 S12 S13] Overview portfolio break-even. Route: inline. Status: done (7e16fd6 engine, 3515f85 Overview).
-- T6 [S14 S15 S16] asset and capital break-even. Route: inline. Status: blocked, open decisions 5-6 in the spec.
+- T6 [S14 S15 S16] asset and capital break-even. Route: inline. Status: split. S16 (FR-016) blocked, not in this slice.
+- T6a [S14 S15] engine: earned AERO outflows and holdings carry their claim; sales assigned to deposits by claim order. Route: inline. Status: done (533b4f7, ecbf062).
+- T6b [S14 S15] pure calculation: asset break-even, capital break-even, exact CL value curve, baskets from the lifecycle (`server/deposits/positionBreakEven.ts`). Route: inline. Status: done (de817bf, 50b0d5e).
+- T6c [S14 S15] deposits read model stores `positionBreakEvenInputs`; request-time overlay on the deposit list and detail; portfolio aggregation of FR-014 on the Overview. Route: inline. Status: done (afd1a2d, d84fbad, fc5bb29, 692a721).
+- T6d [S14 S15] UI en/es: deposit detail panels, Overview asset groups, coverage reason codes. Route: inline. Status: done (69f84fa).
 
 ## Log
 - L1 "Implement spec 018 (user roadmap, 2026-12-10)"
@@ -35,3 +39,5 @@ Branch: `feat/spec-018-aero-break-even` from `origin/upgrades` (one PR → `upgr
 - L4 (2026-12-11) T6 blocked: FR-014/015/016 need a USD-stablecoin configuration and an FR-015 sales rule (Open decisions 5-6).
 - L5 (2026-12-11) Copilot cycle 1 on PR #27, 7 findings, all fixed: multi-token swap proceeds stay unknown; migration lots keep the supplied funds' order; earned AERO withdrawn from its lock is earned again (lock identity), else partial; pending AERO includes AERO fees like the claimed AERO; no sale-adjusted portfolio figure when deposits are excluded; legacy AERO is AERO only through `LiquidMigrated` (spec Open decision 4 rewritten, FR-009 unchanged); the break-even query joins `overviewScope` and Refresh.
 - L6 (2026-12-11) Copilot cycle 2 on PR #27: a lock merge now invalidates both the destination (`lockTokenId`) and the source (`mergedLockTokenId`) lock identities; regression test with distinct ids.
+- L7 (2026-12-11) User decisions: stablecoins on Base are USDC, USDT and DAI (EURC is not a dollar; other chains unavailable); legacy and new AERO are one token; sales of earned AERO are assigned to deposits in order of arrival (decision 3). Spec open decisions 5 and 6 rewritten as decided; new open decisions 8-12 list what the spec leaves silent (locked or sent AERO, shared claims, AERO back from a lock, AERO pairs, details of statuses).
+- L8 (2026-12-11) FR-014 and FR-015 implemented for deposits; FR-016 remains blocked. Verdict per `S#` in the PR.
