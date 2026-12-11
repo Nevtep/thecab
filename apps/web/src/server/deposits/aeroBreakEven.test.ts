@@ -112,7 +112,7 @@ test("pending AERO sums the deposit's own AERO, emissions and fees, like the cla
   assert.deepEqual(result, { amount: 6, reasonCodes: [] });
 });
 
-test("pending legacy AERO is not summed with AERO", () => {
+test("pending legacy AERO is the same token as AERO and is summed with it", () => {
   const result = pendingAero({
     pending: { items: [
       { kind: "fees", tokenAddress: LEGACY_AERO, tokenSymbol: "AERO", amount: 3, shared: false },
@@ -121,7 +121,7 @@ test("pending legacy AERO is not summed with AERO", () => {
     positionReasonCodes: [],
     chainId: 8453,
   });
-  assert.deepEqual(result, { amount: null, reasonCodes: ["legacy_aero_unresolved"] });
+  assert.deepEqual(result, { amount: 5, reasonCodes: [] });
 });
 
 test("gauge AERO shared across positions is never split", () => {
@@ -349,7 +349,7 @@ test("a pool's block aggregates its own manual deposits only", () => {
 
 const earnedRow = (overrides: Record<string, unknown> = {}) => ({
   claimedAero: 2000, heldAero: 1000, soldAero: 1000, soldProceedsUsd: 500, unpricedSoldAero: 0,
-  heldLegacyAero: 0, lockedAero: 0, sentAero: 0, bridgedAero: 0, unclassifiedAero: 0, reasonCodes: [] as string[], ...overrides,
+  lockedAero: 0, sentAero: 0, bridgedAero: 0, unclassifiedAero: 0, reasonCodes: [] as string[], ...overrides,
 });
 
 test("the portfolio break-even is the IL left after sales over the AERO still held", () => {

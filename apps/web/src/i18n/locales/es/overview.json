@@ -446,7 +446,6 @@
       "uncovered": "Sin cubrir, sin AERO restante",
       "aeroEarned": "AERO ganado",
       "heldAero": "AERO conservado",
-      "heldLegacyAero": "AERO legacy conservado, sin migrar",
       "pendingAero": "AERO pendiente",
       "soldAero": "AERO vendido",
       "unpricedSoldAero": "AERO vendido sin precio conocido",

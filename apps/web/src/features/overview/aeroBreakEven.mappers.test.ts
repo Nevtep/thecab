@@ -18,7 +18,7 @@ const view = (overrides: Partial<PortfolioAeroBreakEvenView> = {}): PortfolioAer
   differenceVsHoldingUsd: 100,
   aeroEarnedTotal: 2000,
   averageBreakEvenPriceUsd: 0.6,
-  earned: { claimedAero: 2000, heldAero: 1000, heldLegacyAero: 0, soldAero: 1000, soldProceedsUsd: 500, unpricedSoldAero: 0, lockedAero: 0, sentAero: 0, bridgedAero: 0, unclassifiedAero: 0, reasonCodes: [] },
+  earned: { claimedAero: 2000, heldAero: 1000, soldAero: 1000, soldProceedsUsd: 500, unpricedSoldAero: 0, lockedAero: 0, sentAero: 0, bridgedAero: 0, unclassifiedAero: 0, reasonCodes: [] },
   pendingAero: 0,
   remainingToCoverUsd: 700,
   uncoveredUsd: null,
@@ -59,13 +59,6 @@ test("no AERO left to sell shows the uncovered amount", () => {
   });
   assert.equal(value(viewModel, "uncovered"), "$700.00");
   assert.equal(viewModel?.statusTone, "danger");
-});
-
-test("earned legacy AERO not migrated is shown apart from the AERO held", () => {
-  const base = view();
-  const viewModel = mapPortfolioAeroBreakEvenToViewModel({ view: view({ earned: { ...base.earned!, heldLegacyAero: 25 } }), locale: "en-US", translate });
-  assert.equal(value(viewModel, "heldLegacyAero"), "25");
-  assert.equal(value(viewModel, "heldAero"), "1,000");
 });
 
 test("no deposits, no panel", () => {

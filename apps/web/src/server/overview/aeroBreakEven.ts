@@ -23,7 +23,6 @@ export function toEarnedAeroSummary(rows: Array<Record<string, unknown>> | null)
   return {
     claimedAero: amount("claimedAero"),
     heldAero: amount("heldAero"),
-    heldLegacyAero: amount("heldLegacyAero"),
     soldAero: amount("soldAero"),
     soldProceedsUsd: amount("soldProceedsUsd"),
     unpricedSoldAero: amount("unpricedSoldAero"),
