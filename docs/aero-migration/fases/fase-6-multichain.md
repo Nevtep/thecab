@@ -1,7 +1,7 @@
 # Fase 6: Multichain
 
 **Objetivo**: que The Cab trate la wallet como una sola a través de todas las cadenas que soporta Aero.
-**Depende de**: F5. **Estado**: agregada el 2026-12-07; sin empezar.
+**Depende de**: F5. **Estado**: agregada el 2026-12-07; en curso (PR de F6-T1..T4 y patas de Ethereum de F6-T5, 2026-12-11).
 
 ## Por qué se agrega
 
@@ -167,9 +167,17 @@ Arc conserva además el despliegue previo "Aero Lite" (A3 `arclitelaunch-arc.jso
 - Una misma dirección puede tener roles distintos en cadenas distintas; todo rol se identifica por `chainId` + dirección.
 - El descubrimiento de posiciones en gauges usa Sugar, que solo está registrado en Base (A1 no lista Sugar en ninguna cadena). En las cadenas hoja se listan las posiciones que tiene la wallet; las que están en gauges quedan como no enumeradas (`staked_enumeration_unavailable`), visibles.
 
+## Estado al 2026-12-11
+
+- F6-T1 y F6-T2: hechas (sección de arriba y specs 017 FR-013..FR-015, 010 actualizada).
+- F6-T3: la configuración de cadenas vive solo en `apps/web/src/chains/chains.ts`; registro de contratos, host de HyperSync, URL de Alchemy, Hyperlane, ABIs y enlaces al explorador la leen por `chainId`.
+- F6-T4: `GET /api/wallet/chains` y la sección "Posiciones y locks por cadena" de Overview listan cada cadena con su estado (en vivo, últimos valores, no disponible) y el total de la wallet suma las cadenas con total conocido, marcado parcial si falta alguna.
+- F6-T5, patas de Ethereum: tx 2 es `bridge_transfer_in` enlazada por messageId con la tx 1 de Base; tx 3 es `bridge_remote_call` más `bridge_transfer_out` a la interchain account, pendiente hasta ver su entrega. Probado con los recibos reales como fixtures.
+- Bloqueo: la app de Alchemy del proyecto solo tiene habilitada Base (las demás cadenas responden 403 "not enabled for this app"). Hay que habilitarlas en el panel de Alchemy para re-analizar la wallet real en Ethereum y para que las otras cadenas aparezcan en vivo.
+
 ## Criterios de salida
-- [ ] Lista de cadenas y contratos con evidencia.
-- [ ] Posiciones y locks de todas las cadenas soportadas visibles en la wallet de referencia.
+- [x] Lista de cadenas y contratos con evidencia.
+- [ ] Posiciones y locks de todas las cadenas soportadas visibles en la wallet de referencia. (Código listo; bloqueado por las redes no habilitadas en Alchemy.)
 - [ ] La tx de bridge de partida cuadra: sale en Base y entra en la cadena de destino, sin cambiar el capital aportado.
 - [ ] La secuencia completa cuadra: los saldos de cbBTC y USDC en ambas cadenas coinciden con la cadena y ninguna entrada suma capital aportado.
 - [ ] Los totales por cadena suman el total de la wallet.
