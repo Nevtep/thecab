@@ -255,3 +255,37 @@ test("a balance read after the last good snapshot is kept even when that read is
   assert.equal(third.status === "ok" && third.snapshot.walletBalancesAsOf?.[a], secondAt);
   assert.equal(third.status === "ok" && third.snapshot.walletBalances?.[b], "5");
 });
+
+test("a chain that does not answer within the deadline falls back to its last good copy, and a late answer is discarded", async () => {
+  clearLiveSnapshotMemoryForTests();
+  let stall = false;
+  let release: () => void = () => undefined;
+  let clock = 1_000_000;
+  const shared = { cache: store(), lastGood: store() };
+  const d = deps({
+    ...shared, now: () => clock, ttlMs: 1, deadlineMs: 20,
+    readBlock: async () => {
+      if (stall) await new Promise<void>((resolve) => { release = resolve; });
+      return { number: stall ? 9n : 5n, timestamp: null };
+    },
+  });
+  assert.equal((await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d)).status, "ok");
+  stall = true; clock += 60_000;
+  const stale = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d);
+  assert.equal(stale.status, "stale");
+  assert.match(stale.status === "stale" ? stale.error : "", /live_read_timeout/);
+  // The stalled read is no longer shared: the next caller starts its own.
+  stall = false;
+  const next = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d);
+  assert.equal(next.status === "ok" && next.snapshot.blockNumber, "5");
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const last = await shared.lastGood.get(`8453:${WALLET.toLowerCase()}`);
+  assert.equal(last?.snapshot.blockNumber, "5");
+
+  clearLiveSnapshotMemoryForTests();
+  const none = await getLiveSnapshot({ chainId: 8453, walletAddress: "0x00000000000000000000000000000000000000CC" }, deps({
+    deadlineMs: 20, readBlock: () => new Promise(() => undefined),
+  }));
+  assert.equal(none.status, "unavailable");
+});
