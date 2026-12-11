@@ -39,6 +39,7 @@ import {
   upsertOverviewPricePoint,
 } from "@/server/overview/overview.repository";
 import { buildRewardValueLookup, buildSnapshotValueLookup, toBucketTimestamp } from "@/server/overview/chart-snapshots";
+import { readCapitalBreakEven, unavailableCapitalBreakEven } from "@/server/overview/capitalBreakEven.service";
 import {
   calculateNetPortfolioValueUsd,
   sumProtocolReportedDeployedValueUsd,
@@ -3377,6 +3378,14 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   };
 
   response.protocolPositions = protocolPositions.block;
+
+  // Spec 018 FR-016: composed from the idle assets and positions valued above, never from new provider reads.
+  response.capitalBreakEven = await readCapitalBreakEven({
+    chainId: input.chainId,
+    walletAddress: input.walletAddress,
+    assets: assetRows,
+    rows: protocolPositions.block.rows,
+  }).catch(() => unavailableCapitalBreakEven(input.chainId));
 
   if (analyzedActivityRows.length > 0) {
     buildOverviewActivityFromAnalyzedRows({

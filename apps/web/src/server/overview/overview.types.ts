@@ -1,3 +1,4 @@
+import type { CapitalBreakEvenView } from "@/server/overview/capitalBreakEven";
 import type { AnalysisStatus } from "@/analysis/analysisStatus";
 import type {
   OverviewTrustCoverageReasonCode,
@@ -203,4 +204,6 @@ export type OverviewResponse = {
   assets: OverviewAssets;
   protocolPositions: OverviewProtocolPositionsBlock;
   activity: OverviewActivity;
+  /** Spec 018 FR-016; present on the full current-state response only. */
+  capitalBreakEven?: CapitalBreakEvenView | null;
 };
