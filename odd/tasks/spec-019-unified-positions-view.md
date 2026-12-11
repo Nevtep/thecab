@@ -30,11 +30,11 @@ Quotes are verbatim from `specs/019-unified-positions-view/spec.md`; the spec fi
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 | S2, S3, S4, S6, S7, S9, S11 | inline | pending | |
-| T2 | S8, S11, S12, S13, S16, S17 | inline | pending | |
-| T3 | S1, S13, S14, S15 | inline | pending | |
-| T4 | S4, S5, S8, S10, S16, S17 | inline | pending | |
-| T5 | S18 | inline | pending | |
+| T1 | S2, S3, S4, S6, S7, S9, S11 | inline | done | 952e415 |
+| T2 | S8, S11, S12, S13, S16, S17 | inline | done | 9c88b17 |
+| T3 | S1, S13, S14, S15 | inline | done | 11a40df |
+| T4 | S4, S5, S8, S10, S16, S17 | inline | done | 674eaa6, 3ece29a |
+| T5 | S18 | inline | done | docs commit |
 
 Route note: one bounded writer works the whole feature inline; no writer trigger applies inside it.
 
@@ -42,3 +42,6 @@ Route note: one bounded writer works the whole feature inline; no writer trigger
 
 - **L1** Implement specs/019-unified-positions-view/spec.md completely and open a PR against upgrades.
 - **L2** (2026-12-11) Baseline on `upgrades` (78240c3): `pnpm test:unit` 1725 pass, 0 fail.
+- **L3** (2026-12-11) T1-T3: server model, list/detail API, old URL redirects; RED observed per rule before each implementation.
+- **L4** (2026-12-11) T4: client view models (RED: module missing, then 12 pass), query keys in the refresh scope, screen, detail panel and page. Full suite 1776 pass, 0 fail; tsc clean; i18n and ds checks pass.
+- **L5** (2026-12-11) T5: product spec §10.26/§12.4/§12.5 notes and spec 019 implementation notes with one open question on the range share live read.
