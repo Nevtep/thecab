@@ -93,7 +93,7 @@
       "missing_token_metadata": "Falta metadata del token",
       "missing_historical_price": "Falta precio histórico",
       "missing_pool_definition": "Falta definición del pool",
-      "missing_lock_origin": "Falta origen del lock",
+      "missing_lock_origin": "Falta origen del stake",
       "missing_distributor_pool_link": "Falta vínculo distribuidor-pool",
       "missing_strategy_identity": "Falta identidad de estrategia",
       "conflicting_evidence": "Evidencia en conflicto",
