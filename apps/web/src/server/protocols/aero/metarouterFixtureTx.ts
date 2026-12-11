@@ -17,7 +17,8 @@ import { registry } from "./syntheticMetarouterTx";
 export const METAROUTER_FIXTURE_WALLET = "0xb4cdced602d0cf229996dd2055147e145e0f7a10";
 
 export type MetarouterFixtureName =
-  "mint-a" | "mint-b" | "swap" | "withdraw" | "basic-add-liquidity" | "basic-add-and-stake";
+  "mint-a" | "mint-b" | "swap" | "withdraw" | "basic-add-liquidity" | "basic-add-and-stake"
+  | "bridge-out" | "bridge-return-delivery";
 
 export type RawMetarouterFixture = {
   hash: `0x${string}`;

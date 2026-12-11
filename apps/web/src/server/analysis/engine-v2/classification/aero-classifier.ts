@@ -52,6 +52,7 @@ import { positionClosure, splitCollect, type PositionStateBefore } from "./posit
 import { basicAmmIdentity } from "./basic-amm-identity";
 import type { EngineV2Classification } from "./base-classifiers";
 import { MIGRATION_SELECTORS, classifyMigrationTransaction, migrationDrafts } from "./aero-migration-classifier";
+import { bridgeDrafts } from "./aero-bridge";
 
 const EXECUTE_SELECTOR = "0x3593564c";
 const CLAIM_ABI = parseAbi([
@@ -64,6 +65,8 @@ const GET_REWARD_TOKEN_SELECTOR = "0x1c4b774b";
 /** Also `getReward(uint256)` and `getReward(address)` of direct gauge calls. */
 const CLAIM_SELECTORS = new Set([CL_CLAIM_SELECTOR, "0x8ed86282", GET_REWARD_TOKEN_SELECTOR, "0xc00007b0"]);
 const SUPPORTED_CLASSES = new Set(["swap", "payment", "assertion", "sub_plan", "cl_position", "gauge_stake", "claim", "v2_liquidity", "relay"]);
+/** Commands of otherwise unsupported classes that have their own reader. */
+const SUPPORTED_COMMANDS = new Set(["BRIDGE_TOKEN"]);
 
 const newAeroAddress = (chainId: number) =>
   listProtocolContracts({ chainId, role: "aero_token", protocolVersion: "aero" })[0]?.address ?? null;
@@ -479,7 +482,8 @@ function classifyMetarouterExecute(input: {
   }
 
   const undecodable = operations.filter((operation) => operation.status !== "decoded");
-  const unsupported = operations.filter((operation) => operation.operationClass && !SUPPORTED_CLASSES.has(operation.operationClass));
+  const unsupported = operations.filter((operation) => operation.operationClass
+    && !SUPPORTED_CLASSES.has(operation.operationClass) && !SUPPORTED_COMMANDS.has(operation.name ?? ""));
   const complete = undecodable.length === 0 && unsupported.length === 0;
   const decodedOperations = operations.filter((operation) => operation.status === "decoded");
   const named = (name: string) => decodedOperations.filter((operation) => operation.name === name);
@@ -522,6 +526,8 @@ function classifyMetarouterExecute(input: {
     ...basic.drafts,
     ...relay.drafts,
   ];
+  const bridges = bridgeDrafts({ tx: input.tx, wallet: input.wallet, movements, operations: named("BRIDGE_TOKEN") });
+  drafts.push(...bridges.drafts);
 
   drafts.push(...batchClaimDrafts({
     tx: input.tx,
@@ -558,6 +564,7 @@ function classifyMetarouterExecute(input: {
   const unexplained = [
     ...gauges.unexplained,
     ...basic.unexplained,
+    ...bridges.unexplained,
     ...required("CLAIM_V2_POOL_FEES")
       .filter((operation) => !poolFees.claimedPools.has(String(operation.args!.pool).toLowerCase())),
     ...Object.entries(evidenced).flatMap(([name, found]) => (found ? [] : required(name))),
@@ -582,14 +589,24 @@ function classifyMetarouterExecute(input: {
         ...(asset === "native" ? { tokenAddress: null, assetType: "native" } : {}),
       }))
       : [];
+    const position = (operation: MetarouterOperation) => decodedOperations.indexOf(operation);
+    const firstSwap = Math.min(...swaps.map(position));
+    const lastSwap = Math.max(...swaps.map(position));
+    // Only bridges that left their log ran; a skipped allowed revert sets no boundary.
+    const firstBridge = Math.min(...bridges.evidenced.map(position));
+    const lastBridge = Math.max(...bridges.evidenced.map(position));
+    // Swaps on both sides of a bridge are one aggregate event: its place cannot be told.
+    const orderUnresolved = bridges.evidenced.length > 0 && lastSwap > firstBridge && firstSwap < lastBridge;
     const twoSided = swapMovements.some((movement) => movement.direction === "in")
       && swapMovements.some((movement) => movement.direction === "out");
-    const firstDeployment = drafts.filter((draft) => ["manual_position_created", "manual_position_increase", "manual_pool_deposit_router", "manual_gauge_stake"].includes(draft.eventType));
+    const firstDeployment = drafts.filter((draft) => ["manual_position_created", "manual_position_increase", "manual_pool_deposit_router", "manual_gauge_stake"].includes(draft.eventType)
+      // A bridge only follows the swap when every swap command runs before it.
+      || (draft.eventType === "bridge_transfer_out" && lastSwap < firstBridge));
     drafts.push({
       eventType: "swap",
       eventFamily: "swap",
       order: firstDeployment.length ? Math.min(...firstDeployment.map((draft) => draft.order)) - 0.5 : Number.MAX_SAFE_INTEGER - 1,
-      reasons: twoSided ? [] : ["swap_quantities_unresolved"],
+      reasons: [...(twoSided ? [] : ["swap_quantities_unresolved"]), ...(orderUnresolved ? ["swap_order_unresolved"] : [])],
       movements: swapMovements,
       metadata: {},
     });

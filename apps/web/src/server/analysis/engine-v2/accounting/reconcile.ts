@@ -20,7 +20,7 @@ export type ReconcileInput = {
 };
 
 const isCashEvent = (event: ReconcileInput["events"][number]) =>
-  event.eventFamily === "swap" || /^(swap|cash_in|cash_out|native_transfer_)/.test(event.eventType);
+  event.eventFamily === "swap" || /^(swap|cash_in|cash_out|native_transfer_|bridge_transfer_)/.test(event.eventType);
 
 const differs = (left: number, right: number) => Math.abs(left - right) > TOLERANCE_USD;
 
