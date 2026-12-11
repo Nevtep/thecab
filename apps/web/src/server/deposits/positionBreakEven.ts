@@ -64,6 +64,8 @@ export type AssetBreakEvenComponents = {
 
 export type AssetBreakEvenView = {
   volatileAddress: string | null;
+  /** Symbol of the volatile asset, for the screen. */
+  volatileSymbol?: string | null;
   /** `p* = (hodlStable − withdrawnStable − rewards) / (withdrawnVolatile − hodlVolatile)`. */
   breakEvenPriceUsd: number | null;
   currentPriceUsd: number | null;
@@ -177,7 +179,7 @@ export function aggregateAssetBreakEven(views: AssetBreakEvenView[], chainId: nu
       reasonCodes: [...included.flatMap((item) => item.reasonCodes), ...group.filter((item) => item.components === null).flatMap((item) => item.reasonCodes)],
     });
     const excludedCount = group.length - included.length;
-    return [{ ...view, chainId, includedCount: included.length, excludedCount, coverage: excludedCount > 0 ? "partial" as const : "full" as const }];
+    return [{ ...view, volatileSymbol: included[0]!.volatileSymbol ?? null, chainId, includedCount: included.length, excludedCount, coverage: excludedCount > 0 ? "partial" as const : "full" as const }];
   });
 }
 
@@ -189,6 +191,7 @@ export type CapitalBreakEvenStatus =
 export type CapitalBreakEvenView = {
   basis: "realized" | "current";
   volatileAddress: string | null;
+  volatileSymbol?: string | null;
   entryUsd: number | null;
   rewardsUsd: number | null;
   breakEvenPriceUsd: number | null;
@@ -464,6 +467,10 @@ type BreakEvenRow = {
   depositId: string;
   status: string;
   totalRewardsUsd: number;
+  token0Address?: string | null;
+  token1Address?: string | null;
+  token0Symbol?: string | null;
+  token1Symbol?: string | null;
   positionBreakEvenInputs?: PositionBreakEvenInputs | null;
   aeroBreakEvenInputs?: { aeroClaimed: number | null; otherIncomeUsd: number | null; reasonCodes: string[] } | null;
   aeroBreakEven?: {
@@ -524,7 +531,9 @@ export function applyPositionBreakEven<T extends BreakEvenRow>(
         inputs, rewardsUsd: rewards.usd, rewardReasonCodes: rewards.reasonCodes, currentPriceUsd, priceReasonCodes,
         curve: openPositionCurve({ row, inputs, snapshot, prices: input.prices }),
       });
-    return { ...row, assetBreakEven, capitalBreakEven };
+    const volatileSymbol = volatile === row.token0Address?.toLowerCase() ? row.token0Symbol ?? null
+      : volatile === row.token1Address?.toLowerCase() ? row.token1Symbol ?? null : null;
+    return { ...row, assetBreakEven: { ...assetBreakEven, volatileSymbol }, capitalBreakEven: { ...capitalBreakEven, volatileSymbol } };
   });
 }
 

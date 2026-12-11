@@ -449,3 +449,11 @@ test("request time: pending AERO that cannot be read leaves an open deposit unav
 test("the tokens a deposit's break-even needs are its volatile and stable legs", () => {
   assert.deepEqual(positionBreakEvenTokens([row(), row({ positionBreakEvenInputs: null })]), [VOL, STABLE, null, null]);
 });
+
+test("request time: the volatile asset's symbol travels with both blocks and the portfolio group", () => {
+  const named = row({ token0Address: STABLE, token1Address: VOL, token0Symbol: "USDC", token1Symbol: "VOL" });
+  const [result] = applyPositionBreakEven([named], { result: null, prices: prices([[VOL, 1_500]]) });
+  assert.equal(result.assetBreakEven.volatileSymbol, "VOL");
+  assert.equal(result.capitalBreakEven.volatileSymbol, "VOL");
+  assert.equal(aggregateAssetBreakEven([result.assetBreakEven], 8453)[0]?.volatileSymbol, "VOL");
+});
