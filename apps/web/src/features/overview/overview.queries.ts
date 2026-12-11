@@ -4,6 +4,7 @@ import { mapOverviewResponseToViewModel } from "@/features/overview/overview.map
 import type { OverviewQueryInput, OverviewRange, OverviewViewModel } from "@/features/overview/overview.types";
 import { apiClient } from "@/queries/apiClient";
 import type { BalanceCheckResponse } from "@/server/overview/balanceCheck";
+import type { PortfolioAeroBreakEvenResponse } from "@/server/overview/aeroBreakEven";
 import { queryKeys } from "@/queries/keys";
 
 export type OverviewQueryParams = {
@@ -139,6 +140,21 @@ export async function fetchOverviewBalanceCheck(input: { walletAddress: string; 
     `/api/wallet/overview/balance-check?${searchParams.toString()}`,
   );
   return response.balanceCheck;
+}
+
+export async function fetchOverviewAeroBreakEven(input: { walletAddress: string; chainId: number }) {
+  const searchParams = new URLSearchParams({ walletAddress: input.walletAddress, chainId: String(input.chainId) });
+  const response = await apiClient<PortfolioAeroBreakEvenResponse>(`/api/wallet/overview/aero-break-even?${searchParams.toString()}`);
+  return response.aeroBreakEven;
+}
+
+/** Current price and pending AERO change with the live read, so it refreshes like it (~45 s). */
+export function getOverviewAeroBreakEvenQueryOptions(input: { walletAddress: string; chainId: number }) {
+  return {
+    queryKey: queryKeys.overviewAeroBreakEven(input),
+    queryFn: () => fetchOverviewAeroBreakEven(input),
+    staleTime: 45_000,
+  };
 }
 
 export function getOverviewBalanceCheckQueryOptions(input: { walletAddress: string; chainId: number }) {

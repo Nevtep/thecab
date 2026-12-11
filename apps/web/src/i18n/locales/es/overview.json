@@ -425,5 +425,42 @@
     "empty": "Sin posiciones ni locks en esta cadena",
     "incomplete": "Puede faltar alguna posición o lock de esta cadena",
     "partialTotal": "Excluye las cadenas no disponibles o sin precio"
+  },
+  "aeroBreakEven": {
+    "title": "¿A cuánto tendría que vender mi AERO para compensar la pérdida impermanente?",
+    "status": {
+      "covered_by_other_income": "Cubierto por otros ingresos",
+      "covered": "El AERO cubre la pérdida impermanente",
+      "not_covered": "El AERO no cubre la pérdida impermanente",
+      "no_aero": "No queda AERO para vender",
+      "unavailable": "No disponible"
+    },
+    "partial": "Parcial: {{included}} depósitos incluidos, {{excluded}} excluidos",
+    "alreadyOffset": "Ya compensada",
+    "soldFor": "{{amount}} por {{usd}}",
+    "labels": {
+      "breakEvenPrice": "Precio de equilibrio del AERO que conservás",
+      "currentAeroPrice": "Precio actual de AERO",
+      "margin": "Margen",
+      "remainingToCover": "Pérdida impermanente por compensar",
+      "uncovered": "Sin cubrir, sin AERO restante",
+      "aeroEarned": "AERO ganado",
+      "heldAero": "AERO conservado",
+      "pendingAero": "AERO pendiente",
+      "soldAero": "AERO vendido",
+      "unpricedSoldAero": "AERO vendido sin precio conocido",
+      "lockedAero": "AERO bloqueado (no vendible)",
+      "sentAero": "AERO enviado fuera (no vendible)",
+      "bridgedAero": "AERO puenteado a otra red",
+      "unclassifiedAero": "AERO movido de forma no clasificada",
+      "averageBreakEvenPrice": "Equilibrio promedio, todo el AERO ganado al precio actual",
+      "rewards": "Recompensas",
+      "impermanentLoss": "Pérdida impermanente",
+      "differenceVsHolding": "Diferencia con holdear"
+    },
+    "notes": {
+      "formula": "Equilibrio = (pérdida impermanente − otros ingresos − lo que trajo el AERO vendido) / AERO conservado y pendiente. El AERO bloqueado o enviado sigue contando como ganado pero no se puede vender.",
+      "notAdvice": "Una referencia, no un consejo para vender o conservar AERO."
+    }
   }
 }

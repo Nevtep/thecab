@@ -42,6 +42,8 @@ export const queryKeys = {
     ["overview-protocol-positions", chainId, walletAddress ?? "", range] as const,
   overviewBalanceCheck: ({ chainId, walletAddress }: BaseParams) =>
     ["overview-balance-check", chainId, walletAddress ?? ""] as const,
+  overviewAeroBreakEven: ({ chainId, walletAddress }: BaseParams) =>
+    ["overview-aero-break-even", chainId, walletAddress ?? ""] as const,
   overviewScope: ({ chainId, walletAddress }: BaseParams) =>
     [
       ["overview", chainId, walletAddress ?? ""] as const,

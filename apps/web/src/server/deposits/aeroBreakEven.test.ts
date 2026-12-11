@@ -9,6 +9,7 @@ import {
   liveDepositAeroBreakEven,
   pendingAero,
   poolAeroBreakEven,
+  portfolioAeroBreakEven,
   type AeroBreakEvenInputs,
 } from "./aeroBreakEven";
 import type { LiveSnapshot, LiveSnapshotResult } from "@/server/live/snapshot";
@@ -330,4 +331,91 @@ test("a pool's block aggregates its own manual deposits only", () => {
   assert.equal(pool?.status, "not_covered");
   assert.equal(pool?.basis, "realized");
   assert.equal(poolAeroBreakEven(rows, "8453:0xnone", { result: ok(snapshot()), chainId: 8453, metadata: new Map() }), null);
+});
+
+// Portfolio (FR-011, FR-012) -------------------------------------------------
+
+const earnedRow = (overrides: Record<string, unknown> = {}) => ({
+  claimedAero: 2000, heldAero: 1000, soldAero: 1000, soldProceedsUsd: 500, unpricedSoldAero: 0,
+  lockedAero: 0, sentAero: 0, bridgedAero: 0, unclassifiedAero: 0, reasonCodes: [] as string[], ...overrides,
+});
+
+test("the portfolio break-even is the IL left after sales over the AERO still held", () => {
+  const first = computeAeroBreakEven({ ...base, ilUsd: -1000, aeroClaimed: 1000, otherIncomeUsd: 200 });
+  const second = computeAeroBreakEven({ ...base, ilUsd: -400, aeroClaimed: 1000, otherIncomeUsd: 0 });
+  const portfolio = portfolioAeroBreakEven({ blocks: [first, second], earned: earnedRow(), price: { priceUsd: 1, reasonCodes: [] } });
+  assert.ok(portfolio);
+  // FR-011: 1,200 to cover over 2,000 AERO earned.
+  assert.equal(portfolio.averageBreakEvenPriceUsd, 0.6);
+  // FR-012: 1,200 − 500 sold = 700 left, over 1,000 AERO held.
+  assert.equal(portfolio.remainingToCoverUsd, 700);
+  assert.equal(portfolio.breakEvenPriceUsd, 0.7);
+  assert.equal(portfolio.status, "covered");
+  assert.equal(portfolio.coverage, "full");
+  assert.equal(portfolio.ilUsd, -1400);
+  assert.deepEqual([portfolio.includedCount, portfolio.excludedCount], [2, 0]);
+});
+
+test("the spec example averages 1,000 AERO at 0.8 and 1,000 at 0.4 to 0.6", () => {
+  const first = computeAeroBreakEven({ ...base, ilUsd: -800, aeroClaimed: 1000, otherIncomeUsd: 0 });
+  const second = computeAeroBreakEven({ ...base, ilUsd: -400, aeroClaimed: 1000, otherIncomeUsd: 0 });
+  const portfolio = portfolioAeroBreakEven({ blocks: [first, second], earned: earnedRow({ heldAero: 2000, soldAero: 0, soldProceedsUsd: 0 }), price: { priceUsd: 1, reasonCodes: [] } });
+  assert.equal(portfolio?.averageBreakEvenPriceUsd, 0.6);
+  assert.equal(portfolio?.breakEvenPriceUsd, 0.6);
+});
+
+test("deposits covered by other income lower the average with their surplus", () => {
+  const loss = computeAeroBreakEven({ ...base, ilUsd: -1000, aeroClaimed: 1000, otherIncomeUsd: 0 });
+  const surplus = computeAeroBreakEven({ ...base, ilUsd: 100, aeroClaimed: 0, otherIncomeUsd: 100 });
+  const portfolio = portfolioAeroBreakEven({ blocks: [loss, surplus], earned: earnedRow({ heldAero: 1000, soldAero: 0, soldProceedsUsd: 0 }), price: { priceUsd: 1, reasonCodes: [] } });
+  assert.equal(portfolio?.remainingToCoverUsd, 800);
+  assert.equal(portfolio?.breakEvenPriceUsd, 0.8);
+});
+
+test("sales that already paid the IL leave the portfolio covered", () => {
+  const loss = computeAeroBreakEven({ ...base, ilUsd: -1000, aeroClaimed: 1000, otherIncomeUsd: 0 });
+  const portfolio = portfolioAeroBreakEven({ blocks: [loss], earned: earnedRow({ soldProceedsUsd: 1200, heldAero: 0 }), price: { priceUsd: 1, reasonCodes: [] } });
+  assert.equal(portfolio?.status, "covered");
+  assert.equal(portfolio?.breakEvenPriceUsd, null);
+});
+
+test("IL left with no AERO held is no_aero, with the uncovered amount", () => {
+  const loss = computeAeroBreakEven({ ...base, ilUsd: -1000, aeroClaimed: 1000, otherIncomeUsd: 0 });
+  const portfolio = portfolioAeroBreakEven({ blocks: [loss], earned: earnedRow({ soldProceedsUsd: 300, heldAero: 0 }), price: { priceUsd: 1, reasonCodes: [] } });
+  assert.equal(portfolio?.status, "no_aero");
+  assert.equal(portfolio?.uncoveredUsd, 700);
+});
+
+test("pending AERO of open deposits can still be sold, so it counts with the held AERO", () => {
+  const open = computeAeroBreakEven({ ...base, basis: "current", ilUsd: -1000, aeroClaimed: 0, aeroPending: 500, otherIncomeUsd: 0 });
+  const portfolio = portfolioAeroBreakEven({ blocks: [open], earned: earnedRow({ heldAero: 500, soldAero: 0, soldProceedsUsd: 0 }), price: { priceUsd: 1, reasonCodes: [] } });
+  assert.equal(portfolio?.pendingAero, 500);
+  assert.equal(portfolio?.breakEvenPriceUsd, 1);
+});
+
+test("unavailable deposits are left out and unclassified outflows make the figure partial", () => {
+  const loss = computeAeroBreakEven({ ...base, ilUsd: -1000, aeroClaimed: 1000, otherIncomeUsd: 0 });
+  const missing = computeAeroBreakEven({ ...base, ilUsd: null, reasonCodes: ["il_unavailable_multiple_exits"] });
+  const portfolio = portfolioAeroBreakEven({
+    blocks: [loss, missing],
+    earned: earnedRow({ heldAero: 1000, soldAero: 0, soldProceedsUsd: 0, reasonCodes: ["earned_aero_outflow_unclassified"] }),
+    price: { priceUsd: 1, reasonCodes: [] },
+  });
+  assert.equal(portfolio?.coverage, "partial");
+  assert.deepEqual([portfolio?.includedCount, portfolio?.excludedCount], [1, 1]);
+  assert.deepEqual(portfolio?.reasonCodes, ["il_unavailable_multiple_exits", "earned_aero_outflow_unclassified"]);
+  assert.equal(portfolio?.breakEvenPriceUsd, 1);
+});
+
+test("without the earned AERO row, every deposit unavailable, or no price, there is no figure", () => {
+  const loss = computeAeroBreakEven({ ...base, ilUsd: -1000, aeroClaimed: 1000, otherIncomeUsd: 0 });
+  const missing = computeAeroBreakEven({ ...base, ilUsd: null, reasonCodes: ["il_unavailable_coverage"] });
+  const price = { priceUsd: 1, reasonCodes: [] };
+  assert.deepEqual(portfolioAeroBreakEven({ blocks: [loss], earned: null, price })?.reasonCodes, ["break_even_inputs_not_materialized"]);
+  assert.equal(portfolioAeroBreakEven({ blocks: [loss], earned: null, price })?.status, "unavailable");
+  assert.equal(portfolioAeroBreakEven({ blocks: [missing], earned: earnedRow(), price })?.status, "unavailable");
+  const unpriced = portfolioAeroBreakEven({ blocks: [loss], earned: earnedRow(), price: { priceUsd: null, reasonCodes: ["aero_price_unavailable"] } });
+  assert.equal(unpriced?.status, "unavailable");
+  assert.equal(unpriced?.breakEvenPriceUsd, null);
+  assert.equal(portfolioAeroBreakEven({ blocks: [], earned: earnedRow(), price }), null);
 });

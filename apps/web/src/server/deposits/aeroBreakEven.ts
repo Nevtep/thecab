@@ -295,3 +295,116 @@ export function poolAeroBreakEven<T extends BreakEvenRow & { depositId: string; 
   const blocks = applyAeroBreakEven(rows.filter((row) => row.poolId === poolId), input).map((row) => row.aeroBreakEven);
   return aggregateAeroBreakEven(blocks, liveAeroPrice(input.result, input.chainId));
 }
+
+/** The wallet-wide `earned_aero` row of the portfolio read model (spec 018 FR-012). */
+export type EarnedAeroSummary = {
+  claimedAero: number;
+  heldAero: number;
+  soldAero: number;
+  soldProceedsUsd: number;
+  unpricedSoldAero: number;
+  lockedAero: number;
+  sentAero: number;
+  bridgedAero: number;
+  unclassifiedAero: number;
+  reasonCodes: string[];
+};
+
+export type PortfolioAeroBreakEvenView = {
+  status: AeroBreakEvenStatus;
+  /** `partial` when deposits were left out or an AERO outflow could not be classified or priced. */
+  coverage: "full" | "partial";
+  reasonCodes: string[];
+  includedCount: number;
+  excludedCount: number;
+  ilUsd: number | null;
+  otherIncomeUsd: number | null;
+  rewardsUsd: number | null;
+  differenceVsHoldingUsd: number | null;
+  /** Σ AERO earned (claimed and pending) by the included deposits. */
+  aeroEarnedTotal: number | null;
+  /** FR-011: Σ(−IL − other income) / Σ AERO earned, every earned AERO at the current price. */
+  averageBreakEvenPriceUsd: number | null;
+  earned: EarnedAeroSummary | null;
+  pendingAero: number | null;
+  /** Σ(−IL − other income) − sold proceeds. */
+  remainingToCoverUsd: number | null;
+  /** `no_aero`: what is left to cover with no AERO to sell. */
+  uncoveredUsd: number | null;
+  /** FR-012: remaining / (held + pending AERO). */
+  breakEvenPriceUsd: number | null;
+  currentAeroPriceUsd: number | null;
+  marginPct: number | null;
+};
+
+/**
+ * Wallet-wide AERO break-even (spec 018 FR-011, FR-012): what the included deposits still need,
+ * after the USD their sold AERO brought, over the AERO that can still be sold. Unavailable
+ * deposits are left out and counted; the figure is then partial, never a confident total.
+ */
+export function portfolioAeroBreakEven(input: {
+  blocks: AeroBreakEvenView[];
+  earned: EarnedAeroSummary | null;
+  price: { priceUsd: number | null; reasonCodes: string[] };
+}): PortfolioAeroBreakEvenView | null {
+  if (input.blocks.length === 0) return null;
+  const included = input.blocks.filter((block) => block.status !== "unavailable");
+  const excluded = input.blocks.filter((block) => block.status === "unavailable");
+  const sum = (values: Array<number | null>) => values.reduce<number>((total, value) => total + (value ?? 0), 0);
+  const view: PortfolioAeroBreakEvenView = {
+    status: "unavailable",
+    coverage: excluded.length > 0 || (input.earned?.reasonCodes.length ?? 0) > 0 ? "partial" : "full",
+    reasonCodes: unique([
+      ...excluded.flatMap((block) => block.reasonCodes),
+      ...(input.earned ? input.earned.reasonCodes : [BREAK_EVEN_REASONS.inputsNotMaterialized]),
+      ...input.price.reasonCodes,
+    ]),
+    includedCount: included.length,
+    excludedCount: excluded.length,
+    ilUsd: null,
+    otherIncomeUsd: null,
+    rewardsUsd: null,
+    differenceVsHoldingUsd: null,
+    aeroEarnedTotal: null,
+    averageBreakEvenPriceUsd: null,
+    earned: input.earned,
+    pendingAero: null,
+    remainingToCoverUsd: null,
+    uncoveredUsd: null,
+    breakEvenPriceUsd: null,
+    currentAeroPriceUsd: input.price.priceUsd,
+    marginPct: null,
+  };
+  if (included.length === 0) return view;
+  const ilUsd = sum(included.map((block) => block.ilUsd));
+  const otherIncomeUsd = sum(included.map((block) => block.otherIncomeUsd));
+  const rewardsUsd = sum(included.map((block) => block.rewardsUsd));
+  const aeroEarnedTotal = sum(included.map((block) => block.aeroEarned.total));
+  const pendingAero = sum(included.map((block) => block.aeroEarned.pending));
+  const toCover = -ilUsd - otherIncomeUsd;
+  const summed = {
+    ...view,
+    ilUsd,
+    otherIncomeUsd,
+    rewardsUsd,
+    differenceVsHoldingUsd: rewardsUsd + ilUsd,
+    aeroEarnedTotal,
+    averageBreakEvenPriceUsd: toCover > 0 && aeroEarnedTotal > 0 ? toCover / aeroEarnedTotal : null,
+    pendingAero,
+  };
+  if (!input.earned || input.price.priceUsd === null) return summed;
+  const price = input.price.priceUsd;
+  const remaining = toCover - input.earned.soldProceedsUsd;
+  const sellable = input.earned.heldAero + pendingAero;
+  const settled = { ...summed, remainingToCoverUsd: remaining };
+  if (toCover <= 0) return { ...settled, status: "covered_by_other_income" };
+  if (remaining <= 0) return { ...settled, status: "covered" };
+  if (!(sellable > 0)) return { ...settled, status: "no_aero", uncoveredUsd: remaining };
+  const breakEvenPriceUsd = remaining / sellable;
+  return {
+    ...settled,
+    breakEvenPriceUsd,
+    marginPct: price / breakEvenPriceUsd - 1,
+    status: price >= breakEvenPriceUsd ? "covered" : "not_covered",
+  };
+}

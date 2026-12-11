@@ -237,7 +237,11 @@
     "pending_aero_unavailable": "No se pudo leer en vivo el AERO pendiente.",
     "earned_shared_across_gauge_positions": "El gauge informa el AERO pendiente de varias posiciones juntas; nunca se reparte entre ellas.",
     "aero_price_unavailable": "No se pudo leer el precio actual de AERO.",
-    "aero_price_stale": "Falló la lectura en vivo; nunca se usa un precio viejo de AERO."
+    "aero_price_stale": "Falló la lectura en vivo; nunca se usa un precio viejo de AERO.",
+    "earned_aero_swap_proceeds_unknown": "Un swap de AERO ganado recibió varios tokens o tokens sin precio, así que no se sabe cuánto trajo.",
+    "earned_aero_outflow_unclassified": "AERO ganado salió de la wallet de una forma que no es swap, bloqueo ni transferencia.",
+    "earned_aero_bridged": "AERO ganado se puenteó a otra red; allí no se sigue.",
+    "earned_aero_arrival_untracked": "Parte del AERO reclamado no llegó a los libros de la wallet, así que no se sabe qué pasó con él."
   },
   "confidence": {
     "high": "Confianza alta",
