@@ -20,6 +20,11 @@ export type EarnedAeroOutflow = {
   amountRaw: string;
   /** Swaps only: the earned AERO's share of what the swap received, in USD; null when it cannot be split or priced. */
   proceedsUsd: string | null;
+  /**
+   * The claim event that paid this AERO, so a sale can be traced to the deposit that claimed it
+   * (spec 018 FR-015); null when the books lost it, for example AERO that came back from a lock.
+   */
+  claimEventId: string | null;
 };
 
 export type EarnedAeroProjection = {
@@ -29,6 +34,8 @@ export type EarnedAeroProjection = {
   heldRaw: string;
   /** `heldRaw` by token: legacy AERO counts as AERO only once `LiquidMigrated` converts it (spec 017 FR-009). */
   heldByTokenRaw: Record<string, string>;
+  /** `heldRaw` by the claim that paid it (spec 018 FR-015); a null claim is AERO whose origin the books lost. */
+  heldClaims: Array<{ claimEventId: string | null; tokenAddress: string; amountRaw: string }>;
   outflows: EarnedAeroOutflow[];
   reasonCodes: string[];
 };
