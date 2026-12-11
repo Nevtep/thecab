@@ -41,6 +41,7 @@
 - Una transacción sin clasificar mueve los saldos de todos sus tokens; no es ingreso, egreso ni swap, y no cambia el capital aportado (decisión del usuario: "Sí, solo saldos").
 - El ETH nativo entra en los saldos, también por transferencias internas; las que revirtieron no cuentan. El wrap y unwrap de WETH hechos por la wallet mueven WETH.
 - Cada análisis compara los saldos reconstruidos con los on-chain en el último bloque analizado y Overview muestra las diferencias junto a los saldos libres, sin explicarlas. Por consola: `pnpm accounting:balances <wallet>`.
+- Gas (decisión del usuario, 2026-12-11, textual): "Del ETH libre (Recomendada)": "El gas sale del ETH libre de la wallet, primero lo que entró más reciente, y se registra como flujo gas_fee. No toca el valor ocioso de ningún pool." Si el ETH libre no alcanza, el resto igual baja el saldo de ETH, con el motivo `gas_fee_exceeds_free_native` a la vista.
 - Falta: reanalizar las wallets de referencia y revisar las diferencias.
 
 ## Criterios de salida

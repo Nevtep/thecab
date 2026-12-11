@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { getTableName, type Table } from "drizzle-orm";
 
-import { persistAccountingOutputs } from "./index";
+import { persistAccountingOutputs, toCashFlowValues } from "./index";
 
 test("a new run replaces the wallet's derived accounting rows instead of copying them", async () => {
   const operations: string[] = [];
@@ -80,4 +80,19 @@ test("several open entries of one token are stored as one inventory row with the
   assert.deepEqual(stored.map((row) => [row.tokenAddress, row.amountRaw, row.coverageStatus, row.reasonCodes]), [
     [usdc, "125", "partial", ["unclassified_movement"]],
   ]);
+});
+
+test("a cash flow with no domain event, like a gas fee, is stored without a source event id", () => {
+  const values = toCashFlowValues({
+    event: {
+      id: "0xabc", chainId: 8453, walletAddress: "0x00000000000000000000000000000000000000AA", eventType: "gas_fee", eventFamily: "cashflow",
+      occurredAt: new Date(0), txHash: "0xabc", sequenceIndex: 0, coverageStatus: "full", confidence: "high", reasonCodes: [],
+    },
+    flowKind: "gas_fee",
+    tokenAddress: "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    amountRaw: "21000",
+  });
+
+  assert.equal(values.sourceDomainEventId, null);
+  assert.equal(values.txHash, "0xabc");
 });

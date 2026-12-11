@@ -175,6 +175,7 @@
     "missing_explicit_evidence": "Explicit evidence is missing",
     "missing_explicit_pool_evidence": "No explicit evidence of the pool",
     "unclassified_movement": "Moved by a transaction that could not be classified",
+    "gas_fee_exceeds_free_native": "Gas paid beyond the free ETH balance; no pool balance was used",
     "missing_lock_identity": "The lock could not be identified",
     "missing_pool_definition": "The pool definition is missing",
     "missing_token_metadata": "Token metadata is missing",

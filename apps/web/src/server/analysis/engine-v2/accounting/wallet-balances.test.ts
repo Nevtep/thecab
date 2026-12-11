@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { compareWalletBalances, rebuildWalletBalances } from "@/server/analysis/engine-v2/accounting/wallet-balances";
+import { compareWalletBalances, rebuildWalletBalances, walletPaidFeeRaw } from "@/server/analysis/engine-v2/accounting/wallet-balances";
 
 const WALLET = "0x0000000000000000000000000000000000000001";
 const OTHER = "0x0000000000000000000000000000000000000002";
@@ -61,4 +61,11 @@ test("a token whose on-chain balance could not be read is reported as unavailabl
   });
 
   assert.deepEqual(rows, [{ tokenAddress: USDC, rebuiltRaw: "250", onChainRaw: null, differenceRaw: null, status: "on_chain_unavailable" }]);
+});
+
+test("the wallet pays the fee only of the transactions it sent, reverted ones included", () => {
+  const wallet = "0x00000000000000000000000000000000000000Aa";
+  assert.equal(walletPaidFeeRaw(wallet, { fromAddress: wallet.toLowerCase(), transactionFeeNative: "0.000000000000021" }), 21000n);
+  assert.equal(walletPaidFeeRaw(wallet, { fromAddress: "0x00000000000000000000000000000000000000bb", transactionFeeNative: "0.1" }), null);
+  assert.equal(walletPaidFeeRaw(wallet, { fromAddress: wallet, transactionFeeNative: null }), null);
 });

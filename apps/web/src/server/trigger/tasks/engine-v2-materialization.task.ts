@@ -23,6 +23,7 @@ import {
   materializeBalanceCheckRows, persistReadModelRows,
 } from "@/server/analysis/engine-v2/materializers";
 import { reconcileWalletBalances } from "@/server/analysis/engine-v2/accounting/wallet-balance-reconciliation";
+import { walletPaidFeeRaw } from "@/server/analysis/engine-v2/accounting/wallet-balances";
 import { engineV2MaterializationPayloadSchema, engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { materializePoolReadModels } from "@/server/analysis/pool-read-models";
 import { alchemyRpc, getCurrentTokenPricesByAddress } from "@/server/providers/alchemy";
@@ -892,6 +893,22 @@ async function loadAccountingInputFromDb(input: { chainId: number; walletAddress
       evidenceJson: link.evidenceJson,
     })),
   };
+
+  // Gas the wallet paid, reverted transactions included: it comes out of free ETH.
+  const feeRows = await db.select({
+    txHash: canonicalTransactions.txHash,
+    blockTimestamp: canonicalTransactions.blockTimestamp,
+    fromAddress: canonicalTransactions.fromAddress,
+    transactionFeeNative: canonicalTransactions.transactionFeeNative,
+  }).from(canonicalTransactions).where(and(
+    eq(canonicalTransactions.chainId, input.chainId),
+    eq(canonicalTransactions.walletAddress, input.walletAddress.toLowerCase()),
+    eq(canonicalTransactions.fromAddress, input.walletAddress.toLowerCase()),
+  ));
+  accountingInput.transactionFees = feeRows.flatMap((row) => {
+    const fee = walletPaidFeeRaw(input.walletAddress, row);
+    return fee === null ? [] : [{ txHash: row.txHash, occurredAt: row.blockTimestamp, feeRaw: fee.toString() }];
+  });
 
   const rewardClaimGaugeAddresses = Array.from(new Set(
     accountingInput.events

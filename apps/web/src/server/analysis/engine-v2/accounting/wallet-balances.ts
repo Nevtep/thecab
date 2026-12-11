@@ -27,6 +27,19 @@ export type WalletBalanceTransaction = {
 
 const REVERTED = "0";
 
+/**
+ * The fee the wallet paid for a transaction, in native base units: only for the
+ * transactions it sent, reverted ones included. Null when it paid none.
+ */
+export function walletPaidFeeRaw(
+  walletAddress: string,
+  tx: { fromAddress: string | null; transactionFeeNative: string | null },
+): bigint | null {
+  if (tx.fromAddress?.toLowerCase() !== walletAddress.toLowerCase() || !tx.transactionFeeNative) return null;
+  const fee = parseUnits(tx.transactionFeeNative, 18);
+  return fee > 0n ? fee : null;
+}
+
 export function rebuildWalletBalances(input: {
   walletAddress: string;
   transactions: WalletBalanceTransaction[];
@@ -37,9 +50,8 @@ export function rebuildWalletBalances(input: {
     balances.set(tokenAddress, (balances.get(tokenAddress) ?? 0n) + amount);
 
   for (const tx of input.transactions) {
-    if (tx.fromAddress?.toLowerCase() === wallet && tx.transactionFeeNative) {
-      add(NATIVE_TOKEN_ADDRESS, -parseUnits(tx.transactionFeeNative, 18));
-    }
+    const fee = walletPaidFeeRaw(wallet, tx);
+    if (fee !== null) add(NATIVE_TOKEN_ADDRESS, -fee);
     // A reverted transaction moved nothing but its fee.
     if (tx.receiptStatus === REVERTED) continue;
 

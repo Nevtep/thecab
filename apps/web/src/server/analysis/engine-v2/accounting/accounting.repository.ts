@@ -98,7 +98,8 @@ export function toCashFlowValues(input: EngineV2CashFlowInput): typeof engineV2C
   return {
     chainId: input.event.chainId,
     walletAddress: input.event.walletAddress.toLowerCase(),
-    sourceDomainEventId: input.event.id ?? null,
+    // A flow with no domain event (a gas fee) carries only its transaction hash.
+    sourceDomainEventId: isUuid(input.event.id) ? input.event.id! : null,
     flowKind: input.flowKind,
     tokenAddress: input.tokenAddress?.toLowerCase() ?? null,
     amountRaw: input.amountRaw ?? null,

@@ -182,3 +182,41 @@ test("cash deposited into a pool is no longer an idle balance", () => {
 
   assert.deepEqual(residualInventory, []);
 });
+
+// User decision (2026-12-11): "Del ETH libre (Recomendada)".
+const fee = (txHash: string, minute: number, feeRaw: string) => ({ txHash, occurredAt: new Date(Date.UTC(2026, 0, 1, 0, minute)), feeRaw });
+
+test("the gas a wallet paid comes out of its free ETH, newest arrival first, as a gas_fee flow", () => {
+  const { residualInventory, cashFlows } = accountCashAndResidualInventory({
+    events: [
+      event("a", "cash_in_native", "cash", 0, [{ direction: "in", tokenAddress: null, amountRaw: "1000", assetType: "native" }]),
+      event("b", "cash_in_native", "cash", 1, [{ direction: "in", tokenAddress: null, amountRaw: "50", assetType: "native" }]),
+      event("c", "unclassified_transaction", "activity", 3, [{ direction: "out", tokenAddress: null, amountRaw: "40", assetType: "native" }]),
+    ],
+    // An approval (no movements) and a reverted call pay gas too.
+    transactionFees: [fee("0xappr", 2, "30"), fee("0xfail", 2, "5")],
+  });
+
+  assert.deepEqual(balances(residualInventory), { [ETH]: "975" });
+  const gas = cashFlows.filter((flow) => flow.flowKind === "gas_fee");
+  assert.deepEqual(gas.map((flow) => [flow.txHash, flow.tokenAddress, flow.amountRaw]), [["0xappr", ETH, "30"], ["0xfail", ETH, "5"]]);
+});
+
+test("gas never comes out of a pool's idle ETH: what free ETH cannot cover stays visible", () => {
+  const { residualInventory, cashFlows } = accountCashAndResidualInventory({
+    events: [
+      event("a", "cash_in_native", "cash", 0, [{ direction: "in", tokenAddress: null, amountRaw: "10", assetType: "native" }]),
+      withdrawal("w", 1, [{ direction: "in", tokenAddress: null, amountRaw: "100", assetType: "native" }]),
+    ],
+    transactionFees: [fee("0xgas", 2, "25")],
+  });
+
+  assert.deepEqual(
+    residualInventory.map((item) => [item.tokenAddress, item.amountRaw, item.poolId]),
+    [[ETH, "100", POOL], [ETH, "-15", null]],
+  );
+  const gas = cashFlows.find((flow) => flow.flowKind === "gas_fee")!;
+  assert.equal(gas.amountRaw, "25");
+  assert.ok(gas.reasonCodes.includes("gas_fee_exceeds_free_native"));
+  assert.equal(gas.coverageStatus, "partial");
+});

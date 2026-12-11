@@ -256,8 +256,15 @@ function poolTokens(input: AccountingResidualInput) {
     [poolId, new Set(addresses.map((address) => address.toLowerCase()))] as const));
 }
 
+/** The fee a wallet-paid transaction cost, reverted ones included, in native base units. */
+export type EngineV2TransactionFee = { txHash: string; occurredAt: Date; feeRaw: string };
+
+/** The wallet paid more gas than its free ETH held: the rest is shown, never taken from a pool. */
+export const GAS_FEE_EXCEEDS_FREE_NATIVE_REASON = "gas_fee_exceeds_free_native";
+
 type AccountingResidualInput = {
   events: EngineV2DomainEventLike[];
+  transactionFees?: readonly EngineV2TransactionFee[];
   links?: EngineV2EntityLinkLike[];
   poolTokensByPoolId?: ReadonlyMap<string, readonly string[]>;
 };
@@ -289,7 +296,8 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
   const balanceBackedLots = new Set<ResidualLotState>();
 
   const addResidual = (tokenAddress: string | null, amountRaw: string | null, direction: "in" | "out", reasonCodes: string[]) => {
-    if (!tokenAddress || isAeroPositionOrLock(input.events[0]!.chainId, tokenAddress)) return;
+    const chainId = input.events[0]?.chainId;
+    if (!tokenAddress || (chainId !== undefined && isAeroPositionOrLock(chainId, tokenAddress))) return;
     const key = tokenAddress.toLowerCase();
     const current = residualByToken.get(key) ?? { amount: 0n, reasonCodes: new Set<string>() };
     current.amount += asSignedBigInt(amountRaw, direction);
@@ -580,7 +588,58 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     addMigrationLot(migrated - fromLots - balanceOnly, [MIGRATION_SOURCE_HISTORY_MISSING_REASON], "partial");
   };
 
+  /**
+   * Gas comes out of the wallet's free ETH, newest arrival first, and never out of a
+   * pool's idle ETH (user decision 2026-12-11). What free ETH cannot cover still
+   * leaves the balance, with a visible reason.
+   */
+  const payTransactionFee = (fee: EngineV2TransactionFee) => {
+    let remaining = parseAmount(fee.feeRaw);
+    if (remaining <= 0n) return;
+    const newestFirst = freeFunds
+      .filter((funds) => funds.tokenAddress === NATIVE_TOKEN_ADDRESS && funds.openAmount > 0n)
+      .sort((left, right) => right.arrival - left.arrival);
+    for (const funds of newestFirst) {
+      if (remaining <= 0n) break;
+      const amount = funds.openAmount < remaining ? funds.openAmount : remaining;
+      funds.openAmount -= amount;
+      remaining -= amount;
+      if (funds.balanceBacked) addResidual(NATIVE_TOKEN_ADDRESS, amount.toString(), "out", []);
+    }
+    const reasonCodes = remaining > 0n ? [GAS_FEE_EXCEEDS_FREE_NATIVE_REASON] : [];
+    if (remaining > 0n) addResidual(NATIVE_TOKEN_ADDRESS, remaining.toString(), "out", reasonCodes);
+    cashFlows.push({
+      eventId: null,
+      flowKind: "gas_fee",
+      tokenAddress: NATIVE_TOKEN_ADDRESS,
+      amountRaw: fee.feeRaw,
+      valueUsdAtEvent: null,
+      txHash: fee.txHash,
+      occurredAt: fee.occurredAt,
+      coverageStatus: remaining > 0n ? "partial" : "full",
+      reasonCodes,
+    });
+  };
+  // Each transaction's fee is paid once, before its own events and after earlier ones.
+  const pendingFees = [...new Map((input.transactionFees ?? []).map((fee) => [fee.txHash.toLowerCase(), fee] as const)).values()]
+    .sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime());
+  const payFeesDueBefore = (event: EngineV2DomainEventLike | null) => {
+    for (let index = 0; index < pendingFees.length;) {
+      const fee = pendingFees[index]!;
+      const due = !event
+        || fee.occurredAt.getTime() < event.occurredAt.getTime()
+        || fee.txHash.toLowerCase() === event.txHash.toLowerCase();
+      if (!due) {
+        index += 1;
+        continue;
+      }
+      pendingFees.splice(index, 1);
+      payTransactionFee(fee);
+    }
+  };
+
   for (const event of input.events) {
+    payFeesDueBefore(event);
     const movements = movementEntries(event);
     if (MIGRATION_EVENT_TYPES.has(event.eventType)) {
       if (event.eventType === "liquid_migrated") migrateResidualToken(event, movements);
@@ -750,6 +809,8 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       addFreeFunds(movement.tokenAddress, parseAmount(movement.amountRaw), false);
     }
   }
+
+  payFeesDueBefore(null);
 
   const residualLotProjections = residualLots
     .map((lot): EngineV2ResidualLotProjection => ({
