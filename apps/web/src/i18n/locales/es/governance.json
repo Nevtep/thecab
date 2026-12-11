@@ -1,17 +1,17 @@
 {
   "title": "Gobernanza",
-  "subtitle": "Inspeccione stakes sAERO, votos, relays, fees, bribes, rebases y rewards de gobernanza.",
+  "subtitle": "Inspeccione stakes sAERO, votos y asignaciones, Autopilots, fees, bribes, rebases y rewards de gobernanza.",
   "kpis": {
     "returnPeriod": "{{value}} en {{days}} días · arriba, anualizado",
-    "lockedAero": "AERO bloqueado",
+    "lockedAero": "AERO en stake",
     "veAeroExposure": "Poder de voto",
-    "lockExpiry": "Vencimiento del lock",
+    "lockExpiry": "Vencimiento del stake",
     "governanceRewards": "Rewards de gobernanza",
     "estimatedReturn": "Retorno de gobernanza estimado",
     "coverage": "Cobertura",
     "lastRead": "leído el {{time}}",
-    "locks": "Locks activos",
-    "locksMeta": "{{managed}} en Relay · {{past}} anteriores",
+    "locks": "Stakes activos",
+    "locksMeta": "{{managed}} en Autopilot · {{past}} anteriores",
     "unpricedBribesExcluded_one": "{{count}} bribe sin precio no incluido",
     "unpricedBribesExcluded_other": "{{count}} bribes sin precio no incluidos"
   },
@@ -19,7 +19,7 @@
     "refresh": "Actualizar"
   },
   "panels": {
-    "lock": "Registro de locks",
+    "lock": "Registro de stakes",
     "timeline": "Línea de voto por epoch",
     "rewards": "Rewards de gobernanza",
     "breakdown": "Desglose por tipo de reward"
@@ -48,15 +48,15 @@
     "platform": "Plataforma",
     "empty": "No se materializó exposición sAERO para esta wallet.",
     "status": "Estado",
-    "lockId": "Lock ID",
+    "lockId": "Stake ID",
     "createdAt": "Creación",
     "expiresAt": "Vencimiento",
-    "lockedAero": "AERO bloqueado",
+    "lockedAero": "AERO en stake",
     "veAero": "Poder de voto",
     "coverage": "Cobertura",
     "confidence": "Confianza",
-    "lifecycle": "Ciclo de vida del lock",
-    "noLifecycle": "Todavía no hay evidencia materializada del ciclo de vida del lock.",
+    "lifecycle": "Ciclo de vida del stake",
+    "noLifecycle": "Todavía no hay evidencia materializada del ciclo de vida del stake.",
     "statuses": {
       "active": "Activo",
       "expired": "Vencido",
@@ -64,8 +64,8 @@
       "partial": "Parcial",
       "unknown": "Desconocido"
     },
-    "rewardsOfLock": "Recompensas del lock #{{lock}}",
-    "showAllRewards": "Ver todos los locks",
+    "rewardsOfLock": "Recompensas del stake #{{lock}}",
+    "showAllRewards": "Ver todos los stakes",
     "amountDelta": "AERO {{value}}",
     "durationDelta_one": "{{count}} día agregado",
     "durationDelta_other": "{{count}} días agregados",
@@ -73,33 +73,33 @@
     "kind": "Tipo",
     "managedTokenId": "Token gestionado",
     "kinds": {
-      "direct": "Lock directo de la wallet",
-      "deposited_managed": "Lock depositado en gestionado",
-      "managed_or_relay": "Lock gestionado o en relay",
-      "protocol_grant": "Lock otorgado por el protocolo",
-      "unknown": "Lock desconocido"
+      "direct": "Stake directo de la wallet",
+      "deposited_managed": "Stake depositado en gestionado",
+      "managed_or_relay": "Stake gestionado o en Autopilot",
+      "protocol_grant": "Stake otorgado por el protocolo",
+      "unknown": "Stake desconocido"
     },
     "delegated": "Delegado",
     "perpetual": "Perpetuo"
   },
   "register": {
-    "relay": "Gestionado / Relay",
-    "inRelay": "En Relay",
+    "relay": "Gestionado / Autopilot",
+    "inRelay": "En Autopilot",
     "lastActivity": "Última actividad",
     "rewardsClaimed": "Recompensas cobradas",
     "claims_one": "{{count}} cobro",
     "claims_other": "{{count}} cobros",
     "remainingDays_one": "Falta {{count}} día",
     "remainingDays_other": "Faltan {{count}} días",
-    "selected": "Lock seleccionado",
-    "noMatches": "Ningún lock coincide con este filtro.",
-    "epochsNotScoped": "Los epochs muestran todos los locks. Ejecuta un nuevo análisis para verlos por lock.",
+    "selected": "Stake seleccionado",
+    "noMatches": "Ningún stake coincide con este filtro.",
+    "epochsNotScoped": "Los epochs muestran todos los stakes. Ejecuta un nuevo análisis para verlos por stake.",
     "filters": {
       "all": "Todos",
       "active": "Activos",
       "expired": "Vencidos",
       "withdrawn": "Retirados",
-      "managed": "Relay / gestionados",
+      "managed": "Autopilot / gestionados",
       "direct": "Directos",
       "partial": "Parciales / desconocidos"
     }
@@ -133,27 +133,27 @@
   "surfaces": {
     "voting_escrow": "Voting escrow",
     "voter": "Voter",
-    "relay": "Relay",
+    "relay": "Autopilot",
     "briber": "Briber",
     "fee_distributor": "Fee distributor",
     "reward_distributor": "Reward distributor",
     "unknown": "Desconocida"
   },
   "events": {
-    "lock_created": "Lock creado",
-    "lock_increased": "Lock incrementado",
-    "lock_extended": "Lock extendido",
-    "lock_relocked": "Relock",
-    "lock_withdrawn": "Lock retirado",
+    "lock_created": "Stake creado",
+    "lock_increased": "Stake incrementado",
+    "lock_extended": "Stake extendido",
+    "lock_relocked": "Restake",
+    "lock_withdrawn": "Stake retirado",
     "vote_cast": "Voto emitido",
     "vote_reset": "Voto reseteado",
-    "lock_migrated": "Lock migrado",
-    "lock_merged": "Locks fusionados",
-    "lock_delegated": "Lock delegado",
-    "lock_received": "Lock recibido",
-    "lock_sent": "Lock enviado",
-    "relay_joined": "Relay activado",
-    "relay_exited": "Relay desactivado",
+    "lock_migrated": "Stake migrado",
+    "lock_merged": "Stakes fusionados",
+    "lock_delegated": "Stake delegado",
+    "lock_received": "Stake recibido",
+    "lock_sent": "Stake enviado",
+    "relay_joined": "Autopilot activado",
+    "relay_exited": "Autopilot desactivado",
     "bribe_claim": "Claim de bribe",
     "fee_claim": "Claim de fee",
     "rebase_claim": "Claim de rebase",
@@ -165,7 +165,7 @@
     "bribe": "Bribe",
     "fee": "Fee",
     "rebase": "Rebase",
-    "relay": "Reward de relay",
+    "relay": "Autopilot",
     "unknown": "Desconocido"
   },
   "states": {
@@ -186,7 +186,7 @@
     "filteredTitle": "No hay resultados de gobernanza",
     "filteredDescription": "Ajustá o limpiá los filtros para inspeccionar rewards, epochs y eventos de gobernanza.",
     "rewardsTitle": "Sin rewards de gobernanza",
-    "rewardsDescription": "Los bribes, fees, rebases o claims de relay aparecerán acá cuando estén materializados."
+    "rewardsDescription": "Los bribes, fees, rebases o claims de Autopilot aparecerán acá cuando estén materializados."
   },
   "confidence": {
     "high": "Alta",
@@ -212,7 +212,7 @@
   },
   "detail": {
     "title": "Detalle de gobernanza seleccionado",
-    "empty": "Seleccioná un lock, reward, evento o epoch de gobernanza para inspeccionar el contexto de clasificación.",
+    "empty": "Seleccioná un stake, reward, evento o epoch de gobernanza para inspeccionar el contexto de clasificación.",
     "loading": "Cargando detalle de gobernanza seleccionado...",
     "actionSummary": "Resumen de acción",
     "transaction": "Transacción",
@@ -237,7 +237,7 @@
     "amount": "Monto",
     "valueUsd": "Valor USD",
     "epochSummary": "Resumen de epoch",
-    "lockSummary": "Resumen del lock",
+    "lockSummary": "Resumen del stake",
     "linkKinds": {
       "activity": "Actividad",
       "reward": "Reward",
@@ -249,8 +249,8 @@
     "unassociatedRewardNoPoolContribution": "El reward queda visible en Gobernanza, pero no se asigna a un pool sin evidencia explícita."
   },
   "evidence": {
-    "persistedGovernanceLockRow": "Registro guardado del lock",
-    "explicitLockTokenId": "ID del lock indicado on-chain",
+    "persistedGovernanceLockRow": "Registro guardado del stake",
+    "explicitLockTokenId": "ID del stake indicado on-chain",
     "persistedGovernanceRewardRow": "Registro guardado de la recompensa",
     "rewardEventIdentity": "Evento de recompensa identificado",
     "persistedGovernanceEvent": "Evento de gobernanza guardado",

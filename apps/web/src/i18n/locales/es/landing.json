@@ -80,8 +80,8 @@
         "body": "Entendé el valor reclamado por fuente: depósitos manuales, estrategias, governance fees, bribes, rebases y rewards asociados a pools."
       },
       "governance": {
-        "title": "sAERO y retornos por votación",
-        "body": "Monitoreá locks, votos, relays, voting fees, bribes y flujos de rewards de governance sin mezclarlos con la performance de depósitos."
+        "title": "Retornos de staking de sAERO",
+        "body": "Monitoreá stakes, asignaciones, Autopilots, fees, bribes y flujos de rewards de governance sin mezclarlos con la performance de depósitos."
       }
     }
   },
