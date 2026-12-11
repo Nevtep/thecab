@@ -4,6 +4,7 @@ import test from "node:test";
 
 import {
   aggregateAssetBreakEven,
+  breakEvenPriceFigure,
   capitalRewardsUsd,
   computeAssetBreakEven,
   computeClosedCapitalBreakEven,
@@ -13,7 +14,7 @@ import {
 } from "./positionBreakEven";
 
 const VOL = "0x00000000000000000000000000000000000000aa";
-const noFate = { soldAero: 0, soldProceedsUsd: 0, heldAero: 0, unresolvedAero: 0, reasonCodes: [] };
+const noFate = { soldAero: 0, soldProceedsUsd: 0, heldAero: 0, lockedAero: 0, unresolvedAero: 0, reasonCodes: [] };
 
 const inputs = (overrides: Partial<PositionBreakEvenInputs> = {}): PositionBreakEvenInputs => ({
   stableAddress: "0xs", volatileAddress: VOL, entryUsd: 10_000,
@@ -91,12 +92,25 @@ test("asset break-even of the portfolio sums the closed deposits that share the 
   assert.equal(groups.length, 2);
 });
 
+// One figure for every screen ----------------------------------------------------------
+
+test("every screen reads a break-even price the same way: a price, or why there is none", () => {
+  const view = { breakEvenPriceUsd: 1_875, status: "not_covered", reasonCodes: ["asset_price_unavailable"] };
+  assert.deepEqual(breakEvenPriceFigure(view), { value: 1_875, reasonCodes: [] });
+  assert.deepEqual(breakEvenPriceFigure({ breakEvenPriceUsd: null, status: "unavailable", reasonCodes: ["aero_price_unavailable"] }), { value: null, reasonCodes: ["aero_price_unavailable"] });
+  assert.deepEqual(breakEvenPriceFigure({ breakEvenPriceUsd: null, status: "covered_at_any_price", reasonCodes: [] }), { value: null, reasonCodes: ["break_even_covered_at_any_price"] });
+  assert.deepEqual(breakEvenPriceFigure({ breakEvenPriceUsd: null, status: "not_price_dependent", reasonCodes: [] }), { value: null, reasonCodes: ["break_even_not_price_dependent"] });
+  assert.deepEqual(breakEvenPriceFigure({ breakEvenPriceUsd: null, status: "unreachable", reasonCodes: [] }), { value: null, reasonCodes: ["break_even_unreachable"] });
+  assert.deepEqual(breakEvenPriceFigure({ breakEvenPriceUsd: null, status: "unavailable", reasonCodes: [] }), { value: null, reasonCodes: ["break_even_inputs_not_materialized"] });
+  assert.deepEqual(breakEvenPriceFigure(undefined), { value: null, reasonCodes: ["break_even_inputs_not_materialized"] });
+});
+
 // FR-015 ------------------------------------------------------------------------------
 
 test("capital rewards: other income, sold AERO at proceeds, held AERO at the current price", () => {
   const rewards = capitalRewardsUsd({
     otherIncomeUsd: 100, aeroClaimed: 300, pendingAero: 0, currentAeroPriceUsd: 2, reasonCodes: [],
-    fate: { soldAero: 100, soldProceedsUsd: 150, heldAero: 200, unresolvedAero: 0, reasonCodes: [] },
+    fate: { soldAero: 100, soldProceedsUsd: 150, heldAero: 200, lockedAero: 0, unresolvedAero: 0, reasonCodes: [] },
   });
   assert.deepEqual(rewards, { usd: 100 + 150 + 400, reasonCodes: [] });
 });
@@ -112,16 +126,24 @@ test("capital rewards: pending AERO counts at the current price", () => {
 test("capital rewards: unresolved AERO leaves the rewards unknown, never a guess", () => {
   const rewards = capitalRewardsUsd({
     otherIncomeUsd: 100, aeroClaimed: 300, pendingAero: 0, currentAeroPriceUsd: 2, reasonCodes: [],
-    fate: { soldAero: 0, soldProceedsUsd: 0, heldAero: 200, unresolvedAero: 100, reasonCodes: ["earned_aero_bridged"] },
+    fate: { soldAero: 0, soldProceedsUsd: 0, heldAero: 200, lockedAero: 0, unresolvedAero: 100, reasonCodes: ["earned_aero_bridged"] },
   });
   assert.equal(rewards.usd, null);
   assert.deepEqual(rewards.reasonCodes, ["earned_aero_bridged", "earned_aero_sale_unresolved"]);
 });
 
+test("capital rewards: locked AERO is still the deposit's AERO, valued at the current price", () => {
+  const rewards = capitalRewardsUsd({
+    otherIncomeUsd: 100, aeroClaimed: 300, pendingAero: 10, currentAeroPriceUsd: 2, reasonCodes: [],
+    fate: { soldAero: 100, soldProceedsUsd: 150, heldAero: 50, lockedAero: 150, unresolvedAero: 0, reasonCodes: [] },
+  });
+  assert.deepEqual(rewards, { usd: 100 + 150 + (50 + 150 + 10) * 2, reasonCodes: [] });
+});
+
 test("capital rewards: held AERO needs the current AERO price", () => {
   const rewards = capitalRewardsUsd({
     otherIncomeUsd: 0, aeroClaimed: 5, pendingAero: 0, currentAeroPriceUsd: null, reasonCodes: ["aero_price_unavailable"],
-    fate: { soldAero: 0, soldProceedsUsd: 0, heldAero: 5, unresolvedAero: 0, reasonCodes: [] },
+    fate: { soldAero: 0, soldProceedsUsd: 0, heldAero: 5, lockedAero: 0, unresolvedAero: 0, reasonCodes: [] },
   });
   assert.equal(rewards.usd, null);
   assert.deepEqual(rewards.reasonCodes, ["aero_price_unavailable"]);
@@ -376,7 +398,7 @@ const liveResult = (positions: unknown[], tokenInfo: Record<string, unknown> = {
 
 test("request time: a closed deposit gets both blocks, the capital one with sold AERO at proceeds and held AERO at the current price", () => {
   const withFate = row({
-    positionBreakEvenInputs: inputs({ stableAddress: STABLE, earnedAero: { soldAero: 100, soldProceedsUsd: 150, heldAero: 200, unresolvedAero: 0, reasonCodes: [] } }),
+    positionBreakEvenInputs: inputs({ stableAddress: STABLE, earnedAero: { soldAero: 100, soldProceedsUsd: 150, heldAero: 200, lockedAero: 0, unresolvedAero: 0, reasonCodes: [] } }),
   });
   const [result] = applyPositionBreakEven([withFate], { result: null, prices: prices([[VOL, 1_500]]) });
   // Rewards: 100 other + 150 sold + 200 × 2 held = 650. p = (10000 − 2000 − 650) / 4.
@@ -397,7 +419,7 @@ test("request time: no current price for the volatile asset leaves the compariso
 
 test("request time: AERO that cannot be attributed leaves the capital break-even unavailable but not the asset one", () => {
   const unresolved = row({
-    positionBreakEvenInputs: inputs({ stableAddress: STABLE, earnedAero: { soldAero: 0, soldProceedsUsd: 0, heldAero: 0, unresolvedAero: 300, reasonCodes: ["earned_aero_bridged"] } }),
+    positionBreakEvenInputs: inputs({ stableAddress: STABLE, earnedAero: { soldAero: 0, soldProceedsUsd: 0, heldAero: 0, lockedAero: 0, unresolvedAero: 300, reasonCodes: ["earned_aero_bridged"] } }),
   });
   const [result] = applyPositionBreakEven([unresolved], { result: null, prices: prices([[VOL, 1_500]]) });
   assert.equal(result.capitalBreakEven.status, "unavailable");

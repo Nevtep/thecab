@@ -7,6 +7,7 @@ import { SHARE_COST_UNKNOWN_REASON } from "@/server/analysis/engine-v2/materiali
 import { BREAK_EVEN_REASONS, computeAeroBreakEven, type AeroBreakEvenView } from "@/server/deposits/aeroBreakEven";
 import { STRATEGY_IL_REASONS } from "@/server/strategies/strategyImpermanentLoss";
 import { knownValueChangeUsd } from "@/server/deposits/depositReturn";
+import { breakEvenPriceFigure } from "@/server/deposits/positionBreakEven";
 import type { DepositSummaryView } from "@/server/deposits/deposits.types";
 import {
   POSITION_REASONS,
@@ -38,6 +39,12 @@ function depositRangeShare(row: DepositSummaryView): PositionRangeShare {
   }
   if (row.poolKind === "cl" && row.status === "open_out_of_range") return { status: "available", pct: 0, outOfRange: true };
   return { status: "unavailable", pct: null, reasonCodes: [POSITION_REASONS.rangeShareFormulaUnverified] };
+}
+
+/** The deposit's own asset or capital break-even (spec 018 FR-014, FR-015), as its screen shows it. */
+function breakEvenPositionFigure(view: Parameters<typeof breakEvenPriceFigure>[0]): PositionFigure {
+  const { value, reasonCodes } = breakEvenPriceFigure(view);
+  return figure(value, reasonCodes);
 }
 
 function depositBreakEven(row: DepositSummaryView): AeroBreakEvenView {
@@ -95,9 +102,9 @@ export function depositToPosition(row: DepositSummaryView, chainId: number): Pos
     aeroBreakEven: block,
     impermanentLossUsd: figure(block.ilUsd, block.reasonCodes),
     differenceVsHoldingUsd: figure(block.differenceVsHoldingUsd, block.reasonCodes),
-    // Spec 018 FR-014 and FR-015 need chain-scoped stablecoin legs (spec 018 open decision 6).
-    assetBreakEvenPriceUsd: unavailable(DECISION_SERVICE_REASONS.breakEvenNotImplemented),
-    capitalBreakEvenPriceUsd: unavailable(DECISION_SERVICE_REASONS.breakEvenNotImplemented),
+    // The same figures the deposit screen shows (spec 018 FR-014, FR-015): one source, never recomputed here.
+    assetBreakEvenPriceUsd: breakEvenPositionFigure(row.assetBreakEven),
+    capitalBreakEvenPriceUsd: breakEvenPositionFigure(row.capitalBreakEven),
     coverageStatus: row.coverageStatus,
     confidence: row.confidence,
     coverageReasonCodes: row.coverageReasonCodes,

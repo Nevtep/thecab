@@ -20,6 +20,8 @@ Branch: `feat/spec-018-aero-break-even` from `origin/upgrades` (one PR → `upgr
 - S15 (FR-015) "For each deposit in a pair with one USD-stablecoin leg and one volatile leg, the deposit shows the volatile asset's price at which the position plus its rewards equals the capital put in. Closed deposit: `p = (entryUsd − withdrawnStable − rewardsUsd) / withdrawnVolatile` ... Closed deposit with no volatile asset withdrawn ... `not_price_dependent` ... Open deposit: `p` solves `positionValue(p) + rewardsUsd = entryUsd` ... `unreachable` ... Rewards are valued as in FR-012"
 - S16 (FR-016) "The Overview shows, for each volatile asset the wallet holds, the price at which the whole wallet's value equals the net capital the user brought in. ... If the net capital or any value is not fully covered, the figure is `partial` or `unavailable` with its reason codes, never a confident price."
 
+- S17 (user decision, 2026-12-11) "cada aero que se recibe por rewards, tiene un valor de break even basado en el deposito del que se obtuvo, que un aero entre en un lock no cambia su break even. los datos tiene que mostrarse de forma consistente entre todas las pantallas." (FR-012, FR-015, FR-016, FR-017; open decisions 7, 8, 10, 13)
+
 ## Tasks
 - T1 [S1 S2 S3 S5 S6 S10] break-even domain + claimed AERO and IL materialized on the deposit row + request-time overlay on deposit detail. Route: inline. Status: done (5c21c35).
 - T2 [S4] shared pending AERO handling. Route: inline. Status: done (5c21c35).
@@ -32,6 +34,7 @@ Branch: `feat/spec-018-aero-break-even` from `origin/upgrades` (one PR → `upgr
 - T6c [S14 S15] deposits read model stores `positionBreakEvenInputs`; request-time overlay on the deposit list and detail; portfolio aggregation of FR-014 on the Overview. Route: inline. Status: done (afd1a2d, d84fbad, fc5bb29, 692a721).
 - T6d [S14 S15] UI en/es: deposit detail panels, Overview asset groups, coverage reason codes. Route: inline. Status: done (69f84fa).
 - T7 [S16] capital break-even of the Overview: net capital from cash flows, wallet composition from the Overview rows plus the live read, exact solve (linear or bisection on the CL curve), response field, UI en/es. Route: inline. Status: done (1d042e6 calculation, c33cdc1 response, a49675b UI and i18n); 18 + 6 + 2 + 5 unit tests, RED first (module missing).
+- T8 [S17] locked earned AERO keeps its claim and break-even basis (engine books, deposit fate, portfolio row, divisor, FR-015 rewards); consistency audit of every screen that shows AERO earned, held, locked, pending, sold or break-even; Positions list and detail and the decision panel read the deposit's asset and capital break-even. Route: inline. Status: done (branch `aero/s018-lock-keeps-breakeven`, 2 commits, RED first); `earned_aero_locked` removed; sent, bridged, shared-claim and AERO-pair questions stay open.
 
 ## Log
 - L1 "Implement spec 018 (user roadmap, 2026-12-10)"
@@ -43,3 +46,4 @@ Branch: `feat/spec-018-aero-break-even` from `origin/upgrades` (one PR → `upgr
 - L7 (2026-12-11) User decisions: stablecoins on Base are USDC, USDT and DAI (EURC is not a dollar; other chains unavailable); legacy and new AERO are one token; sales of earned AERO are assigned to deposits in order of arrival (decision 3). Spec open decisions 5 and 6 rewritten as decided; new open decisions 8-12 list what the spec leaves silent (locked or sent AERO, shared claims, AERO back from a lock, AERO pairs, details of statuses).
 - L8 (2026-12-11) FR-014 and FR-015 implemented for deposits; FR-016 remains blocked. Verdict per `S#` in the PR.
 - L9 (2026-12-11) FR-016 implemented on `aero/s018-fr016` (from `origin/upgrades`). Interpretations recorded in the spec's Open decisions 13-18: locked AERO fixed at the current price; pending rewards not in the wallet value; per-chain net capital with bridge legs making it partial; hidden assets left out as in the Overview value.
+- L10 (2026-12-11) User decision, verbatim: "cada aero que se recibe por rewards, tiene un valor de break even basado en el deposito del que se obtuvo, que un aero entre en un lock no cambia su break even. los datos tiene que mostrarse de forma consistente entre todas las pantallas." Open decisions 7, 8 (locked part), 10 and 13 rewritten as decided; FR-017 added; sent AERO, bridged, shared claim and AERO-pair questions unchanged.

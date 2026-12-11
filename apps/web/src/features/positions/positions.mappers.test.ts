@@ -120,7 +120,7 @@ test("the detail header and results describe the same state as the list row", as
   const results = Object.fromEntries(detail.results.map((item) => [item.key, item.value]));
   assert.equal(results.netCapital, row.cells.netCapital.text);
   assert.equal(results.differenceVsHolding, row.cells.differenceVsHolding.text);
-  assert.equal(results.assetBreakEven, "— (coverage:reasons.break_even_price_not_implemented)");
+  assert.equal(results.assetBreakEven, "— (coverage:reasons.break_even_inputs_not_materialized)");
   assert.equal(detail.aeroBreakEven, deposit.aeroBreakEven);
 });
 

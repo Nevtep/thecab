@@ -449,7 +449,8 @@
       "pendingAero": "AERO pending",
       "soldAero": "AERO sold",
       "unpricedSoldAero": "AERO sold without a known price",
-      "lockedAero": "AERO locked (not sellable)",
+      "lockedAero": "AERO locked (still earned, same break-even)",
+      "lockUnresolvedAero": "AERO in a lock that cannot be traced",
       "sentAero": "AERO sent away (not sellable)",
       "bridgedAero": "AERO bridged to another chain",
       "unclassifiedAero": "AERO moved in a way not classified",
@@ -459,7 +460,7 @@
       "differenceVsHolding": "Difference vs holding"
     },
     "notes": {
-      "formula": "Break-even = (impermanent loss − other income − what sold AERO brought) / AERO held and pending. Locked or sent AERO still counts as earned but cannot be sold.",
+      "formula": "Break-even = (impermanent loss − other income − what sold AERO brought) / AERO held, locked and pending. A lock does not change the break-even of the AERO in it. Sent AERO still counts as earned but cannot be sold.",
       "notAdvice": "A reference, not advice to sell or hold AERO."
     }
   },

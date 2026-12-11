@@ -28,7 +28,7 @@ test("where you stand shows −$789 against capital, +$129 against holding, and 
   assert.deepEqual(tiles.map((tile) => tile.key), ["againstCapital", "againstHolding", "capitalBreakEven", "pendingAero"]);
   assert.match(tiles[0].value, /^-\$789/);
   assert.match(tiles[1].value, /^\+\$128|^\+\$129/);
-  assert.match(tiles[2].value, /break_even_price_not_implemented/);
+  assert.match(tiles[2].value, /break_even_inputs_not_materialized/);
   assert.match(tiles[3].value, /"amount":"1,169\.65","usd":"\$382/);
   assert.ok(tiles.every((tile) => tile.tooltip.includes(".tooltip")));
 });
@@ -101,6 +101,14 @@ test("the live state states its block and age, and says when it is the last good
   assert.equal(mapLiveAge(view, "en-US", t), 'rebalance:decision.live.fresh{"age":"30 sec","block":"100"}');
   const stale = { ...view, live: { ...view.live, source: "last_good" as const, ageSeconds: 900 } };
   assert.equal(mapLiveAge(stale, "en-US", t), 'rebalance:decision.live.lastGood{"age":"15 min","block":"100"}');
+});
+
+test("the capital break-even tile names the volatile asset it prices, not the pool's first token", async () => {
+  const view = await reference();
+  const priced = { ...view, whereYouStand: { ...view.whereYouStand, breakEvenAsset: { address: "0xv", symbol: "CBBTC" } } };
+  assert.match(mapWhereYouStand(priced, "en-US", t)[2].label, /"symbol":"CBBTC"/);
+  const unknown = { ...view, whereYouStand: { ...view.whereYouStand, breakEvenAsset: { address: null, symbol: null } } };
+  assert.doesNotMatch(mapWhereYouStand(unknown, "en-US", t)[2].label, new RegExp(`"symbol":"${view.tokens.token0.symbol}"`));
 });
 
 test("unavailable capital and holding tiles show their translated reasons", async () => {

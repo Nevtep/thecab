@@ -46,6 +46,9 @@ export const POSITION_BREAK_EVEN_REASONS = {
   liquidityUnavailable: "position_liquidity_unavailable",
   saleUnresolved: "earned_aero_sale_unresolved",
   inputsNotMaterialized: "break_even_inputs_not_materialized",
+  coveredAtAnyPrice: "break_even_covered_at_any_price",
+  notPriceDependent: "break_even_not_price_dependent",
+  unreachable: "break_even_unreachable",
   assetOpenDeposit: "asset_break_even_open_deposit",
   rewardsUnpriced: "rewards_unpriced",
 } as const;
@@ -216,6 +219,23 @@ export type CapitalBreakEvenView = {
 };
 
 /**
+ * A break-even price as every screen shows it (deposit, Positions, decision panel): the price when there
+ * is one, else why not. A status that has no price (no dependence on the price, recovered at any price,
+ * unreachable) is the reason itself, never a made-up number.
+ */
+export function breakEvenPriceFigure(view: { breakEvenPriceUsd: number | null; status: string; reasonCodes: string[] } | undefined): { value: number | null; reasonCodes: string[] } {
+  if (!view) return { value: null, reasonCodes: [POSITION_BREAK_EVEN_REASONS.inputsNotMaterialized] };
+  if (view.breakEvenPriceUsd !== null) return { value: view.breakEvenPriceUsd, reasonCodes: [] };
+  if (view.reasonCodes.length > 0) return { value: null, reasonCodes: view.reasonCodes };
+  const byStatus: Record<string, string> = {
+    covered_at_any_price: POSITION_BREAK_EVEN_REASONS.coveredAtAnyPrice,
+    not_price_dependent: POSITION_BREAK_EVEN_REASONS.notPriceDependent,
+    unreachable: POSITION_BREAK_EVEN_REASONS.unreachable,
+  };
+  return { value: null, reasonCodes: [byStatus[view.status] ?? POSITION_BREAK_EVEN_REASONS.inputsNotMaterialized] };
+}
+
+/**
  * Rewards of a deposit as spec 018 FR-012 values them (decision 3 of the product owner): other income
  * at claim time, sold AERO at its swap proceeds, held and pending AERO at the current price. AERO whose
  * sale the books cannot attribute leaves the rewards unknown.
@@ -237,7 +257,8 @@ export function capitalRewardsUsd(input: {
   if (fate.unresolvedAero > 0) {
     return { usd: null, reasonCodes: unique([...fate.reasonCodes, POSITION_BREAK_EVEN_REASONS.saleUnresolved]) };
   }
-  const aeroAtCurrent = fate.heldAero + input.pendingAero;
+  // Locked AERO is still the deposit's AERO with its own basis: it counts at the current price, like the held one.
+  const aeroAtCurrent = fate.heldAero + (fate.lockedAero ?? 0) + input.pendingAero;
   if (aeroAtCurrent > 0 && input.currentAeroPriceUsd === null) return { usd: null, reasonCodes: unique(input.reasonCodes) };
   return { usd: input.otherIncomeUsd + fate.soldProceedsUsd + aeroAtCurrent * (input.currentAeroPriceUsd ?? 0), reasonCodes: [] };
 }

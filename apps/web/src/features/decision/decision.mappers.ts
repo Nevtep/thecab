@@ -107,7 +107,7 @@ export function mapWhereYouStand(view: DecisionView, locale: string, t: Translat
     ), { il: f.signed(stand.ilUsd) }),
     figure(t, "capitalBreakEven", stand.capitalBreakEven.value === null
       ? t(`${NS}.unavailable`, { reason: reasonTexts(t, stand.capitalBreakEven.reasonCodes).join(" · ") })
-      : f.price(stand.capitalBreakEven.value), { symbol: view.tokens.token0.symbol }),
+      : f.price(stand.capitalBreakEven.value), { symbol: stand.breakEvenAsset.symbol ?? EMPTY }),
     figure(t, "pendingAero", stand.pendingAero.amount === null
       ? EMPTY
       : t(`${NS}.figures.pendingAero.value`, { amount: f.amount(stand.pendingAero.amount), usd: f.usd(stand.pendingAero.usd) })),

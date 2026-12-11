@@ -25,6 +25,8 @@ export type EarnedAeroOutflow = {
    * (spec 018 FR-015); null when the books lost it, for example AERO that came back from a lock.
    */
   claimEventId: string | null;
+  /** Position of the AERO in the books' arrival order, so AERO a lock gives back keeps its place (FIFO by claim arrival). */
+  arrival?: number;
 };
 
 export type EarnedAeroProjection = {
@@ -36,6 +38,14 @@ export type EarnedAeroProjection = {
   heldByTokenRaw: Record<string, string>;
   /** `heldRaw` by the claim that paid it (spec 018 FR-015); a null claim is AERO whose origin the books lost. */
   heldClaims: Array<{ claimEventId: string | null; tokenAddress: string; amountRaw: string }>;
+  /**
+   * Earned AERO sitting in an identified lock, by the claim that paid it. A lock is a holding state:
+   * the AERO keeps its claim, so its deposit and its break-even basis (spec 018 decision 8). Optional so
+   * stored projections from before this field still read.
+   */
+  lockedClaims?: Array<{ claimEventId: string | null; tokenAddress: string; amountRaw: string }>;
+  /** Earned AERO whose lock cannot be resolved (identity unknown, merged, split, managed, migrated, moved), by claim. */
+  lockUnresolvedClaims?: Array<{ claimEventId: string | null; tokenAddress: string; amountRaw: string }>;
   outflows: EarnedAeroOutflow[];
   reasonCodes: string[];
 };
@@ -88,13 +98,14 @@ export type DepositEarnedAeroFate = {
   soldProceedsUsd: number;
   /** Still in the wallet. */
   heldAero: number;
-  /** Locked, sent away, bridged, deployed, spent in a swap with unknown proceeds, or never seen in the books. */
+  /** In an identified lock: still this deposit's AERO, with the same break-even basis (spec 018 decision 8). */
+  lockedAero: number;
+  /** Sent away, bridged, deployed, in a lock that cannot be resolved, spent in a swap with unknown proceeds, or never seen in the books. */
   unresolvedAero: number;
   reasonCodes: string[];
 };
 
 export const FATE_REASONS = {
-  locked: "earned_aero_locked",
   sent: "earned_aero_sent",
   claimShared: "earned_aero_claim_shared_by_deposits",
 } as const;
@@ -115,10 +126,10 @@ export function depositEarnedAeroFates(input: {
   /** AERO each claim event paid to manual deposits (`earnedAeroArrivals`, summed over tokens). */
   arrivals: ReadonlyMap<string, bigint>;
 }): Map<string, DepositEarnedAeroFate> {
-  type Work = { sold: bigint; proceeds: number; held: bigint; unresolved: bigint; reasons: Set<string> };
+  type Work = { sold: bigint; proceeds: number; held: bigint; locked: bigint; unresolved: bigint; reasons: Set<string> };
   const work = new Map<string, Work>();
   const of = (deposit: string) => {
-    const entry = work.get(deposit) ?? { sold: 0n, proceeds: 0, held: 0n, unresolved: 0n, reasons: new Set<string>() };
+    const entry = work.get(deposit) ?? { sold: 0n, proceeds: 0, held: 0n, locked: 0n, unresolved: 0n, reasons: new Set<string>() };
     work.set(deposit, entry);
     return entry;
   };
@@ -130,7 +141,8 @@ export function depositEarnedAeroFates(input: {
   };
 
   for (const outflow of input.earned.outflows) {
-    if (outflow.purpose === "unlock" || !outflow.claimEventId) continue;
+    // A lock is a holding state, not a sale: what it holds is read from `lockedClaims`, not from the outflow.
+    if (outflow.purpose === "unlock" || outflow.purpose === "lock" || !outflow.claimEventId) continue;
     const amount = BigInt(outflow.amountRaw);
     trace(outflow.claimEventId, amount);
     const deposit = sole(outflow.claimEventId);
@@ -144,7 +156,6 @@ export function depositEarnedAeroFates(input: {
     entry.unresolved += amount;
     entry.reasons.add(
       outflow.purpose === "swap" ? EARNED_AERO_REASONS.swapProceedsUnknown
-        : outflow.purpose === "lock" ? FATE_REASONS.locked
         : outflow.purpose === "cash_out" ? FATE_REASONS.sent
         : outflow.purpose === "bridge_out" ? EARNED_AERO_REASONS.bridged
         : EARNED_AERO_REASONS.outflowUnclassified,
@@ -156,6 +167,23 @@ export function depositEarnedAeroFates(input: {
     trace(held.claimEventId, amount);
     const deposit = sole(held.claimEventId);
     if (deposit) of(deposit).held += amount;
+  }
+  for (const locked of input.earned.lockedClaims ?? []) {
+    if (!locked.claimEventId) continue;
+    const amount = BigInt(locked.amountRaw);
+    trace(locked.claimEventId, amount);
+    const deposit = sole(locked.claimEventId);
+    if (deposit) of(deposit).locked += amount;
+  }
+  for (const lost of input.earned.lockUnresolvedClaims ?? []) {
+    if (!lost.claimEventId) continue;
+    const amount = BigInt(lost.amountRaw);
+    trace(lost.claimEventId, amount);
+    const deposit = sole(lost.claimEventId);
+    if (!deposit) continue;
+    const entry = of(deposit);
+    entry.unresolved += amount;
+    entry.reasons.add(EARNED_AERO_REASONS.lockUnresolved);
   }
   for (const [claim, expected] of input.arrivals) {
     const owners = input.claimOwners.get(claim) ?? [];
@@ -179,6 +207,7 @@ export function depositEarnedAeroFates(input: {
     soldAero: toAero(entry.sold),
     soldProceedsUsd: entry.proceeds,
     heldAero: toAero(entry.held),
+    lockedAero: toAero(entry.locked),
     unresolvedAero: toAero(entry.unresolved),
     reasonCodes: [...entry.reasons],
   }]));

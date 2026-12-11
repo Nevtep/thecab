@@ -17,6 +17,7 @@ import {
 } from "@/rebalance/decision/options";
 import { tickToPrice } from "@/rebalance/tickMath";
 import { knownValueChangeUsd } from "@/server/deposits/depositReturn";
+import { breakEvenPriceFigure } from "@/server/deposits/positionBreakEven";
 import type { DepositDetailView, DepositSummaryView } from "@/server/deposits/deposits.types";
 import { getAmountsForLiquidity, isInRange } from "@/server/live/clMath";
 import type { LiveSnapshotResult } from "@/server/live/snapshot";
@@ -102,6 +103,8 @@ export type DecisionView = {
     ilUsd: number | null;
     capitalBreakEven: Measured;
     assetBreakEven: Measured;
+    /** The volatile asset the break-even prices above (symbol null when the deposit block does not name it). */
+    breakEvenAsset: { address: string | null; symbol: string | null };
     pendingAero: { amount: number | null; usd: number | null; reasonCodes: string[] };
   };
   rewardRate: { perDayUsd: number | null; daysOpen: number | null; earnedUsd: number | null; reasonCodes: string[] };
@@ -135,6 +138,16 @@ function rewardRate(deposit: DepositSummaryView, now: Date): DecisionView["rewar
   return { perDayUsd: earnedUsd !== null && daysOpen !== null ? earnedUsd / daysOpen : null, daysOpen, earnedUsd, reasonCodes: [...new Set(reasonCodes)] };
 }
 
+function breakEvenAsset(deposit: DepositDetailView): { address: string | null; symbol: string | null } {
+  const block = deposit.capitalBreakEven ?? deposit.assetBreakEven;
+  const address = block?.volatileAddress?.toLowerCase() ?? null;
+  if (!address) return { address: null, symbol: null };
+  const symbol = block?.volatileSymbol
+    ?? (deposit.token0Address?.toLowerCase() === address ? deposit.token0Symbol : deposit.token1Address?.toLowerCase() === address ? deposit.token1Symbol : null)
+    ?? null;
+  return { address, symbol };
+}
+
 function whereYouStand(deposit: DepositDetailView): DecisionView["whereYouStand"] {
   const block = deposit.aeroBreakEven;
   const price = block?.currentAeroPriceUsd ?? null;
@@ -153,7 +166,6 @@ function whereYouStand(deposit: DepositDetailView): DecisionView["whereYouStand"
   const withoutAeroCodes = [...new Set([...capitalCodes, ...(other === null ? blockCodes : [])])];
   const il = block?.ilUsd ?? null;
   const claimedRewards = block?.rewardsUsd ?? null;
-  const notImplemented = { value: null, reasonCodes: [DECISION_SERVICE_REASONS.breakEvenNotImplemented] };
   return {
     resultVsCapitalUsd: {
       withoutAero: { value: withoutAero, reasonCodes: withoutAeroCodes },
@@ -168,9 +180,10 @@ function whereYouStand(deposit: DepositDetailView): DecisionView["whereYouStand"
       return { value, reasonCodes: value === null ? (il === null ? [DECISION_SERVICE_REASONS.ilUnavailable, ...blockCodes] : blockCodes) : [] };
     })(),
     ilUsd: il,
-    // Spec 018 FR-014 and FR-015 need chain-scoped stablecoin legs, which do not exist yet (spec 018 open decision 6).
-    capitalBreakEven: notImplemented,
-    assetBreakEven: notImplemented,
+    // The figures the deposit screen shows (spec 018 FR-014, FR-015), read from the same deposit.
+    capitalBreakEven: breakEvenPriceFigure(deposit.capitalBreakEven),
+    assetBreakEven: breakEvenPriceFigure(deposit.assetBreakEven),
+    breakEvenAsset: breakEvenAsset(deposit),
     pendingAero: { amount: pending, usd: pendingUsd, reasonCodes: pending === null ? blockCodes : [] },
   };
 }

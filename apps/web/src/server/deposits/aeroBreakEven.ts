@@ -71,6 +71,7 @@ export const BREAK_EVEN_REASONS = {
   priceUnavailable: "aero_price_unavailable",
   priceStale: "aero_price_stale",
   depositsExcluded: "earned_aero_deposits_excluded",
+  earnedSummaryOutdated: "earned_aero_summary_outdated",
 } as const;
 
 const unique = (codes: string[]) => [...new Set(codes)];
@@ -315,7 +316,10 @@ export type EarnedAeroSummary = {
   soldAero: number;
   soldProceedsUsd: number;
   unpricedSoldAero: number;
+  /** In identified locks: still earned, with the break-even basis of its deposit (spec 018 decision 8). */
   lockedAero: number;
+  /** In a lock that cannot be resolved (identity unknown, merged, split, managed, migrated, moved). */
+  lockUnresolvedAero: number;
   sentAero: number;
   bridgedAero: number;
   unclassifiedAero: number;
@@ -343,7 +347,7 @@ export type PortfolioAeroBreakEvenView = {
   remainingToCoverUsd: number | null;
   /** `no_aero`: what is left to cover with no AERO to sell. */
   uncoveredUsd: number | null;
-  /** FR-012: remaining / (held + pending AERO). */
+  /** FR-012: remaining / (held + locked + pending AERO). */
   breakEvenPriceUsd: number | null;
   currentAeroPriceUsd: number | null;
   marginPct: number | null;
@@ -359,6 +363,8 @@ export type PortfolioAeroBreakEvenView = {
 export function portfolioAeroBreakEven(input: {
   blocks: AeroBreakEvenView[];
   earned: EarnedAeroSummary | null;
+  /** The stored summary predates `lockUnresolvedAero`: no figure from it until the wallet is analyzed again. */
+  earnedOutdated?: boolean;
   price: { priceUsd: number | null; reasonCodes: string[] };
 }): PortfolioAeroBreakEvenView | null {
   if (input.blocks.length === 0) return null;
@@ -367,10 +373,10 @@ export function portfolioAeroBreakEven(input: {
   const sum = (values: Array<number | null>) => values.reduce<number>((total, value) => total + (value ?? 0), 0);
   const view: PortfolioAeroBreakEvenView = {
     status: "unavailable",
-    coverage: excluded.length > 0 || (input.earned?.reasonCodes.length ?? 0) > 0 ? "partial" : "full",
+    coverage: excluded.length > 0 || input.earnedOutdated || (input.earned?.reasonCodes.length ?? 0) > 0 ? "partial" : "full",
     reasonCodes: unique([
       ...excluded.flatMap((block) => block.reasonCodes),
-      ...(input.earned ? input.earned.reasonCodes : [BREAK_EVEN_REASONS.inputsNotMaterialized]),
+      ...(input.earned ? input.earned.reasonCodes : [input.earnedOutdated ? BREAK_EVEN_REASONS.earnedSummaryOutdated : BREAK_EVEN_REASONS.inputsNotMaterialized]),
       ...input.price.reasonCodes,
     ]),
     includedCount: included.length,
@@ -412,7 +418,8 @@ export function portfolioAeroBreakEven(input: {
   if (!input.earned || input.price.priceUsd === null) return summed;
   const price = input.price.priceUsd;
   const remaining = toCover - input.earned.soldProceedsUsd;
-  const sellable = input.earned.heldAero + pendingAero;
+  // Locked AERO is still earned AERO of its deposit, valued at the current price like the held one.
+  const sellable = input.earned.heldAero + input.earned.lockedAero + pendingAero;
   const settled = { ...summed, remainingToCoverUsd: remaining };
   if (toCover <= 0) return { ...settled, status: "covered_by_other_income" };
   if (remaining <= 0) return { ...settled, status: "covered" };
