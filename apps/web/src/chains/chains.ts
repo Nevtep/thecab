@@ -1,5 +1,8 @@
 export const SUPPORTED_CHAIN_ID = 8453;
 
+/** Placeholder address that stands for the chain's native coin wherever a token address is expected. */
+export const NATIVE_TOKEN_ADDRESS = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+
 export type SupportedChainKey = "base";
 
 export type SupportedChain = {
@@ -11,6 +14,10 @@ export type SupportedChain = {
   alchemyNetwork: string;
   rpcUrlEnvVar: string;
   aerodromePositionManagerAddress: string;
+  /** Native coin symbol; it always has 18 decimals. */
+  nativeSymbol: string;
+  /** Wrapped native token (WETH9 interface: `Deposit`/`Withdrawal`). */
+  wrappedNativeAddress: string;
   /** Small chain-scoped bootstrap of core assets (lowercase address -> symbol), spec 004 FR-023. */
   coreTokens: Readonly<Record<string, string>>;
 };
@@ -25,6 +32,8 @@ export const SUPPORTED_CHAINS: Record<SupportedChainKey, SupportedChain> = {
     alchemyNetwork: "base-mainnet",
     rpcUrlEnvVar: "ALCHEMY_BASE_RPC_URL",
     aerodromePositionManagerAddress: "0x827922686190790b37229fd06084350e74485b72",
+    nativeSymbol: "ETH",
+    wrappedNativeAddress: "0x4200000000000000000000000000000000000006",
     coreTokens: {
       "0x4200000000000000000000000000000000000006": "WETH",
       "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": "USDC",

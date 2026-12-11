@@ -2064,3 +2064,27 @@ test("a pool's capital includes every liquidity increase of its deposits", () =>
 
   assert.equal((row?.rowJson as { capitalEnteredUsd?: number }).capitalEnteredUsd, 150);
 });
+
+test("materializeResidualRows names a native ETH balance with the chain's coin", () => {
+  const accounting = {
+    events: [{ chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001" }],
+    residualInventory: [{
+      tokenAddress: "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      amountRaw: "1500000000000000000",
+      poolId: null,
+      sourceWithdrawalId: null,
+      sourceEventId: null,
+      consumedByEventIds: [],
+      valueUsdAtEvent: null,
+      coverageStatus: "partial",
+      reasonCodes: ["unclassified_movement"],
+    }],
+  } as unknown as Parameters<typeof materializeResidualRows>[0];
+
+  const [row] = materializeResidualRows(accounting, buildContext());
+  const json = row!.rowJson as { tokenSymbol: string; tokenDecimals: number; openAmountDecimal: string };
+
+  assert.equal(json.tokenSymbol, "ETH");
+  assert.equal(json.tokenDecimals, 18);
+  assert.equal(json.openAmountDecimal, "1.5");
+});

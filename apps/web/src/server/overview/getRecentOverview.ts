@@ -1,6 +1,6 @@
 import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { addLockValuesToPoints, lockQuantityHistory } from "@/server/overview/lockSeries";
-import { SUPPORTED_CHAIN_ID } from "@/chains/chains";
+import { NATIVE_TOKEN_ADDRESS, SUPPORTED_CHAIN_ID } from "@/chains/chains";
 import { assertSupportedChain } from "@/server/chains";
 import { hasReadableAnalysis } from "@/analysis/analysisStatus";
 import { getLatestAnalysisRunWithLastSuccess } from "@/server/analysis/analysis-run.repository";
@@ -98,7 +98,7 @@ export function buildOverviewAnalyzedActivityReadInput(input: {
   };
 }
 
-const NATIVE_ETH_SENTINEL = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+const NATIVE_ETH_SENTINEL = NATIVE_TOKEN_ADDRESS;
 const BASE_WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
 const BASE_CBBTC_ADDRESS = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
 const BASE_AERO_ADDRESS = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";

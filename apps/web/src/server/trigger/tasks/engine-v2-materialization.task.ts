@@ -19,8 +19,11 @@ import {
   type EngineV2EntityLinkLike,
 } from "@/server/analysis/engine-v2/accounting";
 import {
-  DATAVIEW_SURFACES, loadMaterializationContext, loadPoolTokensByPoolId, materializeAllDataViewRows, persistReadModelRows,
+  BALANCE_CHECK_SURFACE, DATAVIEW_SURFACES, loadMaterializationContext, loadPoolTokensByPoolId, materializeAllDataViewRows,
+  materializeBalanceCheckRows, persistReadModelRows,
 } from "@/server/analysis/engine-v2/materializers";
+import { reconcileWalletBalances } from "@/server/analysis/engine-v2/accounting/wallet-balance-reconciliation";
+import { walletPaidFeeRaw } from "@/server/analysis/engine-v2/accounting/wallet-balances";
 import { engineV2MaterializationPayloadSchema, engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { materializePoolReadModels } from "@/server/analysis/pool-read-models";
 import { alchemyRpc, getCurrentTokenPricesByAddress } from "@/server/providers/alchemy";
@@ -51,6 +54,7 @@ export type EngineV2MaterializationDeps = {
   materializePools?: typeof materializePoolReadModels;
   persistAccounting?: typeof persistAccountingOutputs;
   persistRows?: typeof persistReadModelRows;
+  reconcileBalances?: typeof reconcileWalletBalances;
   resolveShareContents?: typeof resolveWalletShareContents;
   trigger?: (taskId: string, payload: Record<string, unknown>, options: { idempotencyKey: string }) => Promise<unknown>;
   updateRunProgress?: typeof updateAnalysisRunProgress;
@@ -890,6 +894,22 @@ async function loadAccountingInputFromDb(input: { chainId: number; walletAddress
     })),
   };
 
+  // Gas the wallet paid, reverted transactions included: it comes out of free ETH.
+  const feeRows = await db.select({
+    txHash: canonicalTransactions.txHash,
+    blockTimestamp: canonicalTransactions.blockTimestamp,
+    fromAddress: canonicalTransactions.fromAddress,
+    transactionFeeNative: canonicalTransactions.transactionFeeNative,
+  }).from(canonicalTransactions).where(and(
+    eq(canonicalTransactions.chainId, input.chainId),
+    eq(canonicalTransactions.walletAddress, input.walletAddress.toLowerCase()),
+    eq(canonicalTransactions.fromAddress, input.walletAddress.toLowerCase()),
+  ));
+  accountingInput.transactionFees = feeRows.flatMap((row) => {
+    const fee = walletPaidFeeRaw(input.walletAddress, row);
+    return fee === null ? [] : [{ txHash: row.txHash, occurredAt: row.blockTimestamp, feeRaw: fee.toString() }];
+  });
+
   const rewardClaimGaugeAddresses = Array.from(new Set(
     accountingInput.events
       .filter((event) => event.eventType === "manual_gauge_reward_claim")
@@ -1053,12 +1073,47 @@ function deriveReadModelWindow(events: EngineV2AccountingInput["events"]) {
  * Accounting reads every stored event of the wallet, so each surface was rebuilt
  * and an empty one must be cleared. A run that loaded nothing clears nothing.
  */
+/** Every read model of the wallet, the balance check included. */
+async function materializeWalletRows(
+  payload: { chainId: number; walletAddress: string },
+  accounting: ReturnType<typeof runChronologicalAccounting>,
+  context: Awaited<ReturnType<typeof buildMaterializationContext>>,
+  deps: EngineV2MaterializationDeps,
+) {
+  return [
+    ...materializeAllDataViewRows(accounting, context),
+    ...materializeBalanceCheckRows({
+      chainId: payload.chainId,
+      walletAddress: payload.walletAddress,
+      context,
+      reconciliation: await reconcileBalancesOrFailed(payload, deps),
+    }),
+  ];
+}
+
+/** The on-chain side is a network read: a failure is stored as unavailable and never fails the run. */
+async function reconcileBalancesOrFailed(
+  payload: { chainId: number; walletAddress: string },
+  deps: EngineV2MaterializationDeps,
+) {
+  const reconcile = deps.reconcileBalances ?? (deps.persistRows ? null : reconcileWalletBalances);
+  if (!reconcile) return null;
+  try {
+    return await reconcile({ chainId: payload.chainId, walletAddress: payload.walletAddress });
+  } catch (error) {
+    taskWarn("engine-v2-account-chronological", "balance reconciliation failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return "failed" as const;
+  }
+}
+
 function recomputedReadModels(
   payload: { chainId: number; walletAddress: string },
   accounting: { events: unknown[] },
 ) {
   if (accounting.events.length === 0) return undefined;
-  return { chainId: payload.chainId, walletAddress: payload.walletAddress, surfaces: DATAVIEW_SURFACES };
+  return { chainId: payload.chainId, walletAddress: payload.walletAddress, surfaces: [...DATAVIEW_SURFACES, BALANCE_CHECK_SURFACE] };
 }
 
 async function materializeLegacySummaryTables(input: {
@@ -1183,7 +1238,7 @@ export async function runEngineV2AccountChronological(rawPayload: unknown, deps:
     accounting,
   });
   const materializationContext = await buildMaterializationContext(payload, accounting, deps);
-  const rows = materializeAllDataViewRows(accounting, materializationContext);
+  const rows = await materializeWalletRows(payload, accounting, materializationContext, deps);
   const recomputed = recomputedReadModels(payload, accounting);
   if (deps.persistRows) {
     await deps.persistRows({ db: undefined as never, rows, recomputed });
@@ -1260,7 +1315,7 @@ export async function runEngineV2MaterializeReadModels(rawPayload: unknown, deps
         accounting,
       });
       const materializationContext = await buildMaterializationContext(payload, accounting, deps);
-      const rows = materializeAllDataViewRows(accounting, materializationContext);
+      const rows = await materializeWalletRows(payload, accounting, materializationContext, deps);
       const recomputed = recomputedReadModels(payload, accounting);
       if (deps.persistRows) {
         await deps.persistRows({ db: undefined as never, rows, recomputed });

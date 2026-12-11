@@ -43,6 +43,8 @@ import {
   mapOverviewAnalysisStatusToBadgeStatus,
 } from "@/features/overview/overview.mappers";
 import { CapitalAllocationSection } from "@/features/overview/CapitalAllocationSection";
+import { OverviewBalanceCheck } from "@/features/overview/OverviewBalanceCheck";
+import type { BalanceCheckResponse } from "@/server/overview/balanceCheck";
 import { LockedAeroSection } from "@/features/overview/LockedAeroSection";
 import { ProtocolPositionsSection } from "@/features/overview/ProtocolPositionsSection";
 import { portfolioEvolutionSeriesMeta } from "@/features/overview/portfolio-evolution/portfolioEvolution.meta";
@@ -65,6 +67,7 @@ type OverviewComponentProps = {
   chartViewModel: OverviewViewModel | null;
   activityViewModel: OverviewViewModel["activity"] | null;
   protocolPositionsViewModel: OverviewViewModel | null;
+  balanceCheck: BalanceCheckResponse | null;
   visibleAssetRows: OverviewViewModel["assets"]["rows"];
   hiddenAssetRows: OverviewViewModel["assets"]["rows"];
   showHiddenAssets: boolean;
@@ -260,6 +263,7 @@ export function OverviewComponent({
   chartViewModel,
   activityViewModel,
   protocolPositionsViewModel,
+  balanceCheck,
   visibleAssetRows,
   hiddenAssetRows,
   showHiddenAssets,
@@ -714,6 +718,7 @@ export function OverviewComponent({
                   range={range}
                 />
               )}
+              <OverviewBalanceCheck check={balanceCheck} />
             </div>
 
             <div className={`${styles.primaryPanel} ${styles.protocolPanel}`}>

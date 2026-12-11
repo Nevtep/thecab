@@ -24,6 +24,9 @@
 
 .capitalPanel {
   grid-area: capital;
+  /* The allocation fills the panel; the balance check sits below it. */
+  flex-direction: column;
+  gap: 16px;
 }
 
 .protocolPanel {
@@ -54,4 +57,8 @@
       "protocol";
     align-items: start;
   }
+}
+
+.capitalPanel > * + * {
+  flex: 0 0 auto;
 }

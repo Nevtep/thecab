@@ -1,4 +1,4 @@
-import { accountCashAndResidualInventory } from "./cash-residual-accounting";
+import { accountCashAndResidualInventory, type EngineV2TransactionFee } from "./cash-residual-accounting";
 import { accountManualDeposits } from "./deposit-accounting";
 import { accountGovernance } from "./governance-accounting";
 import { accountPools } from "./pool-accounting";
@@ -38,6 +38,8 @@ export type EngineV2AccountingInput = {
   gaugePoolIdByGaugeAddress?: Map<string, string>;
   /** Pair of each pool, so a swap of idle balance can tell a rebalance step from a liquidation. */
   poolTokensByPoolId?: Map<string, string[]>;
+  /** Fees of the transactions the wallet sent, reverted ones included. */
+  transactionFees?: EngineV2TransactionFee[];
 };
 
 export type EngineV2AccountingOutput = {
@@ -65,7 +67,12 @@ export function sortDomainEventsChronologically(events: EngineV2DomainEventLike[
 export function runChronologicalAccounting(input: EngineV2AccountingInput): EngineV2AccountingOutput {
   const events = sortDomainEventsChronologically(input.events);
   const links = input.links ?? [];
-  const cash = accountCashAndResidualInventory({ events, links, poolTokensByPoolId: input.poolTokensByPoolId });
+  const cash = accountCashAndResidualInventory({
+    events,
+    links,
+    poolTokensByPoolId: input.poolTokensByPoolId,
+    transactionFees: input.transactionFees,
+  });
   const deposits = accountManualDeposits({ events, links });
   const strategies = accountStrategies({ events, links });
   const rewards = accountRewards({

@@ -1,3 +1,4 @@
+import { NATIVE_TOKEN_ADDRESS } from "@/chains/chains";
 import { lookupProtocolContract } from "@/server/protocols/registry";
 
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
@@ -107,6 +108,45 @@ function isAeroPositionOrLock(chainId: number, tokenAddress: string | null) {
   return contract?.protocolVersion === "aero" && (contract.role === "position_manager" || contract.role === "voting_escrow");
 }
 
+const UNCLASSIFIED_EVENT_TYPE = "unclassified_transaction";
+const UNMAPPED_CALL_EVENT_TYPE = "protocol_contract_call_unmapped";
+/** A router call with no recognised swap: what it did is not known. */
+const ROUTER_EXECUTE_EVENT_TYPE = "router_execute";
+/** Someone else's transaction that moved known assets both into and out of the wallet. */
+const RELAYED_EVENT_TYPE = "third_party_transaction_unattributed";
+const RELAYED_BOTH_WAYS_REASON = "mixed_wallet_flows";
+
+/** Classification writes `protocolVersion: null` only when no registry contract took part. */
+function hasNoProtocolEvidence(event: EngineV2DomainEventLike) {
+  const metadata = asRecord(event.metadataJson);
+  return "protocolVersion" in metadata && metadata.protocolVersion === null
+    && asStringArray(metadata.protocolVersions).length === 0;
+}
+
+/**
+ * Moves balances without a label: an unclassified transaction; a call no rule maps
+ * on a contract outside every protocol (its ABI alone, like WETH's, proves
+ * nothing), or a router `execute` there without a recognised swap; or a relayed transaction that moved only known assets both ways for
+ * the wallet, outside every protocol. Unresolved protocol calls, unknown assets
+ * and excluded transfers keep their movements out of the books.
+ */
+function isBalanceOnlyEvent(event: EngineV2DomainEventLike) {
+  if (event.eventType === UNCLASSIFIED_EVENT_TYPE) return true;
+  if (event.eventType === UNMAPPED_CALL_EVENT_TYPE || event.eventType === ROUTER_EXECUTE_EVENT_TYPE) {
+    return hasNoProtocolEvidence(event);
+  }
+  if (event.eventType === RELAYED_EVENT_TYPE) {
+    return event.reasonCodes.includes(RELAYED_BOTH_WAYS_REASON) && hasNoProtocolEvidence(event);
+  }
+  return false;
+}
+
+const EXCLUDED_COVERAGE = "excluded";
+/** A reverted transaction: its value and transfers never happened. */
+const FAILED_EVENT_TYPE = "failed_transaction";
+/** Marks a balance that moved through a transaction no rule recognised. */
+export const UNCLASSIFIED_MOVEMENT_REASON = "unclassified_movement";
+
 function movementEntries(event: EngineV2DomainEventLike): Array<{
   direction: "in" | "out";
   tokenAddress: string | null;
@@ -114,7 +154,10 @@ function movementEntries(event: EngineV2DomainEventLike): Array<{
   valueUsdAtEvent: string | null;
   /** An identity, not an amount of a token: never residual inventory. */
   positionOrLockNft?: boolean;
+  /** Any NFT (ERC721 or ERC1155): never a token balance. */
+  nft?: boolean;
 }> {
+  if (event.eventType === FAILED_EVENT_TYPE) return [];
   const evidence = asRecord(event.evidenceJson);
   const metadata = asRecord(event.metadataJson);
   const movements = Array.isArray(evidence.movements) ? evidence.movements : Array.isArray(metadata.movements) ? metadata.movements : [];
@@ -125,14 +168,18 @@ function movementEntries(event: EngineV2DomainEventLike): Array<{
       // `internal` (value moving between two other addresses) and unknown
       // directions are evidence only; they never count as wallet flows.
       if (!direction) return [];
+      // A reverted internal transfer moved nothing.
+      if (item.movementKind === "failed_internal_transfer") return [];
       return [{
         direction,
-        tokenAddress: asString(item.tokenAddress),
+        // The native coin has no contract; it is keyed like the rest so its balance is kept.
+        tokenAddress: item.assetType === "native" ? NATIVE_TOKEN_ADDRESS : asString(item.tokenAddress),
         amountRaw: asString(item.amountRaw) ?? asString(item.amount),
         valueUsdAtEvent: asString(item.valueUsdAtEvent) ?? asString(item.amountUsd),
         ...(item.assetType === "erc721" && isAeroPositionOrLock(event.chainId, asString(item.tokenAddress))
           ? { positionOrLockNft: true }
           : {}),
+        ...(item.assetType === "erc721" || item.assetType === "erc1155" ? { nft: true } : {}),
       }];
     });
 }
@@ -191,7 +238,13 @@ type ResidualLotState = {
 };
 
 /** Balance that belongs to no pool: cash-ins, income and liquidation proceeds. */
-type FreeFunds = { tokenAddress: string; openAmount: bigint; arrival: number };
+type FreeFunds = {
+  tokenAddress: string;
+  openAmount: bigint;
+  arrival: number;
+  /** Also counted in its token's balance, so spending it debits that balance. */
+  balanceBacked: boolean;
+};
 
 type Consumption =
   | { lot: ResidualLotState; amount: bigint; valueUsdAtEvent: string | null }
@@ -220,8 +273,15 @@ function poolTokens(input: AccountingResidualInput) {
     [poolId, new Set(addresses.map((address) => address.toLowerCase()))] as const));
 }
 
+/** The fee a wallet-paid transaction cost, reverted ones included, in native base units. */
+export type EngineV2TransactionFee = { txHash: string; occurredAt: Date; feeRaw: string };
+
+/** The wallet paid more gas than its free ETH held: the rest is shown, never taken from a pool. */
+export const GAS_FEE_EXCEEDS_FREE_NATIVE_REASON = "gas_fee_exceeds_free_native";
+
 type AccountingResidualInput = {
   events: EngineV2DomainEventLike[];
+  transactionFees?: readonly EngineV2TransactionFee[];
   links?: EngineV2EntityLinkLike[];
   poolTokensByPoolId?: ReadonlyMap<string, readonly string[]>;
 };
@@ -238,9 +298,9 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
   let arrivals = 0;
   const tokensByPoolId = poolTokens(input);
 
-  const addFreeFunds = (tokenAddress: string | null, amount: bigint) => {
+  const addFreeFunds = (tokenAddress: string | null, amount: bigint, balanceBacked: boolean) => {
     if (!tokenAddress || amount <= 0n) return;
-    freeFunds.push({ tokenAddress: tokenAddress.toLowerCase(), openAmount: amount, arrival: arrivals++ });
+    freeFunds.push({ tokenAddress: tokenAddress.toLowerCase(), openAmount: amount, arrival: arrivals++, balanceBacked });
   };
 
   const changePoolValue = (lot: ResidualLotState, amount: bigint, occurredAt: Date, sign: 1 | -1) => {
@@ -248,15 +308,13 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     const value = shareOfUsd(lot.openValueUsdAtEvent, amount, lot.lotAmount);
     residualValueChanges.push({ poolId: lot.poolId, occurredAt, valueUsdDelta: value === null ? null : sign * Number(value) });
   };
-  // A migrated amount is recorded once, as lots, and never in the new token's balance.
-  const migratedLots = new Set<ResidualLotState>();
-  // Swap proceeds that are lots and also part of their token's balance. Withdrawal lots are not.
+  // Swap proceeds that are lots and also part of their token's balance. Withdrawal
+  // lots and migrated amounts are not: they are recorded once, as lots.
   const balanceBackedLots = new Set<ResidualLotState>();
-  // Of the migrated ones, those that were not lots before: they must not hide the balance fallback.
-  const lotsFromMigrationOnly = new Set<ResidualLotState>();
 
   const addResidual = (tokenAddress: string | null, amountRaw: string | null, direction: "in" | "out", reasonCodes: string[]) => {
-    if (!tokenAddress || isAeroPositionOrLock(input.events[0]!.chainId, tokenAddress)) return;
+    const chainId = input.events[0]?.chainId;
+    if (!tokenAddress || (chainId !== undefined && isAeroPositionOrLock(chainId, tokenAddress))) return;
     const key = tokenAddress.toLowerCase();
     const current = residualByToken.get(key) ?? { amount: 0n, reasonCodes: new Set<string>() };
     current.amount += asSignedBigInt(amountRaw, direction);
@@ -322,7 +380,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     movement: ReturnType<typeof movementEntries>[number];
     preferredPoolId?: string | null;
     markSwap: boolean;
-    /** The event also debits the token balance, which never held migrated amounts. */
+    /** The event also debits the token balance itself. */
     debitsBalance: boolean;
   }): Consumption[] => {
     if (!inputConsumption.movement.tokenAddress) return [];
@@ -348,6 +406,10 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       remaining -= amount;
       const lot = entry.lot;
       consumed.push({ lot, amount, valueUsdAtEvent: inputConsumption.movement.valueUsdAtEvent });
+      // The token balance holds only balance-backed sources: spending one debits it once,
+      // spending what it never held (a withdrawal lot, a migration, income) leaves it as it was.
+      const backed = lot ? balanceBackedLots.has(lot) : entry.funds!.balanceBacked;
+      if (backed !== inputConsumption.debitsBalance) addResidual(tokenAddress, amount.toString(), backed ? "out" : "in", []);
       if (!lot) continue;
       changePoolValue(lot, amount, inputConsumption.event.occurredAt, -1);
       if (inputConsumption.event.id && !lot.consumedByEventIds.includes(inputConsumption.event.id)) {
@@ -357,7 +419,6 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
         lot.consumedBySwapEventIds.push(inputConsumption.event.id);
       }
       if (lot.openAmount === 0n) lot.consumedAt = inputConsumption.event.occurredAt;
-      if (inputConsumption.debitsBalance && migratedLots.has(lot)) addResidual(tokenAddress, amount.toString(), "in", []);
     }
     return consumed;
   };
@@ -454,7 +515,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
         balanceBackedLots.add(lot);
         kept += amount;
       }
-      addFreeFunds(movement.tokenAddress!, amountIn - kept);
+      addFreeFunds(movement.tokenAddress!, amountIn - kept, true);
     }
   };
 
@@ -482,7 +543,6 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
         remaining -= lot.openAmount;
         lot.tokenAddress = to;
         balanceBackedLots.delete(lot);
-        migratedLots.add(lot);
         continue;
       }
       // Part of a lot has no basis of its own, so none is prorated.
@@ -506,7 +566,6 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
         consumedBySwapEventIds: [...lot.consumedBySwapEventIds],
         reasonCodes: new Set(lot.reasonCodes),
       });
-      migratedLots.add(residualLots.at(-1)!);
       changePoolValue(residualLots.at(-1)!, amount, event.occurredAt, 1);
     }
     // Free funds supply only what the pool lots did not.
@@ -537,8 +596,6 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       });
       const lot = residualLots.at(-1)!;
       lot.coverageStatus = coverageStatus;
-      migratedLots.add(lot);
-      lotsFromMigrationOnly.add(lot);
     };
     addMigrationLot(
       balanceOnly,
@@ -548,7 +605,63 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     addMigrationLot(migrated - fromLots - balanceOnly, [MIGRATION_SOURCE_HISTORY_MISSING_REASON], "partial");
   };
 
+  /**
+   * Gas comes out of the wallet's free ETH, newest arrival first, and never out of a
+   * pool's idle ETH (user decision 2026-12-11). What free ETH cannot cover still
+   * leaves the balance, with a visible reason.
+   */
+  const payTransactionFee = (fee: EngineV2TransactionFee) => {
+    let remaining = parseAmount(fee.feeRaw);
+    if (remaining <= 0n) return;
+    const newestFirst = freeFunds
+      .filter((funds) => funds.tokenAddress === NATIVE_TOKEN_ADDRESS && funds.openAmount > 0n)
+      .sort((left, right) => right.arrival - left.arrival);
+    for (const funds of newestFirst) {
+      if (remaining <= 0n) break;
+      const amount = funds.openAmount < remaining ? funds.openAmount : remaining;
+      funds.openAmount -= amount;
+      remaining -= amount;
+      if (funds.balanceBacked) addResidual(NATIVE_TOKEN_ADDRESS, amount.toString(), "out", []);
+    }
+    const reasonCodes = remaining > 0n ? [GAS_FEE_EXCEEDS_FREE_NATIVE_REASON] : [];
+    if (remaining > 0n) addResidual(NATIVE_TOKEN_ADDRESS, remaining.toString(), "out", reasonCodes);
+    cashFlows.push({
+      eventId: null,
+      flowKind: "gas_fee",
+      tokenAddress: NATIVE_TOKEN_ADDRESS,
+      amountRaw: fee.feeRaw,
+      valueUsdAtEvent: null,
+      txHash: fee.txHash,
+      occurredAt: fee.occurredAt,
+      coverageStatus: remaining > 0n ? "partial" : "full",
+      reasonCodes,
+    });
+  };
+  // Each transaction's fee is paid once, before its own events and after earlier ones:
+  // a cursor walks the fees in time order and a lookup finds the event's own fee.
+  const feesByTx = new Map((input.transactionFees ?? []).map((fee) => [fee.txHash.toLowerCase(), fee] as const));
+  const feesInOrder = [...feesByTx.values()].sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime());
+  const paidFees = new Set<EngineV2TransactionFee>();
+  let feeCursor = 0;
+  const payOnce = (fee: EngineV2TransactionFee | undefined) => {
+    if (!fee || paidFees.has(fee)) return;
+    paidFees.add(fee);
+    payTransactionFee(fee);
+  };
+  const payFeesDueBefore = (event: EngineV2DomainEventLike | null) => {
+    while (feeCursor < feesInOrder.length
+      && (!event || feesInOrder[feeCursor]!.occurredAt.getTime() < event.occurredAt.getTime())) {
+      payOnce(feesInOrder[feeCursor]);
+      feeCursor += 1;
+    }
+    if (event) payOnce(feesByTx.get(event.txHash.toLowerCase()));
+  };
+
   for (const event of input.events) {
+    payFeesDueBefore(event);
+    // Excluded transfers (spam, unrecognised assets, no economic effect) stay out of
+    // the books; only the gas their transaction cost was paid, above.
+    if (event.coverageStatus === EXCLUDED_COVERAGE) continue;
     const movements = movementEntries(event);
     if (MIGRATION_EVENT_TYPES.has(event.eventType)) {
       if (event.eventType === "liquid_migrated") migrateResidualToken(event, movements);
@@ -574,7 +687,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
           reasonCodes: event.reasonCodes,
         });
         addResidual(movement.tokenAddress, movement.amountRaw, "in", event.reasonCodes);
-        addFreeFunds(movement.tokenAddress, parseAmount(movement.amountRaw));
+        addFreeFunds(movement.tokenAddress, parseAmount(movement.amountRaw), true);
       }
       continue;
     }
@@ -696,6 +809,18 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       continue;
     }
 
+    // A transaction no rule recognised still moves the balances it was seen to move
+    // (F7-T3). It is not income, expense or a swap, and never capital contributed.
+    if (isBalanceOnlyEvent(event)) {
+      const reasons = [...event.reasonCodes, UNCLASSIFIED_MOVEMENT_REASON];
+      for (const movement of movements.filter((item) => !item.positionOrLockNft && !item.nft)) {
+        addResidual(movement.tokenAddress, movement.amountRaw, movement.direction, reasons);
+        if (movement.direction === "out") consumeResidualLots({ event, movement, markSwap: false, debitsBalance: true });
+        else addFreeFunds(movement.tokenAddress, parseAmount(movement.amountRaw), true);
+      }
+      continue;
+    }
+
     // Whatever left the wallet in any other way is spent too, in the same order.
     for (const movement of movements.filter((item) => item.direction === "out" && !item.positionOrLockNft)) {
       consumeResidualLots({ event, movement, markSwap: false, debitsBalance: false });
@@ -703,9 +828,11 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
 
     // Income and every other arrival belong to no pool.
     for (const movement of movements.filter((item) => item.direction === "in" && !item.positionOrLockNft)) {
-      addFreeFunds(movement.tokenAddress, parseAmount(movement.amountRaw));
+      addFreeFunds(movement.tokenAddress, parseAmount(movement.amountRaw), false);
     }
   }
+
+  payFeesDueBefore(null);
 
   const residualLotProjections = residualLots
     .map((lot): EngineV2ResidualLotProjection => ({
@@ -741,23 +868,27 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       reasonCodes: lot.reasonCodes,
     }));
 
-  const openFromMigrationOnly = [...lotsFromMigrationOnly].filter((lot) => lot.openAmount > 0n).length;
-  if (residualInventory.length === openFromMigrationOnly) {
-    for (const [tokenAddress, item] of residualByToken.entries()) {
-      if (item.amount === 0n) continue;
-      residualInventory.push({
-        tokenAddress,
-        amountRaw: item.amount.toString(),
-        poolId: null,
-        sourceWithdrawalId: null,
-        sourceEventId: null,
-        status: "open",
-        consumedByEventIds: [],
-        valueUsdAtEvent: null,
-        coverageStatus: item.reasonCodes.size > 0 ? "partial" : "full",
-        reasonCodes: [...item.reasonCodes, "missing_explicit_pool_evidence"],
-      });
-    }
+  // What the token balance holds beyond its balance-backed open lots belongs to no
+  // pool: it is published beside the lots, never inside them (F7-T3).
+  const backedOpenByToken = new Map<string, bigint>();
+  for (const lot of balanceBackedLots) {
+    if (lot.openAmount > 0n) backedOpenByToken.set(lot.tokenAddress, (backedOpenByToken.get(lot.tokenAddress) ?? 0n) + lot.openAmount);
+  }
+  for (const [tokenAddress, item] of residualByToken.entries()) {
+    const unallocated = item.amount - (backedOpenByToken.get(tokenAddress) ?? 0n);
+    if (unallocated === 0n) continue;
+    residualInventory.push({
+      tokenAddress,
+      amountRaw: unallocated.toString(),
+      poolId: null,
+      sourceWithdrawalId: null,
+      sourceEventId: null,
+      status: "open",
+      consumedByEventIds: [],
+      valueUsdAtEvent: null,
+      coverageStatus: item.reasonCodes.size > 0 ? "partial" : "full",
+      reasonCodes: [...item.reasonCodes, "missing_explicit_pool_evidence"],
+    });
   }
 
   return {

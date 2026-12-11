@@ -133,6 +133,7 @@ async function persistClassificationsToDb(input: {
     }
     const isThirdParty = isThirdPartyTransaction(item.tx, input.walletAddress as Address);
     const allMovements = extractCanonicalMovements({
+      chainId: input.chainId,
       walletAddress: input.walletAddress,
       transaction: item.tx,
     }).map((movement) => ({

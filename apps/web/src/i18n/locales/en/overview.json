@@ -374,5 +374,27 @@
       "UNSUPPORTED_CHAIN": "This chain is not supported for Overview yet.",
       "OVERVIEW_FAILED": "Overview could not be rendered right now."
     }
+  },
+  "balanceCheck": {
+    "title": "Balance check",
+    "description": "Balances rebuilt from the analysed history compared with the chain at block {{block}}: {{matchCount}} match, {{differsCount}} differ, {{unavailableCount}} could not be read. A difference is not explained.",
+    "failedDescription": "The on-chain balances could not be read during the last analysis.",
+    "unconfirmedDescription": "{{count}} analysed transactions have no confirmed receipt status: their movements were not counted, so the check is not conclusive.",
+    "unavailableAmount": "Unavailable",
+    "rawUnits": "{{amount}} (raw units, token decimals unknown)",
+    "onChainUnavailable": "Not read",
+    "missingFeeDescription": "{{count}} transactions sent by the wallet have no fee data: the rebuilt ETH balance misses those fees, so it is not compared.",
+    "rebuiltIncomplete": "Rebuild incomplete",
+    "status": {
+      "match": "Matches the chain",
+      "differs": "Differences",
+      "unavailable": "Not checked"
+    },
+    "columns": {
+      "asset": "Asset",
+      "rebuilt": "Rebuilt",
+      "onChain": "On-chain",
+      "difference": "Difference"
+    }
   }
 }

@@ -14,6 +14,7 @@ import {
   useAnalysisStatusQuery,
   useOverviewActivityQuery,
   useOverviewChartQuery,
+  useOverviewBalanceCheckQuery,
   useOverviewProtocolPositionsQuery,
   useOverviewQuery,
   useOverviewShellQuery,
@@ -114,6 +115,10 @@ export function OverviewContainer() {
     {
       enabled: enableTertiarySlices,
     },
+  );
+  const balanceCheckQuery = useOverviewBalanceCheckQuery(
+    { walletAddress: walletAddress ?? "", chainId: resolvedChainId },
+    { enabled: enableTertiarySlices },
   );
   const analysisStatusQuery = useAnalysisStatusQuery(
     {
@@ -311,6 +316,7 @@ export function OverviewContainer() {
       chartViewModel={chartViewModel}
       activityViewModel={activityViewModel}
       protocolPositionsViewModel={protocolPositionsViewModel}
+      balanceCheck={balanceCheckQuery.data ?? null}
       visibleAssetRows={visibleRows}
       hiddenAssetRows={hiddenRows}
       showHiddenAssets={showHiddenAssets}
