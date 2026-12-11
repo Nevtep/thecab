@@ -55,6 +55,20 @@ export function hasInternalError(tx: MoralisDecodedTransaction) {
   return (tx.internal_transactions ?? []).some((internal) => internal.error);
 }
 
+/** Native value that reached the wallet through a call that did not revert. */
+export function hasInboundNativeTransfer(tx: MoralisDecodedTransaction, walletAddress: string) {
+  return (tx.internal_transactions ?? []).some((internal) =>
+    !internal.error && normalizeAddress(internal.to) === walletAddress && positiveAmount(internal.value));
+}
+
+function positiveAmount(value: string | null | undefined) {
+  try {
+    return BigInt(value || "0") > 0n;
+  } catch {
+    return false;
+  }
+}
+
 export function hasSwapLog(tx: MoralisDecodedTransaction) {
   return (tx.logs ?? []).some((log) => (
     log.decoded_event?.signature?.startsWith("Swap(")

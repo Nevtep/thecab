@@ -5,7 +5,7 @@ import { lookupProtocolContract } from "@/server/protocols/registry";
 import { normalizeAddress, normalizeTxHash, shortHash } from "./address";
 import { registryKind } from "./abi-registry";
 import { CORE_BASE_TOKENS } from "./constants";
-import { approvalLogs, hasInternalError, hasSwapLog, transferLogs } from "./log-evidence";
+import { approvalLogs, hasInboundNativeTransfer, hasInternalError, hasSwapLog, transferLogs } from "./log-evidence";
 import type {
   AbiRegistryEntry,
   Address,
@@ -152,7 +152,9 @@ export function classifyDecodedTransaction(input: {
   const aeroProtocolCall = target?.protocolVersion === "aero"
     && target.role !== "aero_token" && target.role !== "emissions_receipt_token";
 
-  if (initiatedByWallet && outboundTransfers.length > 0 && inboundTransfers.length === 0 && !aeroProtocolCall) {
+  // Native ETH that came back means something was received: not a cash-out (F7-T3).
+  if (initiatedByWallet && outboundTransfers.length > 0 && inboundTransfers.length === 0 && !aeroProtocolCall
+    && !hasInboundNativeTransfer(tx, walletAddress)) {
     return {
       classification: "cash_out_token_transfer",
       confidence: "medium",
