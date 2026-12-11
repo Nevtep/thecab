@@ -6,6 +6,7 @@ import type { LiveSnapshotResult } from "./snapshot";
 
 export const LIVE_IDLE_BALANCE_REASON = "live_idle_balance";
 export const LIVE_IDLE_STALE_REASON = "live_idle_stale";
+export const LIVE_IDLE_UNAVAILABLE_REASON = "live_idle_balance_unavailable";
 
 type IdleLot = {
   tokenAddress: string;
@@ -16,6 +17,14 @@ type IdleLot = {
   symbol: string | null;
   decimals: number | null;
 };
+
+function withReason<T extends IdleRow>(row: T, reason: string, partial: boolean): T {
+  return {
+    ...row,
+    coverageStatus: partial ? "partial" : row.coverageStatus,
+    coverageReasonCodes: row.coverageReasonCodes.includes(reason) ? row.coverageReasonCodes : [...row.coverageReasonCodes, reason],
+  };
+}
 
 type IdleRow = {
   currentResidualValueUsd: number;
@@ -40,8 +49,9 @@ function remainingOf(lot: IdleLot, spent: bigint) {
  * A pool's idle balance as of the live block (decision 2026-12-11, `AGENTS.md` amendment): the
  * wallet's live balance of each token, when below what the books hold, spends the difference
  * first in, first out over the lots the analysis left open. Display only: nothing is stored.
- * A last-good read spends it too, flagged with its age; with no balance the idle stays as
- * analyzed, dated with the last analyzed day. Lots keep the value of the events that left them idle.
+ * A last-good read, or a balance carried from an earlier read, spends it too, flagged with its
+ * age; with no balance the idle stays as analyzed, dated with the last analyzed day and flagged as
+ * not live. Lots keep the value of the events that left them idle.
  */
 export function applyLiveIdleBalances<T extends IdleRow>(rows: T[], result: LiveSnapshotResult | null): Array<T & { idleValueAsOf?: string | null }> {
   const snapshot = result && result.status !== "unavailable" ? result.snapshot : null;
@@ -50,7 +60,7 @@ export function applyLiveIdleBalances<T extends IdleRow>(rows: T[], result: Live
     const lots = row.idleLots ?? [];
     if (lots.length === 0) return row;
     const readable = snapshot !== null && lots.every((lot) => balances[lot.tokenAddress.toLowerCase()] !== undefined);
-    if (!readable) return { ...row, idleValueAsOf: row.coveredEndDayUtc ?? null };
+    if (!readable) return { ...withReason(row, LIVE_IDLE_UNAVAILABLE_REASON, true), idleValueAsOf: row.coveredEndDayUtc ?? null };
 
     const byToken = new Map<string, { lot: IdleLot; remaining: bigint }[]>();
     for (const lot of lots) {
@@ -64,7 +74,8 @@ export function applyLiveIdleBalances<T extends IdleRow>(rows: T[], result: Live
     const residualTokens = [...byToken].flatMap(([tokenAddress, entries]) => {
       const amount = entries.reduce((sum, entry) => sum + entry.remaining, 0n);
       if (amount === 0n) return [];
-      const values = entries.map(({ lot, remaining }) => (lot.valueUsd === null
+      // A lot spent in full holds nothing to value, priced or not.
+      const values = entries.filter((entry) => entry.remaining > 0n).map(({ lot, remaining }) => (lot.valueUsd === null
         ? null
         : remaining === BigInt(lot.amountRaw) ? Number(lot.valueUsd) : (Number(lot.valueUsd) * Number(remaining)) / Number(BigInt(lot.amountRaw))));
       const { symbol, decimals } = entries[0]!.lot;
@@ -75,15 +86,12 @@ export function applyLiveIdleBalances<T extends IdleRow>(rows: T[], result: Live
         valueUsd: values.some((value) => value === null) ? null : Number(sumDecimals(values)),
       }];
     });
-    const stale = result!.status === "stale";
-    const reason = stale ? LIVE_IDLE_STALE_REASON : LIVE_IDLE_BALANCE_REASON;
+    // Balances carried from an earlier read date the idle with the oldest of them.
+    const carried = lots.flatMap((lot) => snapshot!.walletBalancesAsOf?.[lot.tokenAddress.toLowerCase()] ?? []).sort();
+    const stale = result!.status === "stale" || carried.length > 0;
     return {
-      ...row,
-      residualTokens,
-      currentResidualValueUsd: Number(sumDecimals(residualTokens.map((token) => token.valueUsd ?? 0))),
-      idleValueAsOf: snapshot!.capturedAt,
-      coverageStatus: stale ? "partial" : row.coverageStatus,
-      coverageReasonCodes: row.coverageReasonCodes.includes(reason) ? row.coverageReasonCodes : [...row.coverageReasonCodes, reason],
+      ...withReason({ ...row, residualTokens, currentResidualValueUsd: Number(sumDecimals(residualTokens.map((token) => token.valueUsd ?? 0))) }, stale ? LIVE_IDLE_STALE_REASON : LIVE_IDLE_BALANCE_REASON, stale),
+      idleValueAsOf: carried[0] ?? snapshot!.capturedAt,
     };
   });
 }

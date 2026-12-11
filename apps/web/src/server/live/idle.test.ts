@@ -41,10 +41,30 @@ test("a last-good balance spends it too, dated and flagged; no balance keeps the
     const [row] = applyLiveIdleBalances([pool()], missing as never);
     assert.equal(row.currentResidualValueUsd, 50);
     assert.equal(row.idleValueAsOf, "2026-12-01");
+    // The analyzed amount stands, but it is not the live balance: the row says so.
+    assert.equal(row.coverageStatus, "partial");
+    assert.deepEqual(row.coverageReasonCodes, ["live_idle_balance_unavailable"]);
   }
 });
 
 test("rows stored before idle lots existed, or without idle, are left alone", () => {
   const legacy = { ...pool(), idleLots: undefined };
   assert.equal(applyLiveIdleBalances([legacy], read("0"))[0], legacy);
+});
+
+test("a balance carried from an earlier read is spent too, with that read's age, flagged", () => {
+  const carried = { status: "ok", ageSeconds: 0, snapshot: { capturedAt: CAPTURED, walletBalances: { [TOKEN]: "0" }, walletBalancesAsOf: { [TOKEN]: "2026-12-11T09:00:00.000Z" } } } as never;
+  const [row] = applyLiveIdleBalances([pool()], carried);
+  assert.deepEqual(row.residualTokens, []);
+  assert.equal(row.idleValueAsOf, "2026-12-11T09:00:00.000Z");
+  assert.equal(row.coverageStatus, "partial");
+  assert.deepEqual(row.coverageReasonCodes, ["live_idle_stale"]);
+});
+
+test("a fully spent unpriced lot does not hide the value of the priced lot that remains", () => {
+  // Two 100-unit lots of one token, the first unpriced; 100 left the wallet, all of the first.
+  const lots = [lot({ aheadRaw: "0", walletBookedRaw: "200", valueUsd: null }), lot({ aheadRaw: "100", walletBookedRaw: "200", valueUsd: "50" })];
+  const [row] = applyLiveIdleBalances([pool({ idleLots: lots })], read("100"));
+  assert.deepEqual(row.residualTokens.map((token) => [token.amountFormatted, token.valueUsd]), [["100", 50]]);
+  assert.equal(row.currentResidualValueUsd, 50);
 });

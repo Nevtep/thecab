@@ -102,6 +102,7 @@
     "live_position_not_held": "La wallet ya no tiene esta posición on-chain; el análisis termina antes de que saliera, así que se muestra el último valor analizado hasta volver a analizar la wallet.",
     "live_idle_balance": "Saldo ocioso gastado en orden de llegada hasta el saldo en vivo de la wallet; los montos conservan el valor de los eventos que los dejaron ociosos.",
     "live_idle_stale": "La lectura en vivo falló; el saldo ocioso se gasta hasta el último saldo leído on-chain.",
+    "live_idle_balance_unavailable": "No se pudo leer el saldo en vivo de la wallet; el saldo ocioso es el analizado, fechado con el último día analizado.",
     "idle_tokens_unavailable": "No se pudieron listar los tokens ociosos, así que no se leyeron los saldos en vivo de la wallet.",
     "migration_link_unresolved": "La migración no pudo vincularse con la posición anterior mediante evidencia on-chain",
     "migration_source_history_missing": "Falta el historial de la posición migrada, por lo que su costo base no se hereda por completo",
