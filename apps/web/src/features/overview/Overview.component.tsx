@@ -46,6 +46,8 @@ import { CapitalAllocationSection } from "@/features/overview/CapitalAllocationS
 import { OverviewBalanceCheck } from "@/features/overview/OverviewBalanceCheck";
 import { PortfolioAeroBreakEven } from "@/features/overview/PortfolioAeroBreakEven";
 import type { PortfolioAeroBreakEvenView } from "@/server/deposits/aeroBreakEven";
+import { WalletResultCard } from "@/features/overview/wallet-result/WalletResultCard";
+import type { WalletResultResponse } from "@/server/overview/wallet-result/wallet-result.service";
 import type { BalanceCheckResponse } from "@/server/overview/balanceCheck";
 import { LockedAeroSection } from "@/features/overview/LockedAeroSection";
 import { WalletChainsSection } from "@/features/overview/wallet-chains/WalletChainsSection";
@@ -77,6 +79,8 @@ type OverviewComponentProps = {
   balanceCheck: BalanceCheckResponse | null;
   /** Wallet-wide AERO break-even (spec 018 FR-011); null without manual deposits. */
   aeroBreakEven?: PortfolioAeroBreakEvenView | null;
+  /** Wallet result in underlying assets (spec 022 FR-009); links to its detail screen. */
+  walletResult?: WalletResultResponse | null;
   visibleAssetRows: OverviewViewModel["assets"]["rows"];
   hiddenAssetRows: OverviewViewModel["assets"]["rows"];
   showHiddenAssets: boolean;
@@ -275,6 +279,7 @@ export function OverviewComponent({
   protocolPositionsViewModel,
   balanceCheck,
   aeroBreakEven = null,
+  walletResult = null,
   visibleAssetRows,
   hiddenAssetRows,
   showHiddenAssets,
@@ -729,6 +734,7 @@ export function OverviewComponent({
                   range={range}
                 />
               )}
+              <WalletResultCard response={walletResult} />
               <PortfolioAeroBreakEven view={aeroBreakEven} />
               <OverviewBalanceCheck check={balanceCheck} />
             </div>

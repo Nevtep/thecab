@@ -44,6 +44,9 @@ export const queryKeys = {
     ["overview-balance-check", chainId, walletAddress ?? ""] as const,
   overviewAeroBreakEven: ({ chainId, walletAddress }: BaseParams) =>
     ["overview-aero-break-even", chainId, walletAddress ?? ""] as const,
+  /** Wallet result in underlying assets (spec 022); the range changes every figure but the quantities. */
+  overviewWalletResult: ({ chainId, walletAddress, range }: OverviewParams) =>
+    ["overview-wallet-result", chainId, walletAddress ?? "", range] as const,
   overviewScope: ({ chainId, walletAddress }: BaseParams) =>
     [
       ["overview", chainId, walletAddress ?? ""] as const,
@@ -53,6 +56,7 @@ export const queryKeys = {
       ["overview-protocol-positions", chainId, walletAddress ?? ""] as const,
       ["overview-balance-check", chainId, walletAddress ?? ""] as const,
       ["overview-aero-break-even", chainId, walletAddress ?? ""] as const,
+      ["overview-wallet-result", chainId, walletAddress ?? ""] as const,
       ["rebalance-decision", chainId, walletAddress ?? ""] as const,
       // Positions (spec 019) and the kind-specific detail sections it shows.
       ["positions", chainId, walletAddress ?? ""] as const,
