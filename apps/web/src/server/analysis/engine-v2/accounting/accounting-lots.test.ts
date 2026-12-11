@@ -368,3 +368,30 @@ test("an unattributed spend still leaves the queue", () => {
 
   assert.deepEqual(openByPool(result), []);
 });
+
+test("a bridge of the wallet moves its funds between chains without booking capital in or out", () => {
+  const token = "0x00000000000000000000000000000000000000aa";
+  const result = accountCashAndResidualInventory({
+    events: [
+      event({ id: "in-1", eventType: "cash_in_token_transfer", evidenceJson: { movements: [{ direction: "in", tokenAddress: token, amountRaw: "100" }] } }),
+      event({ id: "bridge-out", eventType: "bridge_transfer_out", eventFamily: "transfer", sequenceIndex: 1, evidenceJson: { movements: [
+        { direction: "out", tokenAddress: token, amountRaw: "100" },
+        { direction: "out", tokenAddress: null, assetType: "native", amountRaw: "3" },
+      ] } }),
+      event({ id: "bridge-in", eventType: "bridge_transfer_in", eventFamily: "transfer", sequenceIndex: 2, evidenceJson: { movements: [
+        { direction: "in", tokenAddress: token, amountRaw: "95" },
+      ] } }),
+      event({ id: "away", eventType: "cash_out_bridge_transfer", eventFamily: "cashflow", sequenceIndex: 3, evidenceJson: { movements: [
+        { direction: "out", tokenAddress: token, amountRaw: "15" },
+      ] } }),
+    ],
+  });
+  assert.deepEqual(result.cashFlows.map((flow) => [flow.flowKind, flow.tokenAddress, flow.amountRaw]), [
+    ["cash_in", token, "100"],
+    ["bridge_out", token, "100"],
+    ["bridge_out", null, "3"],
+    ["bridge_in", token, "95"],
+    ["cash_out", token, "15"],
+  ]);
+  assert.equal(result.residualInventory[0]?.amountRaw, "80");
+});

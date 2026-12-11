@@ -7,7 +7,8 @@ import { MIGRATION_EVENT_TYPES, MIGRATION_SOURCE_HISTORY_MISSING_REASON } from "
 
 export type EngineV2CashFlowProjection = {
   eventId: string | null;
-  flowKind: "cash_in" | "cash_out" | "swap_in" | "swap_out" | "gas_fee" | "unresolved";
+  /** `bridge_in` and `bridge_out` move the wallet's own funds between chains: never capital. */
+  flowKind: "cash_in" | "cash_out" | "bridge_in" | "bridge_out" | "swap_in" | "swap_out" | "gas_fee" | "unresolved";
   tokenAddress: string | null;
   amountRaw: string | null;
   valueUsdAtEvent: string | null;
@@ -555,7 +556,8 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       continue;
     }
     const eventPoolIds = poolIdsForEvent(input.links ?? [], event);
-    if (event.eventType.startsWith("cash_in") || event.eventType === "native_transfer_in") {
+    const bridgeIn = event.eventType === "bridge_transfer_in";
+    if (bridgeIn || event.eventType.startsWith("cash_in") || event.eventType === "native_transfer_in") {
       // A cash-in only credits inbound movements; an outbound leg in the same
       // transaction is never turned into an inflow.
       const inbound = movements.length
@@ -564,7 +566,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       for (const movement of inbound) {
         cashFlows.push({
           eventId: event.id ?? null,
-          flowKind: "cash_in",
+          flowKind: bridgeIn ? "bridge_in" : "cash_in",
           tokenAddress: movement.tokenAddress,
           amountRaw: movement.amountRaw,
           valueUsdAtEvent: movement.valueUsdAtEvent,
@@ -578,14 +580,15 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       }
       continue;
     }
-    if (event.eventType.startsWith("cash_out") || event.eventType === "native_transfer_out") {
+    const bridgeOut = event.eventType === "bridge_transfer_out";
+    if (bridgeOut || event.eventType.startsWith("cash_out") || event.eventType === "native_transfer_out") {
       const outbound = movements.length
         ? movements.filter((movement) => movement.direction === "out")
         : [{ direction: "out" as const, tokenAddress: null, amountRaw: null, valueUsdAtEvent: null }];
       for (const movement of outbound) {
         cashFlows.push({
           eventId: event.id ?? null,
-          flowKind: "cash_out",
+          flowKind: bridgeOut ? "bridge_out" : "cash_out",
           tokenAddress: movement.tokenAddress,
           amountRaw: movement.amountRaw,
           valueUsdAtEvent: movement.valueUsdAtEvent,

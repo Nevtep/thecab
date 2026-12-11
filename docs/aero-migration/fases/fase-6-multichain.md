@@ -81,6 +81,20 @@ La salida no se contabiliza y la vuelta cuenta como aporte. El capital aportado 
 
 Para cerrar F6-T5 hay que verificar que el `cash_in` de la tx 5 desaparezca y que la tx 1 deje de quedar `unresolved`.
 
+### Estado de F6-T5 en Base (2026-12-10)
+
+Hecho en la rama `aero/fase-6-bridges` (`odd/tasks/aero-fase-6-bridges.md`):
+
+- `BRIDGE_TOKEN` se lee del log `SentTransferRemote` del warp route, que da dominio, destinatario y monto enviado. Si el destinatario es la wallet, el evento es `bridge_transfer_out`; si es otro, `cash_out_bridge_transfer`. Sin ese log, el lote queda `unresolved`. El swap del mismo lote se contabiliza aparte.
+- La entrada se reconoce cuando la cuenta interchain de la wallet participa en la transacción. La dirección se deriva sin consultas: CREATE2 del router ICA de Base, con origen y router remoto tomados del log `Process` del Mailbox, el Metarouter como `owner` y la wallet como `salt`. Para la tx 5 da exactamente `0x80904b15…aed6`. El evento es `bridge_transfer_in`.
+- La contabilidad los registra como `bridge_out` y `bridge_in`: no son capital aportado ni retirado.
+- `EXECUTE_CROSS_CHAIN` y `REDEEM` siguen sin soporte (`unresolved`).
+
+Queda pendiente:
+
+- Las patas de Ethereum (tx 2 y 3) entran con el historial por cadena (F6-T3).
+- Verificar sobre el re-análisis real: hace falta un entorno con las claves de los proveedores.
+
 ## Criterios de salida
 - [ ] Lista de cadenas y contratos con evidencia.
 - [ ] Posiciones y locks de todas las cadenas soportadas visibles en la wallet de referencia.

@@ -1,0 +1,143 @@
+/**
+ * Bridges as transfers inside the wallet (odd/tasks/aero-fase-6-bridges.md S1-S4).
+ * The bridge-out and the return delivery are real Base transactions; the
+ * third-party recipient and the foreign delivery are SYNTHETIC variants of them.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
+import { aeroFacts } from "@/server/protocols/aero/basicPoolChain";
+import { walletInterchainAccount } from "@/server/protocols/aero/hyperlane";
+import { METAROUTER_FIXTURE_WALLET, metarouterTx } from "@/server/protocols/aero/metarouterFixtureTx";
+import {
+  THIRD_PARTY, TOKEN_A, WALLET, buildTx, commandInput, erc20, executeData, registry,
+} from "@/server/protocols/aero/syntheticMetarouterTx";
+
+import { classifyTransactionsChronologically } from "./chronological-classifier";
+
+const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const CBBTC = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
+const WARP_ROUTE = "0x37e637891a558b5b621723cbf8fc771525f280c1";
+const SENT_TRANSFER_REMOTE = "0xd229aacb94204188fe8042965fa6b269c62dc5818b21238779ab64bdd17efeec";
+const OTHER_WALLET = "0x00000000000000000000000000000000000b0b00";
+
+function classify(tx: MoralisDecodedTransaction, walletAddress: string = METAROUTER_FIXTURE_WALLET) {
+  const [item] = classifyTransactionsChronologically({
+    transactions: [tx], walletAddress: walletAddress as Address, chainId: 8453, registry: registry(), basicFacts: aeroFacts(),
+  });
+  return [item!.classification, ...(item!.additionalClassifications ?? [])];
+}
+
+const flows = (movements: Array<{ direction?: string; tokenAddress?: string | null; amountRaw: string | null; assetType: string }> | undefined) =>
+  (movements ?? []).map((movement) => `${movement.direction}:${movement.assetType === "native" ? "native" : movement.tokenAddress}:${movement.amountRaw}`).sort();
+
+test("the wallet's own interchain account derives from the Metarouter message (real tx 0x033e5883)", () => {
+  assert.equal(walletInterchainAccount({
+    chainId: 8453,
+    origin: 1,
+    remoteRouter: "0x000000000000000000000000d61f078592ced81449a7405d837ff1b963b830ea",
+    wallet: METAROUTER_FIXTURE_WALLET,
+  }), "0x80904b15b8ba41d9905ab962ce648819f213aed6");
+});
+
+test("a bridge to the wallet itself is a transfer out of Base, and the batch swap is booked apart", () => {
+  const events = classify(metarouterTx("bridge-out"));
+
+  assert.deepEqual(events.map((event) => [event.eventType, event.coverageStatus, event.reasonCodes]), [
+    ["swap", "full", []],
+    ["bridge_transfer_out", "full", []],
+  ]);
+  assert.deepEqual(flows(events[0]!.movements), [`in:${USDC}:38543225297`, `out:${CBBTC}:54000000`]);
+  assert.deepEqual(flows(events[1]!.movements), [`out:${USDC}:38543224430`, "out:native:176165250000000"]);
+  assert.deepEqual(events[1]!.metadataJson, {
+    tokenAddress: USDC,
+    bridge: WARP_ROUTE,
+    destinationDomain: 1,
+    recipient: METAROUTER_FIXTURE_WALLET,
+    sentAmountRaw: "38543224430",
+    deliveredAmountRaw: "38537443814",
+    bridgeFeeRaw: "5780616",
+    messageFeeRaw: "176165250000000",
+    protocolVersion: "aero",
+  });
+});
+
+test("a bridge to someone else is a cash out, not an internal transfer", () => {
+  const bridge = (recipient: string) => commandInput(0x12, {
+    token: TOKEN_A, bridge: WARP_ROUTE, domain: 1, recipient,
+  });
+  const sent = (recipient: string) => ({
+    address: WARP_ROUTE,
+    topics: [SENT_TRANSFER_REMOTE, `0x${"1".padStart(64, "0")}`, `0x${recipient.slice(2).padStart(64, "0")}`],
+    data: `0x${(90n).toString(16).padStart(64, "0")}` as `0x${string}`,
+  });
+  const tx = (recipient: string) => buildTx({
+    data: executeData([{ byte: 0x12, input: bridge(recipient) }]),
+    logs: [erc20(TOKEN_A, WALLET, WARP_ROUTE, 100n), sent(recipient)],
+  });
+
+  const own = classify(tx(WALLET), WALLET);
+  assert.deepEqual(own.map((event) => [event.eventType, event.coverageStatus]), [["bridge_transfer_out", "full"]]);
+
+  const foreign = classify(tx(THIRD_PARTY), WALLET);
+  assert.deepEqual(foreign.map((event) => [event.eventType, event.coverageStatus]), [["cash_out_bridge_transfer", "full"]]);
+  assert.deepEqual(flows(foreign[0]!.movements), [`out:${TOKEN_A}:100`]);
+});
+
+test("a bridge command without its transfer log stays unresolved", () => {
+  const events = classify(buildTx({
+    data: executeData([{ byte: 0x12, input: commandInput(0x12, { token: TOKEN_A, bridge: WARP_ROUTE, domain: 1, recipient: WALLET }) }]),
+    logs: [erc20(TOKEN_A, WALLET, WARP_ROUTE, 100n)],
+  }), WALLET);
+
+  assert.deepEqual(events.map((event) => [event.eventType, event.coverageStatus]), [["router_execute", "unresolved"]]);
+  assert.deepEqual(events[0]!.reasonCodes, ["metarouter_operation_without_evidence"]);
+});
+
+test("cross-chain commands other than the bridge stay unsupported", () => {
+  const events = classify(buildTx({ data: executeData([{ byte: 0x13 }]), logs: [] }), WALLET);
+
+  assert.deepEqual(events.map((event) => [event.eventType, event.coverageStatus]), [["router_execute", "unresolved"]]);
+  assert.deepEqual(events[0]!.reasonCodes, ["metarouter_operation_not_supported"]);
+});
+
+test("funds delivered by the wallet's own interchain account come back as a transfer in", () => {
+  const events = classify(metarouterTx("bridge-return-delivery"));
+
+  assert.deepEqual(events.map((event) => [event.eventType, event.eventFamily, event.coverageStatus, event.reasonCodes]), [
+    ["bridge_transfer_in", "transfer", "full", ["third_party_transaction"]],
+  ]);
+  assert.deepEqual(events[0]!.evidence, {
+    sourceClassifier: "hyperlane-delivery",
+    source: "transfer_to_wallet",
+    movementCount: 1,
+    deliveries: [{
+      origin: 1,
+      remoteRouter: "0x000000000000000000000000d61f078592ced81449a7405d837ff1b963b830ea",
+      account: "0x80904b15b8ba41d9905ab962ce648819f213aed6",
+    }],
+    protocolVersion: "aero",
+  });
+});
+
+test("a delivery by another wallet's interchain account is not the wallet's bridge", () => {
+  const tx = metarouterTx("bridge-return-delivery");
+  // Same delivery, but its cbBTC lands in another wallet: that wallet's account did not run it.
+  const retargeted: MoralisDecodedTransaction = {
+    ...tx,
+    logs: tx.logs!.map((log) => (log.address?.toLowerCase() === CBBTC
+      ? {
+        ...log,
+        topic2: `0x${OTHER_WALLET.slice(2).padStart(64, "0")}`,
+        decoded_event: {
+          ...log.decoded_event,
+          params: log.decoded_event!.params!.map((param) => (param.name === "to" ? { ...param, value: OTHER_WALLET } : param)),
+        },
+      }
+      : log)),
+  };
+
+  const events = classify(retargeted, OTHER_WALLET);
+  assert.deepEqual(events.map((event) => event.eventType), ["cash_in_token_transfer"]);
+});

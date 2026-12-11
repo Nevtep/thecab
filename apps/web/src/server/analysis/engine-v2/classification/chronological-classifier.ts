@@ -1,3 +1,4 @@
+import { walletInterchainDeliveries } from "@/server/protocols/aero/hyperlane";
 import { toFunctionSelector } from "viem";
 import type { AbiRegistryEntry, Address, MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 import { extractCanonicalMovements } from "@/server/analysis/engine-v2/canonicalization/canonical-movements";
@@ -78,7 +79,9 @@ const unattributed = (reason: string): EngineV2Classification => ({
  * - Only zero-amount movements: no economic effect, excluded.
  * - Only unknown assets: unrecognized asset, excluded and visible (out of scope
  *   for Aero accounting; trust not evaluated, never claimed as spam).
- * - Only known fungible assets in: capital in (cash-in).
+ * - Only known fungible assets in: capital in (cash-in), unless the wallet's own
+ *   Hyperlane interchain account delivers them: then they come back from a
+ *   bridge of the wallet (`bridge_transfer_in`, see protocols/aero/hyperlane.ts).
  * - Only known fungible assets out: capital out (product spec: a transfer out
  *   of the wallet is a cash out).
  * - Only known protocol NFTs in (positions, locks): received by transfer; the
@@ -157,6 +160,17 @@ export function classifyThirdPartyTransaction(input: {
       confidence: "high",
       reasonCodes: ["third_party_transaction"],
       evidence: { sourceClassifier: "third-party-guard", source: "transfer_from_wallet", movementCount: known.length },
+    };
+  }
+  const deliveries = walletInterchainDeliveries({ tx: input.tx, chainId: input.chainId, wallet });
+  if (deliveries.length > 0) {
+    return {
+      eventType: "bridge_transfer_in",
+      eventFamily: "transfer",
+      coverageStatus: "full",
+      confidence: "high",
+      reasonCodes: ["third_party_transaction"],
+      evidence: { sourceClassifier: "hyperlane-delivery", source: "transfer_to_wallet", movementCount: known.length, deliveries },
     };
   }
   return {
