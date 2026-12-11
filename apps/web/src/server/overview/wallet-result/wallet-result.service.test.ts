@@ -30,7 +30,10 @@ function deps(storedKey: string | null, calls: string[] = []): Partial<WalletRes
       { flowKind: "cash_out", valueUsd: 1_000, occurredAt: new Date("2026-11-20T00:00:00Z"), coverageStatus: "full", reasonCodes: [] },
       { flowKind: "cash_in", valueUsd: 2_000, occurredAt: new Date("2026-11-12T00:00:00Z"), coverageStatus: "unresolved", reasonCodes: ["third_party_transaction"] },
     ],
-    readRewards: async () => [{ occurredAt: new Date("2026-11-15T00:00:00Z"), usd: 500 }, { occurredAt: new Date("2026-12-01T00:00:00Z"), usd: 100 }],
+    readRewards: async () => [
+      { occurredAt: new Date("2026-11-15T00:00:00Z"), usd: 500, ownerStatus: "manual_deposit", coverageState: "full" },
+      { occurredAt: new Date("2026-12-01T00:00:00Z"), usd: 100, ownerStatus: "manual_deposit", coverageState: "full" },
+    ],
     readReferenceKey: async () => storedKey,
     readReferencePrices: async ({ tokenAddress }) => {
       calls.push(tokenAddress);
@@ -89,4 +92,44 @@ test("acceptance: changing the reference asset changes FR-002 to FR-005 only, FR
   assert.equal(inBtc.strategyResult.resultUnits, 10);
   assert.deepEqual(inBtc.monthly.rows.map((row) => row.rewardsUnits), [5, 1]);
   assert.deepEqual(inBtc.aeroSellPrice, inUsd.aeroSellPrice);
+});
+
+test("the reference price read starts at the UTC day start of the range, the events keep the exact bound", async () => {
+  const starts: string[] = [];
+  const flowStarts: string[] = [];
+  await getWalletResult({ chainId: 8453, walletAddress: WALLET, range: "30d" }, {
+    ...deps("BTC"),
+    readCashFlows: async ({ startAt }) => { flowStarts.push(startAt.toISOString()); return []; },
+    readReferencePrices: async ({ startAt }) => { starts.push(startAt.toISOString()); return []; },
+  });
+  assert.deepEqual(starts, ["2026-11-08T00:00:00.000Z"]);
+  assert.deepEqual(flowStarts, ["2026-11-08T12:00:00.000Z"]);
+});
+
+test("FR-003: the monthly calendar covers the requested range through today, not only the snapshot days", async () => {
+  const result = await getWalletResult({ chainId: 8453, walletAddress: WALLET, range: "90d" }, {
+    ...deps(null),
+    readDailyValues: async () => [{ day: "2026-10-01", valueUsd: 10_000 }, { day: "2026-11-01", valueUsd: 10_000 }],
+    readCashFlows: async () => [{ flowKind: "cash_out", valueUsd: 50, occurredAt: new Date("2026-12-05T00:00:00Z"), coverageStatus: "full", reasonCodes: [] }],
+    readRewards: async () => [],
+  });
+  assert.deepEqual(result.monthly.rows.map((row) => [row.month, row.withdrawalsUsd]), [["2026-09", 0], ["2026-10", 0], ["2026-11", 0], ["2026-12", 50]]);
+});
+
+test("FR-003: full history starts at the earliest snapshot or activity, and an empty one is just this month", async () => {
+  const months = async (over: Partial<WalletResultDeps>) =>
+    (await getWalletResult({ chainId: 8453, walletAddress: WALLET, range: "full_history" }, { ...deps(null), readDailyValues: async () => [], readCashFlows: async () => [], readRewards: async () => [], ...over }))
+      .monthly.rows.map((row) => row.month);
+  assert.deepEqual(await months({}), ["2026-12"]);
+  assert.deepEqual(await months({
+    readCashFlows: async () => [{ flowKind: "cash_in", valueUsd: 1, occurredAt: new Date("2026-10-20T00:00:00Z"), coverageStatus: "full", reasonCodes: [] }],
+    readRewards: async () => [{ occurredAt: new Date("2026-11-02T00:00:00Z"), usd: 1, ownerStatus: "manual_deposit", coverageState: "full" }],
+  }), ["2026-10", "2026-11", "2026-12"]);
+});
+
+test("FR-003: an unpublished rewards surface leaves every month without rewards or a capital withdrawal mark", async () => {
+  const result = await getWalletResult({ chainId: 8453, walletAddress: WALLET, range: "30d" }, { ...deps(null), readRewards: async () => null });
+  assert.deepEqual(result.monthly.rows.map((row) => [row.rewardsUsd, row.capitalWithdrawal]), [[null, null], [null, null]]);
+  assert.equal(result.monthly.capitalWithdrawalInRange, false);
+  assert.deepEqual(result.monthly.coverage.reasonCodes, ["wallet_result_contribution_unsigned", "wallet_result_rewards_unavailable"]);
 });

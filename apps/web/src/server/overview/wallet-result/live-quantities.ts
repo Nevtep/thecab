@@ -70,6 +70,13 @@ export function currentAssetQuantities(input: {
     }),
   ];
 
+  // Balances this read could not get keep an earlier read's value and time (shared reader).
+  const carried = Object.entries(snapshot.walletBalancesAsOf ?? {})
+    .filter(([token]) => snapshot.walletBalances?.[token] !== undefined)
+    .map(([, asOf]) => asOf);
+  if (carried.length > 0) codes.add("wallet_result_live_stale");
+  const asOf = [snapshot.capturedAt, ...carried].sort()[0];
+
   const byAsset = new Map<string, CurrentAsset>();
   for (const amount of amounts) {
     const symbol = input.symbols.get(amount.token) ?? null;
@@ -89,5 +96,5 @@ export function currentAssetQuantities(input: {
   const assets = [...byAsset.values()].sort((left, right) =>
     (right.valueUsd ?? -1) - (left.valueUsd ?? -1) || left.label.localeCompare(right.label));
   const reasonCodes = [...codes].sort();
-  return { asOf: snapshot.capturedAt, assets, coverage: { state: reasonCodes.length > 0 ? "partial" : "full", reasonCodes } };
+  return { asOf, assets, coverage: { state: reasonCodes.length > 0 ? "partial" : "full", reasonCodes } };
 }

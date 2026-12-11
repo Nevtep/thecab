@@ -85,3 +85,18 @@ test("FR-001: a stale live read is dated, and a failed one leaves quantities una
   const failed = currentAssetQuantities({ chainId: 8453, result: { status: "unavailable", error: "rpc" }, symbols: new Map() });
   assert.deepEqual(failed, { asOf: null, assets: [], coverage: { state: "unavailable", reasonCodes: ["wallet_result_live_unavailable"] } });
 });
+
+test("FR-001: balances carried from an earlier read date the quantities with the oldest read and are flagged stale", () => {
+  const result = currentAssetQuantities({
+    chainId: 8453,
+    result: ok(snapshot({
+      coverage: "partial",
+      walletBalances: { [USDC]: "2500000" },
+      walletBalancesAsOf: { [USDC]: "2026-12-10T08:00:00.000Z" },
+      tokenInfo: { [USDC]: { decimals: 6, price: { usd: 1, lastUpdatedAt: null } } },
+    })),
+    symbols: new Map(),
+  });
+  assert.equal(result.asOf, "2026-12-10T08:00:00.000Z");
+  assert.deepEqual(result.coverage, { state: "partial", reasonCodes: ["wallet_result_live_partial", "wallet_result_live_stale"] });
+});

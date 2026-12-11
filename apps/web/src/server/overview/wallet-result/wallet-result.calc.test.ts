@@ -18,6 +18,8 @@ const flow = (input: Partial<CashFlowRow> & Pick<CashFlowRow, "flowKind" | "occu
 });
 const btc = (prices: Record<string, number>): ReferenceUnit => ({ key: "BTC", priceByDay: new Map(Object.entries(prices)) });
 const usd: ReferenceUnit = { key: "USD", priceByDay: null };
+const reward = (iso: string, value: number | null, ownerStatus = "manual_deposit", coverageState = "full") =>
+  ({ occurredAt: at(iso), usd: value, ownerStatus, coverageState });
 
 test("the daily price index keeps the last stored price of each UTC day", () => {
   const index = dailyPriceIndex([
@@ -62,10 +64,7 @@ test("FR-007: unsigned contributions, unresolved flows and pending bridges are f
 test("FR-003: each month sums rewards and withdrawals in USD and units, and marks capital withdrawals", () => {
   const rows = buildMonthlyRewardsVsWithdrawals({
     months: ["2026-07", "2026-08"],
-    rewards: [
-      { occurredAt: at("2026-07-03T00:00:00Z"), usd: 300 },
-      { occurredAt: at("2026-08-03T00:00:00Z"), usd: 100 },
-    ],
+    rewards: [reward("2026-07-03T00:00:00Z", 300), reward("2026-08-03T00:00:00Z", 100)],
     flows: [
       flow({ flowKind: "cash_out", occurredAt: at("2026-07-05T00:00:00Z"), valueUsd: 200 }),
       flow({ flowKind: "cash_out", occurredAt: at("2026-08-05T00:00:00Z"), valueUsd: 400 }),
@@ -74,15 +73,15 @@ test("FR-003: each month sums rewards and withdrawals in USD and units, and mark
     reference: btc({ "2026-07-03": 100, "2026-07-05": 100, "2026-08-03": 50, "2026-08-05": 50 }),
   });
   assert.deepEqual(rows, [
-    { month: "2026-07", rewardsUsd: 300, rewardsUnits: 3, withdrawalsUsd: 200, withdrawalsUnits: 2, capitalWithdrawal: false, coverage: { state: "full", reasonCodes: [] } },
-    { month: "2026-08", rewardsUsd: 100, rewardsUnits: 2, withdrawalsUsd: 400, withdrawalsUnits: 8, capitalWithdrawal: true, coverage: { state: "full", reasonCodes: [] } },
+    { month: "2026-07", rewardsUsd: 300, rewardsUnits: 3, excludedRewardsUsd: 0, unresolvedRewardsUsd: 0, withdrawalsUsd: 200, withdrawalsUnits: 2, capitalWithdrawal: false, coverage: { state: "full", reasonCodes: [] } },
+    { month: "2026-08", rewardsUsd: 100, rewardsUnits: 2, excludedRewardsUsd: 0, unresolvedRewardsUsd: 0, withdrawalsUsd: 400, withdrawalsUnits: 8, capitalWithdrawal: true, coverage: { state: "full", reasonCodes: [] } },
   ]);
 });
 
 test("FR-003: unpriced rewards, missing reference prices and unresolved flows make the month partial", () => {
   const [row] = buildMonthlyRewardsVsWithdrawals({
     months: ["2026-11"],
-    rewards: [{ occurredAt: at("2026-11-01T00:00:00Z"), usd: 50 }, { occurredAt: at("2026-11-02T00:00:00Z"), usd: null }],
+    rewards: [reward("2026-11-01T00:00:00Z", 50), reward("2026-11-02T00:00:00Z", null)],
     flows: [
       flow({ flowKind: "cash_out", occurredAt: at("2026-11-03T00:00:00Z"), valueUsd: 80 }),
       flow({ flowKind: "unresolved", occurredAt: at("2026-11-12T00:00:00Z"), coverageStatus: "unresolved" }),
@@ -194,4 +193,57 @@ test("reference asset: with a stablecoin list the default is the largest volatil
     chooseReferenceAsset({ storedKey: null, priceable: () => true, assets: [{ assetKey: "token:usdc", valueUsd: 1 }], stablecoinAssetKeys: new Set(["token:usdc"]) }),
     { key: "USD", source: "default", reasonCodes: [] },
   );
+});
+
+test("FR-003 and FR-007: excluded rewards are shown apart, unresolved or partial rewards flag the month", () => {
+  const [row] = buildMonthlyRewardsVsWithdrawals({
+    months: ["2026-09"],
+    rewards: [
+      reward("2026-09-01T00:00:00Z", 100),
+      reward("2026-09-02T00:00:00Z", 40, "excluded"),
+      reward("2026-09-03T00:00:00Z", 30, "unresolved"),
+      reward("2026-09-04T00:00:00Z", 10, "strategy", "partial"),
+    ],
+    flows: [flow({ flowKind: "cash_out", occurredAt: at("2026-09-05T00:00:00Z"), valueUsd: 120 })],
+    reference: usd,
+  });
+  assert.equal(row.rewardsUsd, 110);
+  assert.equal(row.excludedRewardsUsd, 40);
+  assert.equal(row.unresolvedRewardsUsd, 30);
+  // 120 is above the 110 counted, but the unresolved 30 could cover it: not asserted.
+  assert.equal(row.capitalWithdrawal, null);
+  assert.deepEqual(row.coverage, { state: "partial", reasonCodes: ["wallet_result_reward_owner_unresolved", "wallet_result_reward_partial"] });
+
+  const [below] = buildMonthlyRewardsVsWithdrawals({
+    months: ["2026-09"],
+    rewards: [reward("2026-09-01T00:00:00Z", 100), reward("2026-09-03T00:00:00Z", 30, "unavailable")],
+    flows: [flow({ flowKind: "cash_out", occurredAt: at("2026-09-05T00:00:00Z"), valueUsd: 90 })],
+    reference: usd,
+  });
+  assert.equal(below.capitalWithdrawal, false);
+});
+
+test("FR-003: an unavailable rewards source is not zero rewards and gives no capital withdrawal mark", () => {
+  const [row] = buildMonthlyRewardsVsWithdrawals({
+    months: ["2026-09"],
+    rewards: null,
+    flows: [flow({ flowKind: "cash_out", occurredAt: at("2026-09-05T00:00:00Z"), valueUsd: 90 })],
+    reference: usd,
+  });
+  assert.equal(row.rewardsUsd, null);
+  assert.equal(row.rewardsUnits, null);
+  assert.equal(row.withdrawalsUsd, 90);
+  assert.equal(row.capitalWithdrawal, null);
+  assert.deepEqual(row.coverage, { state: "partial", reasonCodes: ["wallet_result_rewards_unavailable"] });
+});
+
+test("FR-007: a day whose snapshot holds an unpriced balance is unavailable in units and blocks the result", () => {
+  const values = [{ day: "2026-07-01", valueUsd: 1000, unpriced: true }, { day: "2026-07-02", valueUsd: 1200 }];
+  const series = buildUnitSeries(values, usd);
+  assert.deepEqual(series.points.map((point) => point.units), [null, 1200]);
+  assert.deepEqual(series.coverage, { state: "partial", reasonCodes: ["wallet_result_snapshot_unpriced"] });
+  const result = buildStrategyResult({ values, flows: [], reference: usd });
+  assert.equal(result.startUnits, null);
+  assert.equal(result.resultUnits, null);
+  assert.deepEqual(result.coverage, { state: "unavailable", reasonCodes: ["wallet_result_snapshot_unpriced"] });
 });

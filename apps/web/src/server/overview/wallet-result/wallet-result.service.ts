@@ -19,6 +19,7 @@ import {
   buildUnitSeries,
   chooseReferenceAsset,
   dailyPriceIndex,
+  dayOf,
   type FigureCoverage,
   type MonthlyRow,
   type ReferenceChoice,
@@ -79,7 +80,8 @@ export type WalletResultDeps = {
   now: () => Date;
   readDailyValues: typeof readDailyWalletValues;
   readCashFlows: typeof readWalletCashFlows;
-  readRewards: (input: { chainId: number; walletAddress: string }) => Promise<RewardValue[]>;
+  /** Null when no rewards surface is published: unknown, not zero. */
+  readRewards: (input: { chainId: number; walletAddress: string }) => Promise<RewardValue[] | null>;
   readReferenceKey: typeof readReferenceKey;
   readReferencePrices: (input: { chainId: number; tokenAddress: string; startAt: Date; endAt: Date }) => Promise<Array<{ pricedAt: Date; priceUsd: string }>>;
   getLiveSnapshot: (input: { chainId: number; walletAddress: string }) => Promise<LiveSnapshotResult | null>;
@@ -183,14 +185,22 @@ export async function getWalletResult(
   const priceable = (key: string) => referencePriceToken(input.chainId, key) !== null;
   const choice = chooseReferenceAsset({ storedKey, priceable, assets: quantities.assets, stablecoinAssetKeys: STABLECOIN_ASSET_KEYS });
   const priceToken = referencePriceToken(input.chainId, choice.key);
-  const priceRows = priceToken ? await deps.readReferencePrices({ chainId: input.chainId, tokenAddress: priceToken, startAt, endAt }) : [];
+  // Prices are stored per day: the read starts at the UTC day start so the first day's price counts.
+  const priceStartAt = new Date(`${dayOf(startAt)}T00:00:00.000Z`);
+  const priceRows = priceToken ? await deps.readReferencePrices({ chainId: input.chainId, tokenAddress: priceToken, startAt: priceStartAt, endAt }) : [];
   const reference = { key: choice.key, priceByDay: choice.key === USD_REFERENCE ? null : dailyPriceIndex(priceRows) };
 
   const inRange = <T extends { occurredAt: Date }>(item: T) => item.occurredAt >= startAt && item.occurredAt <= endAt;
   const holdings = buildUnitSeries(values, reference);
-  const firstDay = values[0]?.day ?? startAt.toISOString().slice(0, 10);
-  const lastDay = values.at(-1)?.day ?? endAt.toISOString().slice(0, 10);
-  const rows = buildMonthlyRewardsVsWithdrawals({ months: monthsBetween(firstDay, lastDay), rewards: rewards.filter(inRange), flows, reference });
+  const rangeRewards = rewards === null ? null : rewards.filter(inRange);
+  // The calendar is the requested range through today; full history starts at the earliest
+  // snapshot or activity, and with none it is only the current month.
+  const firstDay = days !== null
+    ? dayOf(startAt)
+    : [values[0]?.day, ...flows.map((flow) => dayOf(flow.occurredAt)), ...(rangeRewards ?? []).map((reward) => dayOf(reward.occurredAt))]
+      .filter((day): day is string => Boolean(day))
+      .sort()[0] ?? dayOf(endAt);
+  const rows = buildMonthlyRewardsVsWithdrawals({ months: monthsBetween(firstDay, dayOf(endAt)), rewards: rangeRewards, flows, reference });
   const strategyResult = buildStrategyResult({ values, flows, reference });
 
   const options: ReferenceOption[] = [

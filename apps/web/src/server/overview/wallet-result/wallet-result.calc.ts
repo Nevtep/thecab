@@ -16,11 +16,14 @@ export type CashFlowRow = {
   reasonCodes: string[];
 };
 
-/** A day of the daily historical series of `portfolio_snapshots`. */
-export type DailyValue = { day: string; valueUsd: number };
+/**
+ * A day of the daily historical series of `portfolio_snapshots`. `unpriced` marks a day whose
+ * stored metadata shows a balance without a price, so its total is not a full valuation.
+ */
+export type DailyValue = { day: string; valueUsd: number; unpriced?: boolean };
 
-/** A reward of the rewards read model, valued at claim. */
-export type RewardValue = { occurredAt: Date; usd: number | null };
+/** A reward of the rewards read model, valued at claim, with its owner and coverage. */
+export type RewardValue = { occurredAt: Date; usd: number | null; ownerStatus: string; coverageState: string };
 
 /** The unit figures are measured in; USD has no price series. */
 export type ReferenceUnit = { key: string; priceByDay: Map<string, number> | null };
@@ -33,6 +36,10 @@ export const REASON = {
   bridgePending: "wallet_result_bridge_pending",
   flowValueMissing: "wallet_result_flow_value_missing",
   rewardValueMissing: "wallet_result_reward_value_missing",
+  rewardOwnerUnresolved: "wallet_result_reward_owner_unresolved",
+  rewardPartial: "wallet_result_reward_partial",
+  rewardsUnavailable: "wallet_result_rewards_unavailable",
+  snapshotUnpriced: "wallet_result_snapshot_unpriced",
   stablecoinListUnconfigured: "stablecoin_list_unconfigured",
 } as const;
 
@@ -62,6 +69,10 @@ export function toUnits(valueUsd: number, day: string, reference: ReferenceUnit)
   return price === undefined ? null : valueUsd / price;
 }
 
+/** A daily value in units; null when the day is not fully priced or has no reference price. */
+const valueUnits = (value: DailyValue, reference: ReferenceUnit) =>
+  (value.unpriced ? null : toUnits(value.valueUsd, value.day, reference));
+
 const isUnsignedContribution = (flow: CashFlowRow) =>
   flow.flowKind === "cash_in" && flow.reasonCodes.includes("third_party_transaction");
 
@@ -85,21 +96,30 @@ export type UnitPoint = { day: string; valueUsd: number; units: number | null };
 
 /** FR-002: the daily historical wallet value in reference units; the last day stands for today. */
 export function buildUnitSeries(values: DailyValue[], reference: ReferenceUnit) {
-  const points: UnitPoint[] = values.map((value) => ({ ...value, units: toUnits(value.valueUsd, value.day, reference) }));
-  const missing = points.some((point) => point.units === null);
+  const points: UnitPoint[] = values.map((value) => ({ day: value.day, valueUsd: value.valueUsd, units: valueUnits(value, reference) }));
+  const codes = new Set<string>();
+  values.forEach((value, index) => {
+    if (value.unpriced) codes.add(REASON.snapshotUnpriced);
+    else if (points[index].units === null) codes.add(REASON.priceMissing);
+  });
   return {
     points,
     today: points.at(-1) ?? null,
     coverage: points.length === 0
       ? coverage([REASON.historyMissing], true)
-      : coverage(missing ? [REASON.priceMissing] : [], points.every((point) => point.units === null)),
+      : coverage(codes, points.every((point) => point.units === null)),
   };
 }
 
 export type MonthlyRow = {
   month: string;
-  rewardsUsd: number;
+  /** Rewards with a resolved owner; null when the rewards source is unavailable. */
+  rewardsUsd: number | null;
   rewardsUnits: number | null;
+  /** Rewards the read model excludes (for example airdrops); shown apart, never counted. */
+  excludedRewardsUsd: number | null;
+  /** Rewards whose owner is unresolved or unavailable; they leave the comparison open. */
+  unresolvedRewardsUsd: number | null;
   withdrawalsUsd: number;
   withdrawalsUnits: number | null;
   /** "retiro de capital": withdrawals above rewards; null when an unpriced amount leaves it open. */
@@ -118,38 +138,76 @@ function sumUnits(items: Array<{ usd: number; day: string }>, reference: Referen
   return total;
 }
 
-/** FR-003: rewards earned against `cash_out` withdrawals, per UTC month, in USD and units. */
+const sumUsd = (items: Array<{ usd: number }>) => items.reduce((total, item) => total + item.usd, 0);
+const priced = <T extends { usd: number | null }>(items: T[], dayOfItem: (item: T) => string) =>
+  items.flatMap((item) => (item.usd === null ? [] : [{ usd: item.usd, day: dayOfItem(item) }]));
+const UNRESOLVED_OWNERS = new Set(["unresolved", "unavailable"]);
+
+/**
+ * FR-003: rewards earned against `cash_out` withdrawals, per UTC month, in USD and units. Owner and
+ * coverage come from the rewards read model: excluded rewards are shown apart and not counted;
+ * unresolved ones and unpriced amounts leave the "retiro de capital" mark open. A null rewards
+ * source (read models not published) is unknown, not zero.
+ */
 export function buildMonthlyRewardsVsWithdrawals(input: {
   months: string[];
-  rewards: RewardValue[];
+  rewards: RewardValue[] | null;
   flows: CashFlowRow[];
   reference: ReferenceUnit;
 }): MonthlyRow[] {
   return input.months.map((month) => {
-    const rewards = input.rewards.filter((reward) => monthOf(reward.occurredAt) === month);
     const flows = input.flows.filter((flow) => monthOf(flow.occurredAt) === month);
     const withdrawals = flows.filter((flow) => flow.flowKind === "cash_out");
     const codes = new Set(flowReasonCodes(flows));
 
-    const pricedRewards = rewards.flatMap((reward) => (reward.usd === null ? [] : [{ usd: reward.usd, day: dayOf(reward.occurredAt) }]));
-    const unpricedRewards = pricedRewards.length < rewards.length;
-    if (unpricedRewards) codes.add(REASON.rewardValueMissing);
-    const pricedWithdrawals = withdrawals.flatMap((flow) => (flow.valueUsd === null ? [] : [{ usd: flow.valueUsd, day: dayOf(flow.occurredAt) }]));
+    const pricedWithdrawals = priced(withdrawals.map((flow) => ({ usd: flow.valueUsd, occurredAt: flow.occurredAt })), (item) => dayOf(item.occurredAt));
     const unpricedWithdrawals = pricedWithdrawals.length < withdrawals.length;
     if (unpricedWithdrawals) codes.add(REASON.flowValueMissing);
-
-    const rewardsUnits = sumUnits(pricedRewards, input.reference);
     const withdrawalsUnits = unpricedWithdrawals ? null : sumUnits(pricedWithdrawals, input.reference);
-    if (rewardsUnits === null || (!unpricedWithdrawals && withdrawalsUnits === null)) codes.add(REASON.priceMissing);
+    if (!unpricedWithdrawals && withdrawalsUnits === null) codes.add(REASON.priceMissing);
+    const withdrawalsUsd = sumUsd(pricedWithdrawals);
 
-    const rewardsUsd = pricedRewards.reduce((total, item) => total + item.usd, 0);
-    const withdrawalsUsd = pricedWithdrawals.reduce((total, item) => total + item.usd, 0);
-    // Withdrawals above priced rewards are only certain when no reward is unpriced; below them only
-    // when no withdrawal is unpriced.
+    if (input.rewards === null) {
+      codes.add(REASON.rewardsUnavailable);
+      return {
+        month, rewardsUsd: null, rewardsUnits: null, excludedRewardsUsd: null, unresolvedRewardsUsd: null,
+        withdrawalsUsd, withdrawalsUnits, capitalWithdrawal: null, coverage: coverage(codes),
+      };
+    }
+
+    const rewards = input.rewards.filter((reward) => monthOf(reward.occurredAt) === month);
+    const excluded = rewards.filter((reward) => reward.ownerStatus === "excluded");
+    const unresolved = rewards.filter((reward) => UNRESOLVED_OWNERS.has(reward.ownerStatus));
+    const counted = rewards.filter((reward) => reward.ownerStatus !== "excluded" && !UNRESOLVED_OWNERS.has(reward.ownerStatus));
+    if (unresolved.length > 0) codes.add(REASON.rewardOwnerUnresolved);
+    if (counted.some((reward) => reward.coverageState !== "full")) codes.add(REASON.rewardPartial);
+
+    const byDay = (reward: RewardValue) => dayOf(reward.occurredAt);
+    const pricedRewards = priced(counted, byDay);
+    const unpricedRewards = pricedRewards.length < counted.length;
+    if (unpricedRewards || unresolved.some((reward) => reward.usd === null)) codes.add(REASON.rewardValueMissing);
+    const rewardsUnits = sumUnits(pricedRewards, input.reference);
+    if (rewardsUnits === null) codes.add(REASON.priceMissing);
+    const rewardsUsd = sumUsd(pricedRewards);
+
+    // Withdrawals above the counted rewards are only certain when no counted reward is unpriced
+    // and no reward has an unresolved owner; below them only when no withdrawal is unpriced.
     const above = withdrawalsUsd > rewardsUsd;
-    const capitalWithdrawal = above ? (unpricedRewards ? null : true) : (unpricedWithdrawals ? null : false);
+    const capitalWithdrawal = above
+      ? (unpricedRewards || unresolved.length > 0 ? null : true)
+      : (unpricedWithdrawals ? null : false);
 
-    return { month, rewardsUsd, rewardsUnits, withdrawalsUsd, withdrawalsUnits, capitalWithdrawal, coverage: coverage(codes) };
+    return {
+      month,
+      rewardsUsd,
+      rewardsUnits,
+      excludedRewardsUsd: sumUsd(priced(excluded, byDay)),
+      unresolvedRewardsUsd: sumUsd(priced(unresolved, byDay)),
+      withdrawalsUsd,
+      withdrawalsUnits,
+      capitalWithdrawal,
+      coverage: coverage(codes),
+    };
   });
 }
 
@@ -207,9 +265,10 @@ export function buildStrategyResult(input: { values: DailyValue[]; flows: CashFl
   const contributed = valued(contributions);
   const unsigned = valued(contributions.filter(isUnsignedContribution));
   const withdrawn = valued(withdrawals);
-  const startUnits = toUnits(first.valueUsd, first.day, input.reference);
-  const endUnits = toUnits(last.valueUsd, last.day, input.reference);
-  if (startUnits === null || endUnits === null) blocking.add(REASON.priceMissing);
+  const startUnits = valueUnits(first, input.reference);
+  const endUnits = valueUnits(last, input.reference);
+  if (first.unpriced || last.unpriced) blocking.add(REASON.snapshotUnpriced);
+  if ((startUnits === null && !first.unpriced) || (endUnits === null && !last.unpriced)) blocking.add(REASON.priceMissing);
 
   const resultUnits = blocking.size === 0
     ? (endUnits as number) + (withdrawn.units as number) - (contributed.units as number) - (startUnits as number)
