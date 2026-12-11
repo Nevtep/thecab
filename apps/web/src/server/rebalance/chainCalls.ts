@@ -42,8 +42,10 @@ export function describeRevert(revertData: Hex | null, message: string): string 
   if (!revertData || revertData === "0x") return message;
   try {
     const decoded = decodeErrorResult({ abi: rebalanceErrorAbi, data: revertData });
-    if (decoded.errorName === "Error" || decoded.errorName === "Panic") return String(decoded.args?.[0] ?? message);
-    return decoded.errorName;
+    const name: string = decoded.errorName;
+    // viem decodes `Error(string)` and `Panic(uint256)` with any ABI.
+    if (name === "Error" || name === "Panic") return String((decoded.args as readonly unknown[] | undefined)?.[0] ?? message);
+    return name;
   } catch {
     return message;
   }

@@ -44,7 +44,7 @@ test("the context carries the position, the liquidity profile and the paired pri
   if (context.status !== "ok") return;
   const ticks = (asked[0] as { ticks: number[] }).ticks;
   assert.deepEqual([ticks.length, ticks[0], ticks.at(-1)], [2 * 60, -590, 600], "every edge crossed walking 60 spacings out");
-  assert.deepEqual(context.liquidity.find((segment) => segment.tickLower === 10), { tickLower: 10, tickUpper: 20, liquidity: 120n });
+  assert.deepEqual(context.liquidity?.find((segment) => segment.tickLower === 10), { tickLower: 10, tickUpper: 20, liquidity: 120n });
   assert.deepEqual(context.priceHistory, [{ timestamp: "2026-12-01", price: 3000 }]);
   assert.equal(context.state.position.tokenId, 42n);
 });
