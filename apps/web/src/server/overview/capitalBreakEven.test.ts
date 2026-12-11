@@ -116,6 +116,19 @@ test("a concentrated position follows its exact value curve, solved by bisection
   assert.ok(Math.abs(atSolution - target) < 1e-6 * target, `value at the solved price ${atSolution} vs ${target}`);
 });
 
+test("a wallet above its net capital finds the lower price on the same curve", () => {
+  const sqrtPriceX96 = getSqrtRatioAtTick(-230270);
+  const curve = { kind: "concentrated" as const, token0: TOK1, token1: USDC, liquidity: 10n ** 21n, tickLower: -232000, tickUpper: -228000, sqrtPriceX96, decimals0: 18, decimals1: 6 };
+  const c = composition({ curves: [curve], holdings: [{ token: USDC, quantity: 1000 }], prices: new Map([[TOK1, 100], [USDC, 1]]) });
+  const today = buildCapitalBreakEven({ chainId: BASE, netCapital: capital(0), composition: c }).walletValueUsd!;
+  const target = today * 0.97;
+  const view = buildCapitalBreakEven({ chainId: BASE, netCapital: capital(target), composition: c });
+  const tok = row(view, `token:${TOK1}`);
+  assert.equal(tok.status, "covered");
+  assert.ok(tok.breakEvenPriceUsd! < 100 && tok.breakEvenPriceUsd! > 84);
+  assert.ok(Math.abs(walletValueAtAssetPrice(c, BASE, `token:${TOK1}`, tok.breakEvenPriceUsd!)! - target) < 1e-6 * target);
+});
+
 test("a target above what the position can ever be worth has no price", () => {
   const sqrtPriceX96 = getSqrtRatioAtTick(-230270);
   const curve = { kind: "concentrated" as const, token0: TOK1, token1: USDC, liquidity: 10n ** 21n, tickLower: -232000, tickUpper: -228000, sqrtPriceX96, decimals0: 18, decimals1: 6 };

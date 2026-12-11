@@ -579,5 +579,43 @@
         "rewards": "Rewards: other income as claimed, AERO sold at what its swap brought, AERO held or pending at the current price."
       }
     }
+  },
+  "capitalBreakEven": {
+    "title": "Price needed to recover the capital you put in",
+    "partial": "Partial: the net capital or part of the wallet value is not fully covered",
+    "anyPrice": "Any price",
+    "lockedFor": "{{amount}} for {{usd}}",
+    "coverage": {
+      "full": "Fully covered",
+      "partial": "Partial",
+      "unavailable": "Unavailable"
+    },
+    "status": {
+      "covered": "The wallet is worth more than the capital at the current price",
+      "not_covered": "The wallet is worth less than the capital at the current price",
+      "covered_at_any_price": "The capital is recovered at any price",
+      "unreachable": "No price recovers the capital",
+      "unavailable": "Unavailable"
+    },
+    "labels": {
+      "netCapital": "Net capital (cash in minus cash out)",
+      "walletValue": "Wallet value today",
+      "result": "Wallet value minus net capital",
+      "breakEvenPrice": "Price of {{symbol}} that recovers the capital",
+      "currentPrice": "Current price of {{symbol}}",
+      "moveNeeded": "Move needed from the current price",
+      "quantity": "Quantity held, idle and in positions",
+      "valueInWallet": "Value in the wallet today",
+      "lockedAero": "AERO locked, counted at the current price"
+    },
+    "asset": {
+      "title": "Capital break-even price ({{symbol}})",
+      "basis": "Every other asset stays at its current price",
+      "note": "Solved for this asset alone: when several assets move together there is no single break-even price."
+    },
+    "notes": {
+      "formula": "Net capital is what entered the wallet minus what left it, in USD at the event prices. The wallet value is its idle assets, open positions and locks; pending rewards are not counted. Open liquidity positions follow their own value curve.",
+      "notAdvice": "A reference, not advice to buy, hold or sell."
+    }
   }
 }

@@ -44,6 +44,7 @@ import {
 } from "@/features/overview/overview.mappers";
 import { CapitalAllocationSection } from "@/features/overview/CapitalAllocationSection";
 import { OverviewBalanceCheck } from "@/features/overview/OverviewBalanceCheck";
+import { CapitalBreakEven } from "@/features/overview/CapitalBreakEven";
 import { PortfolioAeroBreakEven } from "@/features/overview/PortfolioAeroBreakEven";
 import type { PortfolioAeroBreakEvenView } from "@/server/deposits/aeroBreakEven";
 import { WalletResultCard } from "@/features/overview/wallet-result/WalletResultCard";
@@ -736,6 +737,7 @@ export function OverviewComponent({
               )}
               <WalletResultCard response={walletResult} />
               <PortfolioAeroBreakEven view={aeroBreakEven} />
+              <CapitalBreakEven view={overviewViewModel?.capitalBreakEven} />
               <OverviewBalanceCheck check={balanceCheck} />
             </div>
 

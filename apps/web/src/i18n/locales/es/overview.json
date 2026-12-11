@@ -579,5 +579,43 @@
         "rewards": "Recompensas: otros ingresos como se reclamaron, AERO vendido a lo que trajo su swap, AERO en cartera o pendiente al precio actual."
       }
     }
+  },
+  "capitalBreakEven": {
+    "title": "Precio necesario para recuperar el capital que pusiste",
+    "partial": "Parcial: el capital neto o parte del valor de la billetera no está totalmente cubierto",
+    "anyPrice": "Cualquier precio",
+    "lockedFor": "{{amount}} por {{usd}}",
+    "coverage": {
+      "full": "Totalmente cubierto",
+      "partial": "Parcial",
+      "unavailable": "No disponible"
+    },
+    "status": {
+      "covered": "La billetera vale más que el capital al precio actual",
+      "not_covered": "La billetera vale menos que el capital al precio actual",
+      "covered_at_any_price": "El capital se recupera a cualquier precio",
+      "unreachable": "Ningún precio recupera el capital",
+      "unavailable": "No disponible"
+    },
+    "labels": {
+      "netCapital": "Capital neto (entradas menos salidas de efectivo)",
+      "walletValue": "Valor de la billetera hoy",
+      "result": "Valor de la billetera menos capital neto",
+      "breakEvenPrice": "Precio de {{symbol}} que recupera el capital",
+      "currentPrice": "Precio actual de {{symbol}}",
+      "moveNeeded": "Movimiento necesario desde el precio actual",
+      "quantity": "Cantidad en billetera, libre y en posiciones",
+      "valueInWallet": "Valor en la billetera hoy",
+      "lockedAero": "AERO bloqueado, contado al precio actual"
+    },
+    "asset": {
+      "title": "Precio de equilibrio del capital ({{symbol}})",
+      "basis": "Todos los demás activos quedan a su precio actual",
+      "note": "Se resuelve para este activo solo: cuando varios activos se mueven juntos no existe un único precio de equilibrio."
+    },
+    "notes": {
+      "formula": "El capital neto es lo que entró a la billetera menos lo que salió, en USD a los precios de cada evento. El valor de la billetera son sus activos libres, posiciones abiertas y bloqueos; las recompensas pendientes no se cuentan. Las posiciones de liquidez abiertas siguen su propia curva de valor.",
+      "notAdvice": "Una referencia, no un consejo para comprar, mantener ni vender."
+    }
   }
 }
