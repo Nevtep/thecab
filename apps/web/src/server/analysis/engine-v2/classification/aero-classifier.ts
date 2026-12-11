@@ -591,7 +591,8 @@ function classifyMetarouterExecute(input: {
       : [];
     const position = (operation: MetarouterOperation) => decodedOperations.indexOf(operation);
     const lastSwap = Math.max(...swaps.map(position));
-    const firstBridge = Math.min(...named("BRIDGE_TOKEN").map(position));
+    // Only bridges that left their log ran; a skipped allowed revert sets no boundary.
+    const firstBridge = Math.min(...bridges.evidenced.map(position));
     const twoSided = swapMovements.some((movement) => movement.direction === "in")
       && swapMovements.some((movement) => movement.direction === "out");
     const firstDeployment = drafts.filter((draft) => ["manual_position_created", "manual_position_increase", "manual_pool_deposit_router", "manual_gauge_stake"].includes(draft.eventType)

@@ -171,6 +171,10 @@ export function classifyThirdPartyTransaction(input: {
       && (delivery.toLogIndex === null || Number(index) < delivery.toLogIndex));
   });
   if (delivered.length > 0 && delivered.length !== known.length) return unattributed("bridge_delivery_mixed_with_other_inflows");
+  // Native transfers carry no log index: with an own delivery in the transaction they cannot be attributed either way.
+  if (deliveries.length > 0 && delivered.length === 0 && known.some((movement) => movement.assetType === "native")) {
+    return unattributed("bridge_delivery_attribution_unavailable");
+  }
   if (delivered.length > 0) {
     return {
       eventType: "bridge_transfer_in",

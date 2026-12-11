@@ -36,8 +36,9 @@ export function bridgeDrafts(input: {
   wallet: string;
   movements: Movement[];
   operations: MetarouterOperation[];
-}): { drafts: Draft[]; unexplained: MetarouterOperation[] } {
+}): { drafts: Draft[]; unexplained: MetarouterOperation[]; evidenced: MetarouterOperation[] } {
   const drafts: Draft[] = [];
+  const evidenced: MetarouterOperation[] = [];
   const unexplained: MetarouterOperation[] = [];
   const logs = (input.tx.logs ?? []).map((log, index) => ({ log, index: Number(log.log_index ?? index) }));
   type Params = { token: string; bridge: string; messageFee: bigint; domain: number | bigint };
@@ -71,6 +72,7 @@ export function bridgeDrafts(input: {
       && (movement.fromAddress === METAROUTER_ADDRESS || movement.fromAddress === input.wallet)
       && logIndexOf(movement) > previous && logIndexOf(movement) < sent.index);
     previous = sent.index;
+    evidenced.push(operation);
     const sentAmount = paid.reduce((total, movement) => total + BigInt(movement.amountRaw ?? "0"), 0n);
     const delivered = BigInt(sent.log.data ?? "0x0");
     const recipient = asAddress(sent.log.topic2)!;
@@ -110,5 +112,5 @@ export function bridgeDrafts(input: {
       },
     });
   }
-  return { drafts, unexplained };
+  return { drafts, unexplained, evidenced };
 }

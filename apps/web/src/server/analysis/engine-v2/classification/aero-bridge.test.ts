@@ -202,3 +202,40 @@ test("a swap that runs after the bridge is ordered after it", () => {
   assert.deepEqual(events.map((event) => event.eventType), ["bridge_transfer_out", "swap"]);
   assert.deepEqual(flows(events[1]!.movements), [`in:${TOKEN_A}:60`, `out:${TOKEN_B}:50`]);
 });
+
+test("a skipped allowed-revert bridge does not move the swap after a later bridge", () => {
+  const OTHER_ROUTE = "0x00000000000000000000000000000000000c0de0";
+  const events = classify(buildTx({
+    data: executeData([
+      { byte: 0x92, input: commandInput(0x12, { token: TOKEN_A, bridge: OTHER_ROUTE, domain: 1, recipient: WALLET }) },
+      { byte: 0x08 },
+      { byte: 0x12, input: commandInput(0x12, { token: TOKEN_A, bridge: WARP_ROUTE, domain: 1, recipient: WALLET }) },
+    ]),
+    logs: [
+      erc20(TOKEN_B, WALLET, THIRD_PARTY, 50n),
+      erc20(TOKEN_A, THIRD_PARTY, WALLET, 160n),
+      erc20(TOKEN_A, WALLET, WARP_ROUTE, 100n),
+      {
+        address: WARP_ROUTE,
+        topics: [SENT_TRANSFER_REMOTE, `0x${"1".padStart(64, "0")}`, `0x${WALLET.slice(2).padStart(64, "0")}`],
+        data: `0x${(100n).toString(16).padStart(64, "0")}` as `0x${string}`,
+      },
+    ],
+  }), WALLET);
+
+  assert.deepEqual(events.map((event) => event.eventType), ["swap", "bridge_transfer_out"]);
+});
+
+test("native funds in a transaction with the wallet's own delivery are not booked as new capital", () => {
+  const tx = metarouterTx("bridge-return-delivery");
+  const nativeReturn: MoralisDecodedTransaction = {
+    ...tx,
+    logs: tx.logs!.filter((log) => log.address?.toLowerCase() !== CBBTC),
+    internal_transactions: [{ from: "0x80904b15b8ba41d9905ab962ce648819f213aed6", to: METAROUTER_FIXTURE_WALLET, value: "1000" }] as never,
+  };
+
+  const events = classify(nativeReturn);
+  assert.deepEqual(events.map((event) => [event.eventType, event.coverageStatus, event.reasonCodes]), [
+    ["third_party_transaction_unattributed", "unresolved", ["third_party_transaction", "bridge_delivery_attribution_unavailable"]],
+  ]);
+});
