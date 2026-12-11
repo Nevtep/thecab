@@ -221,7 +221,13 @@ type ResidualLotState = {
 };
 
 /** Balance that belongs to no pool: cash-ins, income and liquidation proceeds. */
-type FreeFunds = { tokenAddress: string; openAmount: bigint; arrival: number };
+type FreeFunds = {
+  tokenAddress: string;
+  openAmount: bigint;
+  arrival: number;
+  /** Also counted in its token's balance, so spending it debits that balance. */
+  balanceBacked: boolean;
+};
 
 type Consumption =
   | { lot: ResidualLotState; amount: bigint; valueUsdAtEvent: string | null }
@@ -268,9 +274,9 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
   let arrivals = 0;
   const tokensByPoolId = poolTokens(input);
 
-  const addFreeFunds = (tokenAddress: string | null, amount: bigint) => {
+  const addFreeFunds = (tokenAddress: string | null, amount: bigint, balanceBacked: boolean) => {
     if (!tokenAddress || amount <= 0n) return;
-    freeFunds.push({ tokenAddress: tokenAddress.toLowerCase(), openAmount: amount, arrival: arrivals++ });
+    freeFunds.push({ tokenAddress: tokenAddress.toLowerCase(), openAmount: amount, arrival: arrivals++, balanceBacked });
   };
 
   const changePoolValue = (lot: ResidualLotState, amount: bigint, occurredAt: Date, sign: 1 | -1) => {
@@ -278,12 +284,9 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     const value = shareOfUsd(lot.openValueUsdAtEvent, amount, lot.lotAmount);
     residualValueChanges.push({ poolId: lot.poolId, occurredAt, valueUsdDelta: value === null ? null : sign * Number(value) });
   };
-  // A migrated amount is recorded once, as lots, and never in the new token's balance.
-  const migratedLots = new Set<ResidualLotState>();
-  // Swap proceeds that are lots and also part of their token's balance. Withdrawal lots are not.
+  // Swap proceeds that are lots and also part of their token's balance. Withdrawal
+  // lots and migrated amounts are not: they are recorded once, as lots.
   const balanceBackedLots = new Set<ResidualLotState>();
-  // Of the migrated ones, those that were not lots before: they must not hide the balance fallback.
-  const lotsFromMigrationOnly = new Set<ResidualLotState>();
 
   const addResidual = (tokenAddress: string | null, amountRaw: string | null, direction: "in" | "out", reasonCodes: string[]) => {
     if (!tokenAddress || isAeroPositionOrLock(input.events[0]!.chainId, tokenAddress)) return;
@@ -352,7 +355,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     movement: ReturnType<typeof movementEntries>[number];
     preferredPoolId?: string | null;
     markSwap: boolean;
-    /** The event also debits the token balance, which never held migrated amounts. */
+    /** The event also debits the token balance itself. */
     debitsBalance: boolean;
   }): Consumption[] => {
     if (!inputConsumption.movement.tokenAddress) return [];
@@ -378,6 +381,10 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       remaining -= amount;
       const lot = entry.lot;
       consumed.push({ lot, amount, valueUsdAtEvent: inputConsumption.movement.valueUsdAtEvent });
+      // The token balance holds only balance-backed sources: spending one debits it once,
+      // spending what it never held (a withdrawal lot, a migration, income) leaves it as it was.
+      const backed = lot ? balanceBackedLots.has(lot) : entry.funds!.balanceBacked;
+      if (backed !== inputConsumption.debitsBalance) addResidual(tokenAddress, amount.toString(), backed ? "out" : "in", []);
       if (!lot) continue;
       changePoolValue(lot, amount, inputConsumption.event.occurredAt, -1);
       if (inputConsumption.event.id && !lot.consumedByEventIds.includes(inputConsumption.event.id)) {
@@ -387,7 +394,6 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
         lot.consumedBySwapEventIds.push(inputConsumption.event.id);
       }
       if (lot.openAmount === 0n) lot.consumedAt = inputConsumption.event.occurredAt;
-      if (inputConsumption.debitsBalance && migratedLots.has(lot)) addResidual(tokenAddress, amount.toString(), "in", []);
     }
     return consumed;
   };
@@ -484,7 +490,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
         balanceBackedLots.add(lot);
         kept += amount;
       }
-      addFreeFunds(movement.tokenAddress!, amountIn - kept);
+      addFreeFunds(movement.tokenAddress!, amountIn - kept, true);
     }
   };
 
@@ -512,7 +518,6 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
         remaining -= lot.openAmount;
         lot.tokenAddress = to;
         balanceBackedLots.delete(lot);
-        migratedLots.add(lot);
         continue;
       }
       // Part of a lot has no basis of its own, so none is prorated.
@@ -536,7 +541,6 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
         consumedBySwapEventIds: [...lot.consumedBySwapEventIds],
         reasonCodes: new Set(lot.reasonCodes),
       });
-      migratedLots.add(residualLots.at(-1)!);
       changePoolValue(residualLots.at(-1)!, amount, event.occurredAt, 1);
     }
     // Free funds supply only what the pool lots did not.
@@ -567,8 +571,6 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       });
       const lot = residualLots.at(-1)!;
       lot.coverageStatus = coverageStatus;
-      migratedLots.add(lot);
-      lotsFromMigrationOnly.add(lot);
     };
     addMigrationLot(
       balanceOnly,
@@ -604,7 +606,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
           reasonCodes: event.reasonCodes,
         });
         addResidual(movement.tokenAddress, movement.amountRaw, "in", event.reasonCodes);
-        addFreeFunds(movement.tokenAddress, parseAmount(movement.amountRaw));
+        addFreeFunds(movement.tokenAddress, parseAmount(movement.amountRaw), true);
       }
       continue;
     }
@@ -733,7 +735,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       for (const movement of movements.filter((item) => !item.positionOrLockNft && !item.nft)) {
         addResidual(movement.tokenAddress, movement.amountRaw, movement.direction, reasons);
         if (movement.direction === "out") consumeResidualLots({ event, movement, markSwap: false, debitsBalance: true });
-        else addFreeFunds(movement.tokenAddress, parseAmount(movement.amountRaw));
+        else addFreeFunds(movement.tokenAddress, parseAmount(movement.amountRaw), true);
       }
       continue;
     }
@@ -745,7 +747,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
 
     // Income and every other arrival belong to no pool.
     for (const movement of movements.filter((item) => item.direction === "in" && !item.positionOrLockNft)) {
-      addFreeFunds(movement.tokenAddress, parseAmount(movement.amountRaw));
+      addFreeFunds(movement.tokenAddress, parseAmount(movement.amountRaw), false);
     }
   }
 
@@ -783,23 +785,27 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       reasonCodes: lot.reasonCodes,
     }));
 
-  const openFromMigrationOnly = [...lotsFromMigrationOnly].filter((lot) => lot.openAmount > 0n).length;
-  if (residualInventory.length === openFromMigrationOnly) {
-    for (const [tokenAddress, item] of residualByToken.entries()) {
-      if (item.amount === 0n) continue;
-      residualInventory.push({
-        tokenAddress,
-        amountRaw: item.amount.toString(),
-        poolId: null,
-        sourceWithdrawalId: null,
-        sourceEventId: null,
-        status: "open",
-        consumedByEventIds: [],
-        valueUsdAtEvent: null,
-        coverageStatus: item.reasonCodes.size > 0 ? "partial" : "full",
-        reasonCodes: [...item.reasonCodes, "missing_explicit_pool_evidence"],
-      });
-    }
+  // What the token balance holds beyond its balance-backed open lots belongs to no
+  // pool: it is published beside the lots, never inside them (F7-T3).
+  const backedOpenByToken = new Map<string, bigint>();
+  for (const lot of balanceBackedLots) {
+    if (lot.openAmount > 0n) backedOpenByToken.set(lot.tokenAddress, (backedOpenByToken.get(lot.tokenAddress) ?? 0n) + lot.openAmount);
+  }
+  for (const [tokenAddress, item] of residualByToken.entries()) {
+    const unallocated = item.amount - (backedOpenByToken.get(tokenAddress) ?? 0n);
+    if (unallocated === 0n) continue;
+    residualInventory.push({
+      tokenAddress,
+      amountRaw: unallocated.toString(),
+      poolId: null,
+      sourceWithdrawalId: null,
+      sourceEventId: null,
+      status: "open",
+      consumedByEventIds: [],
+      valueUsdAtEvent: null,
+      coverageStatus: item.reasonCodes.size > 0 ? "partial" : "full",
+      reasonCodes: [...item.reasonCodes, "missing_explicit_pool_evidence"],
+    });
   }
 
   return {

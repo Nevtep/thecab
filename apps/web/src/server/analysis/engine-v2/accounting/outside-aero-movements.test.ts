@@ -139,3 +139,46 @@ test("an unmapped call with protocol evidence books nothing new", () => {
 
   assert.deepEqual(residualInventory, []);
 });
+
+const POOL = "8453:0xpool";
+const withdrawal = (id: string, minute: number, movements: Movement[]) =>
+  ({ ...event(id, "manual_position_withdraw", "deposit", minute, movements), metadataJson: { poolId: POOL } });
+
+test("spending a whole withdrawal leaves no balance, never a negative one", () => {
+  const { residualInventory } = accountCashAndResidualInventory({
+    events: [
+      withdrawal("w", 0, [{ direction: "in", tokenAddress: USDC, amountRaw: "100", assetType: "erc20" }]),
+      event("u", "unclassified_transaction", "activity", 1, [{ direction: "out", tokenAddress: USDC, amountRaw: "100", assetType: "erc20" }]),
+    ],
+  });
+
+  assert.deepEqual(residualInventory, []);
+});
+
+test("a balance that belongs to no pool is published beside the open lots", () => {
+  const { residualInventory } = accountCashAndResidualInventory({
+    events: [
+      withdrawal("w", 0, [{ direction: "in", tokenAddress: USDC, amountRaw: "100", assetType: "erc20" }]),
+      event("u", "unclassified_transaction", "activity", 1, [
+        { direction: "out", tokenAddress: USDC, amountRaw: "40", assetType: "erc20" },
+        { direction: "in", tokenAddress: WETH, amountRaw: "7", assetType: "erc20" },
+      ]),
+    ],
+  });
+
+  assert.deepEqual(
+    residualInventory.map((item) => [item.tokenAddress, item.amountRaw, item.poolId]),
+    [[USDC, "60", POOL], [WETH, "7", null]],
+  );
+});
+
+test("cash deposited into a pool is no longer an idle balance", () => {
+  const { residualInventory } = accountCashAndResidualInventory({
+    events: [
+      event("c", "cash_in_token_transfer", "cash", 0, [{ direction: "in", tokenAddress: USDC, amountRaw: "100", assetType: "erc20" }]),
+      { ...event("d", "manual_position_created", "deposit", 1, [{ direction: "out", tokenAddress: USDC, amountRaw: "100", assetType: "erc20" }]), metadataJson: { poolId: POOL } },
+    ],
+  });
+
+  assert.deepEqual(residualInventory, []);
+});
