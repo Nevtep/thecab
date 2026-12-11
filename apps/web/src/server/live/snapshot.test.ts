@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import type { LiveBalancesResult } from "./balances";
 import { clearLiveSnapshotMemoryForTests, createDefaultStore, getLiveSnapshot, LAST_GOOD_PROTECT_MS, MAX_LOCAL_SNAPSHOTS, type LiveSnapshotDeps, type SnapshotStore } from "./snapshot";
 
 const WALLET = "0x00000000000000000000000000000000000000AA";
@@ -190,4 +191,39 @@ test("the wallet's balances of its idle tokens are read at the snapshot block an
   assert.ok(read.status === "ok");
   assert.deepEqual(read.status === "ok" && read.snapshot.walletBalances, { [token]: "40" });
   assert.deepEqual(blocks, [100n]);
+});
+
+test("a balance that cannot be read now keeps the last good one, with that read's time, and the snapshot is partial", async () => {
+  clearLiveSnapshotMemoryForTests();
+  const token = "0x00000000000000000000000000000000000000e3";
+  let failing = false;
+  let listing = true;
+  let clock = 2_000_000;
+  const d = deps({
+    cache: store(), lastGood: store(), now: () => clock, ttlMs: 1,
+    readIdleTokens: async () => { if (!listing) throw new Error("db down"); return [token]; },
+    readBalances: async (): Promise<LiveBalancesResult> => (failing
+      ? { balances: {}, reasonCodes: [`token_balance_unavailable:${token}`] }
+      : { balances: { [token]: "0" }, reasonCodes: [] }),
+  });
+  const first = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d);
+  assert.ok(first.status === "ok" && first.snapshot.coverage === "full");
+  const firstAt = first.status === "ok" ? first.snapshot.capturedAt : "";
+
+  failing = true;
+  clock += 60_000;
+  const second = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d);
+  assert.ok(second.status === "ok");
+  // The consumed balance is not resurrected: the last good zero stands, dated with its read.
+  assert.deepEqual(second.status === "ok" && second.snapshot.walletBalances, { [token]: "0" });
+  assert.deepEqual(second.status === "ok" && second.snapshot.walletBalancesAsOf, { [token]: firstAt });
+  assert.equal(second.status === "ok" && second.snapshot.coverage, "partial");
+
+  // The idle tokens cannot be listed: every last good balance stands, dated, and the snapshot is partial.
+  listing = false;
+  clock += 60_000;
+  const third = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d);
+  assert.deepEqual(third.status === "ok" && third.snapshot.walletBalances, { [token]: "0" });
+  assert.deepEqual(third.status === "ok" && third.snapshot.walletBalancesAsOf, { [token]: firstAt });
+  assert.equal(third.status === "ok" && third.snapshot.coverage, "partial");
 });

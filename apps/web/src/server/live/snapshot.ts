@@ -33,6 +33,8 @@ export type LiveSnapshot = {
   basicPositions?: LiveBasicPosition[];
   /** The wallet's raw balance of each idle token, by lowercase address; absent in older fallbacks. */
   walletBalances?: Record<string, string>;
+  /** When a balance comes from an earlier read because this one failed: that read's time, by token. */
+  walletBalancesAsOf?: Record<string, string>;
   coverage: "full" | "partial";
   reasonCodes: string[];
 };
@@ -118,7 +120,27 @@ export function clearLiveSnapshotMemoryForTests() {
   inFlight.clear();
 }
 
-async function compute(input: { chainId: number; walletAddress: string }, deps: LiveSnapshotDeps, nowMs: number): Promise<LiveSnapshot> {
+/**
+ * Balances this read could not get keep the last good ones, dated with the read that got them:
+ * an outage must not bring back idle funds an earlier read already saw leave. `failed` null
+ * means the idle tokens could not even be listed, so every last good balance stands.
+ */
+function carryBalances(snapshot: LiveSnapshot, failed: string[] | null, previous: LiveSnapshot | null): LiveSnapshot {
+  const before = previous?.walletBalances ?? {};
+  const tokens = failed ?? Object.keys(before);
+  const carried = tokens.filter((token) => before[token] !== undefined);
+  if (carried.length === 0) return snapshot;
+  return {
+    ...snapshot,
+    walletBalances: { ...snapshot.walletBalances, ...Object.fromEntries(carried.map((token) => [token, before[token]!])) },
+    walletBalancesAsOf: {
+      ...snapshot.walletBalancesAsOf,
+      ...Object.fromEntries(carried.map((token) => [token, previous!.walletBalancesAsOf?.[token] ?? previous!.capturedAt])),
+    },
+  };
+}
+
+async function compute(input: { chainId: number; walletAddress: string }, deps: LiveSnapshotDeps, nowMs: number): Promise<{ snapshot: LiveSnapshot; failedBalances: string[] | null }> {
   const readBlock = deps.readBlock ?? readLatestBlock;
   const { number: block, timestamp } = await readBlock(input.chainId);
   const args = { chainId: input.chainId, walletAddress: input.walletAddress, block };
@@ -129,8 +151,10 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
   const idleTokens = deps.readIdleTokens ?? (deps.readPositions ? async () => [] : readIdleTokens);
   const readBalances = async () => {
     const tokens = await idleTokens(input).catch(() => null);
-    if (tokens === null) return { balances: {}, reasonCodes: ["idle_tokens_unavailable"] };
-    return tokens.length === 0 ? { balances: {}, reasonCodes: [] } : (deps.readBalances ?? readLiveTokenBalances)({ ...args, tokens });
+    if (tokens === null) return { balances: {}, reasonCodes: ["idle_tokens_unavailable"], failed: null };
+    if (tokens.length === 0) return { balances: {}, reasonCodes: [], failed: [] as string[] };
+    const read = await (deps.readBalances ?? readLiveTokenBalances)({ ...args, tokens });
+    return { ...read, failed: tokens.map((token) => token.toLowerCase()).filter((token) => read.balances[token] === undefined) };
   };
   const [positions, locks, basic, balances] = await Promise.all([
     (deps.readPositions ?? readLivePositions)(args),
@@ -167,7 +191,7 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
   ];
   const reasonCodes = new Set([...positions.reasonCodes, ...locks.reasonCodes, ...basic.reasonCodes, ...balances.reasonCodes, ...valuationCodes]);
 
-  return {
+  const snapshot: LiveSnapshot = {
     chainId: input.chainId,
     walletAddress: input.walletAddress.toLowerCase(),
     blockNumber: block.toString(),
@@ -180,9 +204,11 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
     tokenInfo: Object.fromEntries(info),
     basicPositions: basic.positions,
     walletBalances: balances.balances,
-    coverage: positions.coverage === "full" && locks.coverage === "full" && basic.reasonCodes.length === 0 && valuationCodes.length === 0 ? "full" : "partial",
+    coverage: positions.coverage === "full" && locks.coverage === "full" && basic.reasonCodes.length === 0
+      && balances.reasonCodes.length === 0 && valuationCodes.length === 0 ? "full" : "partial",
     reasonCodes: [...reasonCodes].sort(),
   };
+  return { snapshot, failedBalances: balances.failed };
 }
 
 /**
@@ -207,11 +233,14 @@ export async function getLiveSnapshot(input: { chainId: number; walletAddress: s
 
   const run = (async (): Promise<LiveSnapshotResult> => {
     try {
-      const snapshot = await compute(input, deps, now());
+      const computed = await compute(input, deps, now());
+      const previous = await lastGood.get(key);
+      const snapshot = computed.failedBalances === null || computed.failedBalances.length > 0
+        ? carryBalances(computed.snapshot, computed.failedBalances, previous?.snapshot ?? null)
+        : computed.snapshot;
       const stored = { storedAt: now(), snapshot };
       // A read can succeed with sections missing; it must not replace a more complete fallback.
       // The protection is time-bound so the fallback cannot drift arbitrarily far from reality.
-      const previous = await lastGood.get(key);
       const degraded = previous !== null
         && stored.storedAt - previous.storedAt < LAST_GOOD_PROTECT_MS
         && snapshot.reasonCodes.some((code) => !(previous.snapshot.reasonCodes ?? []).includes(code));
