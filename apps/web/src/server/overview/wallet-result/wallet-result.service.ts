@@ -2,7 +2,7 @@
  * Wallet result in underlying assets (spec 022). History and accounting come from stored rows only
  * (FR-008); current quantities and the AERO price come from the shared live read.
  */
-import { getSupportedChain } from "@/chains/chains";
+import { getSupportedChain, usdStablecoinAddresses } from "@/chains/chains";
 import { getLiveSnapshot, type LiveSnapshotResult } from "@/server/live/snapshot";
 import type { OverviewRange } from "@/server/overview/overview.types";
 import { getPortfolioAeroBreakEven } from "@/server/overview/aeroBreakEven";
@@ -37,11 +37,11 @@ import {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RANGE_DAYS: Record<OverviewRange, number | null> = { "30d": 30, "90d": 90, full_history: null };
 
-/**
- * Chain-scoped USD stablecoins, by underlying asset key. None is configured yet (spec 018 open
- * decision 6), so the default reference asset rule cannot tell stablecoins apart.
- */
-const STABLECOIN_ASSET_KEYS: ReadonlySet<string> | null = null;
+/** The chain's USD stablecoins as underlying asset keys; null where none is configured (spec 018 decision 6). */
+function stablecoinAssetKeys(chainId: number): ReadonlySet<string> | null {
+  const addresses = usdStablecoinAddresses(chainId);
+  return addresses ? new Set([...addresses].map((address) => `token:${address}`)) : null;
+}
 
 export type ReferenceOption = { key: string; label: string; assumptionCodes: string[] };
 
@@ -183,7 +183,7 @@ export async function getWalletResult(
   const quantities = currentAssetQuantities({ chainId: input.chainId, result: live, symbols });
 
   const priceable = (key: string) => referencePriceToken(input.chainId, key) !== null;
-  const choice = chooseReferenceAsset({ storedKey, priceable, assets: quantities.assets, stablecoinAssetKeys: STABLECOIN_ASSET_KEYS });
+  const choice = chooseReferenceAsset({ storedKey, priceable, assets: quantities.assets, stablecoinAssetKeys: stablecoinAssetKeys(input.chainId) });
   const priceToken = referencePriceToken(input.chainId, choice.key);
   // Prices are stored per day: the read starts at the UTC day start so the first day's price counts.
   const priceStartAt = new Date(`${dayOf(startAt)}T00:00:00.000Z`);
