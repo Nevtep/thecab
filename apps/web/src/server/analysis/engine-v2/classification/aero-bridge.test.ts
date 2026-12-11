@@ -270,3 +270,20 @@ test("swaps on both sides of a bridge leave the swap's place unresolved", () => 
   assert.equal(swap.coverageStatus, "partial");
   assert.ok(swap.reasonCodes.includes("swap_order_unresolved"));
 });
+
+test("a later log that only names the interchain account does not extend the delivery", () => {
+  const tx = metarouterTx("bridge-return-delivery");
+  const delivered = tx.logs!.find((log) => log.address?.toLowerCase() === CBBTC)!;
+  const usdcApproval = tx.logs!.find((log) => log.topic0?.toLowerCase().startsWith("0x8c5be1e5"))!;
+  const spenderMention = {
+    ...usdcApproval,
+    log_index: "100",
+    topic1: `0x${THIRD_PARTY.slice(2).padStart(64, "0")}`,
+    topic2: `0x${"80904b15b8ba41d9905ab962ce648819f213aed6".padStart(64, "0")}`,
+  };
+  const later: MoralisDecodedTransaction = { ...tx, logs: [...tx.logs!, { ...delivered, log_index: "99" }, spenderMention] };
+
+  assert.deepEqual(classify(later).map((event) => [event.eventType, event.reasonCodes]), [
+    ["third_party_transaction_unattributed", ["third_party_transaction", "bridge_delivery_mixed_with_other_inflows"]],
+  ]);
+});

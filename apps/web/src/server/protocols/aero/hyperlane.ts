@@ -83,9 +83,17 @@ const logIndex = (log: { log_index?: string | number | null }, fallback: number)
  * the next one. It belongs to the wallet only when the account derived for the
  * wallet emits a log in that range itself: a topic that merely names the account
  * proves nothing. Nothing marks when the account's call returns, so the range
- * ends at the last log the account emits or is named in: a later log may belong
- * to the relayer. `fromLogIndex` is inclusive, `toLogIndex` exclusive.
+ * ends at the last log only the account's own execution can produce: a log it
+ * emits, or an ERC-20 Transfer or Approval whose sender or owner is the account.
+ * A log that merely names the account (as recipient or spender) sets no bound,
+ * and a later log may belong to the relayer. `fromLogIndex` is inclusive, `toLogIndex` exclusive.
  */
+// ERC-20 Transfer (from) and Approval (owner): only the account itself moves or approves its own tokens.
+const OWN_ACTION_TOPICS = new Set([
+  "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+  "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925",
+]);
+
 export function walletInterchainDeliveries(input: {
   tx: MoralisDecodedTransaction;
   chainId: number;
@@ -107,7 +115,7 @@ export function walletInterchainDeliveries(input: {
     const inRange = logs.filter((entry) => entry.index > index && entry.index < nextProcess);
     const executed = inRange.some((entry) => entry.log.address?.toLowerCase() === account);
     const touched = inRange.filter((entry) => entry.log.address?.toLowerCase() === account
-      || [entry.log.topic1, entry.log.topic2, entry.log.topic3].some((topic) => topicAddress(topic) === account));
+      || (OWN_ACTION_TOPICS.has(entry.log.topic0?.toLowerCase() ?? "") && topicAddress(entry.log.topic1) === account));
     if (account && executed) {
       deliveries.push({ origin, remoteRouter, account, fromLogIndex: index, toLogIndex: Math.max(...touched.map((entry) => entry.index)) + 1 });
     }
