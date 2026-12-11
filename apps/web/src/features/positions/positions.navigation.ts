@@ -20,6 +20,14 @@ export function buildStrategyPositionHref(input: { chainId: number; strategyExpo
   return `/positions?${new URLSearchParams({ status: "all", selected: strategyPositionKey(input.chainId, input.strategyExposureId) })}`;
 }
 
+/**
+ * The deposit-to-strategy cross-link (FR-026). It carries a strategy id (`strategies.id`), not an exposure id, so
+ * the server resolves it against the wallet's exposures on this chain and selects only one unambiguous row.
+ */
+export function buildStrategyCrossLinkHref(input: { chainId: number; strategyId: string }) {
+  return `/strategies/${encodeURIComponent(input.strategyId)}?${new URLSearchParams({ chainId: String(input.chainId), view: "row" })}`;
+}
+
 /** The position cockpit (spec 020 FR-011) of a deposit, at one of its sections. */
 export function buildPositionCockpitHref(input: { depositId: string; section: "status" | "market" | "options" }) {
   return `${buildPositionDetailHref({ positionKey: depositPositionKey(input.depositId) })}#decision-${input.section}`;
@@ -38,8 +46,9 @@ const RETURN_TO_BASE = "http://cab.invalid";
  * the URL as a browser normalizes it (control characters dropped, backslashes read as slashes), and the normalized
  * path is what is returned, so `/\n/host` or `/\\host` can never become `//host`.
  */
-export function safeReturnTo(value: string | null | undefined) {
-  if (!value || !value.startsWith("/")) return null;
+export function safeReturnTo(value: unknown) {
+  // Repeated parameters arrive as arrays: anything but one string falls back.
+  if (typeof value !== "string" || !value.startsWith("/")) return null;
   let url: URL;
   try {
     url = new URL(value, RETURN_TO_BASE);
@@ -135,7 +144,10 @@ export function legacyStrategyDetailTarget(legacyId: string, old: URLSearchParam
       .map((exposure) => exposure.strategyExposureId),
   );
   if (matches.size !== 1) return positionsPath(new URLSearchParams({ kind: "strategy", notFound: "1" }));
-  return detailTarget(strategyPositionKey(legacyChainId(old), [...matches][0]!), old);
+  const strategyExposureId = [...matches][0]!;
+  // `view=row` (the cross-link) selects the row in the list; an old detail link opens the detail.
+  if (old.get("view") === "row") return buildStrategyPositionHref({ chainId: legacyChainId(old), strategyExposureId });
+  return detailTarget(strategyPositionKey(legacyChainId(old), strategyExposureId), old);
 }
 
 /** Puts the given keys first, keeping the rest in their order. */

@@ -10,6 +10,7 @@ import {
   legacyDepositsListTarget,
   legacyStrategiesListTarget,
   legacyStrategyDetailTarget,
+  buildStrategyCrossLinkHref,
   safeReturnTo,
 } from "@/features/positions/positions.navigation";
 
@@ -111,4 +112,20 @@ test("cross-links point at the positions view", () => {
 test("page search params become URL params for the old-route mapping", async () => {
   const { toSearchParams } = await import("@/features/positions/legacyRoutes");
   assert.equal(toSearchParams({ status: "open_active", pool: ["p1", "p2"], empty: undefined }).toString(), "status=open_active&pool=p1");
+});
+
+test("the deposit-to-strategy cross-link resolves the strategy id on the server and selects its one exposure row", () => {
+  assert.equal(buildStrategyCrossLinkHref({ chainId: 8453, strategyId: "vault-a" }), "/strategies/vault-a?chainId=8453&view=row");
+  assert.equal(
+    legacyStrategyDetailTarget("vault-a", params("chainId=8453&view=row"), EXPOSURES),
+    `/positions?status=all&selected=${encodeURIComponent("strategy:8453:exposure-1")}`,
+  );
+  const two = [...EXPOSURES, { strategyId: "vault-a", strategyExposureId: "exposure-2" }];
+  assert.equal(legacyStrategyDetailTarget("vault-a", params("chainId=8453&view=row"), two), "/positions?kind=strategy&notFound=1");
+});
+
+test("a repeated or non-string returnTo falls back instead of failing", () => {
+  assert.equal(safeReturnTo(["/positions", "/pools"]), null);
+  assert.equal(safeReturnTo(42), null);
+  assert.equal(safeReturnTo(undefined), null);
 });
