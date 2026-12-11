@@ -36,6 +36,7 @@ Orden: Overview → Pools → Deposits → Strategies → Rewards → Governance
 ### F4-T5 Protocolo Aero en el copy
 - Inventario de menciones de "Aerodrome" (i18n, componentes, metadatos): renombrar a "Aero" donde se refiere al protocolo vigente, rotular "Aerodrome (legacy)" en eventos con `protocolVersion = aerodrome`, y actualizar enlaces externos con las URLs oficiales verificadas en F0.
 - **Tests**: paridad de claves `en`/`es`.
+- **Estado (2026-12-10)**: el stake de Aero se llama sAERO (veAERO era de Aerodrome). Se cambiaron los textos visibles de Gobernanza, navegación y landing (`en`/`es`); las claves de i18n y los campos de la API (`veAeroExposure`) quedan igual, porque son contrato. Los rótulos "veAERO lock" del servidor solo aparecen en los caminos legados de Aerodrome y Mellow, donde son correctos.
 
 ## Criterios de aceptación
 - [x] Cada ID de bug de UI tiene commit y test, o nota "no reproducible" con evidencia. (Todos salvo DEP-8, que es firma manual.)

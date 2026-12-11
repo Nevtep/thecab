@@ -1,10 +1,10 @@
 {
   "title": "Governance",
-  "subtitle": "Inspect veAERO locks, votes, relays, fees, bribes, rebases, and governance rewards.",
+  "subtitle": "Inspect sAERO stakes, votes, relays, fees, bribes, rebases, and governance rewards.",
   "kpis": {
     "returnPeriod": "{{value}} over {{days}} days · annualized above",
     "lockedAero": "Locked AERO",
-    "veAeroExposure": "veAERO exposure",
+    "veAeroExposure": "Voting power",
     "lockExpiry": "Lock expiry",
     "governanceRewards": "Governance rewards",
     "estimatedReturn": "Estimated governance return",
@@ -46,13 +46,13 @@
   },
   "lock": {
     "platform": "Platform",
-    "empty": "No veAERO lock exposure has been materialized for this wallet.",
+    "empty": "No sAERO exposure has been materialized for this wallet.",
     "status": "Status",
     "lockId": "Lock ID",
     "createdAt": "Created",
     "expiresAt": "Expires",
     "lockedAero": "Locked AERO",
-    "veAero": "veAERO",
+    "veAero": "Voting power",
     "coverage": "Coverage",
     "confidence": "Confidence",
     "lifecycle": "Lock lifecycle",
@@ -177,7 +177,7 @@
   },
   "locked": {
     "title": "Governance requires completed analysis",
-    "description": "Run historical analysis to inspect veAERO lock exposure, votes, epochs, and governance rewards."
+    "description": "Run historical analysis to inspect sAERO exposure, votes, epochs, and governance rewards."
   },
   "empty": {
     "title": "No governance activity found",
