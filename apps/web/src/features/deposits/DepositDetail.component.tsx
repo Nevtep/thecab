@@ -40,6 +40,13 @@ type DepositDetailComponentProps = {
   onClose?: () => void;
   /** The position cockpit of an open concentrated deposit (spec 020 FR-011), rendered by the container. */
   cockpit?: (deposit: DepositDetailResponse["deposit"]) => ReactNode;
+  /**
+   * Inside the Positions detail (spec 019 FR-015): the shared header and results block already show the header,
+   * the headline figures and the spec 018 blocks, so only the deposit-specific sections render here.
+   */
+  embedded?: boolean;
+  /** The range share (spec 019 FR-008a), shown with the range indicator. */
+  rangeShare?: ReactNode;
 };
 
 function explorerUrl(chainId: number, tokenId: string | null) {
@@ -86,7 +93,7 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
 
   return (
     <CabStack gap="$4">
-      <DepositDetailHeader
+      {input.embedded ? null : <DepositDetailHeader
         title={viewModel.header.title}
         subtitle={viewModel.header.subtitle}
         statusLabel={viewModel.header.statusLabel}
@@ -97,7 +104,7 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
         viewRewardsLabel={t("navigation:items.rewards")}
         closeLabel={viewModel.actions.closeLabel}
         onClose={input.onClose}
-      />
+      />}
 
       <CoverageStatement
         state={deposit.coverageStatus}
@@ -107,7 +114,7 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
 
       {input.cockpit?.(deposit) ?? null}
 
-      <CabStack row gap="$3" flexWrap="wrap">
+      {input.embedded ? null : <CabStack row gap="$3" flexWrap="wrap">
         <CabImpactMetricCard
           label={viewModel.kpis.currentValueLabel}
           value={viewModel.kpis.currentValueValue}
@@ -124,7 +131,7 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
           accentColor={cabColors.brandExtended.signalTealRaw}
           size="compact"
         />
-      </CabStack>
+      </CabStack>}
 
       <CabCard density="spacious">
         <CabStack gap="$2">
@@ -159,6 +166,7 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
           stateTone={viewModel.range.stateTone}
         />
       ) : null}
+      {input.rangeShare ?? null}
 
       <DepositValueChart
         chart={viewModel.valueChart}
@@ -177,14 +185,14 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
 
       <DepositPerformanceDecomposition viewModel={viewModel.decomposition} />
 
-      <AeroBreakEvenPanel
+      {input.embedded ? null : <AeroBreakEvenPanel
         viewModel={mapAeroBreakEvenToViewModel({
           block: deposit.aeroBreakEven,
           ns: "deposits",
           locale: input.locale,
           translate: (key, options) => t(key, options ?? {}),
         })}
-      />
+      />}
 
       {viewModel.strategyCrossLink ? (
         <DepositStrategiesCrossLink
