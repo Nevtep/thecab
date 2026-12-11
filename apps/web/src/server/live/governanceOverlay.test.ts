@@ -162,3 +162,30 @@ test("with a lock selected, only that lock's live votes reach the epoch cards", 
   assert.equal(applyLiveEpochVotes(read, live, { ...options, lock: "lock:8453:0xve:other" }).epochTimeline.epochs.length, 0);
   assert.equal(applyLiveEpochVotes(read, live, { ...options, lock: "lock:8453:0xve:10137" }).epochTimeline.epochs.length, 1);
 });
+
+const storedWeek = (over: object = {}) => ({
+  epochId: "observed:2026-12-10", epochLabel: "Observed week 2026-12-10", epochStartAt: "2026-12-10T00:00:00.000Z", epochEndAt: null,
+  votedPools: [{ poolId: `8453:${POOL_B}`, label: "B", weightPercent: "100" }], voteMode: "manual", resetState: "not_reset", rewardState: "none",
+  feesUsd: null, bribesUsd: null, rebasesUsd: null, coverageState: "full", confidence: "high", ...over,
+});
+
+test("an incomplete lock list keeps the stored ballot of the week", () => {
+  const live = voting([{ gauge: GAUGE_A, weightRaw: "1" }]) as unknown as { snapshot: Record<string, unknown> };
+  live.snapshot.reasonCodes = ["relay_enumeration_unavailable:aero"];
+  const out = applyLiveEpochVotes(withEpochs([storedWeek()]), live as never, { gaugePools: new Map([[GAUGE_A, POOL_A]]) });
+  assert.deepEqual(out.epochTimeline.epochs, [storedWeek()]);
+});
+
+test("a ballot read live with no votes clears the week's stored pools", () => {
+  const live = voting([]);
+  const out = applyLiveEpochVotes(withEpochs([storedWeek()]), live, { gaugePools: new Map() });
+  assert.deepEqual(out.epochTimeline.epochs[0]?.votedPools, []);
+  assert.equal(applyLiveEpochVotes(withEpochs([]), live, { gaugePools: new Map() }).epochTimeline.epochs.length, 0);
+});
+
+test("a Relay ballot next to another lock's ballot gives no combined percentages", () => {
+  const live = voting([{ gauge: GAUGE_A, weightRaw: "900" }]) as unknown as { snapshot: { locks: object[] } };
+  live.snapshot.locks.push(lock({ protocolVersion: "aero", tokenId: "7", relay: undefined, votes: { kind: "chain_allocations", chains: [], gauges: [{ gauge: GAUGE_B, weightRaw: "100" }] } }));
+  const out = applyLiveEpochVotes(withEpochs([]), live as never, { gaugePools: new Map([[GAUGE_A, POOL_A], [GAUGE_B, POOL_B]]) });
+  assert.deepEqual(out.epochTimeline.epochs[0]?.votedPools.map((pool) => pool.weightPercent), [null, null]);
+});

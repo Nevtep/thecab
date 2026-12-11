@@ -171,6 +171,8 @@ export function applyLiveEpochVotes(
 ): GovernanceResponse {
   const snapshot = result && result.status !== "unavailable" ? result.snapshot : null;
   if (response.screenKind === "locked" || !snapshot?.capturedAt) return response;
+  // Locks or Relays left out of the read would drop their pools from the week's ballot.
+  if (snapshot.reasonCodes.some((code) => LOCK_FAILURE.test(code))) return response;
   const panelOf = (lock: LiveLock) => response.locks.rows.find((row) => row.lockId === lock.tokenId
     && `:${(row.lockExposureId ?? "").toLowerCase()}`.includes(`:${lock.chainId}:${lock.votingEscrow.toLowerCase()}:`));
   const ballots = snapshot.locks
@@ -179,10 +181,11 @@ export function applyLiveEpochVotes(
   // One unreadable ballot leaves the epoch's votes unknown.
   if (ballots.length === 0 || ballots.some((ballot) => ballot === null)) return response;
   const voting = (ballots as Ballot[]).filter((ballot) => ballot.items.some((item) => item.weight > 0n));
-  if (voting.length === 0) return response;
 
-  // Weights of different escrows are different units: they are only added within one.
-  const comparable = voting.every((ballot) => ballot.version === voting[0]!.version);
+  // Weights of different escrows are different units: they are only added within one. A Relay
+  // ballot is the whole pooled stake, not the wallet's share, so it is never added to another.
+  const comparable = voting.every((ballot) => ballot.version === voting[0]!.version)
+    && (voting.length === 1 || voting.every((ballot) => !ballot.relay));
   const total = voting.flatMap((ballot) => ballot.items).reduce((sum, item) => sum + item.weight, 0n);
   const byPool = new Map<string, bigint>();
   for (const item of voting.flatMap((ballot) => ballot.items)) {
@@ -201,6 +204,12 @@ export function applyLiveEpochVotes(
   const date = start.toISOString().slice(0, 10);
   const epochId = `observed:${date}`;
   const stored = response.epochTimeline.epochs.find((epoch) => epoch.epochId === epochId);
+  // Every ballot was read and none votes: the week's earlier ballot no longer stands.
+  if (voting.length === 0) {
+    return stored
+      ? { ...response, epochTimeline: { ...response.epochTimeline, epochs: response.epochTimeline.epochs.map((epoch) => (epoch === stored ? { ...epoch, votedPools: [] } : epoch)) } }
+      : response;
+  }
   const current = {
     ...(stored ?? {
       epochId,
