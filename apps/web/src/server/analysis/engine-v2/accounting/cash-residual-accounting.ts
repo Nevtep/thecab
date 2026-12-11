@@ -255,6 +255,8 @@ type ResidualLotState = {
   reasonCodes: Set<string>;
   /** Holds only AERO earned by manual deposits (spec 018 FR-012). */
   earned?: boolean;
+  /** The claim event that paid this earned AERO; null when the books lost it (spec 018 FR-015). */
+  earnedOrigin?: string | null;
 };
 
 /** Balance that belongs to no pool: cash-ins, income and liquidation proceeds. */
@@ -266,6 +268,8 @@ type FreeFunds = {
   balanceBacked: boolean;
   /** Holds only AERO earned by manual deposits (spec 018 FR-012). */
   earned?: boolean;
+  /** The claim event that paid this earned AERO; null when the books lost it (spec 018 FR-015). */
+  earnedOrigin?: string | null;
 };
 
 type Consumption =
@@ -335,9 +339,12 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     .map(([eventId, tokens]) => [eventId, new Map(tokens)] as const));
   for (const tokens of earnedOwed.values()) for (const amount of tokens.values()) earnedExpected += amount;
 
-  const addFreeFunds = (tokenAddress: string | null, amount: bigint, balanceBacked: boolean, earned = false) => {
+  const addFreeFunds = (tokenAddress: string | null, amount: bigint, balanceBacked: boolean, earned?: { origin: string | null }) => {
     if (!tokenAddress || amount <= 0n) return;
-    freeFunds.push({ tokenAddress: tokenAddress.toLowerCase(), openAmount: amount, arrival: arrivals++, balanceBacked, ...(earned ? { earned } : {}) });
+    freeFunds.push({
+      tokenAddress: tokenAddress.toLowerCase(), openAmount: amount, arrival: arrivals++, balanceBacked,
+      ...(earned ? { earned: true, earnedOrigin: earned.origin } : {}),
+    });
   };
   /** An arrival whose AERO a manual deposit earned is split off, so its outflows can be followed. */
   const addArrival = (event: EngineV2DomainEventLike, tokenAddress: string | null, amount: bigint, balanceBacked: boolean) => {
@@ -346,7 +353,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     const owed = token ? owedTokens?.get(token) ?? 0n : 0n;
     const earned = owed < amount ? owed : amount;
     if (earned > 0n) {
-      addFreeFunds(token, earned, balanceBacked, true);
+      addFreeFunds(token, earned, balanceBacked, { origin: event.id ?? null });
       earnedClaimed += earned;
       // Each claim is credited once, even if a token arrives in several movements.
       owedTokens!.set(token!, owed - earned);
@@ -469,6 +476,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
           tokenAddress,
           amountRaw: amount.toString(),
           proceedsUsd: null,
+          claimEventId: source.earnedOrigin ?? null,
         });
       }
       // The token balance holds only balance-backed sources: spending one debits it once,
@@ -656,7 +664,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     let freeRemaining = remaining;
     // What free funds supplied, in their arrival order: earned AERO stays earned in the new
     // token, and its place in that order is kept (spec 018 FR-012).
-    const supplied: Array<{ amount: bigint; earned: boolean }> = [];
+    const supplied: Array<{ amount: bigint; earned: boolean; origin: string | null }> = [];
     for (const funds of [...freeFunds].sort((left, right) => left.arrival - right.arrival)) {
       if (freeRemaining <= 0n) break;
       if (funds.openAmount <= 0n || funds.tokenAddress !== from) continue;
@@ -664,9 +672,10 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       funds.openAmount -= amount;
       freeRemaining -= amount;
       const earned = Boolean(funds.earned);
+      const origin = earned ? funds.earnedOrigin ?? null : null;
       const last = supplied.at(-1);
-      if (last && last.earned === earned) last.amount += amount;
-      else supplied.push({ amount, earned });
+      if (last && last.earned === earned && last.origin === origin) last.amount += amount;
+      else supplied.push({ amount, earned, origin });
     }
     // What no lot supplied comes from the balance that is not already one of those lots.
     const fromLots = migrated - remaining;
@@ -676,7 +685,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
     const debit = fromBackedLots + balanceOnly;
     const balanceReasons = [...(residualByToken.get(from)?.reasonCodes ?? [])];
     addResidual(from, (debit < held ? debit : held).toString(), "out", event.reasonCodes);
-    const addLot = (amount: bigint, reasonCodes: string[], coverageStatus: string, earned: boolean) => {
+    const addLot = (amount: bigint, reasonCodes: string[], coverageStatus: string, earned: boolean, origin: string | null) => {
       if (amount <= 0n) return;
       addResidualLot({
         event,
@@ -687,27 +696,30 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       });
       const lot = residualLots.at(-1)!;
       lot.coverageStatus = coverageStatus;
-      if (earned) lot.earned = true;
+      if (earned) {
+        lot.earned = true;
+        lot.earnedOrigin = origin;
+      }
     };
     // New lots follow what was supplied, in order; what free funds did not supply is not earned.
     const addMigrationLot = (amount: bigint, reasonCodes: string[], coverageStatus: string) => {
-      const parts: Array<{ amount: bigint; earned: boolean }> = [];
-      const take = (part: bigint, earned: boolean) => {
+      const parts: Array<{ amount: bigint; earned: boolean; origin: string | null }> = [];
+      const take = (part: bigint, earned: boolean, origin: string | null) => {
         const last = parts.at(-1);
-        if (last && last.earned === earned) last.amount += part;
-        else parts.push({ amount: part, earned });
+        if (last && last.earned === earned && last.origin === origin) last.amount += part;
+        else parts.push({ amount: part, earned, origin });
       };
       let left = amount;
       while (left > 0n && supplied.length > 0) {
         const segment = supplied[0]!;
         const part = segment.amount < left ? segment.amount : left;
-        take(part, segment.earned);
+        take(part, segment.earned, segment.origin);
         segment.amount -= part;
         left -= part;
         if (segment.amount === 0n) supplied.shift();
       }
-      if (left > 0n) take(left, false);
-      for (const part of parts) addLot(part.amount, reasonCodes, coverageStatus, part.earned);
+      if (left > 0n) take(left, false, null);
+      for (const part of parts) addLot(part.amount, reasonCodes, coverageStatus, part.earned, part.origin);
     };
     addMigrationLot(
       balanceOnly,
@@ -975,7 +987,8 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
       const restored = owed < amount ? owed : amount;
       if (restored > 0n) {
         lockedEarned!.set(token!, owed - restored);
-        addFreeFunds(token, restored, false, true);
+        // The lock does not say which claim its AERO came from, so the restored AERO has no origin.
+        addFreeFunds(token, restored, false, { origin: null });
         earnedOutflows.push({
           eventId: event.id ?? null,
           txHash: event.txHash,
@@ -984,6 +997,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
           tokenAddress: token!,
           amountRaw: restored.toString(),
           proceedsUsd: null,
+          claimEventId: null,
         });
       }
       addArrival(event, movement.tokenAddress, amount - restored, false);
@@ -1076,11 +1090,21 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
   for (const source of [...residualLots, ...freeFunds]) {
     if (source.earned && source.openAmount > 0n) heldByToken.set(source.tokenAddress, (heldByToken.get(source.tokenAddress) ?? 0n) + source.openAmount);
   }
+  const heldByClaim = new Map<string, { claimEventId: string | null; tokenAddress: string; amount: bigint }>();
+  for (const source of [...residualLots, ...freeFunds]) {
+    if (!source.earned || source.openAmount <= 0n) continue;
+    const claimEventId = source.earnedOrigin ?? null;
+    const key = `${claimEventId ?? ""}|${source.tokenAddress}`;
+    const entry = heldByClaim.get(key) ?? { claimEventId, tokenAddress: source.tokenAddress, amount: 0n };
+    entry.amount += source.openAmount;
+    heldByClaim.set(key, entry);
+  }
   const earnedHeld = [...heldByToken.values()].reduce((total, amount) => total + amount, 0n);
   const earnedAero: EarnedAeroProjection = {
     claimedRaw: earnedClaimed.toString(),
     heldRaw: earnedHeld.toString(),
     heldByTokenRaw: Object.fromEntries([...heldByToken].map(([token, amount]) => [token, amount.toString()])),
+    heldClaims: [...heldByClaim.values()].map((entry) => ({ claimEventId: entry.claimEventId, tokenAddress: entry.tokenAddress, amountRaw: entry.amount.toString() })),
     outflows: earnedOutflows,
     reasonCodes: earnedAeroReasonCodes({
       outflows: earnedOutflows,

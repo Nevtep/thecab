@@ -10,6 +10,7 @@
 import { listProtocolContracts } from "@/server/protocols/registry";
 import { hasWithdrawal, holdValueUsd, type DepositReturnLifecycle } from "@/server/deposits/depositReturn";
 import { depositPending, type PendingRewards, type PendingTokenMetadata } from "@/server/live/pending";
+import type { PortfolioAssetBreakEvenView } from "@/server/deposits/positionBreakEven";
 import type { LiveSnapshotResult } from "@/server/live/snapshot";
 
 export type AeroBreakEvenStatus = "covered_by_other_income" | "covered" | "not_covered" | "no_aero" | "unavailable";
@@ -346,6 +347,8 @@ export type PortfolioAeroBreakEvenView = {
   breakEvenPriceUsd: number | null;
   currentAeroPriceUsd: number | null;
   marginPct: number | null;
+  /** FR-014 over the closed deposits that share each volatile asset; set by the Overview service. */
+  assetBreakEven?: PortfolioAssetBreakEvenView[];
 };
 
 /**

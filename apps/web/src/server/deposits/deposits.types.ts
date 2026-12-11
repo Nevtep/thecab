@@ -1,5 +1,6 @@
 import type { MoneyValue } from "@/server/money/money-value";
 import type { AeroBreakEvenInputs, AeroBreakEvenView } from "@/server/deposits/aeroBreakEven";
+import type { AssetBreakEvenView, CapitalBreakEvenView, PositionBreakEvenInputs } from "@/server/deposits/positionBreakEven";
 import type {
   DepositConfidence,
   DepositCoverageStatus,
@@ -96,6 +97,12 @@ export type DepositSummaryView = {
   aeroBreakEvenInputs?: AeroBreakEvenInputs | null;
   /** AERO break-even at request time (spec 018 FR-001). */
   aeroBreakEven?: AeroBreakEvenView;
+  /** Persisted inputs of the asset and capital break-even prices (spec 018 FR-014, FR-015). */
+  positionBreakEvenInputs?: PositionBreakEvenInputs | null;
+  /** Asset break-even of a closed deposit at request time (spec 018 FR-014). */
+  assetBreakEven?: AssetBreakEvenView;
+  /** Capital break-even of the deposit at request time (spec 018 FR-015). */
+  capitalBreakEven?: CapitalBreakEvenView;
 };
 
 export type DepositsListSummary = {

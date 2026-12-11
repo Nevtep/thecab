@@ -3,6 +3,8 @@
 import { useTranslation } from "react-i18next";
 
 import { CabBadge, CabCard, CabKeyValueList, CabStack, CabText } from "@/design-system";
+import { AeroBreakEvenPanel } from "@/features/deposits/components/AeroBreakEvenPanel";
+import { mapAssetBreakEvenToViewModel } from "@/features/deposits/positionBreakEven.mappers";
 import { mapPortfolioAeroBreakEvenToViewModel } from "@/features/overview/aeroBreakEven.mappers";
 import type { PortfolioAeroBreakEvenView } from "@/server/deposits/aeroBreakEven";
 
@@ -22,6 +24,19 @@ export function PortfolioAeroBreakEven({ view }: { view: PortfolioAeroBreakEvenV
         <CabKeyValueList items={viewModel.items.map((item) => ({ ...item, valueVariant: "mono" as const }))} />
         {[...viewModel.reasons, ...viewModel.notes].map((line) => (
           <CabText key={line} variant="caption" color="$secondary">{line}</CabText>
+        ))}
+        {/* FR-014: one block per volatile asset the closed deposits share. */}
+        {(view?.assetBreakEven ?? []).map((group) => (
+          <AeroBreakEvenPanel
+            key={`${group.chainId}:${group.volatileAddress}`}
+            viewModel={mapAssetBreakEvenToViewModel({
+              block: group,
+              ns: "overview",
+              locale: i18n.language,
+              translate: (key, options) => t(key, options ?? {}),
+              counts: { included: group.includedCount, excluded: group.excludedCount },
+            })}
+          />
         ))}
       </CabStack>
     </CabCard>

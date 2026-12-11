@@ -6,7 +6,9 @@ import {
   type EarnedAeroSummary,
   type PortfolioAeroBreakEvenView,
 } from "@/server/deposits/aeroBreakEven";
+import { applyLivePositionBreakEven } from "@/server/deposits/assetPrices";
 import { findDepositSummaries } from "@/server/deposits/deposits.repository";
+import { aggregateAssetBreakEven } from "@/server/deposits/positionBreakEven";
 import { applyLiveDepositValues } from "@/server/live/overlay";
 import { pendingContext } from "@/server/live/pending";
 import { getLiveSnapshot } from "@/server/live/snapshot";
@@ -45,13 +47,15 @@ export async function getPortfolioAeroBreakEven(input: { chainId: number; wallet
     getLiveSnapshot(input).catch(() => null),
   ]);
   const { metadata } = await pendingContext(liveSnapshot, input.chainId);
-  const blocks = applyAeroBreakEven(applyLiveDepositValues(rows, liveSnapshot), { result: liveSnapshot, chainId: input.chainId, metadata })
-    .map((row) => row.aeroBreakEven);
-  return {
-    aeroBreakEven: portfolioAeroBreakEven({
-      blocks,
-      earned: toEarnedAeroSummary(earnedRows),
-      price: liveAeroPrice(liveSnapshot, input.chainId),
-    }),
-  };
+  const withAero = applyAeroBreakEven(applyLiveDepositValues(rows, liveSnapshot), { result: liveSnapshot, chainId: input.chainId, metadata });
+  const view = portfolioAeroBreakEven({
+    blocks: withAero.map((row) => row.aeroBreakEven),
+    earned: toEarnedAeroSummary(earnedRows),
+    price: liveAeroPrice(liveSnapshot, input.chainId),
+  });
+  if (!view) return { aeroBreakEven: null };
+  // FR-014 over the closed deposits only: an open one has no asset break-even to leave out.
+  const closed = (await applyLivePositionBreakEven(withAero.filter((row) => row.status === "closed"), { result: liveSnapshot, chainId: input.chainId }))
+    .map((row) => row.assetBreakEven);
+  return { aeroBreakEven: { ...view, assetBreakEven: aggregateAssetBreakEven(closed, input.chainId) } };
 }

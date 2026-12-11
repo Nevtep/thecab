@@ -22,6 +22,7 @@ import { DepositDetailHeader } from "@/features/deposits/components/DepositDetai
 import { DepositLifecycleTimeline } from "@/features/deposits/components/DepositLifecycleTimeline";
 import { AeroBreakEvenPanel } from "@/features/deposits/components/AeroBreakEvenPanel";
 import { mapAeroBreakEvenToViewModel } from "@/features/deposits/aeroBreakEven.mappers";
+import { mapAssetBreakEvenToViewModel, mapCapitalBreakEvenToViewModel } from "@/features/deposits/positionBreakEven.mappers";
 import { DepositPerformanceDecomposition } from "@/features/deposits/components/DepositPerformanceDecomposition";
 import { DepositRangeIndicator } from "@/features/deposits/components/DepositRangeIndicator";
 import { DepositStrategiesCrossLink } from "@/features/deposits/components/DepositStrategiesCrossLink";
@@ -193,6 +194,29 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
           translate: (key, options) => t(key, options ?? {}),
         })}
       />}
+
+      {/* Also embedded: the Positions detail mounts this component and shows no other copy of these panels. */}
+      {(
+        <>
+          {/* Asset break-even is for closed deposits (spec 018 FR-014); the capital one is for every deposit (FR-015). */}
+          {deposit.status === "closed" ? <AeroBreakEvenPanel
+            viewModel={mapAssetBreakEvenToViewModel({
+              block: deposit.assetBreakEven,
+              ns: "deposits",
+              locale: input.locale,
+              translate: (key, options) => t(key, options ?? {}),
+            })}
+          /> : null}
+          <AeroBreakEvenPanel
+            viewModel={mapCapitalBreakEvenToViewModel({
+              block: deposit.capitalBreakEven,
+              ns: "deposits",
+              locale: input.locale,
+              translate: (key, options) => t(key, options ?? {}),
+            })}
+          />
+        </>
+      )}
 
       {viewModel.strategyCrossLink ? (
         <DepositStrategiesCrossLink

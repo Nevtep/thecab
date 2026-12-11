@@ -13,8 +13,9 @@ import { matchLockByEscrow, votingEscrowFromLockKey } from "@/server/analysis/en
 import { deriveGovernanceLockKind, resolvePrimaryGovernanceLockPanel, selectPrimaryGovernanceLockId } from "@/server/governance/governance-locks";
 import type { GovernanceLockPanel } from "@/server/governance/governance.types";
 import { formatRawTokenAmount } from "@/server/tokens/token-amounts";
-import { EARNED_AERO_REASONS } from "@/server/analysis/engine-v2/accounting/earned-aero";
 import { aeroTokenAddresses, aeroTokenVersions, BREAK_EVEN_REASONS, type AeroBreakEvenInputs } from "@/server/deposits/aeroBreakEven";
+import { buildPositionBreakEvenInputs } from "@/server/deposits/positionBreakEven";
+import { depositEarnedAeroFates, earnedAeroArrivals, EARNED_AERO_REASONS, type DepositEarnedAeroFate } from "@/server/analysis/engine-v2/accounting/earned-aero";
 import { strategyBaskets, type StrategyImpermanentLossInputs } from "@/server/strategies/strategyImpermanentLoss";
 
 import { materializeActivityRows, type EngineV2ReadModelRowInput } from "./activity-materializer";
@@ -1446,6 +1447,38 @@ function ownedRewardBreakEvenInputs(input: {
   };
 }
 
+/**
+ * What happened to the AERO each deposit claimed, by deposit row (spec 018 FR-015): every sale is
+ * assigned to the deposits whose claims it consumed, in the order the books consume them. Null when
+ * the books did not follow earned AERO.
+ */
+function depositEarnedAeroFatesOf(accounting: EngineV2AccountingOutput, chainId: number) {
+  if (!accounting.earnedAero) return null;
+  const aero = aeroTokenAddresses(chainId);
+  const arrivals = earnedAeroArrivals(accounting.rewards, chainId);
+  const rowOf = new Map<string, string>();
+  for (const deposit of accounting.deposits) {
+    if (deposit.migratedToDepositId) continue;
+    for (const member of depositMigrationChain(accounting, deposit)) rowOf.set(member.depositId, deposit.depositId);
+  }
+  const claimOwners = new Map<string, string[]>();
+  for (const reward of accounting.rewards) {
+    const row = reward.linkedEntityId ? rowOf.get(reward.linkedEntityId) : undefined;
+    if (reward.ownerStatus !== "manual_deposit" || !reward.affectsTotals || !reward.sourceDomainEventId || !row
+      || !arrivals.has(reward.sourceDomainEventId) || !reward.tokenAddress || !aero.has(reward.tokenAddress.toLowerCase())) continue;
+    const owners = claimOwners.get(reward.sourceDomainEventId) ?? [];
+    if (!owners.includes(row)) owners.push(row);
+    claimOwners.set(reward.sourceDomainEventId, owners);
+  }
+  return depositEarnedAeroFates({
+    earned: accounting.earnedAero,
+    claimOwners,
+    arrivals: new Map([...arrivals].map(([eventId, tokens]) => [eventId, [...tokens.values()].reduce((total, amount) => total + amount, 0n)])),
+  });
+}
+
+const NO_EARNED_AERO: DepositEarnedAeroFate = { soldAero: 0, soldProceedsUsd: 0, heldAero: 0, unresolvedAero: 0, reasonCodes: [] };
+
 export function materializeDepositRows(
   accounting: EngineV2AccountingOutput,
   context: EngineV2MaterializationContext = defaultMaterializationContext(),
@@ -1455,6 +1488,8 @@ export function materializeDepositRows(
       .filter((event): event is typeof event & { id: string } => typeof event.id === "string" && event.id.length > 0)
       .map((event) => [event.id, event]),
   );
+
+  const earnedFates = depositEarnedAeroFatesOf(accounting, accounting.events[0]?.chainId ?? 0);
 
   return accounting.deposits.map((deposit) => row({
     chainId: accounting.events[0]?.chainId ?? 0,
@@ -1537,6 +1572,31 @@ export function materializeDepositRows(
           ilUsd: exitHoldUsd === null ? null : decomposition.rebalanceEffectUsd,
           coverageReasonCodes: costIncomplete ? [...new Set([...deposit.reasonCodes, "position_cost_incomplete"])] : deposit.reasonCodes,
         });
+        // A migration source keeps none of the rewards, so it has no AERO to follow.
+        const claimedAero = aeroBreakEvenInputs.aeroClaimed;
+        const earnedAero = deposit.migratedToDepositId || claimedAero === null ? null
+          : earnedFates?.get(deposit.depositId)
+            ?? (claimedAero === 0 ? NO_EARNED_AERO
+              : earnedFates ? { ...NO_EARNED_AERO, unresolvedAero: claimedAero, reasonCodes: [EARNED_AERO_REASONS.arrivalUntracked] } : null);
+        const positionBreakEvenInputs = buildPositionBreakEvenInputs({
+          chainId: accounting.events[0]?.chainId ?? 0,
+          token0Address: poolState?.token0Address ?? null,
+          token1Address: poolState?.token1Address ?? null,
+          status: deposit.status === "closed" ? "closed" : "open",
+          evidenced,
+          migrated: Boolean(deposit.migratedFromDepositId || deposit.migratedToDepositId),
+          ilReasonCodes: aeroBreakEvenInputs.ilReasonCodes,
+          coverageReasonCodes: costIncomplete ? [...new Set([...deposit.reasonCodes, "position_cost_incomplete"])] : deposit.reasonCodes,
+          lifecycle: exitLifecycle,
+          capitalEnteredUsd: capitalEnteredUsd,
+          exitHoldAvailable: exitHoldUsd !== null,
+          earnedAero,
+          // Rewards travel with the newest deposit of a chain; every counted claim needs its claim-time value.
+          rewardsPriced: deposit.migratedToDepositId ? true : accounting.rewards
+            .filter((reward) => reward.ownerStatus === "manual_deposit" && reward.affectsTotals && reward.linkedEntityId !== null
+              && depositMigrationChain(accounting, deposit).some((item) => item.depositId === reward.linkedEntityId))
+            .every((reward) => !reward.priceUnavailable && reward.amountUsd !== null),
+        });
         const totalReturnUsd = decomposition.totalReturnUsd;
         // Return is what the deposit paid; its value change is shown apart.
         const totalReturnPct = evidenced ? resolvedRewardsUsd / capitalEnteredUsd : null;
@@ -1590,6 +1650,7 @@ export function materializeDepositRows(
       token1Address: poolState?.token1Address ?? null,
       decomposition,
       aeroBreakEvenInputs,
+      positionBreakEvenInputs,
       lifecycle: lifecycle.map((event, index) => ({
         id: event.eventId ?? `${deposit.depositId}:${index}`,
         sequenceIndex: index,

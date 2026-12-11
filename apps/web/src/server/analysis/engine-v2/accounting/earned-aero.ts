@@ -20,6 +20,11 @@ export type EarnedAeroOutflow = {
   amountRaw: string;
   /** Swaps only: the earned AERO's share of what the swap received, in USD; null when it cannot be split or priced. */
   proceedsUsd: string | null;
+  /**
+   * The claim event that paid this AERO, so a sale can be traced to the deposit that claimed it
+   * (spec 018 FR-015); null when the books lost it, for example AERO that came back from a lock.
+   */
+  claimEventId: string | null;
 };
 
 export type EarnedAeroProjection = {
@@ -29,6 +34,8 @@ export type EarnedAeroProjection = {
   heldRaw: string;
   /** `heldRaw` by token: legacy AERO counts as AERO only once `LiquidMigrated` converts it (spec 017 FR-009). */
   heldByTokenRaw: Record<string, string>;
+  /** `heldRaw` by the claim that paid it (spec 018 FR-015); a null claim is AERO whose origin the books lost. */
+  heldClaims: Array<{ claimEventId: string | null; tokenAddress: string; amountRaw: string }>;
   outflows: EarnedAeroOutflow[];
   reasonCodes: string[];
 };
@@ -72,4 +79,107 @@ export function earnedAeroReasonCodes(input: { outflows: EarnedAeroOutflow[]; un
   if (input.untracked) codes.add(EARNED_AERO_REASONS.arrivalUntracked);
   if (input.lockUnresolved) codes.add(EARNED_AERO_REASONS.lockUnresolved);
   return [...codes];
+}
+
+/** What happened to the AERO one deposit claimed, from the claims that paid it (spec 018 FR-015). */
+export type DepositEarnedAeroFate = {
+  /** Sold in a swap whose proceeds are known. */
+  soldAero: number;
+  soldProceedsUsd: number;
+  /** Still in the wallet. */
+  heldAero: number;
+  /** Locked, sent away, bridged, deployed, spent in a swap with unknown proceeds, or never seen in the books. */
+  unresolvedAero: number;
+  reasonCodes: string[];
+};
+
+export const FATE_REASONS = {
+  locked: "earned_aero_locked",
+  sent: "earned_aero_sent",
+  claimShared: "earned_aero_claim_shared_by_deposits",
+} as const;
+
+const AERO_DECIMALS_UNIT = 10n ** 18n;
+const toAero = (raw: bigint) => Number(raw / AERO_DECIMALS_UNIT) + Number(raw % AERO_DECIMALS_UNIT) / 1e18;
+
+/**
+ * Assigns each sale to the deposits whose claimed AERO it consumed. The books consume AERO oldest
+ * claim first (`consumeResidualLots`), so a sale already names the claims it spent; each claim
+ * belongs to the deposit that owns its reward. A claim paid to several deposits has no order
+ * between them, so its AERO is left unresolved for each, never split by a guess.
+ */
+export function depositEarnedAeroFates(input: {
+  earned: EarnedAeroProjection;
+  /** Deposits that own the AERO reward of each claim event (the row deposit of a migration chain). */
+  claimOwners: ReadonlyMap<string, readonly string[]>;
+  /** AERO each claim event paid to manual deposits (`earnedAeroArrivals`, summed over tokens). */
+  arrivals: ReadonlyMap<string, bigint>;
+}): Map<string, DepositEarnedAeroFate> {
+  type Work = { sold: bigint; proceeds: number; held: bigint; unresolved: bigint; reasons: Set<string> };
+  const work = new Map<string, Work>();
+  const of = (deposit: string) => {
+    const entry = work.get(deposit) ?? { sold: 0n, proceeds: 0, held: 0n, unresolved: 0n, reasons: new Set<string>() };
+    work.set(deposit, entry);
+    return entry;
+  };
+  const traced = new Map<string, bigint>();
+  const trace = (claim: string, amount: bigint) => traced.set(claim, (traced.get(claim) ?? 0n) + amount);
+  const sole = (claim: string | null) => {
+    const owners = claim ? input.claimOwners.get(claim) ?? [] : [];
+    return owners.length === 1 ? owners[0]! : null;
+  };
+
+  for (const outflow of input.earned.outflows) {
+    if (outflow.purpose === "unlock" || !outflow.claimEventId) continue;
+    const amount = BigInt(outflow.amountRaw);
+    trace(outflow.claimEventId, amount);
+    const deposit = sole(outflow.claimEventId);
+    if (!deposit) continue;
+    const entry = of(deposit);
+    if (outflow.purpose === "swap" && outflow.proceedsUsd !== null) {
+      entry.sold += amount;
+      entry.proceeds += Number(outflow.proceedsUsd);
+      continue;
+    }
+    entry.unresolved += amount;
+    entry.reasons.add(
+      outflow.purpose === "swap" ? EARNED_AERO_REASONS.swapProceedsUnknown
+        : outflow.purpose === "lock" ? FATE_REASONS.locked
+        : outflow.purpose === "cash_out" ? FATE_REASONS.sent
+        : outflow.purpose === "bridge_out" ? EARNED_AERO_REASONS.bridged
+        : EARNED_AERO_REASONS.outflowUnclassified,
+    );
+  }
+  for (const held of input.earned.heldClaims) {
+    if (!held.claimEventId) continue;
+    const amount = BigInt(held.amountRaw);
+    trace(held.claimEventId, amount);
+    const deposit = sole(held.claimEventId);
+    if (deposit) of(deposit).held += amount;
+  }
+  for (const [claim, expected] of input.arrivals) {
+    const owners = input.claimOwners.get(claim) ?? [];
+    const seen = traced.get(claim) ?? 0n;
+    if (owners.length === 1) {
+      if (seen < expected) {
+        const entry = of(owners[0]!);
+        entry.unresolved += expected - seen;
+        entry.reasons.add(EARNED_AERO_REASONS.arrivalUntracked);
+      }
+    } else {
+      // The whole claim, wherever the books put it: no deposit can be told apart in it.
+      for (const owner of owners) {
+        const entry = of(owner);
+        entry.unresolved += expected;
+        entry.reasons.add(FATE_REASONS.claimShared);
+      }
+    }
+  }
+  return new Map([...work].map(([deposit, entry]) => [deposit, {
+    soldAero: toAero(entry.sold),
+    soldProceedsUsd: entry.proceeds,
+    heldAero: toAero(entry.held),
+    unresolvedAero: toAero(entry.unresolved),
+    reasonCodes: [...entry.reasons],
+  }]));
 }

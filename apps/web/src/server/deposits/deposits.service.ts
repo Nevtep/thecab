@@ -6,6 +6,7 @@ import { getLiveSnapshot } from "@/server/live/snapshot";
 import { depositPending, pendingContext } from "@/server/live/pending";
 import { applyLiveDepositValues } from "@/server/live/overlay";
 import { applyAeroBreakEven } from "@/server/deposits/aeroBreakEven";
+import { applyLivePositionBreakEven } from "@/server/deposits/assetPrices";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import {
@@ -401,7 +402,10 @@ export async function getDepositsList(input: DepositsListRequest): Promise<Depos
     chainId: input.chainId,
     analysisStatus: access.analysisStatus,
     request: input,
-    rows: applyAeroBreakEven(applyLiveDepositValues(rows, liveSnapshot), { result: liveSnapshot, chainId: input.chainId, metadata }),
+    rows: await applyLivePositionBreakEven(
+      applyAeroBreakEven(applyLiveDepositValues(rows, liveSnapshot), { result: liveSnapshot, chainId: input.chainId, metadata }),
+      { result: liveSnapshot, chainId: input.chainId },
+    ),
     hasAutomatedExposure,
   });
 }
@@ -431,7 +435,10 @@ export async function getDepositDetail(input: DepositDetailRequest): Promise<Dep
     deposit,
   });
   const { metadata, aeroAddress } = await pendingContext(liveSnapshot, input.chainId);
-  const [current] = applyAeroBreakEven(applyLiveDepositValues([response.deposit], liveSnapshot), { result: liveSnapshot, chainId: input.chainId, metadata });
+  const [current] = await applyLivePositionBreakEven(
+    applyAeroBreakEven(applyLiveDepositValues([response.deposit], liveSnapshot), { result: liveSnapshot, chainId: input.chainId, metadata }),
+    { result: liveSnapshot, chainId: input.chainId },
+  );
   if (current.status === "closed") return { ...response, deposit: current };
   return { ...response, deposit: current, pending: depositPending(liveSnapshot, current.depositId, metadata, aeroAddress) };
 }

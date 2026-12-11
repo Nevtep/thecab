@@ -2316,3 +2316,81 @@ test("a strategy row says its rewards are not all valued when an owned AERO clai
   // The AERO quantity is still known.
   assert.equal(inputs.aeroClaimed, 50);
 });
+
+// Spec 018 FR-014, FR-015: asset and capital break-even inputs ----------------------------------
+
+const BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const BASE_VOLATILE = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
+
+/** The break-even deposit fixture on real Base tokens: USDC and a volatile asset. */
+function stableVolatileFixture(input: { withdrawals?: number; earned?: boolean } = {}) {
+  const swap = (value: unknown): unknown => JSON.parse(JSON.stringify(value, (_key, item) => (item === HELD_USDC ? BASE_USDC : item === HELD_WETH ? BASE_VOLATILE : item)));
+  const base = breakEvenAccounting({ withdrawals: input.withdrawals });
+  const accounting = { ...base, events: swap(base.events), deposits: base.deposits.map((deposit) => ({ ...deposit, lifecycle: deposit.lifecycle })) } as typeof base;
+  const rewards = base.rewards.map((reward) => ({ ...reward, sourceDomainEventId: reward.tokenAddress === NEW_AERO ? "claim1" : null }));
+  const context = breakEvenContext();
+  context.poolStateByPoolId.set("8453:0xpool", { poolId: "8453:0xpool", poolAddress: "0xpool", token0Address: BASE_USDC, token1Address: BASE_VOLATILE, tickSpacing: 100, feeTierBps: null });
+  context.tokenMetadataByAddress.set(BASE_USDC, { tokenAddress: BASE_USDC, symbol: "USDC", decimals: 6 });
+  context.tokenMetadataByAddress.set(BASE_VOLATILE, { tokenAddress: BASE_VOLATILE, symbol: "VOL", decimals: 18 });
+  const earnedAero = input.earned ? {
+    claimedRaw: "1000000000000000000000", heldRaw: "400000000000000000000", heldByTokenRaw: {}, reasonCodes: [],
+    heldClaims: [{ claimEventId: "claim1", tokenAddress: NEW_AERO, amountRaw: "400000000000000000000" }],
+    outflows: [{ eventId: "s", txHash: "0xs", occurredAt: new Date(0), purpose: "swap", tokenAddress: NEW_AERO, amountRaw: "600000000000000000000", proceedsUsd: "480", claimEventId: "claim1" }],
+  } : undefined;
+  return { accounting: { ...accounting, rewards, ...(earnedAero ? { earnedAero } : {}) } as Parameters<typeof materializeDepositRows>[0], context };
+}
+
+const positionInputs = (accounting: Parameters<typeof materializeDepositRows>[0], context: EngineV2MaterializationContext) =>
+  (materializeDepositRows(accounting, context)[0]?.rowJson as { positionBreakEvenInputs: Record<string, unknown> }).positionBreakEvenInputs;
+
+test("a closed USDC and volatile deposit row stores its capital, baskets and the fate of its AERO", () => {
+  const { accounting, context } = stableVolatileFixture({ earned: true });
+  assert.deepEqual(positionInputs(accounting, context), {
+    stableAddress: BASE_USDC,
+    volatileAddress: BASE_VOLATILE,
+    entryUsd: 4000,
+    // 0.5 volatile and 2500 USDC came out; 1 volatile and 2000 USDC went in.
+    withdrawn: { stableUsd: 2500, volatile: 0.5 },
+    hodl: { stableUsd: 2000, volatile: 1 },
+    rewardsPriced: true,
+    reasonCodes: [],
+    assetReasonCodes: [],
+    earnedAero: { soldAero: 600, soldProceedsUsd: 480, heldAero: 400, unresolvedAero: 0, reasonCodes: [] },
+  });
+});
+
+test("without a book of the earned AERO, a deposit that claimed AERO has no fate for it", () => {
+  const { accounting, context } = stableVolatileFixture();
+  assert.equal(positionInputs(accounting, context).earnedAero, null);
+});
+
+test("a deposit whose claimed AERO the books never saw arrive has it unresolved", () => {
+  const { accounting, context } = stableVolatileFixture({ earned: true });
+  const untracked = { ...accounting, earnedAero: { ...accounting.earnedAero!, heldClaims: [] } };
+  assert.deepEqual(positionInputs(untracked, context).earnedAero, {
+    soldAero: 600, soldProceedsUsd: 480, heldAero: 0, unresolvedAero: 400, reasonCodes: ["earned_aero_arrival_untracked"],
+  });
+});
+
+test("several exits keep the capital break-even but not the asset one", () => {
+  const { accounting, context } = stableVolatileFixture({ withdrawals: 2 });
+  const inputs = positionInputs(accounting, context) as { withdrawn: unknown; hodl: unknown; reasonCodes: string[]; assetReasonCodes: string[] };
+  assert.deepEqual(inputs.withdrawn, { stableUsd: 2500, volatile: 0.5 });
+  assert.equal(inputs.hodl, null);
+  assert.deepEqual(inputs.reasonCodes, []);
+  assert.deepEqual(inputs.assetReasonCodes, ["il_unavailable_multiple_exits"]);
+});
+
+test("a pair without a USD stablecoin leg stores no baskets", () => {
+  const { accounting, context } = stableVolatileFixture();
+  const plain = buildContext();
+  for (const [address, metadata] of context.tokenMetadataByAddress) plain.tokenMetadataByAddress.set(address, metadata);
+  assert.deepEqual((positionInputs(accounting, plain) as { reasonCodes: string[] }).reasonCodes, ["pair_not_stable_volatile"]);
+});
+
+test("a claim without a claim-time price makes the stored rewards incomplete for the asset break-even", () => {
+  const { accounting, context } = stableVolatileFixture();
+  assert.equal(positionInputs(accounting, context).rewardsPriced, true);
+  const rewards = (accounting.rewards as unknown as Array<Record<string, unknown>>).map((reward) => (reward.tokenAddress === HELD_USDC ? { ...reward, amountUsd: null, priceUnavailable: true } : reward));
+  assert.equal(positionInputs({ ...accounting, rewards } as typeof accounting, context).rewardsPriced, false);
+});
