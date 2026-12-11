@@ -148,7 +148,8 @@
       "manualDeposits": "Manual deposits",
       "automatedStrategies": "Automated strategies",
       "governanceLocks": "Governance locks",
-      "stakedLp": "Staked LP"
+      "stakedLp": "Staked LP",
+      "deployedPositions": "Deployed positions"
     },
     "composition": {
       "idleDetailedBelow": "Idle assets remain detailed in the Assets section below.",

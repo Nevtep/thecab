@@ -153,7 +153,8 @@
       "manualDeposits": "Depósitos manuales",
       "automatedStrategies": "Estrategias automatizadas",
       "governanceLocks": "Bloqueos de gobernanza",
-      "stakedLp": "LP en staking"
+      "stakedLp": "LP en staking",
+      "deployedPositions": "Posiciones desplegadas"
     },
     "composition": {
       "idleDetailedBelow": "Los activos idle siguen detallados en la sección de Activos de abajo.",

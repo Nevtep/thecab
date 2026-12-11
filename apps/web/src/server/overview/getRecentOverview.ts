@@ -1,5 +1,6 @@
 import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { addLockValuesToPoints, lockQuantityHistory } from "@/server/overview/lockSeries";
+import { fallbackDistributionSlices } from "@/server/overview/fallbackDistribution";
 import { NATIVE_TOKEN_ADDRESS, SUPPORTED_CHAIN_ID } from "@/chains/chains";
 import { assertSupportedChain } from "@/server/chains";
 import { hasReadableAnalysis } from "@/analysis/analysisStatus";
@@ -2527,27 +2528,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
   const hasChartValues = chartPoints.some((point) =>
     point.totalValueUsd !== null || point.deployedValueUsd !== null || point.idleValueUsd !== null,
   );
-  const distributionSlices: OverviewResponse["distribution"]["slices"] = [];
-
-  if (response.metrics.idleValueUsd && response.metrics.idleValueUsd > 0) {
-    distributionSlices.push({
-      dimension: "idle",
-      label: "Idle assets",
-      valueUsd: response.metrics.idleValueUsd,
-      coverageStatus: "partial",
-      composition: null,
-    });
-  }
-
-  if (response.metrics.deployedValueUsd && response.metrics.deployedValueUsd > 0) {
-    distributionSlices.push({
-      dimension: "strategy",
-      label: "Deployed positions",
-      valueUsd: response.metrics.deployedValueUsd,
-      coverageStatus: "partial",
-      composition: null,
-    });
-  }
+  const distributionSlices = fallbackDistributionSlices(response.metrics);
 
   response.coverage = {
     ...response.coverage,
