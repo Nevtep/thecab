@@ -38,7 +38,7 @@ Orden: Overview → Pools → Deposits → Strategies → Rewards → Governance
 - **Tests**: paridad de claves `en`/`es`.
 
 ## Criterios de aceptación
-- [ ] Cada ID de bug de UI tiene commit y test, o nota "no reproducible" con evidencia. (Todos salvo DEP-8, que es firma manual.)
+- [x] Cada ID de bug de UI tiene commit y test, o nota "no reproducible" con evidencia. (Todos salvo DEP-8, que es firma manual.)
 - [ ] Mismo valor en Overview, Pools, Deposits, Strategies y Rewards para la misma entidad.
 - [x] Diff vacío en `design-system/` y `branding/`. (Única excepción, decidida por el usuario: la dirección con checksum de los íconos de token.)
 
@@ -53,7 +53,7 @@ Orden: Overview → Pools → Deposits → Strategies → Rewards → Governance
 - [ ] Gobernanza: el monto bloqueado desborda su tarjeta; se muestran códigos internos (`partial`, `high`, `explicitReturnUnavailable`).
 - [ ] Rewards: el panel del reward seleccionado desborda (cantidad, valor y hash se superponen); porcentajes sin `%`.
 - [ ] Actividad: la leyenda de la distribución se superpone y el gráfico queda cortado; se muestran claves internas (`excluded_unrecognized_asset_transfer`).
-- [ ] Estados sin traducir (`CLOSED`, `ACTIVE`).
+- [x] Estados sin traducir (`CLOSED`, `ACTIVE`).
 
 ## Pendientes heredados de la Fase 3
 

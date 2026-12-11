@@ -16,6 +16,7 @@ Fecha: 2026-12-06 · Estado: propuesta pendiente de aprobación
 | F5 | [Verificación y cierre](fases/fase-5-verificacion-y-cierre.md) | Conciliación en tres vías, firma manual |
 | F6 | [Multichain](fases/fase-6-multichain.md) | Todas las cadenas de Aero, bridges como traspaso interno |
 | F7 | [Bugs conocidos](fases/fase-7-bugs-conocidos.md) | Pools básicos y locks en Overview y movimientos de tokens fuera de Aero |
+| F8 | [Rebalanceo de posiciones](fases/fase-8-rebalanceo.md) | Rebalancear una posición concentrada en una sola transacción del Metarouter, con el rango elegido en un gráfico |
 
 Los bugs de UI por pantalla (POOL-*, DEP-*, STRAT-*, REW-*, GOV-*, ACT-*, OVR-*) están en [`../informe-frontend-calculation-bugfix-plan.md`](../informe-frontend-calculation-bugfix-plan.md) y se integran en la Fase 4.
 
