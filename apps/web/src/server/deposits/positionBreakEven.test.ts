@@ -251,3 +251,105 @@ test("open capital break-even: capital above what the position can ever be worth
   assert.equal(view.status, "unreachable");
   assert.equal(view.breakEvenPriceUsd, null);
 });
+
+// Inputs from the deposit's own history -----------------------------------------------
+
+import { buildPositionBreakEvenInputs } from "./positionBreakEven";
+
+const BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const BASE_CBBTC = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
+const delta = (tokenAddress: string, direction: "in" | "out", amountFormatted: string, usdValue: number | null) => ({ tokenAddress, direction, amountFormatted, usdValue });
+const closedLifecycle = [
+  { eventType: "mint_position", signedTokenDeltas: [delta(BASE_USDC, "out", "5000", 5_000), delta(BASE_CBBTC, "out", "0.05", 5_000)] },
+  { eventType: "withdraw", signedTokenDeltas: [delta(BASE_USDC, "in", "2000", 2_000), delta(BASE_CBBTC, "in", "0.1", 8_000)] },
+];
+const history = (overrides: Record<string, unknown> = {}) => ({
+  chainId: 8453, token0Address: BASE_USDC, token1Address: BASE_CBBTC, status: "closed" as const, evidenced: true, migrated: false,
+  ilReasonCodes: [], coverageReasonCodes: [], lifecycle: closedLifecycle, capitalEnteredUsd: 10_000, exitHoldAvailable: true, earnedAero: null,
+  ...overrides,
+});
+
+test("inputs: a closed USDC and volatile deposit carries both baskets at the exit-implied prices", () => {
+  const result = buildPositionBreakEvenInputs(history());
+  assert.equal(result.stableAddress, BASE_USDC);
+  assert.equal(result.volatileAddress, BASE_CBBTC);
+  assert.equal(result.entryUsd, 10_000);
+  assert.deepEqual(result.withdrawn, { stableUsd: 2_000, volatile: 0.1 });
+  // The deposited 5000 USDC at the exit price of USDC (1), and the 0.05 volatile deposited.
+  assert.deepEqual(result.hodl, { stableUsd: 5_000, volatile: 0.05 });
+  assert.deepEqual([result.reasonCodes, result.assetReasonCodes], [[], []]);
+});
+
+test("inputs: a pair without exactly one USD stablecoin has no break-even", () => {
+  for (const tokens of [{ token1Address: BASE_USDC }, { token0Address: BASE_CBBTC }]) {
+    const result = buildPositionBreakEvenInputs(history(tokens));
+    assert.deepEqual(result.reasonCodes, ["pair_not_stable_volatile"]);
+    assert.equal(result.withdrawn, null);
+  }
+});
+
+test("inputs: a chain with no stablecoin list is never guessed", () => {
+  const result = buildPositionBreakEvenInputs(history({ chainId: 10 }));
+  assert.deepEqual(result.reasonCodes, ["stablecoin_list_unconfigured"]);
+  assert.deepEqual(result.assetReasonCodes, ["stablecoin_list_unconfigured"]);
+});
+
+test("inputs: a closed deposit without an exit-priced IL keeps its capital figure but not the asset one", () => {
+  const result = buildPositionBreakEvenInputs(history({ exitHoldAvailable: false, ilReasonCodes: ["il_unavailable_multiple_exits"] }));
+  assert.equal(result.hodl, null);
+  assert.deepEqual(result.assetReasonCodes, ["il_unavailable_multiple_exits"]);
+  assert.deepEqual(result.withdrawn, { stableUsd: 2_000, volatile: 0.1 });
+  assert.deepEqual(result.reasonCodes, []);
+});
+
+test("inputs: partial coverage, a migration or a transferred-in position are unavailable for both", () => {
+  assert.deepEqual(buildPositionBreakEvenInputs(history({ evidenced: false, coverageReasonCodes: ["missing_events"] })).reasonCodes, ["il_unavailable_coverage", "missing_events"]);
+  assert.deepEqual(buildPositionBreakEvenInputs(history({ migrated: true })).reasonCodes, ["break_even_migrated_position"]);
+  const transferred = buildPositionBreakEvenInputs(history({ lifecycle: [{ eventType: "transfer_in" }, ...closedLifecycle] }));
+  assert.deepEqual(transferred.reasonCodes, ["il_unavailable_transfer_in"]);
+});
+
+test("inputs: a token outside the pair, or a withdrawn stable leg with no price, is unavailable", () => {
+  const stranger = buildPositionBreakEvenInputs(history({
+    lifecycle: [closedLifecycle[0], { eventType: "withdraw", signedTokenDeltas: [delta("0xdead", "in", "1", 1)] }],
+  }));
+  assert.deepEqual(stranger.reasonCodes, ["basket_tokens_unexpected"]);
+  const unpriced = buildPositionBreakEvenInputs(history({
+    lifecycle: [closedLifecycle[0], { eventType: "withdraw", signedTokenDeltas: [delta(BASE_USDC, "in", "2000", null), delta(BASE_CBBTC, "in", "0.1", 8_000)] }],
+  }));
+  assert.deepEqual(unpriced.reasonCodes, ["basket_unpriced"]);
+});
+
+test("inputs: a closed deposit that left only stable has no volatile withdrawn", () => {
+  const result = buildPositionBreakEvenInputs(history({
+    exitHoldAvailable: false, ilReasonCodes: ["il_unavailable_hold_unpriced"],
+    lifecycle: [closedLifecycle[0], { eventType: "withdraw", signedTokenDeltas: [delta(BASE_USDC, "in", "9500", 9_500)] }],
+  }));
+  assert.deepEqual(result.withdrawn, { stableUsd: 9_500, volatile: 0 });
+});
+
+test("inputs: an open deposit has only its entry capital, and a partial withdrawal is unavailable", () => {
+  const open = buildPositionBreakEvenInputs(history({ status: "open", lifecycle: [closedLifecycle[0]], exitHoldAvailable: false }));
+  assert.equal(open.entryUsd, 10_000);
+  assert.equal(open.withdrawn, null);
+  assert.deepEqual(open.reasonCodes, []);
+  assert.deepEqual(open.assetReasonCodes, ["asset_break_even_open_deposit"]);
+  const partial = buildPositionBreakEvenInputs(history({ status: "open" }));
+  assert.deepEqual(partial.reasonCodes, ["il_unavailable_partial_withdrawal"]);
+});
+
+test("inputs: the volatile asset being AERO is unavailable, since its rewards would move with it", () => {
+  const aero = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+  const result = buildPositionBreakEvenInputs(history({
+    token1Address: aero,
+    lifecycle: [
+      { eventType: "mint_position", signedTokenDeltas: [delta(BASE_USDC, "out", "5000", 5_000), delta(aero, "out", "5000", 5_000)] },
+      { eventType: "withdraw", signedTokenDeltas: [delta(BASE_USDC, "in", "2000", 2_000), delta(aero, "in", "9000", 8_000)] },
+    ],
+  }));
+  assert.deepEqual(result.reasonCodes, ["volatile_asset_is_aero"]);
+  assert.equal(result.entryUsd, null);
+  // The asset break-even uses no AERO valuation, so it stays.
+  assert.deepEqual(result.assetReasonCodes, []);
+  assert.notEqual(result.hodl, null);
+});

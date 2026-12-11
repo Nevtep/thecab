@@ -8,6 +8,9 @@
  * - FR-015: the volatile price at which the position plus its rewards equals the capital put in.
  *   An open position follows its own concentrated-liquidity value curve in exact bigint math.
  */
+import { isUsdStablecoin, usdStablecoinAddresses } from "@/chains/chains";
+import { aeroTokenAddresses, BREAK_EVEN_REASONS } from "@/server/deposits/aeroBreakEven";
+import { exitPrices, hasWithdrawal, type DepositReturnLifecycle } from "@/server/deposits/depositReturn";
 import { getAmount0ForLiquidity, getAmount1ForLiquidity, getAmountsForLiquidity, getSqrtRatioAtTick, Q96 } from "@/server/live/clMath";
 import type { DepositEarnedAeroFate } from "@/server/analysis/engine-v2/accounting/earned-aero";
 
@@ -40,6 +43,7 @@ export const POSITION_BREAK_EVEN_REASONS = {
   liquidityUnavailable: "position_liquidity_unavailable",
   saleUnresolved: "earned_aero_sale_unresolved",
   inputsNotMaterialized: "break_even_inputs_not_materialized",
+  assetOpenDeposit: "asset_break_even_open_deposit",
 } as const;
 
 const unique = (codes: string[]) => [...new Set(codes)];
@@ -354,5 +358,100 @@ export function computeOpenCapitalBreakEven(input: {
     breakEvenPriceUsd: solution.priceUsd,
     moveNeededPct: solution.priceUsd / currentPriceUsd - 1,
     status: currentPriceUsd >= solution.priceUsd ? "covered" : "not_covered",
+  };
+}
+
+// Inputs from the deposit's own history ----------------------------------------------------
+
+/**
+ * What the deposits read model keeps for FR-014 and FR-015: the pair's stable and volatile legs
+ * (chain-scoped configuration only), the capital put in and the baskets that went in and out. Any
+ * token outside the pair, an unpriced stable leg, partial coverage or a migration leaves it
+ * unavailable with a reason code; nothing is estimated.
+ */
+type BasketInput = {
+  chainId: number;
+  token0Address: string | null;
+  token1Address: string | null;
+  status: "open" | "closed";
+  /** Full coverage, capital entered and no migration source: the engine's own gate for a return. */
+  evidenced: boolean;
+  migrated: boolean;
+  /** Why the engine has no exit-priced IL (empty when it has one). */
+  ilReasonCodes: string[];
+  coverageReasonCodes: string[];
+  lifecycle: DepositReturnLifecycle;
+  capitalEnteredUsd: number;
+  /** The engine has an IL at the exit's prices: FR-014 can use the same prices. */
+  exitHoldAvailable: boolean;
+  earnedAero: DepositEarnedAeroFate | null;
+};
+
+export function buildPositionBreakEvenInputs(input: BasketInput): PositionBreakEvenInputs {
+  const result = basketInputs(input);
+  // The rewards of a deposit in an AERO pair would move with the volatile price itself, and no rule says how to solve that.
+  if (result.volatileAddress && aeroTokenAddresses(input.chainId).has(result.volatileAddress)) {
+    return { ...result, entryUsd: null, reasonCodes: unique([...result.reasonCodes, POSITION_BREAK_EVEN_REASONS.volatileIsAero]) };
+  }
+  return result;
+}
+
+function basketInputs(input: BasketInput): PositionBreakEvenInputs {
+  const closed = input.status === "closed";
+  const none = (reasonCodes: string[], assetReasonCodes = reasonCodes, pair: Pick<PositionBreakEvenInputs, "stableAddress" | "volatileAddress"> = { stableAddress: null, volatileAddress: null }): PositionBreakEvenInputs => ({
+    ...pair, entryUsd: null, withdrawn: null, hodl: null, reasonCodes: unique(reasonCodes), assetReasonCodes: unique(assetReasonCodes), earnedAero: input.earnedAero,
+  });
+
+  if (!usdStablecoinAddresses(input.chainId)) return none([POSITION_BREAK_EVEN_REASONS.stablecoinListUnconfigured]);
+  const token0 = input.token0Address?.toLowerCase() ?? null;
+  const token1 = input.token1Address?.toLowerCase() ?? null;
+  if (!token0 || !token1 || isUsdStablecoin(input.chainId, token0) === isUsdStablecoin(input.chainId, token1)) {
+    return none([POSITION_BREAK_EVEN_REASONS.pairNotStableVolatile]);
+  }
+  const stable = isUsdStablecoin(input.chainId, token0) ? token0 : token1;
+  const volatile = stable === token0 ? token1 : token0;
+  const pair = { stableAddress: stable, volatileAddress: volatile };
+
+  const reasons: string[] = [];
+  if (input.migrated) reasons.push(POSITION_BREAK_EVEN_REASONS.migratedPosition);
+  else if (!input.evidenced) reasons.push(BREAK_EVEN_REASONS.ilCoverage, ...input.coverageReasonCodes);
+  else if (input.lifecycle.some((event) => event.eventType === "transfer_in")) reasons.push(BREAK_EVEN_REASONS.ilTransferIn);
+  else if (!closed && hasWithdrawal(input.lifecycle)) reasons.push(BREAK_EVEN_REASONS.ilPartialWithdrawal);
+  if (reasons.length > 0) return none(reasons, reasons, pair);
+
+  const legs = (types: Set<string>, direction: "in" | "out") => input.lifecycle
+    .filter((event) => types.has(event.eventType))
+    .flatMap((event) => (event.signedTokenDeltas ?? []).filter((delta) => delta.direction === direction));
+  const deposited = legs(new Set(["mint_position", "increase_liquidity"]), "out");
+  const withdrawnLegs = legs(new Set(["withdraw", "decrease_liquidity"]), "in");
+  const inPair = (delta: { tokenAddress: string | null }) => delta.tokenAddress !== null && [stable, volatile].includes(delta.tokenAddress.toLowerCase());
+  if (deposited.length === 0 || ![...deposited, ...withdrawnLegs].every(inPair)) {
+    return none([POSITION_BREAK_EVEN_REASONS.basketTokensUnexpected], [POSITION_BREAK_EVEN_REASONS.basketTokensUnexpected], pair);
+  }
+  const quantity = (items: typeof deposited, token: string) => items
+    .filter((delta) => delta.tokenAddress!.toLowerCase() === token)
+    .reduce((total, delta) => total + Number(delta.amountFormatted ?? Number.NaN), 0);
+  const amounts = [...deposited, ...withdrawnLegs].map((delta) => Number(delta.amountFormatted ?? Number.NaN));
+  const stableLegs = withdrawnLegs.filter((delta) => delta.tokenAddress!.toLowerCase() === stable);
+  if (amounts.some((amount) => !Number.isFinite(amount)) || stableLegs.some((delta) => typeof delta.usdValue !== "number")) {
+    return none([POSITION_BREAK_EVEN_REASONS.basketUnpriced], [POSITION_BREAK_EVEN_REASONS.basketUnpriced], pair);
+  }
+  const entryUsd = input.capitalEnteredUsd;
+  if (!closed) {
+    return { ...pair, entryUsd, withdrawn: null, hodl: null, reasonCodes: [], assetReasonCodes: [POSITION_BREAK_EVEN_REASONS.assetOpenDeposit], earnedAero: input.earnedAero };
+  }
+  const withdrawn = {
+    stableUsd: stableLegs.reduce((total, delta) => total + (delta.usdValue as number), 0),
+    volatile: quantity(withdrawnLegs, volatile),
+  };
+  // FR-014 uses the exit-implied prices the engine's IL already uses; with no IL there are none.
+  const exitStablePrice = exitPrices(input.lifecycle)(stable);
+  const hodl = input.exitHoldAvailable && exitStablePrice !== null
+    ? { stableUsd: quantity(deposited, stable) * exitStablePrice, volatile: quantity(deposited, volatile) }
+    : null;
+  return {
+    ...pair, entryUsd, withdrawn, hodl, reasonCodes: [],
+    assetReasonCodes: hodl ? [] : input.ilReasonCodes.length > 0 ? input.ilReasonCodes : [BREAK_EVEN_REASONS.ilHoldUnpriced],
+    earnedAero: input.earnedAero,
   };
 }
