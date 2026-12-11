@@ -4,8 +4,9 @@ import { useTranslation } from "react-i18next";
 
 import { CabBadge, CabCard, CabStack, CabText } from "@/design-system";
 import { cabColors } from "@/design-system/tokens";
-import { formatExactDecimalAmount } from "@/i18n/formatters";
 import type { BalanceCheckResponse } from "@/server/overview/balanceCheck";
+
+import { formatBalanceCheckAmount } from "./balanceCheck.utils";
 
 type OverviewBalanceCheckProps = {
   check: BalanceCheckResponse | null;
@@ -22,7 +23,10 @@ export function OverviewBalanceCheck({ check }: OverviewBalanceCheckProps) {
   const { t, i18n } = useTranslation("overview");
   if (!check) return null;
   // Exact: rounding could show a real difference as two equal amounts and a zero.
-  const amount = (value: string | null) => formatExactDecimalAmount(value, i18n.language, t("balanceCheck.unavailableAmount"));
+  const amount = (decimal: string | null, raw: string | null) => formatBalanceCheckAmount({ decimal, raw }, i18n.language, {
+    unavailable: t("balanceCheck.unavailableAmount"),
+    rawUnits: (value) => t("balanceCheck.rawUnits", { amount: value }),
+  });
   const columnLabel = { letterSpacing: "0.12em", textTransform: "uppercase" } as const;
 
   return (
@@ -62,10 +66,10 @@ export function OverviewBalanceCheck({ check }: OverviewBalanceCheckProps) {
                 style={{ display: "grid", gridTemplateColumns: GRID, gap: 12, alignItems: "center", padding: "8px 0", borderBottom: `1px solid ${cabColors.surface.border}` }}
               >
                 <CabText variant="label" color={cabColors.text.primary} fontSize={14}>{token.tokenSymbol}</CabText>
-                <CabText variant="caption" color={cabColors.text.secondary} fontSize={13}>{amount(token.rebuiltDecimal)}</CabText>
-                <CabText variant="caption" color={cabColors.text.secondary} fontSize={13}>{amount(token.onChainDecimal)}</CabText>
+                <CabText variant="caption" color={cabColors.text.secondary} fontSize={13}>{amount(token.rebuiltDecimal, token.rebuiltRaw)}</CabText>
+                <CabText variant="caption" color={cabColors.text.secondary} fontSize={13}>{amount(token.onChainDecimal, token.onChainRaw)}</CabText>
                 <CabText variant="caption" color={token.status === "differs" ? cabColors.semantic.warning : cabColors.text.muted} fontSize={13}>
-                  {token.status === "differs" ? amount(token.differenceDecimal) : t("balanceCheck.onChainUnavailable")}
+                  {token.status === "differs" ? amount(token.differenceDecimal, token.differenceRaw) : t("balanceCheck.onChainUnavailable")}
                 </CabText>
               </div>
             ))}

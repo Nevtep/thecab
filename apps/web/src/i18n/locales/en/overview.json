@@ -380,6 +380,7 @@
     "description": "Balances rebuilt from the analysed history compared with the chain at block {{block}}: {{matchCount}} match, {{differsCount}} differ, {{unavailableCount}} could not be read. A difference is not explained.",
     "failedDescription": "The on-chain balances could not be read during the last analysis.",
     "unavailableAmount": "Unavailable",
+    "rawUnits": "{{amount}} (raw units, token decimals unknown)",
     "onChainUnavailable": "Not read",
     "status": {
       "match": "Matches the chain",
