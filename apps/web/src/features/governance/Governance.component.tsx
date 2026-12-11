@@ -368,6 +368,7 @@ export function GovernanceComponent(input: Props) {
             getCoverage: (value) => t(`coverage:level.${value}`, { defaultValue: value }),
             getConfidence: (value) => t(`governance:confidence.${value}`, { defaultValue: value }),
             getReason: (value) => t(value, { defaultValue: t(`governance:evidence.${value}`, { defaultValue: t(`coverage:reasons.${value}`, { defaultValue: value }) }) }),
+            getLinkKind: (value) => t(`governance:detail.linkKinds.${value}`),
             formatDateTime: (value) => formatDate(value, i18n.language, unavailable),
             formatUsd: (value) => formatUsdValue(value, i18n.language, unavailable),
           }}

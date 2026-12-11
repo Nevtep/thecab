@@ -46,6 +46,7 @@ type Props = {
     getCoverage: (value: string) => string;
     getConfidence: (value: string) => string;
     getReason: (value: string) => string;
+    getLinkKind: (value: string) => string;
     formatDateTime: (value: string | null) => string;
     formatUsd: (value: string | null) => string;
   };
@@ -236,7 +237,7 @@ export function SelectedGovernanceRail({ selectedDetail, chainId, loading = fals
                 >
                   <CabStack row alignItems="center" justifyContent="space-between" gap="$2">
                     <CabStack gap="$1">
-                      <CabText variant="body" fontSize={12}>{link.kind}</CabText>
+                      <CabText variant="body" fontSize={12}>{labels.getLinkKind(link.kind)}</CabText>
                       <CabText variant="mono" fontSize={11} color={cabColors.text.secondary}>{shortHash(link.entityId, labels.unavailable)}</CabText>
                     </CabStack>
                     <CabIcon name="externalLink" size="sm" tone="signal" />
