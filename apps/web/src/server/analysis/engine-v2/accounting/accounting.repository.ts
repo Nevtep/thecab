@@ -14,6 +14,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { EngineV2DomainEventLike } from "./chronological-accounting";
 import type { EngineV2GovernanceProjection } from "./governance-accounting";
 import { matchLockByEscrow } from "./governance-lock-identity";
+import { addDecimal } from "./money";
 import type { EngineV2RewardProjection } from "./reward-accounting";
 
 type PersistedGovernanceLockRow = {
@@ -305,6 +306,35 @@ function toGovernanceClaimItemValues(input: {
   };
 }
 
+type ResidualInventoryValues = ReturnType<typeof toResidualInventoryValues>;
+
+/**
+ * The inventory table keeps one row per chain, wallet and token, while accounting
+ * can leave several open entries of a token (pool lots and a balance of no pool):
+ * they are stored as their total, so none is dropped by the unique index.
+ */
+function aggregateResidualInventory(rows: ResidualInventoryValues[]) {
+  const byToken = new Map<string, ResidualInventoryValues[]>();
+  for (const row of rows) {
+    const key = `${row.chainId}:${row.walletAddress}:${row.tokenAddress}`;
+    byToken.set(key, [...(byToken.get(key) ?? []), row]);
+  }
+  return [...byToken.values()].map((group): ResidualInventoryValues => {
+    if (group.length === 1) return group[0]!;
+    const values = group.map((row) => row.valueUsd ?? null);
+    const statuses = new Set(group.map((row) => row.valuationStatus ?? "unknown"));
+    return {
+      ...group[0]!,
+      amountRaw: group.reduce((sum, row) => sum + BigInt(row.amountRaw ?? "0"), 0n).toString(),
+      // A total is known only when every part is.
+      valueUsd: values.some((value) => value === null) ? null : values.reduce<string>((sum, value) => addDecimal(sum, value), "0"),
+      valuationStatus: statuses.size === 1 ? [...statuses][0] : "unknown",
+      coverageStatus: mergeCoverageStatus(group.map((row) => row.coverageStatus ?? "partial")),
+      reasonCodes: [...new Set(group.flatMap((row) => row.reasonCodes ?? []))],
+    };
+  });
+}
+
 export async function persistAccountingOutputs(input: Parameters<typeof writeAccountingOutputs>[0]) {
   // Rows are deleted before they are written again, so both must succeed or neither.
   if (typeof input.db.transaction === "function") {
@@ -328,7 +358,7 @@ async function writeAccountingOutputs(input: {
   const replaced = [
     [engineV2AccountingLots, input.lots],
     [engineV2CashFlows, input.cashFlows],
-    [engineV2ResidualInventory, input.residualInventory],
+    [engineV2ResidualInventory, input.residualInventory && aggregateResidualInventory(input.residualInventory)],
   ] as const;
   for (const [table, rows] of replaced) {
     if (!rows || !input.chainId || !input.walletAddress) continue;
