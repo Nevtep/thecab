@@ -11,7 +11,7 @@ import { getOverviewNavigationItems } from "@/features/overview/overview.mappers
 import { PoolsComponent } from "@/features/pools/Pools.component";
 import { mapPoolDetailResponseToViewModel, mapPoolsListResponseToViewModel, hasNoPools } from "@/features/pools/pools.mappers";
 import { createDefaultPoolsListFilters } from "@/features/pools/pools.queries";
-import { buildDepositsPoolHref } from "@/features/deposits/deposits.navigation";
+import { buildPositionsPoolHref } from "@/features/positions/positions.navigation";
 import type { PoolDetailRange } from "@/features/pools/pools.types";
 import { useAnalysisStatusQuery, usePoolDetailQuery, usePoolsQuery } from "@/queries/hooks";
 import { queryKeys } from "@/queries/keys";
@@ -254,7 +254,7 @@ export function PoolsContainer({ selectedPoolId = null }: { selectedPoolId?: str
           errorCode: detailQuery.error instanceof Error ? detailQuery.error.message : null,
           range: detailRange,
           onRangeChange: setDetailRange,
-          onOpenDeposits: () => router.push(buildDepositsPoolHref({ chainId: resolvedChainId, poolId: selectedPoolId })),
+          onOpenDeposits: () => router.push(buildPositionsPoolHref({ chainId: resolvedChainId, poolId: selectedPoolId })),
           onRetry: () => void detailQuery.refetch(),
           onClose: () => router.push("/pools"),
         } : null}

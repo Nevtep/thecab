@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useTranslation } from "react-i18next";
 
 import { CabBadge } from "@/design-system";
-import { buildPositionCockpitHref } from "@/features/deposits/deposits.navigation";
+import { buildPositionCockpitHref } from "@/features/positions/positions.navigation";
 import { useCabWallet } from "@/wallet/useCabWallet";
 
 import { mapStatusBadge } from "./decision.mappers";
