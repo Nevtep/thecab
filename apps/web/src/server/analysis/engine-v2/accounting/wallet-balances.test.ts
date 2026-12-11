@@ -69,3 +69,15 @@ test("the wallet pays the fee only of the transactions it sent, reverted ones in
   assert.equal(walletPaidFeeRaw(wallet, { fromAddress: "0x00000000000000000000000000000000000000bb", transactionFeeNative: "0.1" }), null);
   assert.equal(walletPaidFeeRaw(wallet, { fromAddress: wallet, transactionFeeNative: null }), null);
 });
+
+test("native ETH is always rebuilt, so its on-chain balance is always read", () => {
+  const balances = rebuildWalletBalances({
+    walletAddress: WALLET,
+    transactions: [{
+      fromAddress: OTHER, receiptStatus: "1", transactionFeeNative: "0.1",
+      movements: [{ assetType: "erc20", tokenAddress: USDC, direction: "in", amountRaw: "250", movementKind: "transfer" }],
+    }],
+  });
+
+  assert.deepEqual(Object.fromEntries(balances), { [ETH]: "0", [USDC]: "250" });
+});

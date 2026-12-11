@@ -45,7 +45,8 @@ export function rebuildWalletBalances(input: {
   transactions: WalletBalanceTransaction[];
 }): Map<string, string> {
   const wallet = input.walletAddress.toLowerCase();
-  const balances = new Map<string, bigint>();
+  // Native ETH is always compared: a wallet whose history shows none may still hold some.
+  const balances = new Map<string, bigint>([[NATIVE_TOKEN_ADDRESS, 0n]]);
   const add = (tokenAddress: string, amount: bigint) =>
     balances.set(tokenAddress, (balances.get(tokenAddress) ?? 0n) + amount);
 
