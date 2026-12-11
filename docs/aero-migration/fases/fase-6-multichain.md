@@ -93,7 +93,8 @@ Hecho en la rama `aero/fase-6-bridges` (`odd/tasks/aero-fase-6-bridges.md`):
 Queda pendiente:
 
 - Las patas de Ethereum (tx 2 y 3) entran con el historial por cadena (F6-T3).
-- Verificar sobre el re-análisis real: hace falta un entorno con las claves de los proveedores.
+
+Verificado con el re-análisis real (2026-12-11, base local): la tx 1 queda como swap y `bridge_transfer_out`, completos; la tx 5 queda como `bridge_transfer_in`. La wallet de referencia pasa de 19 a 18 entradas de capital y no le queda ningún flujo `unresolved`.
 
 ## Criterios de salida
 - [ ] Lista de cadenas y contratos con evidencia.

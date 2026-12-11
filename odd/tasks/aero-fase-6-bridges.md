@@ -18,7 +18,7 @@ Branch: `aero/fase-6-bridges` from `upgrades`. Delivery: PR to `upgrades`, merge
 |---|---|---|---|---|
 | T1 | S1, S3, S4 | inline | done (RED 5/7, GREEN 7/7) | see L5 |
 | T2 | S2, S3 | inline | done | see L5 |
-| T3 | S2, S5, S6 | inline | done for Base; S5/S6 need the real re-analysis and F6-T3 | see L5 |
+| T3 | S2, S5, S6 | inline | done for Base (verified L6); Ethereum legs wait for F6-T3 | see L5, L6 |
 
 - T1: classify `BRIDGE_TOKEN` in a Metarouter batch as `bridge_out` when the recipient is the wallet; account the swap of the same batch.
 - T2: classify a third-party delivery made by the wallet's verified Hyperlane interchain account as `bridge_in`.
@@ -31,3 +31,4 @@ Branch: `aero/fase-6-bridges` from `upgrades`. Delivery: PR to `upgrades`, merge
 - L3 (2026-12-10): the scope here is Base, the chain the engine indexes today. The Ethereum legs (tx 2 and tx 3) are outside the indexed history: `bridge_out` leaves Base and `bridge_in` enters Base, each with its own evidence. Multichain history (F6-T3, F6-T4) is a later part of this phase.
 - L4 (2026-12-10): the analysis needs provider keys that this environment cannot read, so the real re-analysis stays not run. The rules are tested with the real logs of tx 1 and tx 5 (`__fixtures__/metarouter-bridge-out.json`, `metarouter-bridge-return-delivery.json`).
 - L5 (2026-12-10): RED observed on `aero-bridge.test.ts` (5 of 7 failing) and on the accounting test, then GREEN. Unit suite 1289/1289, `tsc --noEmit` clean, eslint clean on the changed files. The existing test of an unsupported command now uses `REDEEM` (0x14), since `BRIDGE_TOKEN` has a reader. Not run: the real re-analysis (no provider keys here), so S5 and S6 are partial: the Base legs are booked as transfers; the Ethereum legs wait for F6-T3.
+- L6 (2026-12-11): real re-analysis on the local DB, in process (no Trigger), from the full collection run of the reference wallet. Tx 1: `swap` full (cbBTC out 54000000, USDC in 38543225297) and `bridge_transfer_out` full (`bridge_out` USDC 38543224430 and native 176165250000000). Tx 5: `bridge_transfer_in` full (`bridge_in` cbBTC 55102060). Wallet flow kinds: `cash_in` 19 → 18, `unresolved` 1 → 0, new `bridge_in` 1 and `bridge_out` 2. S5 met on Base; S6 partial until the Ethereum legs (F6-T3).
