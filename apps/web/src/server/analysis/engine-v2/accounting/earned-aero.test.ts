@@ -141,9 +141,7 @@ test("without earned arrivals nothing changes and nothing is earned", () => {
   assert.deepEqual(plain.earnedAero, { claimedRaw: "0", heldRaw: "0", outflows: [], reasonCodes: [] });
   // Following earned AERO changes no other figure of the books.
   const followed = accountCashAndResidualInventory({ events, earnedArrivals: earned([["c1", AERO, "100"]]) });
-  const { earnedAero: _plain, ...plainRest } = plain;
-  const { earnedAero: _followed, ...followedRest } = followed;
-  assert.deepEqual(followedRest, plainRest);
+  assert.deepEqual({ ...followed, earnedAero: null }, { ...plain, earnedAero: null });
 });
 
 test("earned arrivals are the AERO claims owned by manual deposits", () => {
