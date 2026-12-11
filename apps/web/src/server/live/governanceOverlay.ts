@@ -91,6 +91,8 @@ export function applyLiveGovernance(response: GovernanceResponse, result: LiveSn
       expiresAt: expiryOf(lock),
       managedTokenId: persisted?.managedTokenId ?? null,
       delegated: Boolean(lock.relay),
+      // Aero only: the raw `delegates(tokenId)` read live; null when unreadable.
+      ...(lock.delegateTokenId !== undefined ? { delegateTokenId: lock.delegateTokenId } : {}),
       permanent: lock.isPermanent === true,
       lockedAeroAmount: amountOf(lock),
       lockedAeroValueUsd: usd === null ? null : String(usd),

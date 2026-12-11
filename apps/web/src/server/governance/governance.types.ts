@@ -73,6 +73,8 @@ export type GovernanceLockPanel = {
   managedTokenId: string | null;
   /** Its voting power is exercised by a Relay, so the wallet has none to show. */
   delegated?: boolean;
+  /** Aero sAERO stake: the lock `delegates(tokenId)` names, read live; null when unreadable. */
+  delegateTokenId?: string | null;
   permanent?: boolean;
   lockedAeroAmount: string | null;
   lockedAeroValueUsd: string | null;
