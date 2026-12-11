@@ -8,6 +8,7 @@ import { buildPositionsListResponse, findPosition, readPositionRows, type Positi
 import type { PositionSummaryView } from "@/server/positions/positions.types";
 
 const CHAIN = 8453;
+const NEW_AERO = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
 const PM = "0x827922686190790b37229fd06084350e74485b72";
 
 function query(overrides: Partial<PositionsListQuery> = {}): PositionsListQuery {
@@ -149,14 +150,32 @@ test("pagination runs over the merged set, never per kind", () => {
 
 test("a KPI with an excluded or non-full position is partial and counts what it includes and excludes", () => {
   const deposits = build([depositA, depositB], { kind: "deposit" });
-  assert.deepEqual(deposits.kpis.impermanentLossUsd, { value: -80, coverage: "full", includedCount: 2, excludedCount: 0 });
+  assert.deepEqual(deposits.kpis.impermanentLossUsd, { value: -80, coverage: "full", includedCount: 2, excludedCount: 0, excludedStrategyCount: 0 });
   const mixed = build(ALL);
-  assert.deepEqual(mixed.kpis.impermanentLossUsd, { value: -120, coverage: "partial", includedCount: 3, excludedCount: 3 });
+  assert.deepEqual(mixed.kpis.impermanentLossUsd, { value: -120, coverage: "partial", includedCount: 3, excludedCount: 3, excludedStrategyCount: 3 });
   assert.equal(mixed.kpis.realizedPnlUsd.coverage, "partial");
   assert.equal(mixed.kpis.realizedPnlUsd.excludedCount, 3);
   assert.equal(mixed.kpis.netCapitalUsd.coverage, "partial");
   const onlyStrategies = build([strategy], { kind: "strategy" });
-  assert.deepEqual(onlyStrategies.kpis.differenceVsHoldingUsd, { value: null, coverage: "partial", includedCount: 0, excludedCount: 1 });
+  assert.deepEqual(onlyStrategies.kpis.differenceVsHoldingUsd, { value: null, coverage: "partial", includedCount: 0, excludedCount: 1, excludedStrategyCount: 1 });
+});
+
+test("spec 021 FR-008: a strategy's own IL is shown per position only and the IL totals say they exclude it", () => {
+  const withIl = strategyToPosition(strategyRow({
+    id: "exposure-9", strategyExposureId: "exposure-9", status: "closed", currentEstimatedValueUsd: null, closeValueUsd: 4700,
+    impermanentLossInputs: {
+      entryBasket: [], exitBasket: [], hodlValueUsd: 5000, exitValueUsd: 4700, ilUsd: -300, ilReasonCodes: [],
+      aeroClaimed: 10, otherIncomeUsd: 0, reasonCodes: [], rewardsUsd: 0, coverageStatus: "share_level",
+    },
+  }), CHAIN, { priceUsd: 1, reasonCodes: [] });
+  assert.equal(withIl.impermanentLossUsd.value, -300);
+  const response = build([depositA, depositB, withIl]);
+  assert.deepEqual(response.kpis.impermanentLossUsd, { value: -80, coverage: "partial", includedCount: 2, excludedCount: 1, excludedStrategyCount: 1 });
+  // Each deposit fixture: rewards 50 + IL −40; the strategy's 100 − 300 is left out.
+  assert.equal(response.kpis.differenceVsHoldingUsd.value, 20);
+  assert.equal(response.kpis.differenceVsHoldingUsd.excludedStrategyCount, 1);
+  // Other totals still include strategies (spec 019 FR-009).
+  assert.equal(response.kpis.totalRewardsUsd.includedCount, 3);
 });
 
 test("KPI counts split by status and kind", () => {
@@ -183,6 +202,7 @@ function rowDeps(calls: string[]) {
     findStrategyExposures: async () => { calls.push("strategies"); return [strategyRow()]; },
     getLiveSnapshot: async () => { calls.push("live"); return null; },
     pendingContext: async () => { calls.push("pending"); return { metadata: new Map() } as never; },
+    peekLiveSnapshot: async () => { calls.push("peek"); return null; },
   };
 }
 
@@ -191,6 +211,39 @@ test("strategy details and strategy-only lists make no live read, and still coun
   const rows = await readPositionRows({ walletAddress: "0xabc", chainId: CHAIN, liveDeposits: false }, rowDeps(calls) as never);
   assert.deepEqual(calls.sort(), ["deposits", "strategies"]);
   assert.deepEqual(rows.map((row) => row.kind).sort(), ["deposit", "strategy"]);
+});
+
+const closedStrategyWithIl = () => strategyRow({ status: "closed", impermanentLossInputs: {
+  entryBasket: [], exitBasket: [], hodlValueUsd: 5000, exitValueUsd: 4700, ilUsd: -300, ilReasonCodes: [],
+  aeroClaimed: 100, otherIncomeUsd: 0, reasonCodes: [], rewardsUsd: 20, coverageStatus: "share_level",
+} });
+
+test("a strategy-only read never starts a live read; without a cached snapshot the AERO price says so", async () => {
+  const calls: string[] = [];
+  const deps = {
+    ...rowDeps(calls),
+    findStrategyExposures: async () => { calls.push("strategies"); return [closedStrategyWithIl()]; },
+    peekLiveSnapshot: async () => { calls.push("peek"); return null; },
+  };
+  const rows = await readPositionRows({ walletAddress: "0xabc", chainId: CHAIN, liveDeposits: false }, deps as never);
+  assert.deepEqual(calls.sort(), ["deposits", "peek", "strategies"]);
+  const strategyPosition = rows.find((row) => row.kind === "strategy")!;
+  assert.equal(strategyPosition.aeroBreakEven.status, "unavailable");
+  assert.deepEqual(strategyPosition.aeroBreakEven.reasonCodes, ["strategy_aero_price_not_cached"]);
+  assert.equal(strategyPosition.impermanentLossUsd.value, -300);
+});
+
+test("a strategy-only read takes the AERO price from a snapshot already cached", async () => {
+  const calls: string[] = [];
+  const snapshot = { status: "ok", source: "cache", ageSeconds: 5, snapshot: { tokenInfo: { [NEW_AERO]: { price: { usd: 4 } } }, positions: [] } };
+  const deps = {
+    ...rowDeps(calls),
+    findStrategyExposures: async () => { calls.push("strategies"); return [closedStrategyWithIl()]; },
+    peekLiveSnapshot: async () => { calls.push("peek"); return snapshot; },
+  };
+  const rows = await readPositionRows({ walletAddress: "0xabc", chainId: CHAIN, liveDeposits: false }, deps as never);
+  assert.ok(!calls.includes("live"));
+  assert.equal(rows.find((row) => row.kind === "strategy")!.aeroBreakEven.currentAeroPriceUsd, 4);
 });
 
 test("lists that can show deposits keep the deposits' live overlay", async () => {

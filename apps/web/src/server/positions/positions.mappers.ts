@@ -5,6 +5,7 @@
  */
 import { SHARE_COST_UNKNOWN_REASON } from "@/server/analysis/engine-v2/materializers/dataview-materializers";
 import { BREAK_EVEN_REASONS, computeAeroBreakEven, type AeroBreakEvenView } from "@/server/deposits/aeroBreakEven";
+import { STRATEGY_IL_REASONS } from "@/server/strategies/strategyImpermanentLoss";
 import { knownValueChangeUsd } from "@/server/deposits/depositReturn";
 import type { DepositSummaryView } from "@/server/deposits/deposits.types";
 import {
@@ -121,9 +122,65 @@ function strategyStatus(status: StrategySummaryView["status"]): PositionStatus {
   return status;
 }
 
+type AeroPrice = { priceUsd: number | null; reasonCodes: string[] };
+const NO_AERO_PRICE: AeroPrice = { priceUsd: null, reasonCodes: [BREAK_EVEN_REASONS.priceUnavailable] };
+
+/**
+ * Spec 021 FR-004, FR-005: the spec 018 blocks of a strategy from its persisted inputs and the current AERO
+ * price. An open exposure's pending AERO is not read, so its claimed AERO is only a lower bound.
+ */
+function strategyBlocks(row: StrategySummaryView, price: AeroPrice) {
+  const closed = row.status === "closed";
+  const inputs = row.impermanentLossInputs;
+  if (!inputs) {
+    const code = POSITION_REASONS.strategyIlInputsNotMaterialized;
+    return {
+      aeroBreakEven: computeAeroBreakEven({
+        basis: closed ? "realized" : "current", ilUsd: null, aeroClaimed: null, aeroPending: null, otherIncomeUsd: null,
+        rewardsUsd: row.totalRewardsUsd, currentAeroPriceUsd: null, reasonCodes: [code],
+      }),
+      impermanentLossUsd: unavailable(code),
+      differenceVsHoldingUsd: unavailable(code),
+      assetBreakEvenPriceUsd: unavailable(code),
+      capitalBreakEvenPriceUsd: unavailable(code),
+    };
+  }
+  const block = computeAeroBreakEven({
+    basis: closed ? "realized" : "current",
+    ilUsd: inputs.ilUsd,
+    aeroClaimed: inputs.aeroClaimed,
+    aeroPending: null,
+    pendingUnknown: !closed,
+    otherIncomeUsd: inputs.otherIncomeUsd,
+    // A subtotal of the priced rewards is not the rewards: the difference vs holding then stays unavailable.
+    rewardsUsd: inputs.rewardsUsd,
+    currentAeroPriceUsd: price.priceUsd,
+    reasonCodes: [
+      ...inputs.ilReasonCodes,
+      ...inputs.reasonCodes,
+      ...(inputs.rewardsUsd === null ? [STRATEGY_IL_REASONS.rewardsUnpriced] : []),
+      ...(closed ? [] : [BREAK_EVEN_REASONS.pendingUnavailable]),
+      ...price.reasonCodes,
+    ],
+  });
+  const unsupported = inputs.ilReasonCodes.includes(STRATEGY_IL_REASONS.providerNotSupported) ? [STRATEGY_IL_REASONS.providerNotSupported] : [];
+  const priceFigure = (code: string) => figure(null, [code, ...unsupported]);
+  return {
+    aeroBreakEven: block,
+    impermanentLossUsd: figure(block.ilUsd, block.reasonCodes),
+    differenceVsHoldingUsd: figure(block.differenceVsHoldingUsd, block.reasonCodes),
+    // Spec 018 FR-014 and FR-015 need chain-scoped stablecoin legs (spec 018 open decision 6), as for deposits.
+    assetBreakEvenPriceUsd: priceFigure(DECISION_SERVICE_REASONS.breakEvenNotImplemented),
+    // A vault can hold several ranges and change them at any rebalance: an open one has no single value curve.
+    capitalBreakEvenPriceUsd: priceFigure(closed ? DECISION_SERVICE_REASONS.breakEvenNotImplemented : STRATEGY_IL_REASONS.valueCurveUnknown),
+  };
+}
+
 export function strategyToPosition(
   row: StrategySummaryView & { lifecycle?: StrategyDetailView["lifecycle"]; wrapperAddress?: string | null },
   chainId: number,
+  /** The current AERO price, from a live read the request already made; never read here. */
+  aeroPrice: AeroPrice = NO_AERO_PRICE,
 ): PositionSummaryView {
   const closed = row.status === "closed";
   const dates = strategyDates(row);
@@ -162,21 +219,8 @@ export function strategyToPosition(
     estimatedAnnualizedReturnPct: row.estimatedAnnualizedReturnPct,
     rangeShare: { status: "not_applicable", pct: null },
     statusBadge: "not_applicable",
-    // Spec 019 FR-010 to FR-013: no impermanent-loss method exists for strategy exposures until spec 021.
-    aeroBreakEven: computeAeroBreakEven({
-      basis: closed ? "realized" : "current",
-      ilUsd: null,
-      aeroClaimed: null,
-      aeroPending: null,
-      otherIncomeUsd: null,
-      rewardsUsd: row.totalRewardsUsd,
-      currentAeroPriceUsd: null,
-      reasonCodes: [POSITION_REASONS.strategyIlNotComputed],
-    }),
-    impermanentLossUsd: unavailable(POSITION_REASONS.strategyIlNotComputed),
-    differenceVsHoldingUsd: unavailable(POSITION_REASONS.strategyIlNotComputed),
-    assetBreakEvenPriceUsd: unavailable(POSITION_REASONS.strategyIlNotComputed),
-    capitalBreakEvenPriceUsd: unavailable(POSITION_REASONS.strategyCompositionNotReconstructed),
+    // Spec 021: the spec 018 blocks from the exposure's own baskets.
+    ...strategyBlocks(row, aeroPrice),
     coverageStatus: row.coverageStatus,
     confidence: row.confidence,
     coverageReasonCodes: row.coverageReasonCodes,

@@ -102,6 +102,8 @@ export type PositionsKpi = {
   coverage: "full" | "partial";
   includedCount: number;
   excludedCount: number;
+  /** Impermanent-loss totals only: strategies left out until the user decides how they join (spec 021 FR-008). */
+  excludedStrategyCount?: number;
 };
 
 export type PositionsKpis = {

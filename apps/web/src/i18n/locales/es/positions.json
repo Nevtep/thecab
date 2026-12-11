@@ -63,6 +63,7 @@
     "differenceVsHolding": "Diferencia con holdear",
     "realizedPnl": "PnL realizado",
     "totalReturn": "Rendimiento total",
+    "excludesStrategies": "Solo depósitos: incluye {{included}}, excluye {{excluded}} ({{strategies}} estrategias)",
     "partial": "Parcial: incluye {{included}}, excluye {{excluded}}",
     "full": "Cobertura completa"
   },
@@ -182,6 +183,7 @@
       "title": "Resultados",
       "rangeShare": "Participación en el rango"
     },
+    "strategyResultNote": "En una estrategia, la pérdida impermanente es el resultado completo del vault frente a mantener los tokens que depositaste, antes de los rewards reclamados. También incluye los rebalanceos internos del vault y los fees que cobra como dilución de shares, que las transacciones de tu wallet no permiten separar. Las estrategias quedan fuera de los totales de pérdida impermanente y del equilibrio de AERO de los pools y de la wallet.",
     "assetBreakEven": "Precio de equilibrio del activo",
     "capitalBreakEven": "Precio de equilibrio del capital",
     "kindSection": {

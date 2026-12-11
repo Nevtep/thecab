@@ -58,11 +58,10 @@ export const POSITIONS_DEFAULTS = {
   pageSize: PositionsPageSize;
 };
 
-/** Reason codes this spec adds (FR-008a, FR-010 to FR-013). */
+/** Reason codes this spec adds (FR-008a), and the one spec 021 adds for rows analyzed before it. */
 export const POSITION_REASONS = {
   rangeShareFormulaUnverified: "range_share_formula_unverified",
-  strategyIlNotComputed: "strategy_il_not_computed",
-  strategyCompositionNotReconstructed: "strategy_composition_not_reconstructed",
+  strategyIlInputsNotMaterialized: "strategy_il_inputs_not_materialized",
 } as const;
 
 export function isOneOf<const TValues extends readonly (string | number)[]>(

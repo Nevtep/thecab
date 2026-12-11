@@ -238,6 +238,21 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
 }
 
 /**
+ * The fresh cached snapshot of a wallet, if another request already read it; never starts a live read.
+ */
+export async function peekLiveSnapshot(
+  input: { chainId: number; walletAddress: string },
+  deps: Pick<LiveSnapshotDeps, "now" | "ttlMs" | "cache"> = {},
+): Promise<LiveSnapshotResult | null> {
+  const now = deps.now ?? Date.now;
+  const ttlMs = deps.ttlMs ?? LIVE_SNAPSHOT_TTL_MS;
+  const cache = deps.cache ?? createDefaultStore("fresh", Math.ceil(ttlMs / 1000));
+  const cached = await cache.get(`${input.chainId}:${input.walletAddress.toLowerCase()}`);
+  if (!cached || now() - cached.storedAt >= ttlMs) return null;
+  return { status: "ok", source: "cache", snapshot: cached.snapshot, ageSeconds: Math.round((now() - cached.storedAt) / 1000) };
+}
+
+/**
  * Current on-chain state of a wallet. Fresh results are cached ~45 s per wallet/chain and concurrent
  * callers share one computation. If the RPC fails, the last good snapshot is returned flagged `stale`
  * with its age; with none, the result is `unavailable` — values are never fabricated.

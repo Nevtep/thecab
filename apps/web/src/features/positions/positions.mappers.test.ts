@@ -33,8 +33,8 @@ test("a field meaningless for the kind shows the not-applicable marker, never a 
 
 test("an unavailable field shows the dash with its reasons, distinct from not applicable", () => {
   const row = mapPositionRow(strategy, "en", t);
-  assert.deepEqual(row.cells.impermanentLoss, { kind: "unavailable", text: "—", reasons: ["coverage:reasons.strategy_il_not_computed"] });
-  assert.deepEqual(row.cells.differenceVsHolding, { kind: "unavailable", text: "—", reasons: ["coverage:reasons.strategy_il_not_computed"] });
+  assert.deepEqual(row.cells.impermanentLoss, { kind: "unavailable", text: "—", reasons: ["coverage:reasons.strategy_il_inputs_not_materialized"] });
+  assert.deepEqual(row.cells.differenceVsHolding, { kind: "unavailable", text: "—", reasons: ["coverage:reasons.strategy_il_inputs_not_materialized"] });
   assert.equal(row.cells.aeroBreakEven.kind, "unavailable");
   assert.deepEqual(row.cells.realizedPnl, { kind: "unavailable", text: "—", reasons: [] });
   assert.equal(mapPositionRow(deposit, "en", t).cells.rangeShare.kind, "unavailable");
@@ -64,7 +64,9 @@ test("KPIs with excluded or non-full positions say they are partial and how many
   const kpis = mapPositionsKpis(summarizePositions([deposit, strategy]), "en", t);
   const il = kpis.find((item) => item.key === "impermanentLoss");
   assert.equal(il?.value, "-$40.00");
-  assert.equal(il?.meta, 'positions:kpis.partial{"included":1,"excluded":1}');
+  // Spec 021 FR-008: the IL total says it leaves strategies out.
+  assert.equal(il?.meta, 'positions:kpis.excludesStrategies{"included":1,"excluded":1,"strategies":1}');
+  assert.equal(kpis.find((item) => item.key === "rewards")?.meta, 'positions:kpis.partial{"included":2,"excluded":0}');
   const count = kpis.find((item) => item.key === "count");
   assert.equal(count?.value, "2");
   assert.equal(count?.meta, 'positions:kpis.countMeta{"open":2,"closed":0,"deposits":1,"strategies":1}');
@@ -130,9 +132,29 @@ test("a strategy detail names its references and keeps its spec 018 blocks unava
   assert.equal(header.strategyExposure, "exposure-1");
   assert.equal(header.wrapper, "0x00000000000000000000000000000000000000aa");
   const results = Object.fromEntries(detail.results.map((item) => [item.key, item.value]));
-  assert.equal(results.impermanentLoss, "— (coverage:reasons.strategy_il_not_computed)");
-  assert.equal(results.capitalBreakEven, "— (coverage:reasons.strategy_composition_not_reconstructed)");
+  assert.equal(results.impermanentLoss, "— (coverage:reasons.strategy_il_inputs_not_materialized)");
+  assert.equal(results.capitalBreakEven, "— (coverage:reasons.strategy_il_inputs_not_materialized)");
   assert.equal(results.rangeShare, undefined);
+});
+
+test("a strategy detail explains what its figure vs holding includes; a deposit detail has no such note", async () => {
+  const { mapPositionDetail } = await import("@/features/positions/positions.mappers");
+  assert.equal(mapPositionDetail(strategy, "en", t).strategyResultNote, "positions:detail.strategyResultNote");
+  assert.equal(mapPositionDetail(deposit, "en", t).strategyResultNote, null);
+});
+
+test("a closed strategy shows its IL and difference vs holding in the existing cells", () => {
+  const closed = strategyToPosition(strategyRow({
+    status: "closed", currentEstimatedValueUsd: null, closeValueUsd: 4700, totalRewardsUsd: 400,
+    impermanentLossInputs: {
+      entryBasket: [], exitBasket: [], hodlValueUsd: 5000, exitValueUsd: 4700, ilUsd: -300, ilReasonCodes: [],
+      aeroClaimed: 100, otherIncomeUsd: 50, reasonCodes: [], rewardsUsd: 400, coverageStatus: "share_level",
+    },
+  }), 8453, { priceUsd: 4, reasonCodes: [] });
+  const row = mapPositionRow(closed, "en", t);
+  assert.equal(row.cells.impermanentLoss.text, "-$300.00");
+  assert.equal(row.cells.differenceVsHolding.text, "+$100.00");
+  assert.equal(row.cells.aeroBreakEven.kind, "value");
 });
 
 test("the detail keeps the value's as-of age when the live value fell back to a persisted one", async () => {
