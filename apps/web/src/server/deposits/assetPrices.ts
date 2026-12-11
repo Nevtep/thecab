@@ -1,7 +1,8 @@
 import { getCurrentTokenPricesByAddress } from "@/server/providers/alchemy";
+import { applyPositionBreakEven, positionBreakEvenTokens } from "@/server/deposits/positionBreakEven";
 import type { LiveSnapshotResult } from "@/server/live/snapshot";
 
-type PriceFetcher = (chainId: number, addresses: string[]) => Promise<{ data?: Array<{ address: string; prices?: Array<{ currency?: string; value: string }> }> }>;
+export type PriceFetcher = (chainId: number, addresses: string[]) => Promise<{ data?: Array<{ address: string; prices?: Array<{ currency?: string; value: string }> }> }>;
 
 /**
  * Current USD price of each token, from the shared live read when it carries one and from the
@@ -35,4 +36,13 @@ export async function readCurrentTokenPrices(input: {
     // Price provider down: those tokens stay without a price.
   }
   return prices;
+}
+
+/** Asset and capital break-even on rows that already carry the AERO block: one price read for them all. */
+export async function applyLivePositionBreakEven<T extends Parameters<typeof applyPositionBreakEven>[0][number]>(
+  rows: T[],
+  input: { result: LiveSnapshotResult | null; chainId: number; fetchPrices?: PriceFetcher },
+) {
+  const prices = await readCurrentTokenPrices({ result: input.result, chainId: input.chainId, tokens: positionBreakEvenTokens(rows), fetchPrices: input.fetchPrices });
+  return applyPositionBreakEven(rows, { result: input.result, prices });
 }
