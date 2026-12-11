@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { formatUnits } from "viem";
 import { useAccount, useConfig, useSendTransaction, useSwitchChain } from "wagmi";
 import { waitForTransactionReceipt } from "wagmi/actions";
@@ -30,7 +30,7 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
   const { mutateAsync: switchChain } = useSwitchChain();
   const { mutateAsync: sendTransaction } = useSendTransaction();
 
-  const [range, setRange] = useState<TickRange | null>(null);
+  const [chosenRange, setRange] = useState<TickRange | null>(null);
   const [inverted, setInverted] = useState(false);
   const [addFunds, setAddFunds] = useState(false);
   const [fundTexts, setFundTexts] = useState<Record<string, string>>({});
@@ -42,9 +42,8 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
   const [txHash, setTxHash] = useState<string | null>(null);
 
   const state = context.data?.state ?? null;
-  useEffect(() => {
-    if (state && range === null) setRange({ tickLower: state.position.tickLower, tickUpper: state.position.tickUpper });
-  }, [state, range]);
+  // Until the user moves it, the new range starts as the current one.
+  const range = chosenRange ?? (state ? { tickLower: state.position.tickLower, tickUpper: state.position.tickUpper } : null);
 
   const funds = useMemo(() => {
     if (!state) return [];
