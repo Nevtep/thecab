@@ -22,6 +22,7 @@ import {
   useStartAnalysisMutation,
   useWarmOverviewMutation,
 } from "@/queries/hooks";
+import { useWalletChainsQuery } from "@/features/overview/wallet-chains/walletChains.queries";
 import { queryKeys } from "@/queries/keys";
 import { SUPPORTED_CHAIN_ID } from "@/wallet/supportedChains";
 import { useCabWallet } from "@/wallet/useCabWallet";
@@ -106,6 +107,7 @@ export function OverviewContainer() {
       enabled: enableTertiarySlices,
     },
   );
+  const walletChainsQuery = useWalletChainsQuery(enableTertiarySlices ? walletAddress ?? null : null);
   const protocolPositionsQuery = useOverviewProtocolPositionsQuery(
     {
       walletAddress: walletAddress ?? "",
@@ -307,6 +309,7 @@ export function OverviewContainer() {
     <OverviewComponent
       chainId={resolvedChainId}
       walletAddress={walletAddress}
+      walletChains={walletChainsQuery.data}
       walletStatus={status}
       isConnected={isConnected && isAuthenticated}
       isSupportedChain={isSupportedChain}

@@ -401,5 +401,27 @@
       "onChain": "On-chain",
       "difference": "Diferencia"
     }
+  },
+  "walletChains": {
+    "title": "Posiciones y locks por cadena",
+    "subtitle": "Cada cadena que soporta Aero, leída en vivo",
+    "total": "Total de la wallet",
+    "chainStatus": {
+      "live": "En vivo",
+      "stale": "Últimos valores conocidos ({{age}})",
+      "unavailable": "No disponible"
+    },
+    "kind": {
+      "concentrated": "Posición concentrada",
+      "basic": "Participaciones del pool",
+      "lock": "AERO bloqueado"
+    },
+    "custody": {
+      "wallet": "En la wallet",
+      "gauge": "En stake"
+    },
+    "tokenId": "#{{value}}",
+    "empty": "Sin posiciones ni locks en esta cadena",
+    "partialTotal": "Excluye las cadenas no disponibles o sin precio"
   }
 }

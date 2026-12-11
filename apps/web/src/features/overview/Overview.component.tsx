@@ -46,6 +46,7 @@ import { CapitalAllocationSection } from "@/features/overview/CapitalAllocationS
 import { OverviewBalanceCheck } from "@/features/overview/OverviewBalanceCheck";
 import type { BalanceCheckResponse } from "@/server/overview/balanceCheck";
 import { LockedAeroSection } from "@/features/overview/LockedAeroSection";
+import { WalletChainsSection } from "@/features/overview/wallet-chains/WalletChainsSection";
 import { ProtocolPositionsSection } from "@/features/overview/ProtocolPositionsSection";
 import { portfolioEvolutionSeriesMeta } from "@/features/overview/portfolio-evolution/portfolioEvolution.meta";
 import { buildPortfolioEvolutionModel } from "@/features/overview/portfolio-evolution/portfolioEvolution.utils";
@@ -53,10 +54,14 @@ import { PortfolioEvolutionSection } from "@/features/overview/portfolio-evoluti
 import type { OverviewRange, OverviewViewModel } from "@/features/overview/overview.types";
 import { SUPPORTED_CHAIN_ID } from "@/wallet/supportedChains";
 
+import type { WalletChainHoldings } from "@/server/live/multichain";
+
 import styles from "./Overview.module.css";
 
 type OverviewComponentProps = {
   walletAddress: string | null;
+  /** Live positions and locks of every supported chain (F6-T4). */
+  walletChains?: WalletChainHoldings;
   chainId: number | null;
   walletStatus: "connected" | "connecting" | "reconnecting" | "disconnected";
   isConnected: boolean;
@@ -253,6 +258,7 @@ function buildProtocolCoverageMessage(
 
 export function OverviewComponent({
   walletAddress,
+  walletChains,
   chainId,
   walletStatus,
   isConnected,
@@ -744,6 +750,7 @@ export function OverviewComponent({
                     coverageMessage={protocolPositionsCoverageMessage}
                   />
                   <LockedAeroSection protocolPositions={resolvedProtocolPositionsViewModel.protocolPositions} />
+                  <WalletChainsSection holdings={walletChains} />
                 </>
               )}
             </div>
