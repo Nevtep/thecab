@@ -1,9 +1,11 @@
 import { formatUnits, parseUnits } from "viem";
 
 import { getExplorerTxUrl } from "@/chains/chains";
+import { getRebalanceChain } from "@/chains/rebalance";
+import { guardRebalanceTx } from "@/rebalance/guard";
 import type { TickRange } from "@/rebalance/tickMath";
 
-import type { RebalancePlanRequestBody } from "./rebalance.types";
+import type { RebalancePlanDto, RebalancePlanRequestBody, SignableTxDto } from "./rebalance.types";
 
 /** Codes the rebalance API answers with; each has a translated message under `rebalance:errors`. */
 export const REBALANCE_ERROR_CODES = [
@@ -17,6 +19,7 @@ export const REBALANCE_ERROR_CODES = [
   "EMPTY_POSITION",
   "FUND_TOKEN_NOT_IN_POOL",
   "INSUFFICIENT_BALANCE",
+  "DUPLICATE_FUND_TOKEN",
   "NO_ACTIVE_LIQUIDITY",
   "QUOTE_FAILED",
   "ROUND_TRIP_FAILED",
@@ -91,4 +94,23 @@ export function walletErrorCode(error: unknown): string {
     current = entry.cause;
   }
   return error instanceof Error && KNOWN.has(error.message) ? error.message : "UNKNOWN";
+}
+
+/** The same allow-list the server applies, run again in the browser on what is about to be signed (fase 8, S8). */
+export function guardPlanTx(plan: RebalancePlanDto, walletAddress: string, tx: SignableTxDto): boolean {
+  const chain = getRebalanceChain(plan.chainId);
+  if (!chain) return false;
+  return guardRebalanceTx(
+    { to: tx.to, data: tx.data, value: BigInt(tx.value) },
+    {
+      chain,
+      wallet: walletAddress.toLowerCase(),
+      gauge: plan.newPosition.gauge,
+      tokens: [plan.pool.token0.address, plan.pool.token1.address],
+      pool: plan.pool.address,
+      tokenId: BigInt(plan.tokenId),
+      tickSpacing: plan.pool.tickSpacing,
+      fundAmounts: Object.fromEntries(plan.funds.map((fund) => [fund.token.toLowerCase(), BigInt(fund.amount)])),
+    },
+  ).ok;
 }

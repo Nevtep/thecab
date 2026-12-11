@@ -88,6 +88,7 @@ export type PlanError = {
     | "EMPTY_POSITION"
     | "FUND_TOKEN_NOT_IN_POOL"
     | "INSUFFICIENT_BALANCE"
+    | "DUPLICATE_FUND_TOKEN"
     | "NO_ACTIVE_LIQUIDITY"
     | "QUOTE_FAILED"
     | "ROUND_TRIP_FAILED"
@@ -102,6 +103,15 @@ function priceMoveBps(from: bigint, to: bigint) {
   if (from === 0n) return Number.POSITIVE_INFINITY;
   const ratio = Number((to * to * 10n ** 18n) / (from * from)) / 1e18;
   return Math.abs(ratio - 1) * 10_000;
+}
+
+/** Mint minimums that hold at every price the swap may end at: the lower of each token's minimum. */
+function mintMinimumsAcross(prices: bigint[], range: { tickLower: number; tickUpper: number }, amount0: bigint, amount1: bigint, slippageBps: number) {
+  const all = prices.map((price) => mintMinimums(price, range, amount0, amount1, slippageBps));
+  return {
+    amount0Min: all.reduce((min, entry) => (entry.amount0Min < min ? entry.amount0Min : min), all[0].amount0Min),
+    amount1Min: all.reduce((min, entry) => (entry.amount1Min < min ? entry.amount1Min : min), all[0].amount1Min),
+  };
 }
 
 function permissionsFor(state: RebalanceState, chain: RebalanceChain, funds: PlanRequest["funds"]): PlanPermission[] {
@@ -152,6 +162,7 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
   if (position.liquidity === 0n) return fail("EMPTY_POSITION");
 
   const funds = request.funds.filter((fund) => fund.amount > 0n);
+  if (new Set(funds.map((fund) => fund.token.toLowerCase())).size !== funds.length) return fail("DUPLICATE_FUND_TOKEN");
   for (const fund of funds) {
     const token = [pool.token0, pool.token1].find((entry) => same(entry.address, fund.token));
     if (!token) return fail("FUND_TOKEN_NOT_IN_POOL");
@@ -190,7 +201,9 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
       amountIn: sized.amountIn,
       quotedOut: quote.amountOut,
       minAmountOut: minimumOut(quote.amountOut, request.slippageBps),
-      impactBps: priceMoveBps(pool.sqrtPriceX96, quote.sqrtPriceX96After),
+      // The quote runs with the position still in the pool; the batch swaps after removing it. The limit applies to
+      // the worse of the quote and the model without the position's liquidity.
+      impactBps: Math.max(priceMoveBps(pool.sqrtPriceX96, quote.sqrtPriceX96After), priceMoveBps(pool.sqrtPriceX96, sized.sqrtPriceX96After)),
       ticksCrossed: quote.initializedTicksCrossed,
     };
     sqrtAfter = quote.sqrtPriceX96After;
@@ -216,7 +229,7 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
       token1: pool.token1.address,
       tickSpacing: pool.tickSpacing,
       ...newRange,
-      ...mintMinimums(sqrtAfter, newRange, mint0, mint1, request.slippageBps),
+      ...mintMinimumsAcross([sqrtAfter, ...(sized && ownActive > 0n ? [sized.sqrtPriceX96After] : [])], newRange, mint0, mint1, request.slippageBps),
     },
     stakeNewPosition,
     deadline,
@@ -225,7 +238,16 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
   if (!verifyRebalanceRoundTrip(data, ops, deadline).ok) return fail("ROUND_TRIP_FAILED");
 
   const execute: SignableTx = { to: chain.metarouter, data, value: 0n };
-  const guardContext: GuardContext = { chain, wallet: state.walletAddress, gauge: state.gauge?.address ?? null, tokens: [pool.token0.address, pool.token1.address] };
+  const guardContext: GuardContext = {
+    chain,
+    wallet: state.walletAddress,
+    gauge: state.gauge?.address ?? null,
+    tokens: [pool.token0.address, pool.token1.address],
+    pool: pool.address,
+    tokenId: position.tokenId,
+    tickSpacing: pool.tickSpacing,
+    fundAmounts: Object.fromEntries(funds.map((fund) => [fund.token.toLowerCase(), fund.amount])),
+  };
   const permissions = permissionsFor(state, chain, funds);
   if (![execute, ...permissions].every((tx) => guardRebalanceTx(tx, guardContext).ok)) return fail("GUARD_REFUSED");
 

@@ -174,3 +174,31 @@ test("the swap is sized without the position's own liquidity, which leaves the p
   }));
   assert.deepEqual(plan, { status: "error", code: "NO_ACTIVE_LIQUIDITY" });
 });
+
+test("the impact limit uses the worse of the quote and the model without the position's own liquidity", async () => {
+  // The position holds half of the active liquidity: the quote (taken with it still in the pool) understates the move.
+  const thin = state({
+    position: { ...state().position, liquidity: 5n * 10n ** 11n, tickLower: -1000, tickUpper: 1000 },
+    pool: { ...state().pool, liquidity: 10n ** 12n },
+  });
+  const plan = await buildRebalancePlan({ ...request, maxImpactBps: 1000 }, deps({
+    readState: async () => thin,
+    // A quote reporting almost no move.
+    quote: async (input) => ({ ok: true, amountOut: (input.amountIn * 999n) / 1000n, sqrtPriceX96After: getSqrtRatioAtTick(-1), initializedTicksCrossed: 0 }),
+  }));
+  assert.equal(plan.status, "ready");
+  if (plan.status !== "ready" || !plan.swap) return;
+  assert.ok(plan.swap.impactBps > 2, `impact ${plan.swap.impactBps} must come from the model, not the 1-tick quote`);
+  const strict = await buildRebalancePlan({ ...request, maxImpactBps: Math.floor(plan.swap.impactBps) - 1 }, deps({
+    readState: async () => thin,
+    quote: async (input) => ({ ok: true, amountOut: (input.amountIn * 999n) / 1000n, sqrtPriceX96After: getSqrtRatioAtTick(-1), initializedTicksCrossed: 0 }),
+  }));
+  assert.equal(strict.status === "ready" && strict.blockers.includes("IMPACT_TOO_HIGH"), true);
+});
+
+test("the same token twice in the funds is refused", async () => {
+  assert.deepEqual(
+    await buildRebalancePlan({ ...request, funds: [{ token: USDC, amount: 6n * 10n ** 8n }, { token: USDC, amount: 6n * 10n ** 8n }] }, deps()),
+    { status: "error", code: "DUPLICATE_FUND_TOKEN" },
+  );
+});

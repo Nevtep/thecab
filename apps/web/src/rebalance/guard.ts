@@ -4,7 +4,7 @@
  * plan; each target accepts only its own selectors, and every permission goes to the Metarouter. An `execute` may
  * carry only the rebalance commands, with the router or the wallet as recipients.
  */
-import { decodeFunctionData, parseAbi, type Hex } from "viem";
+import { decodeAbiParameters, decodeFunctionData, parseAbi, type Hex } from "viem";
 
 import type { RebalanceChain } from "@/chains/rebalance";
 import { decodeMetarouterExecute, flattenMetarouterOperations } from "@/server/protocols/aero/metarouterDecoder";
@@ -18,7 +18,18 @@ const PERMISSION_ABI = parseAbi([
 const SELECTORS = { execute: "0x3593564c", approve: "0x095ea7b3", setApprovalForAll: "0xa22cb465" } as const;
 
 export type SignableTx = { to: string; data: Hex; value: bigint };
-export type GuardContext = { chain: RebalanceChain; wallet: string; gauge: string | null; tokens: readonly string[] };
+export type GuardContext = {
+  chain: RebalanceChain;
+  wallet: string;
+  gauge: string | null;
+  tokens: readonly string[];
+  /** The pool the swap may use, the position being rebalanced and its pool's spacing. */
+  pool: string;
+  tokenId: bigint;
+  tickSpacing: number;
+  /** Exact amounts the wallet funds the batch with, by token; an allowance must match one. */
+  fundAmounts: Readonly<Record<string, bigint>>;
+};
 export type GuardResult =
   | { ok: true; kind: "execute" | "approve_token" | "approve_position" | "approve_gauge" }
   | {
@@ -33,11 +44,21 @@ export type GuardResult =
       | "RECIPIENT_NOT_ALLOWED"
       | "GAUGE_NOT_ALLOWED"
       | "TOKEN_NOT_ALLOWED"
-      | "FACTORY_NOT_ALLOWED";
+      | "FACTORY_NOT_ALLOWED"
+      | "AMOUNT_NOT_ALLOWED"
+      | "POSITION_NOT_ALLOWED"
+      | "POOL_NOT_ALLOWED";
   };
 
 const lower = (value: unknown) => String(value).toLowerCase();
 const refuse = (reason: Extract<GuardResult, { ok: false }>["reason"]): GuardResult => ({ ok: false, reason });
+
+function fundAmount(context: GuardContext, token: unknown) {
+  const entry = Object.entries(context.fundAmounts).find(([address]) => lower(address) === lower(token));
+  return entry ? entry[1] : null;
+}
+
+const payloadTokenId = (payload: unknown) => decodeAbiParameters([{ type: "uint256" }], payload as Hex)[0];
 
 function guardPermission(tx: SignableTx, kind: "approve_token" | "approve_position" | "approve_gauge", context: GuardContext): GuardResult {
   const selector = kind === "approve_gauge" ? SELECTORS.setApprovalForAll : SELECTORS.approve;
@@ -45,6 +66,8 @@ function guardPermission(tx: SignableTx, kind: "approve_token" | "approve_positi
   const { args } = decodeFunctionData({ abi: PERMISSION_ABI, data: tx.data });
   if (lower(args[0]) !== lower(context.chain.metarouter)) return refuse("SPENDER_NOT_ALLOWED");
   if (kind === "approve_gauge" && args[1] !== true) return refuse("SPENDER_NOT_ALLOWED");
+  if (kind === "approve_position" && args[1] !== context.tokenId) return refuse("POSITION_NOT_ALLOWED");
+  if (kind === "approve_token" && args[1] !== fundAmount(context, tx.to)) return refuse("AMOUNT_NOT_ALLOWED");
   return { ok: true, kind };
 }
 
@@ -68,28 +91,42 @@ function guardExecute(data: Hex, context: GuardContext): GuardResult {
       case "UNSTAKE_GAUGE":
         if (args.allowPenalty !== false) return refuse("COMMAND_NOT_ALLOWED");
         if (lower(args.gauge) !== gauge) return refuse("GAUGE_NOT_ALLOWED");
+        if (payloadTokenId(args.payload) !== context.tokenId) return refuse("POSITION_NOT_ALLOWED");
         break;
       case "STAKE_GAUGE":
         if (lower(args.gauge) !== gauge) return refuse("GAUGE_NOT_ALLOWED");
+        // 0 is the position minted in this batch.
+        if (payloadTokenId(args.payload) !== 0n) return refuse("POSITION_NOT_ALLOWED");
         break;
       case "DECREASE_CL_LIQUIDITY":
+        if (lower(args.factory) !== factory) return refuse("FACTORY_NOT_ALLOWED");
+        if (params.tokenId !== context.tokenId) return refuse("POSITION_NOT_ALLOWED");
+        break;
       case "BURN_CL_POSITION":
         if (lower(args.factory) !== factory) return refuse("FACTORY_NOT_ALLOWED");
+        if (args.tokenId !== context.tokenId) return refuse("POSITION_NOT_ALLOWED");
         break;
       case "COLLECT_CL_FEES":
         if (lower(args.factory) !== factory) return refuse("FACTORY_NOT_ALLOWED");
+        if (params.tokenId !== context.tokenId) return refuse("POSITION_NOT_ALLOWED");
         if (lower(params.recipient) !== router) return refuse("RECIPIENT_NOT_ALLOWED");
         break;
-      case "FUND_ERC20":
+      case "FUND_ERC20": {
         if (!tokens.has(lower(args.token))) return refuse("TOKEN_NOT_ALLOWED");
+        // Exact amounts only: mode 1 would spend a share of the whole wallet balance.
+        const spend = args.spend as { mode?: unknown; value?: unknown } | undefined;
+        if (spend?.mode !== 0 || spend.value !== fundAmount(context, args.token)) return refuse("AMOUNT_NOT_ALLOWED");
         break;
+      }
       case "CL_SWAP_EXACT_IN":
         if (params.payerIsUser !== false) return refuse("COMMAND_NOT_ALLOWED");
+        if (!Array.isArray(params.pools) || params.pools.length !== 1 || lower(params.pools[0]) !== lower(context.pool)) return refuse("POOL_NOT_ALLOWED");
         if (!tokens.has(lower(params.tokenIn))) return refuse("TOKEN_NOT_ALLOWED");
         if (lower(params.recipient) !== router) return refuse("RECIPIENT_NOT_ALLOWED");
         break;
       case "MINT_CL_POSITION":
         if (lower(params.factory) !== factory) return refuse("FACTORY_NOT_ALLOWED");
+        if (Number(params.tickSpacing) !== context.tickSpacing) return refuse("COMMAND_NOT_ALLOWED");
         if (params.payerIsUser0 !== false || params.payerIsUser1 !== false || params.sqrtPriceX96 !== 0n) return refuse("COMMAND_NOT_ALLOWED");
         if (!tokens.has(lower(params.token0)) || !tokens.has(lower(params.token1))) return refuse("TOKEN_NOT_ALLOWED");
         if (![router, lower(context.wallet)].includes(lower(params.recipient))) return refuse("RECIPIENT_NOT_ALLOWED");

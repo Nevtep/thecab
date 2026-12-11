@@ -14,7 +14,8 @@ const GAUGE = "0x74a30b3357121a822adb91a539f4b11b5fb7cb3f";
 const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const CBBTC = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
 const STRANGER = "0x00000000000000000000000000000000000000ee";
-const context = { chain, wallet: WALLET, gauge: GAUGE, tokens: [USDC, CBBTC] };
+const POOL = "0x00000000000000000000000000000000000000bb";
+const context = { chain, wallet: WALLET, gauge: GAUGE, tokens: [USDC, CBBTC], pool: POOL, tokenId: 42n, tickSpacing: 100, fundAmounts: { [USDC]: 5n } };
 const abi = parseAbi([
   "function approve(address,uint256)",
   "function setApprovalForAll(address,bool)",
@@ -82,4 +83,18 @@ test("an execute with a command, recipient, gauge or token outside the plan rule
   const flagged = encodeFunctionData({ abi, functionName: "execute", args: [flaggedCommands, encoded.map((entry) => entry.input), deadline] });
   assert.deepEqual(guardRebalanceTx(execute(flagged), context), { ok: false, reason: "COMMAND_NOT_ALLOWED" });
   assert.deepEqual(guardRebalanceTx(execute("0x3593564c" as Hex), context), { ok: false, reason: "NOT_DECODED" });
+});
+
+test("permissions and operations are bound to this position, pool, spacing and fund amounts", () => {
+  const approve = (amount: bigint) => encodeFunctionData({ abi, functionName: "approve", args: [chain.metarouter as Hex, amount] });
+  assert.deepEqual(guardRebalanceTx({ to: USDC, data: approve(5n), value: 0n }, context), { ok: true, kind: "approve_token" });
+  assert.deepEqual(guardRebalanceTx({ to: USDC, data: approve(2n ** 256n - 1n), value: 0n }, context), { ok: false, reason: "AMOUNT_NOT_ALLOWED" });
+  assert.deepEqual(guardRebalanceTx({ to: CBBTC, data: approve(1n), value: 0n }, context), { ok: false, reason: "AMOUNT_NOT_ALLOWED" }, "no fund, no allowance");
+  assert.deepEqual(guardRebalanceTx({ to: chain.positionManager, data: approve(43n), value: 0n }, context), { ok: false, reason: "POSITION_NOT_ALLOWED" });
+
+  const other = (overrides: Partial<Parameters<typeof buildRebalanceOps>[0]>) => guardRebalanceTx(execute(encodeRebalanceExecute(plan(overrides), 1_800_000_000n)), context);
+  assert.deepEqual(other({ position: { tokenId: 43n, liquidity: 1000n, gauge: GAUGE, staked: true } }), { ok: false, reason: "POSITION_NOT_ALLOWED" });
+  assert.deepEqual(other({ swap: { pool: STRANGER, tokenIn: USDC, sharePips: 400_000n, minAmountOut: 7n } }), { ok: false, reason: "POOL_NOT_ALLOWED" });
+  assert.deepEqual(other({ funds: [{ token: USDC, amount: 6n }] }), { ok: false, reason: "AMOUNT_NOT_ALLOWED" });
+  assert.deepEqual(other({ mint: { token0: USDC, token1: CBBTC, tickSpacing: 200, tickLower: -62200, tickUpper: -61200, amount0Min: 8n, amount1Min: 9n } }), { ok: false, reason: "COMMAND_NOT_ALLOWED" });
 });

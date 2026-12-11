@@ -63,3 +63,20 @@ test("wallet errors become rebalance codes: a rejection is not a failure of the 
   assert.equal(walletErrorCode(new Error("NOT_OWNER")), "NOT_OWNER");
   assert.equal(walletErrorCode("boom"), "UNKNOWN");
 });
+
+test("the browser re-checks every transaction of a plan against the allow-list before the wallet sees it", async () => {
+  const { guardPlanTx } = await import("./rebalance.mappers");
+  const { getRebalanceChain } = await import("@/chains/rebalance");
+  const chain = getRebalanceChain(8453)!;
+  const plan = {
+    chainId: 8453,
+    tokenId: "42",
+    pool: { address: "0x00000000000000000000000000000000000000bb", tickSpacing: 100, token0: { address: "0xt0" }, token1: { address: "0xt1" } },
+    newPosition: { gauge: null },
+    funds: [],
+  } as never;
+  const approvePosition = { to: chain.positionManager, value: "0", data: `0x095ea7b3${chain.metarouter.slice(2).padStart(64, "0")}${(42).toString(16).padStart(64, "0")}` as `0x${string}` };
+  assert.equal(guardPlanTx(plan, "0xaa", approvePosition), true);
+  assert.equal(guardPlanTx(plan, "0xaa", { ...approvePosition, to: "0x00000000000000000000000000000000000000ee" }), false);
+  assert.equal(guardPlanTx(plan, "0xaa", { ...approvePosition, value: "1" }), false);
+});
