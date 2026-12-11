@@ -140,6 +140,20 @@ function carryBalances(snapshot: LiveSnapshot, failed: string[] | null, previous
   };
 }
 
+/** The last good snapshot with the balances this read did get, each dated with this read. */
+function keepReadBalances(previous: StoredSnapshot, read: LiveSnapshot): StoredSnapshot {
+  const tokens = Object.keys(read.walletBalances ?? {});
+  if (tokens.length === 0) return previous;
+  return {
+    ...previous,
+    snapshot: {
+      ...previous.snapshot,
+      walletBalances: { ...previous.snapshot.walletBalances, ...read.walletBalances },
+      walletBalancesAsOf: { ...previous.snapshot.walletBalancesAsOf, ...Object.fromEntries(tokens.map((token) => [token, read.capturedAt])) },
+    },
+  };
+}
+
 async function compute(input: { chainId: number; walletAddress: string }, deps: LiveSnapshotDeps, nowMs: number): Promise<{ snapshot: LiveSnapshot; failedBalances: string[] | null }> {
   const readBlock = deps.readBlock ?? readLatestBlock;
   const { number: block, timestamp } = await readBlock(input.chainId);
@@ -244,7 +258,10 @@ export async function getLiveSnapshot(input: { chainId: number; walletAddress: s
       const degraded = previous !== null
         && stored.storedAt - previous.storedAt < LAST_GOOD_PROTECT_MS
         && snapshot.reasonCodes.some((code) => !(previous.snapshot.reasonCodes ?? []).includes(code));
-      await Promise.all([cache.set(key, stored), degraded ? null : lastGood.set(key, stored)]);
+      // Balances are kept per token: a read that is not saved whole still updates every balance it
+      // did get, so a later failure never carries an older balance than the latest one seen.
+      const kept = degraded ? keepReadBalances(previous!, computed.snapshot) : stored;
+      await Promise.all([cache.set(key, stored), kept === previous ? null : lastGood.set(key, kept)]);
       return { status: "ok", source: "live", snapshot, ageSeconds: 0 };
     } catch (error) {
       const message = error instanceof Error ? error.message.slice(0, 120) : "live_read_failed";

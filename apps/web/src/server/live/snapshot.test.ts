@@ -227,3 +227,31 @@ test("a balance that cannot be read now keeps the last good one, with that read'
   assert.deepEqual(third.status === "ok" && third.snapshot.walletBalancesAsOf, { [token]: firstAt });
   assert.equal(third.status === "ok" && third.snapshot.coverage, "partial");
 });
+
+test("a balance read after the last good snapshot is kept even when that read is not saved whole", async () => {
+  clearLiveSnapshotMemoryForTests();
+  const a = "0x00000000000000000000000000000000000000e4";
+  const b = "0x00000000000000000000000000000000000000e5";
+  let reads: Array<Record<string, string | null>> = [{ [a]: "100", [b]: "5" }, { [a]: "0", [b]: null }, { [a]: null, [b]: null }];
+  let clock = 3_000_000;
+  const d = deps({
+    cache: store(), lastGood: store(), now: () => clock, ttlMs: 1,
+    readIdleTokens: async () => [a, b],
+    readBalances: async (): Promise<LiveBalancesResult> => {
+      const [next, ...rest] = reads;
+      reads = rest;
+      const balances = Object.fromEntries(Object.entries(next!).filter(([, value]) => value !== null)) as Record<string, string>;
+      return { balances, reasonCodes: Object.keys(next!).filter((token) => next![token] === null).map((token) => `token_balance_unavailable:${token}`) };
+    },
+  });
+  await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d);
+  clock += 60_000;
+  const second = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d);
+  const secondAt = second.status === "ok" ? second.snapshot.capturedAt : "";
+  clock += 60_000;
+  const third = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d);
+  // A was seen at zero by the second read: a later failure must not bring back its 100.
+  assert.equal(third.status === "ok" && third.snapshot.walletBalances?.[a], "0");
+  assert.equal(third.status === "ok" && third.snapshot.walletBalancesAsOf?.[a], secondAt);
+  assert.equal(third.status === "ok" && third.snapshot.walletBalances?.[b], "5");
+});
