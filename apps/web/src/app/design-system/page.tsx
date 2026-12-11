@@ -4,6 +4,8 @@ import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import type { CabBarChartProps } from "@/design-system/charts/CabBarChart";
 import type { CabLineChartProps } from "@/design-system/charts/CabLineChart";
+import type { CabRangePickerChartProps } from "@/design-system/charts/CabRangePickerChart";
+import type { TickRange } from "@/rebalance/tickMath";
 
 import {
   CabAnalysisStatusBadge,
@@ -45,6 +47,61 @@ const ClientCabBarChart = dynamic<CabBarChartProps<ShowcaseChartDatum>>(
     loading: () => <CabLoadingPanel label="Preparing chart previews..." />,
   },
 );
+
+const ClientCabRangePickerChart = dynamic<CabRangePickerChartProps>(
+  () => import("@/design-system/charts/CabRangePickerChart").then((module) => module.CabRangePickerChart),
+  {
+    ssr: false,
+    loading: () => <CabLoadingPanel label="Preparing chart previews..." />,
+  },
+);
+
+// Sample WETH/USDC-like pool (18/6 decimals, spacing 50): liquidity peaks around the price.
+const pickerTick = -201_220;
+const pickerSegments = Array.from({ length: 81 }, (_, index) => {
+  const tickLower = Math.floor(pickerTick / 50) * 50 + (index - 40) * 50;
+  return { tickLower, tickUpper: tickLower + 50, liquidity: 1e15 * Math.exp(-(((index - 40) / 14) ** 2)) };
+});
+const pickerHistory = Array.from({ length: 30 }, (_, index) => ({
+  timestamp: `2026-11-${String(index + 1).padStart(2, "0")}`,
+  price: 1800 + 60 * Math.sin(index / 4) + index * 2,
+}));
+
+function RangePickerShowcase() {
+  const [pickerRange, setPickerRange] = useState<TickRange>({ tickLower: -201_600, tickUpper: -200_850 });
+  const [inverted, setInverted] = useState(false);
+  return (
+    <ClientCabRangePickerChart
+      liquidity={pickerSegments}
+      priceHistory={pickerHistory}
+      tick={pickerTick}
+      tickSpacing={50}
+      decimals0={18}
+      decimals1={6}
+      range={pickerRange}
+      currentRange={{ tickLower: -201_600, tickUpper: -200_850 }}
+      onRangeChange={setPickerRange}
+      inverted={inverted}
+      onInvertedChange={setInverted}
+      dailyMove={0.025}
+      labels={{
+        title: "Range Picker",
+        quote: { direct: "USDC per WETH", inverted: "WETH per USDC" },
+        min: "Min price",
+        max: "Max price",
+        currentPrice: "Current price",
+        invert: "Invert",
+        decrease: "Decrease",
+        increase: "Increase",
+        liquidity: "Liquidity",
+        priceHistory: "Price history",
+        liquidityUnavailable: "Liquidity unavailable",
+        priceHistoryUnavailable: "No price history",
+        shortcuts: { current_width: "Same width", one_tick: "±1 tick", daily_move: "± daily move", full: "Full range" },
+      }}
+    />
+  );
+}
 
 type ColorGroup = {
   group: string;
@@ -267,6 +324,8 @@ export default function DesignSystemShowcasePage() {
             series={[{ key: "rewards", label: "Rewards" }]}
           />
         </div>
+
+        <RangePickerShowcase />
 
         <div
           style={{

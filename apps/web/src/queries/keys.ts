@@ -53,6 +53,9 @@ export const queryKeys = {
       // Every chain at once: refreshed with the overview of any selected chain.
       ["wallet-chains", walletAddress ?? ""] as const,
     ],
+  /** One position's rebalance context; the token id only means something with its chain. */
+  rebalanceContext: ({ chainId, walletAddress, tokenId }: BaseParams & { tokenId: string }) =>
+    ["rebalance-context", chainId, walletAddress ?? "", tokenId] as const,
   analysisStatus: ({ chainId, walletAddress }: BaseParams) =>
     ["analysis-status", chainId, walletAddress ?? ""] as const,
   pools: ({ chainId, walletAddress, filters }: PoolsParams) =>

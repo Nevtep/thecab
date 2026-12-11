@@ -1,7 +1,7 @@
 # Fase 8: Rebalanceo de posiciones
 
 **Objetivo**: rebalancear una posición concentrada de Aero desde The Cab en una sola transacción: elegir el nuevo rango en un gráfico, sumar saldos libres de la wallet si se quiere, y firmar.
-**Depende de**: nada de la contabilidad para construir la transacción; F7-T3 para que el historial refleje bien los swaps. **Estado**: propuesta del 2026-12-10; sin empezar.
+**Depende de**: nada de la contabilidad para construir la transacción; F7-T3 para que el historial refleje bien los swaps. **Estado**: implementada el 2026-12-11 salvo F8-T7 (firma manual del usuario); ver «Resultados al 2026-12-11».
 
 ## Cuándo
 
@@ -41,7 +41,7 @@ Hoy The Cab solo lee. Rebalancear obliga a salir a CryptoRange o a la app de Aer
   - `gauge.setApprovalForAll(router)` una vez por gauge, o `NPM.approve(router, tokenId)` si la posición no está en el gauge.
   - `approve` por la cantidad exacta de cada token libre que se agrega.
 - **Seguridad**:
-  - Simula con `eth_call` desde la wallet antes de mostrar el plan y otra vez antes de enviar.
+  - Simula con `eth_simulateV1` desde la wallet, sobre el bloque en que se leyó el estado y con los permisos faltantes delante, antes de mostrar el plan y otra vez antes de enviar.
   - Rechaza destinos, selectores y comandos fuera de una lista blanca.
   - Bloquea si sigue abierta la penalidad de Aero por retiro temprano.
   - Reconstruye la operación con precios frescos al firmar.
@@ -161,10 +161,65 @@ Hoy The Cab solo lee. Rebalancear obliga a salir a CryptoRange o a la app de Aer
 - Penalidad de Aero por retiro temprano del gauge: se lee y bloquea; no se firma con `allowPenalty`.
 - Pools con poca liquidez: el impacto del swap se muestra, y si supera el límite elegido no se firma.
 
+## Resultados al 2026-12-11
+
+### F8-T1: semántica del Metarouter
+
+Fuentes: código verificado del Metarouter en Sourcify (`0x0fef9e88a7b76bcdbf451780c6774fe32965ee98`, Base) y `metadex-slipstream-public` (commit `f99f2095918cab69eafeffa2c3d0a8762de737b7`, `deployments/cl-base.json`).
+
+- `UNSTAKE_GAUGE` llama `gauge.withdrawFrom(tokenId, owner)`. El AERO va al router solo si el dueño aprobó al router con `approvedForClaim`; si no, va directo a la wallet. En los gauges CL el retiro también cobra las comisiones pendientes al mismo destinatario.
+- El booleano de `UNSTAKE_GAUGE` (`allowPenalty`) solo lo miran los gauges V2 (`isPenaltyActive`); los gauges CL lo ignoran y aplican la penalidad si `penaltyRate > 0`, `minStakeBlocks > 0` y `block < depositBlock + minStakeBlocks` (`gaugeFactory.effectivePenaltyConfig(gauge)` y `gauge.depositBlock(tokenId)`). Por eso la penalidad se lee y bloquea la firma, y `allowPenalty` va siempre en `false`.
+- El booleano de `DECREASE_CL_LIQUIDITY` (`decreaseAllLiquidity`) lee la liquidez en vivo y retira toda; si ya no hay, no hace nada.
+- Al terminar, el router devuelve a quien firmó todo ERC20 y nativo que haya tocado, y revierte con `NftNotCleared` si le queda un NFT.
+- `STAKE_GAUGE` con id 0 toma la posición creada en la misma ejecución (la que el `MINT_CL_POSITION` dejó en el router).
+- Quoter de Slipstream en Base: el Metaquoter `0x1ddfec5058180c207f55bb77d95acdd0d8227868` (`cl-base.json`, clave `metaquoter`; `factoryRegistry()` coincide con el del Metarouter, leído on-chain). `scripts/verify-rebalance-chains.ts` verifica todas las direcciones de la entrada de cada cadena: `8453: ok`.
+
+Simulación: no hubo fork. Se simuló con `eth_call` y `eth_simulateV1` desde la wallet, por el Alchemy del proyecto, sin enviar nada, sobre las tres posiciones de la wallet (WETH/cbBTC sin stake, WETH/USDC y USDC/cbBTC en stake): las tres dan `ok`. En la USDC/cbBTC, `eth_simulateV1` mostró la secuencia completa: el AERO va del gauge directo a la wallet; el NFT viejo pasa gauge → router → se quema; el swap y el mint pasan por el router; el NFT nuevo pasa router → gauge; el sobrante vuelve a la wallet. La misma ejecución sin el `STAKE_GAUGE` revierte con `NftNotCleared`.
+
+### F8-T2: clasificación de rebalanceos ya hechos
+
+Lectura de solo lectura de la base: ninguna de las 151 llamadas de la wallet al Metarouter es un rebalanceo en una sola transacción (ninguna combina `DECREASE_CL_LIQUIDITY` y `MINT_CL_POSITION`). Los rebalanceos de la posición USDC/cbBTC están hechos en tres transacciones: retiro, swap y posición nueva. Esas tres se clasifican bien:
+
+- retiro: `manual_position_withdraw`, `manual_gauge_unstake` y `manual_gauge_reward_claim` (AERO cobrado);
+- swap: `swap`;
+- posición nueva: `manual_position_created` y `manual_gauge_stake`;
+- flujos de caja: solo gas y el swap; sin capital aportado ni retirado.
+
+Lo que no se pudo comprobar: la clasificación del rebalanceo en una sola transacción que arma esta fase, porque todavía no existe uno real. Queda para F8-T7. Aparte, una transacción de swap del 2026-11-12 tiene un flujo `bridge_out` de USDC; es de F6 y no de esta fase.
+
+### Decisiones de diseño
+
+- Liquidez por tick: ni Sugar ni TickLens. El despliegue de Base no lista un TickLens; se leen `pool.ticks(t).liquidityNet` de 60 espaciados a cada lado del precio por multicall y se reconstruye la liquidez activa. Si falla un tick, el gráfico queda sin datos; no se asume cero.
+- Historial de precio: el precio del pool sale de los precios diarios en USD de los dos tokens de la tabla de precios, del mismo día. Un día sin los dos precios se omite, y el cambio entre dos días que no son consecutivos no cuenta como movimiento diario. Sin ningún par de días consecutivos, el atajo no se ofrece.
+- Monto del swap: bisección sobre el modelo de liquidez en rango, sin la liquidez de la propia posición, que sale antes del swap. El Quoter da la salida y el `minOut`.
+- Salida de la posición: no se estima con `tokensOwed`. Se simula sola (unstake, retiro, cobro y quema) sobre el bloque del plan y se suman las transferencias al router: así entran todas las comisiones pendientes, y se respeta `approvedForClaim(wallet, router)` del gauge, que decide si el gauge le paga las comisiones y el AERO al router o a la wallet. Si la salida no se puede simular, no se arma el plan (`EXIT_SIMULATION_FAILED`).
+- El Metaquoter cotiza en la misma simulación, después de la salida, así que ve el pool sin la liquidez de la posición. Su salida fija el `minOut` y su precio final fija el impacto y los mínimos del mint. Reemplaza al «peor entre Quoter y modelo» del ciclo anterior.
+- La firma reconstruye el plan con el pedido que el usuario revisó, no con el formulario actual; una respuesta vieja o anterior a un cambio se descarta.
+- La lista blanca se aplica en el servidor y otra vez en el navegador antes de cada firma, atada a la posición, al pool, al espaciado, a los montos exactos de fondos, al rango revisado y a los mínimos exactos del plan; un token fondeado dos veces, un segundo swap o un segundo mint se rechazan. En el navegador, la cadena, la wallet, la posición, el rango y los fondos salen del pedido que el usuario revisó, no de la respuesta del servidor que se está controlando.
+- El swap se codifica como fracción en pips del saldo del router; el monto que se cotiza, se muestra y entra en el mint es el que el router gasta de verdad (`Math.mulDiv(saldo, pips, 1e6)` de `FundsLib`, redondeado hacia abajo).
+- Sin swap solo si ya están todos los tokens que pide el rango nuevo: un rango que contiene el precio y falta uno de los dos tokens siempre lleva swap.
+- Mínimos: el menor monto dentro de la banda de slippage, con el redondeo entero del cálculo y sin descuento adicional.
+- Lote sin swap: además de los mínimos en cero, se exige que algún mínimo falle un punto básico más allá de la banda en cada dirección; si los montos no dependen del precio ahí (un solo token de entrada y de salida), se bloquea con `NO_PRICE_PROTECTION`.
+- La lista blanca exige los comandos de cierre (unstake si está en stake, retiro, cobro, quema), un único mint con todo el saldo del router en los dos tokens, el stake si el plan lo pide, y el swap con el token y la fracción codificada del plan. Cada transacción sale de la wallet de la posición: se verifica la cuenta conectada justo antes de cada envío y se pasa explícita.
+- Protección de precio: los mínimos son el único límite de precio del lote. Si alguno queda en cero para un token que se espera recibir (banda de slippage más ancha que el rango), el plan se bloquea con `NO_PRICE_PROTECTION`. Ejemplo real: un rango de 50 ticks con 0,5 % de slippage queda bloqueado.
+- En el navegador, la posición, el pool, los tokens, el espaciado y el gauge salen del estado que el panel cargó para la posición abierta. Una transacción enviada conserva su hash y su enlace aunque no se pueda leer la confirmación.
+- AERO pendiente: con `approvedForClaim(wallet, router)` el gauge lo paga al Metarouter; la vista lo indica y aclara que no se mide cuánto llega a la wallet.
+
+### Preguntas abiertas para el usuario
+
+1. Stake de la posición nueva: hoy queda en el gauge solo si la original lo estaba. ¿Una posición sin stake debe poder rebalancearse a una con stake, o al revés?
+2. Atajo «± el movimiento diario típico»: se toma como la mediana del cambio diario absoluto del precio del pool en los últimos 90 días de la tabla de precios. ¿Es la definición que querés?
+3. Clasificación: ¿cuáles son los 4 rebalanceos de CryptoRange en la posición USDC/cbBTC? En el historial de la wallet no aparece ninguno en una sola transacción; los que hay son de tres transacciones (ver F8-T2).
+
+### No verificado
+
+- F8-T7: la firma la hace el usuario. Falta comparar contra la cadena la posición nueva, el stake, el sobrante y la clasificación después del análisis.
+- La interfaz no se revisó en un navegador; solo hay tests de unidad, servicio, ruta y mapeo.
+
 ## Criterios de salida
 
 - [ ] Rebalanceo en Base en una sola firma, más los permisos que falten, verificado contra la cadena.
-- [ ] La simulación falla antes de firmar cuando el precio se movió más que el slippage.
-- [ ] El rango se elige en el gráfico y cae siempre en ticks válidos.
+- [x] La simulación falla antes de firmar cuando el precio se movió más que el slippage (bloqueo `PRICE_MOVED` al reconstruir el plan).
+- [x] El rango se elige en el gráfico y cae siempre en ticks válidos.
 - [ ] El historial clasifica el rebalanceo sin capital aportado ni retirado.
-- [ ] Agregar una cadena requiere solo su configuración y la verificación de sus contratos.
+- [x] Agregar una cadena requiere solo su configuración y la verificación de sus contratos.

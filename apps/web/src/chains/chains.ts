@@ -22,6 +22,11 @@ export type AeroChainContracts = {
   metarouter: string;
   /** xAERO, the per-chain emissions receipt token. */
   receiptToken: string;
+  /**
+   * Slipstream `Metaquoter` (quotes against pools validated through the FactoryRegistry); null until verified
+   * on chain for the chain. Source: metadex-slipstream-public `deployment-addresses/cl-<chain>.json`.
+   */
+  metaquoter: string | null;
 };
 
 /** Hyperlane identities of the chain (hyperlane-registry `chains/<name>/addresses.yaml`). */
@@ -72,7 +77,7 @@ const AERO_POSITION_MANAGER = "0x4857db576ee0e45f10525ec59527bfd10beec60b";
 const AERO_METAROUTER = "0x0fef9e88a7b76bcdbf451780c6774fe32965ee98";
 
 function leafChain(input: Omit<SupportedChain, "aerodromePositionManagerAddress" | "rpcUrlEnvVar" | "wrappedNativeAddress" | "nativePriceTokenAddress" | "coreTokens" | "aero">
-  & { wrappedNativeAddress?: string; nativePriceTokenAddress?: string; coreTokens?: Record<string, string>; aero: Omit<AeroChainContracts, "role" | "leafVoter" | "metarouter" | "positionManagers"> & { extraPositionManagers?: string[] } }): SupportedChain {
+  & { wrappedNativeAddress?: string; nativePriceTokenAddress?: string; coreTokens?: Record<string, string>; aero: Omit<AeroChainContracts, "role" | "leafVoter" | "metarouter" | "positionManagers" | "metaquoter"> & { extraPositionManagers?: string[]; metaquoter?: string } }): SupportedChain {
   const { extraPositionManagers = [], ...aero } = input.aero;
   return {
     ...input,
@@ -81,7 +86,7 @@ function leafChain(input: Omit<SupportedChain, "aerodromePositionManagerAddress"
     wrappedNativeAddress: input.wrappedNativeAddress ?? null,
     nativePriceTokenAddress: input.nativePriceTokenAddress ?? null,
     coreTokens: input.coreTokens ?? {},
-    aero: { ...aero, role: "leaf", leafVoter: AERO_LEAF_VOTER, metarouter: AERO_METAROUTER, positionManagers: [AERO_POSITION_MANAGER, ...extraPositionManagers] },
+    aero: { ...aero, role: "leaf", leafVoter: AERO_LEAF_VOTER, metarouter: AERO_METAROUTER, positionManagers: [AERO_POSITION_MANAGER, ...extraPositionManagers], metaquoter: aero.metaquoter ?? null },
   };
 }
 
@@ -117,6 +122,8 @@ export const SUPPORTED_CHAINS: Record<SupportedChainKey, SupportedChain> = {
       positionManagers: [AERO_POSITION_MANAGER],
       metarouter: AERO_METAROUTER,
       receiptToken: "0x6cdda0e730744dc6ff67654b35350adad05ecee7",
+      // cl-base.json "metaquoter"; `factoryRegistry()` read on chain 2026-12-11 (fase 8, F8-T1).
+      metaquoter: "0x1ddfec5058180c207f55bb77d95acdd0d8227868",
     },
     hyperlane: {
       domain: 8453,
