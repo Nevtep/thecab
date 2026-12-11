@@ -42,7 +42,7 @@
 - **Tests**: una tx real por selector, ambas versiones; comparar contra el resultado on-chain.
 
 ## Criterios de aceptación
-- [ ] Todas las tx de F0-T1 se clasifican con su categoría y versión. *Parcial: claims, migraciones y Metarouter (mint, swap, retiro) probados con logs reales; increase, pools básicos y Relay solo con transacciones sintéticas.*
+- [ ] Todas las tx de F0-T1 se clasifican con su categoría y versión. *Parcial: claims, migraciones y Metarouter (mint, swap, retiro) probados con logs reales; increase, pools básicos y Relay solo con transacciones sintéticas. Actualizado el 2026-12-11: el increase, el ingreso al Relay, el cobro del Relay y el add de pools básicos ya tienen tx reales. Siguen sintéticos el remove de pools básicos y los pools estables (la wallet de referencia nunca los usó).*
 - [x] Historial de Aerodrome idéntico a la baseline salvo diferencias explicadas por un bug (ID). *Las 534 tx: solo se agrega `protocolVersion`; contabilidad y filas sin cambios.*
 - [x] Ningún enlace de migración sin evidencia.
 
@@ -53,11 +53,11 @@
 | Cambiar un clasificador rompe Aerodrome | Regresión de las 533 tx como compuerta de cada commit |
 
 ## Pendientes registrados (2026-12-07)
-- [ ] Autopilot: recompensas reclamables (`Relay.claimable(wallet, token)` sobre `rewardTokens()`), delegación y clasificación de los movimientos (`Rebalance` del escrow sAERO, depósitos y retiros del Relay).
+- [ ] Autopilot: recompensas reclamables (`Relay.claimable(wallet, token)` sobre `rewardTokens()`), delegación y clasificación de los movimientos (`Rebalance` del escrow sAERO, depósitos y retiros del Relay). *Parcial (2026-12-11): ver "Cierre de pendientes".*
 - [x] `accountManualDeposits` identifica depósitos conocidos solo por `tokenId`; debe incluir el position manager antes de contabilizar el NPM nuevo.
-- [ ] Pools básicos/volátiles de Aero.
+- [x] Pools básicos/volátiles de Aero. *(Historial: catálogo del `FactoryRegistry`, S13 abajo. Estado en vivo: F7-T1.)*
 - [x] Previo a la fase (fix aparte, resuelto en el PR #3): un análisis en cola no vence nunca y bloquea los siguientes (`findActiveAnalysisRun` sin límite de antigüedad).
-- [ ] Votos por pool en Aero: viven en el LeafVoter de cada cadena (en Base `0x382409fa…`), sin ABI cargada; el Voter raíz solo expone la asignación por cadena.
+- [x] Votos por pool en Aero: viven en el LeafVoter de cada cadena (en Base `0x382409fa…`), sin ABI cargada; el Voter raíz solo expone la asignación por cadena. *(2026-12-11: el voto lo emite el Voter raíz; ver "Cierre de pendientes".)*
 
 ## Resultado de la fase (2026-12-07)
 
@@ -109,3 +109,41 @@ Datos y verificación (al cierre del PR):
 - Las filas ya guardadas no se limpian solas: los eventos Aero previos requieren reclasificación y las tablas contables `engine_v2_*` solo agregan filas.
 - No se probó contra una base ni un worker de Trigger.dev, y no se corrió el build del bundle.
 - Pre-existente (Aerodrome): quedan lotes residuales de NFTs de posición y los rewards sin precio figuran como `full`.
+
+## Cierre de pendientes (2026-12-11)
+
+Rama `aero/fase-1-2-pendientes`; seguimiento en `odd/tasks/aero-fase-1-2-pendientes.md`. Las rutas son relativas a `apps/web/src/server`.
+
+Hecho:
+- **sAERO.** `createStake`, `increaseStakeAmount`, `increaseStakingPeriod` y `delegate` se clasifican con la ABI verificada del escrow. Las tres primeras crean, aumentan y extienden un lock, igual que `createLock`, `increaseAmount` e `increaseUnlockTime`. El id y la cantidad salen del log `Deposit` del escrow. `delegate` es el evento nuevo `governance_lock_delegate`: toma el lock delegado del log `DelegateChanged` y, sin ese log, queda parcial (`missing_explicit_evidence`). Test: `analysis/engine-v2/classification/saero-stake-classifier.test.ts`. Ninguna wallet de referencia llamó estas funciones, así que los tests son sintéticos; usan la ABI real.
+- **Votos de Aero.** En Aero no hay `vote` por pool. El lock asigna su poder de voto a gauges llamando `allocate` o `allocateGauges` del Voter raíz (`0x49d7…31e6`), y el log `GaugesAllocated` de ese Voter nombra la cadena y cada gauge con su monto. Se cargó la ABI verificada del Voter raíz (Sourcify) y esas llamadas se clasifican como `governance_vote`. Cada gauge se nombra por el pool con que lo registró el `FactoryRegistry` (catálogo guardado), y la parte de cada pool es la de su gauge. Un gauge que el catálogo no nombra, o uno de otra cadena, queda sin pool, y el voto queda parcial (`vote_gauge_pool_unresolved`). Test con una tx real de un tercero (`0xacd4074e…`, lock 615) y logs reales del registro: `classification/aero-root-voter-vote.test.ts`. No hizo falta cargar la ABI del LeafVoter: la wallet no lo llama.
+- **Catálogo con logs reales.** `protocols/aero/__fixtures__/factory-registry-logs.json` trae logs reales de `TargetCreated` y `GaugeRegistered`, leídos de HyperSync con filtro por tópico. Cubren el pool AERO/USDC volátil de la wallet de referencia y el pool votado. `protocols/aero/catalogRealLogs.test.ts` los decodifica y arma el catálogo.
+- **Fixtures reales.** Se agregaron el increase por Metarouter (`0x50a61e43…`), el ingreso del stake al Relay (`0xf29a981d…`) y un cobro del Relay (`0xabf1a63e…`), todos de la wallet de referencia. Test: `classification/aero-real-increase-relay.test.ts`.
+- **Needs de definición de pool.** Uno fallido o sin resolver vuelve a la cola cuando un evento posterior lo pide otra vez; uno resuelto no. Antes quedaba sin reintentar, aunque este documento decía que se reintentaba. Test: `analysis/engine-v2/enrichment/enrichment.repository.test.ts`. Probado contra el Postgres local dentro de una transacción revertida: el fallido y el sin resolver pasan a `queued`, el resuelto y un need de otro tipo no cambian.
+- **Delegación en vivo.** La API de Governance devuelve `locks.rows[].delegateTokenId`, el `delegates(tokenId)` leído en vivo. La pantalla queda en los pendientes de la Fase 4.
+
+Ya cumplido antes de esta rama:
+- Recompensas reclamables del Relay: se leen en vivo (`live/locks.ts`) y se muestran en el panel de pendientes de Rewards.
+- Ingreso y salida del Relay: `governance_relay_join` y `governance_relay_exit`. El `Rebalance` del escrow se usa como evidencia del ingreso. Verificado con datos reales en la Fase 3.
+- Votos por gauge de la semana en curso: se leen en vivo y se nombran por pool (Fase 3, F3-T7).
+- Pools básicos: catálogo (S13) y estado en vivo (F7-T1).
+- Los 9 retiros de gauge de Aerodrome cuentan el AERO recibido como reward (Fase 3, `reward-accounting.ts`, `unstakeEmissions`).
+- Cierre de posiciones Aero: la regla se mantiene a propósito (burn o retiro total). El cierre por decrease parcial de Aerodrome se corrigió en la Fase 3 (B-4).
+- Un `claimEmissions` sin stake propio queda sin dueño: es la regla de no inventar dueños (`AGENTS.md`), no un error.
+
+Parcial o abierto, con su motivo:
+- **Lista de Relays.** El historial sigue reconociendo solo los 9 Relays registrados el 2026-12-07; la lectura en vivo enumera la factory. El 2026-12-11, `RelayFactory.allRelaysLength()` sigue en 9 con las mismas direcciones, así que hoy no se pierde nada. Un Relay nuevo quedaría sin clasificar (nunca adivinado). Hacer la lista dinámica exige cargarla en el worker, como el catálogo.
+- **Escrow en `engine_v2_managed_lock_links` y en los items de claims.** No se cambió el esquema. Ninguna pantalla ni proceso lee esas tablas. El escrow ya se puede obtener por clave foránea: `user_lock_id` apunta al lock, que tiene su escrow, y `domain_event_id` apunta al evento, que lo guarda en su metadata. Los locks administrados solo existen en el escrow legacy: sAERO no tiene `depositManaged`.
+- **Mint o increase pagados en ETH nativo.** Sin evidencia. Las wallets de referencia no tienen ninguno: la única llamada con ETH a un contrato de Aero es el bridge. Una búsqueda en HyperSync de wraps de WETH a nombre del Metarouter junto a un `IncreaseLiquidity` del NPM no encontró casos en los rangos revisados. Sigue parcial (`wallet_flow_not_explained_by_operations`), sin probar.
+- **Remove de pools básicos y pools estables.** Solo hay tests sintéticos: la wallet de referencia nunca los usó.
+- **Otras llamadas al Voter raíz.** `allocateChains`, `claimRewards`, `setOperator` y las demás siguen sin clasificar (`unresolved`). Los votos pasados del Relay no son tx de la wallet: siguen como pendiente de la Fase 3 (F3-T7).
+- **Decisiones del usuario.**
+  - Si las filas de depósito suman fees en `totalRewardsUsd` como los totales de pool.
+  - Si el pool anterior a una migración debe mostrar su retorno histórico en lugar de capital 0.
+  - Si los rewards sin precio y los lotes residuales de NFTs de Aerodrome dejan de figurar como `full`. Hoy esa regla se aplica solo a Aero, y cambiarla modifica la línea base de Aerodrome.
+- **No probado.**
+  - Reclasificar los eventos guardados y correr un análisis completo con un worker de Trigger.dev.
+  - El build del bundle.
+  - Que una corrida incremental posterior vuelva a leer páginas cuya clasificación falló. Hace falta un worker.
+  - Los demás límites del catálogo listados arriba siguen como están.
+

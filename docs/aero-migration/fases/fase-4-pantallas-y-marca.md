@@ -81,6 +81,7 @@ La Fase 3 se cerró como parcial el 2026-12-08. Se resuelven antes de la Fase 5.
 - [ ] Actividad: la leyenda de la distribución se superpone; hay 268 eventos "Desconocido" aunque la tarjeta dice que excluye los no resueltos; se ven códigos de razón sin traducir.
 - [x] Depósitos: revisar la etiqueta de comisión (0,01 % en CL50 y 0 % en CL10) y el texto que dice Aerodrome.
 - [x] Clasificación: `engine-v2-classification.task.ts` borra eventos y vínculos y después inserta sin transacción (anterior a la Fase 3; un reintento los restaura).
+- [ ] Governance: mostrar a qué lock delega su poder de voto un stake sAERO propio. La API ya lo devuelve (`locks.rows[].delegateTokenId`, leído en vivo; `null` si no se pudo leer); falta la pantalla (registrado desde las Fases 1 y 2, 2026-12-11).
 
 ## Estado de cada bug de interfaz (2026-12-08)
 

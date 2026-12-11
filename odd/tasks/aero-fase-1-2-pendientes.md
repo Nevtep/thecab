@@ -29,8 +29,18 @@ Phase 2 (`fase-2-soporte-protocolo-aero.md`):
 - S21 (data) "Pre-existente (Aerodrome): quedan lotes residuales de NFTs de posición y los rewards sin precio figuran como `full`."
 
 ## Tasks
-(filled per task: ID — S# — route — status — commit)
+All inline (no writer trigger: small units, one session).
+- [x] T1 sAERO createStake/increaseStakeAmount/increaseStakingPeriod/delegate — S10 — inline — RED 6 fail → GREEN — f8115a1
+- [x] T2 Real FactoryRegistry logs decode into the catalog — S18 — inline — test-only evidence — b4a4039
+- [x] T3 Aero votes from root Voter `allocate`/`allocateGauges` with pools via catalog; root Voter ABI bundled — S9 — inline — RED 6 fail → GREEN — 2f48b74
+- [x] T4 Requeue failed/unresolved pool_definition needs when raised again; checked on local Postgres (rolled back) — S19 — inline — RED 1 fail → GREEN — 703aad7
+- [x] T5 22 real CL positions vs decreaseLiquidity; double-precision error measured — S1, S2, S3 — inline — c843846
+- [x] T6 Real fixtures: Metarouter increase, Relay join, Relay reward claim — S6, S7 — inline — 7aefcd4
+- [x] T7 Type fixes — T1–T6 — inline — 5aa46ee
+- [x] T8 Governance API returns live `delegateTokenId` (screen recorded in phase 4) — S7 — inline — RED 1 fail → GREEN — 5ef46c1
+- [x] T9 Phase 1/2 docs, phase 4 pending line — all S# — inline — docs commit
 
 ## Log
 - L1 Deliver every open item of phases 1 and 2 (user roadmap, 2026-12-10)
 - L2 2026-12-11 Mapping (read-only explorer) of S1–S21 against the code and later phase docs: S5, S8, S13, S17 already met; S4 user-only; S14, S21 user decisions; implementation candidates S2/S3, S6, S7 (static relay list), S9, S10, S18, S19.
+- L3 2026-12-11 Verdicts: S1 met (22 positions exact; USD vs DefiLlama ≤0.22 %); S2 met; S3 met (5/28 exact, median ~1e-10, worst ~8e-8); S4 user-only; S5 met (pre-existing); S6 partial (basic remove, stable pools synthetic); S7 partial (static 9-relay list, still 9 on 2026-12-11); S8 met; S9 met (root Voter, not LeafVoter); S10 met (synthetic with real ABI); S11 met by rule; S12 not changed (no readers; escrow reachable by FK); S13 met; S14 user decision; S15 user decision; S16 partial (no evidence found); S17 met (phase 3); S18 met; S19 first half met (local DB), second half needs a worker; S20 not run (no Trigger, no bundle build); S21 user decision.
