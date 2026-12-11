@@ -71,10 +71,17 @@ test("status badge applies to open concentrated deposits only", () => {
   assert.equal(strategyToPosition(strategyRow(), 8453).statusBadge, "not_applicable");
 });
 
-test("deposit asset and capital break-even stay unavailable until spec 018 FR-014 and FR-015 ship", () => {
-  const position = depositToPosition(depositRow(), 8453);
-  assert.deepEqual(position.assetBreakEvenPriceUsd, { status: "unavailable", value: null, reasonCodes: ["break_even_price_not_implemented"] });
-  assert.deepEqual(position.capitalBreakEvenPriceUsd, { status: "unavailable", value: null, reasonCodes: ["break_even_price_not_implemented"] });
+test("a deposit's asset and capital break-even are the ones its own screen shows, or why it has none", () => {
+  const unread = depositToPosition(depositRow(), 8453);
+  assert.deepEqual(unread.assetBreakEvenPriceUsd, { status: "unavailable", value: null, reasonCodes: ["break_even_inputs_not_materialized"] });
+  assert.deepEqual(unread.capitalBreakEvenPriceUsd, { status: "unavailable", value: null, reasonCodes: ["break_even_inputs_not_materialized"] });
+  const view = { volatileAddress: "0xv", currentPriceUsd: 1, reasonCodes: [] as string[] };
+  const read = depositToPosition(depositRow({
+    assetBreakEven: { ...view, breakEvenPriceUsd: 2500, differenceAtCurrentUsd: 1, marginPct: 0, direction: "ahead_above", status: "behind", components: null },
+    capitalBreakEven: { ...view, basis: "current", entryUsd: 1, rewardsUsd: 0, breakEvenPriceUsd: null, moveNeededPct: null, resultUsd: null, status: "unreachable" },
+  } as never), 8453);
+  assert.deepEqual(read.assetBreakEvenPriceUsd, { status: "available", value: 2500 });
+  assert.deepEqual(read.capitalBreakEvenPriceUsd, { status: "unavailable", value: null, reasonCodes: ["break_even_unreachable"] });
 });
 
 test("a deposit without an impermanent loss shows no difference vs holding", () => {

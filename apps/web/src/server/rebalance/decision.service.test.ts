@@ -28,8 +28,18 @@ test("where you stand reproduces the reference case: −$789, +$129 and 1,170 AE
   near(view.whereYouStand.resultVsCapitalUsd.withoutAero.value, -1172, 1);
   near(view.whereYouStand.differenceVsHoldingUsd.value, 129, 1);
   near(view.whereYouStand.pendingAero.usd, 383, 1);
-  assert.deepEqual(view.whereYouStand.capitalBreakEven, { value: null, reasonCodes: ["break_even_price_not_implemented"] });
+  // The deposit screen's own capital break-even, or why it has none: the fixture was never read for it.
+  assert.deepEqual(view.whereYouStand.capitalBreakEven, { value: null, reasonCodes: ["break_even_inputs_not_materialized"] });
   near(view.rewardRate.perDayUsd, 294, 1);
+});
+
+test("where you stand shows the capital and asset break-even the deposit screen shows", async () => {
+  const capitalBreakEven = { basis: "current", volatileAddress: "0xv", entryUsd: 36_021, rewardsUsd: 0, breakEvenPriceUsd: 2_100, currentPriceUsd: 1_900, moveNeededPct: 0.1, resultUsd: null, status: "not_covered", reasonCodes: [] };
+  const assetBreakEven = { volatileAddress: "0xv", breakEvenPriceUsd: null, currentPriceUsd: 1_900, differenceAtCurrentUsd: null, marginPct: null, direction: null, status: "unavailable", reasonCodes: ["asset_break_even_open_deposit"], components: null };
+  const view = await readDecision(input, deps({ readDeposit: async () => ({ ...deposit, capitalBreakEven, assetBreakEven } as never) }));
+  assert.ok(view.status === "ok");
+  assert.deepEqual(view.whereYouStand.capitalBreakEven, { value: 2_100, reasonCodes: [] });
+  assert.deepEqual(view.whereYouStand.assetBreakEven, { value: null, reasonCodes: ["asset_break_even_open_deposit"] });
 });
 
 test("the market and model use the stored 24 h volatility and badge the position near the range (FR-003, FR-012)", async () => {

@@ -4,6 +4,7 @@ import test from "node:test";
 
 import {
   aggregateAssetBreakEven,
+  breakEvenPriceFigure,
   capitalRewardsUsd,
   computeAssetBreakEven,
   computeClosedCapitalBreakEven,
@@ -89,6 +90,19 @@ test("asset break-even of the portfolio sums the closed deposits that share the 
   assert.deepEqual([group.includedCount, group.excludedCount, group.coverage], [2, 1, "partial"]);
   assert.equal(group.status, "ahead");
   assert.equal(groups.length, 2);
+});
+
+// One figure for every screen ----------------------------------------------------------
+
+test("every screen reads a break-even price the same way: a price, or why there is none", () => {
+  const view = { breakEvenPriceUsd: 1_875, status: "not_covered", reasonCodes: ["asset_price_unavailable"] };
+  assert.deepEqual(breakEvenPriceFigure(view), { value: 1_875, reasonCodes: [] });
+  assert.deepEqual(breakEvenPriceFigure({ breakEvenPriceUsd: null, status: "unavailable", reasonCodes: ["aero_price_unavailable"] }), { value: null, reasonCodes: ["aero_price_unavailable"] });
+  assert.deepEqual(breakEvenPriceFigure({ breakEvenPriceUsd: null, status: "covered_at_any_price", reasonCodes: [] }), { value: null, reasonCodes: ["break_even_covered_at_any_price"] });
+  assert.deepEqual(breakEvenPriceFigure({ breakEvenPriceUsd: null, status: "not_price_dependent", reasonCodes: [] }), { value: null, reasonCodes: ["break_even_not_price_dependent"] });
+  assert.deepEqual(breakEvenPriceFigure({ breakEvenPriceUsd: null, status: "unreachable", reasonCodes: [] }), { value: null, reasonCodes: ["break_even_unreachable"] });
+  assert.deepEqual(breakEvenPriceFigure({ breakEvenPriceUsd: null, status: "unavailable", reasonCodes: [] }), { value: null, reasonCodes: ["break_even_inputs_not_materialized"] });
+  assert.deepEqual(breakEvenPriceFigure(undefined), { value: null, reasonCodes: ["break_even_inputs_not_materialized"] });
 });
 
 // FR-015 ------------------------------------------------------------------------------

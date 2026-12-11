@@ -28,7 +28,7 @@ test("where you stand shows −$789 against capital, +$129 against holding, and 
   assert.deepEqual(tiles.map((tile) => tile.key), ["againstCapital", "againstHolding", "capitalBreakEven", "pendingAero"]);
   assert.match(tiles[0].value, /^-\$789/);
   assert.match(tiles[1].value, /^\+\$128|^\+\$129/);
-  assert.match(tiles[2].value, /break_even_price_not_implemented/);
+  assert.match(tiles[2].value, /break_even_inputs_not_materialized/);
   assert.match(tiles[3].value, /"amount":"1,169\.65","usd":"\$382/);
   assert.ok(tiles.every((tile) => tile.tooltip.includes(".tooltip")));
 });

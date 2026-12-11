@@ -203,6 +203,7 @@ function rowDeps(calls: string[]) {
     getLiveSnapshot: async () => { calls.push("live"); return null; },
     pendingContext: async () => { calls.push("pending"); return { metadata: new Map() } as never; },
     peekLiveSnapshot: async () => { calls.push("peek"); return null; },
+    applyLivePositionBreakEven: async (rows: unknown[]) => { calls.push("break-even"); return rows; },
   };
 }
 
@@ -250,4 +251,12 @@ test("lists that can show deposits keep the deposits' live overlay", async () =>
   const calls: string[] = [];
   await readPositionRows({ walletAddress: "0xabc", chainId: CHAIN }, rowDeps(calls) as never);
   assert.ok(calls.includes("live") && calls.includes("pending"));
+  // The deposits' asset and capital break-even are read once, as on the deposits screen.
+  assert.equal(calls.filter((call) => call === "break-even").length, 1);
+});
+
+test("a read without deposit values does not read the deposits' break-even prices", async () => {
+  const calls: string[] = [];
+  await readPositionRows({ walletAddress: "0xabc", chainId: CHAIN, liveDeposits: false }, rowDeps(calls) as never);
+  assert.ok(!calls.includes("break-even"));
 });

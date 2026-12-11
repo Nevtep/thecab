@@ -9,6 +9,7 @@ import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import { applyAeroBreakEven, liveAeroPrice } from "@/server/deposits/aeroBreakEven";
+import { applyLivePositionBreakEven } from "@/server/deposits/assetPrices";
 import { findDepositSummaries } from "@/server/deposits/deposits.repository";
 import { applyLiveDepositValues } from "@/server/live/overlay";
 import { pendingContext } from "@/server/live/pending";
@@ -192,7 +193,7 @@ async function assertPositionsAccessible(input: { walletAddress: string; chainId
   return readable;
 }
 
-const DEFAULT_ROW_DEPS = { findDepositSummaries, findStrategyExposures, getLiveSnapshot, peekLiveSnapshot, pendingContext };
+const DEFAULT_ROW_DEPS = { findDepositSummaries, findStrategyExposures, getLiveSnapshot, peekLiveSnapshot, pendingContext, applyLivePositionBreakEven };
 
 /** Spec 021: a strategy-only read never starts a live read, so without a cached snapshot it has no AERO price. */
 export const STRATEGY_AERO_PRICE_NOT_CACHED = "strategy_aero_price_not_cached";
@@ -218,12 +219,16 @@ export async function readPositionRows(
   // A strategy with a computed IL needs the current AERO price for its break-even status (spec 021 FR-004).
   const needsPrice = !live && strategies.some((row) => row.impermanentLossInputs?.ilUsd != null);
   const cachedSnapshot = needsPrice ? await deps.peekLiveSnapshot(scope).catch(() => null) : null;
+  // The deposits screen's own pipeline, so a deposit shows the same AERO, asset and capital break-even here.
   const depositRows = live
-    ? applyAeroBreakEven(applyLiveDepositValues(deposits, depositSnapshot), {
-      result: depositSnapshot,
-      chainId: input.chainId,
-      metadata: (await deps.pendingContext(depositSnapshot, input.chainId)).metadata,
-    })
+    ? await deps.applyLivePositionBreakEven(
+      applyAeroBreakEven(applyLiveDepositValues(deposits, depositSnapshot), {
+        result: depositSnapshot,
+        chainId: input.chainId,
+        metadata: (await deps.pendingContext(depositSnapshot, input.chainId)).metadata,
+      }),
+      { result: depositSnapshot, chainId: input.chainId },
+    )
     : deposits;
   const aeroPrice = !live && !cachedSnapshot
     ? { priceUsd: null, reasonCodes: [STRATEGY_AERO_PRICE_NOT_CACHED] }
