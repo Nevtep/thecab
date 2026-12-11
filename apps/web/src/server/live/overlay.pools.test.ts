@@ -155,3 +155,14 @@ test("reconciliation compares live positions with the manual value, not with boo
   assert.deepEqual(compareLivePositions(rows, result({ positions: [position("1", 150)] })), []);
 });
 
+
+test("a pool whose open deposit a complete live read does not find says the deposit is no longer held", () => {
+  const [missing] = applyLivePoolValues([pool()], result({ positions: [] }));
+  assert.deepEqual(missing.coverageReasonCodes, ["live_value_unavailable", "live_position_not_held"]);
+  assert.deepEqual([missing.currentManualValueUsd, missing.currentValueAsOf], [100, "2026-12-01"]);
+
+  const [unread] = applyLivePoolValues([pool()], result({ positions: [], reasonCodes: ["wallet_enumeration_unavailable:aero"] }));
+  assert.deepEqual(unread.coverageReasonCodes, ["live_value_unavailable"]);
+  const [unpriced] = applyLivePoolValues([pool()], result({ positions: [position("1", null)] }));
+  assert.deepEqual(unpriced.coverageReasonCodes, ["live_value_unavailable"]);
+});

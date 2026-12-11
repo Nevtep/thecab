@@ -9,6 +9,13 @@ import { valueBasicPosition } from "./valuation";
 export const LIVE_VALUE_OVERLAY_REASON = "live_current_value";
 export const LIVE_VALUE_STALE_REASON = "live_value_stale";
 export const LIVE_VALUE_UNAVAILABLE_REASON = "live_value_unavailable";
+/**
+ * The analysis books the position open, but a live read that enumerated every position
+ * of the wallet does not find it: the wallet no longer holds it and the stored history
+ * is behind the chain. Nothing says how it left, so it stays open at its last analyzed
+ * value, dated, until the wallet is analyzed again.
+ */
+export const LIVE_POSITION_NOT_HELD_REASON = "live_position_not_held";
 
 function withReason<T extends DepositSummaryView>(row: T, reason: string, partial: boolean): T {
   return {
@@ -103,11 +110,12 @@ export function applyLiveDepositValues<T extends DepositSummaryView>(rows: T[], 
   const snapshot = result && result.status !== "unavailable" ? result.snapshot : null;
   const stale = result?.status === "stale";
   const byDepositId = liveDeposits(snapshot);
+  const complete = positionsReadCompletely(snapshot);
 
   return rows.map((row) => {
     if (row.status === "closed") return row;
     const live = byDepositId.get(liveDepositKey(row.depositId));
-    if (!snapshot || !live) return persisted(row);
+    if (!snapshot || !live) return complete ? withReason(persisted(row), LIVE_POSITION_NOT_HELD_REASON, true) : persisted(row);
 
     const ranged: T = live.inRange === null
       ? row
@@ -136,6 +144,11 @@ function flag<T extends Reasoned>(row: T, reason: string, partial: boolean): T {
 
 /** Position discovery failures: a deposit the wallet holds may be missing from the snapshot. */
 const POSITION_DISCOVERY_FAILURE = /^(wallet_enumeration|staked_enumeration|gauge_discovery|enumeration_limit|position_read_failed)/;
+
+/** Whether the read found every position the wallet holds, so a missing one is not held. */
+function positionsReadCompletely(snapshot: LiveSnapshot | null) {
+  return Boolean(snapshot) && !(snapshot!.reasonCodes ?? []).some((code) => POSITION_DISCOVERY_FAILURE.test(code) || code.startsWith("basic_position"));
+}
 
 type PoolRow = Reasoned & {
   poolAddress: string;
@@ -210,6 +223,7 @@ export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSn
     const isInRange = ranges.length > 0 ? ranges.every(Boolean) : row.isInRange;
     const failed = !manualLive;
     const reason = failed ? LIVE_VALUE_UNAVAILABLE_REASON : stale ? LIVE_VALUE_STALE_REASON : LIVE_VALUE_OVERLAY_REASON;
+    const notHeld = positionsReadCompletely(snapshot) && openDeposits.some((deposit) => !live.has(liveDepositKey(deposit.depositId)));
 
     // A position the books do not have yet has no capital recorded: counting its value would read as gain.
     const booked = new Set(openDeposits.map((deposit) => liveDepositKey(deposit.depositId)));
@@ -222,8 +236,9 @@ export function applyLivePoolValues<T extends PoolRow>(rows: T[], result: LiveSn
       ? openValueUsd + (row.capitalWithdrawnUsd ?? 0) - (row.capitalEnteredUsd ?? 0)
       : null;
 
+    const flagged = flag(row, reason, failed || stale);
     return {
-      ...flag(row, reason, failed || stale),
+      ...(notHeld ? flag(flagged, LIVE_POSITION_NOT_HELD_REASON, true) : flagged),
       valueChangeUsd,
       impermanentLossUsd: !hasStrategy && manualReadable ? openImpermanentLossUsd(openDeposits, live, snapshot) : null,
       currentManualValueUsd: manualUsd,

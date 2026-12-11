@@ -50,7 +50,8 @@ test("overlays value, range and open status without touching accounting", () => 
 test("the same tokenId under another position manager does not match", () => {
   const [out] = applyLiveDepositValues([row()], result([live(130, { positionManager: OTHER_PM })]));
   assert.equal(out.currentValueUsd, 100);
-  assert.deepEqual(out.coverageReasonCodes, ["live_value_unavailable"]);
+  // The read was complete, so the deposit's own token is not held.
+  assert.deepEqual(out.coverageReasonCodes, ["live_value_unavailable", "live_position_not_held"]);
 });
 
 test("range applies even when the price is missing", () => {
@@ -148,4 +149,19 @@ test("one live read gives a position the same value in Deposits and in Pools", (
 
   assert.deepEqual(poolRow.positions.manualDeposits.map((entry) => entry.valueUsd), deposits.map((entry) => entry.currentValueUsd));
   assert.equal(poolRow.currentAttributedValueUsd, 200);
+});
+
+test("an open deposit a complete live read does not find is flagged as no longer held, with its last analyzed value dated", () => {
+  // Evidence 2026-12-10: tokens 71663333 and 71663509 are burned on-chain while the stored history ends on 2026-06-02.
+  const complete = { status: "ok", snapshot: { positions: [], capturedAt: CAPTURED, reasonCodes: [] } } as never;
+  const [out] = applyLiveDepositValues([row()], complete);
+  assert.equal(out.currentValueUsd, 100);
+  assert.equal(out.coverageStatus, "partial");
+  assert.equal(out.currentValueAsOf, "2026-12-01");
+  assert.deepEqual(out.coverageReasonCodes, ["live_value_unavailable", "live_position_not_held"]);
+
+  // A read that may have missed positions says nothing about ownership.
+  const partial = { status: "ok", snapshot: { positions: [], capturedAt: CAPTURED, reasonCodes: ["staked_enumeration_incomplete:aero"] } } as never;
+  assert.deepEqual(applyLiveDepositValues([row()], partial)[0].coverageReasonCodes, ["live_value_unavailable"]);
+  assert.deepEqual(applyLiveDepositValues([row()], null)[0].coverageReasonCodes, ["live_value_unavailable"]);
 });

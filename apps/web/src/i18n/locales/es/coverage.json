@@ -99,6 +99,7 @@
     "live_current_value": "Valor actual leído en vivo on-chain.",
     "live_value_stale": "La lectura en vivo falló; este es el último valor leído on-chain.",
     "live_value_unavailable": "No se pudo leer el valor actual en vivo; se muestra el último valor analizado.",
+    "live_position_not_held": "La wallet ya no tiene esta posición on-chain; el análisis termina antes de que saliera, así que se muestra el último valor analizado hasta volver a analizar la wallet.",
     "migration_link_unresolved": "La migración no pudo vincularse con la posición anterior mediante evidencia on-chain",
     "migration_source_history_missing": "Falta el historial de la posición migrada, por lo que su costo base no se hereda por completo",
     "migration_leftover_unattributed": "Los tokens devueltos por la migración no pudieron asignarse a una única posición",
