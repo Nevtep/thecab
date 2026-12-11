@@ -1,0 +1,95 @@
+# Feature Spec 022: Wallet Result In Underlying Assets
+
+**Status**: Draft. **Depends on**: spec 016 (engine v2 cash flows and read models), spec 017 (FR-012 underlying asset quantity accounting), spec 018 (AERO break-even, FR-011 portfolio break-even), Aero migration phase 6 (F6-T5 bridges).
+
+## Goal
+
+Let each user judge the strategy in the assets they hold, not only in USD. This restates product spec §1.2 ("Underlying asset quantity accounting") for the wallet as a whole. The Cab must show, month by month:
+
+- whether each underlying asset's quantity rose, fell or held;
+- whether the withdrawals came out of what the strategy earned or out of capital;
+- the strategy result measured in one reference asset the user chooses, with the market effect separated out;
+- the AERO price at which selling the earned AERO pays for the impermanent loss.
+
+Nothing is fixed to particular tokens. Every figure comes from the pools and tokens each wallet actually holds.
+
+## Motivation
+
+A profitability review of the reference wallet (July to December 2026) gave opposite answers depending on how it was measured:
+
+- In USD, the wallet looked like it was losing capital, because its underlying assets (BTC and ETH) fell sharply in the period.
+- In BTC equivalents, the wallet kept its units while the withdrawals were paid from rewards.
+
+That user's underlying assets are BTC and ETH. Another user, with other pools, has other underlying assets, so the metric must follow each wallet's own assets.
+
+Two data problems also distorted the first answer:
+
+- The Base to Ethereum and back bridge of 2026-11-12 is booked as a contribution. That inflated contributed capital and flipped the comparison against holding (`docs/aero-migration/fases/fase-6-multichain.md`, "Impacto contable observado").
+- `portfolio_snapshots` holds two value series that disagree on the same day: the daily historical series and the live series. The live series excludes hidden and unpriced assets. Mixing them produced a fake drop.
+
+The reference wallet's figures stay out of this repository at the user's request (2026-12-10).
+
+## Definitions
+
+- **Underlying asset**: an asset the wallet holds directly or through Aero positions, as tracked by spec 017 FR-012. Wrapped and native forms count as one asset only when the mapping is explicit (product spec §1.2), for example WETH and ETH as ETH, cbBTC as BTC exposure, and listed stablecoins as USD. Unmapped tokens are shown as themselves. Treating cbBTC as BTC is an assumption and is labeled as one.
+- **Reference asset**: the single unit the wallet result is measured in. It is USD or one of the wallet's own underlying assets.
+  - Default: the volatile underlying asset with the largest share of the wallet value at the end of the selected range. Stablecoins are not volatile.
+  - The user can change it. The choice is stored per wallet.
+- **Units** of a USD value at time *t* = value USD / reference asset price at *t*, using stored prices from `engine_v2_price_points`.
+- **Wallet value**: the daily historical series in `portfolio_snapshots`. The live series is never mixed into one comparison with the historical series.
+- **External flows**: `cash_in` and `cash_out` rows in `engine_v2_cash_flows`, valued at their event date. Swaps are internal and are left out.
+- **Rewards**: rows on the `rewards` read-model surface, valued at claim (`usdValueAtClaim`), in all reward tokens.
+- **Strategy result** for a period, in units = units at the end + units withdrawn − units contributed − units at the start. Each flow is converted at its own event date.
+- **Shadow portfolio**: the wallet's token quantities at the start of the period, held without providing liquidity. It applies the same external flows on the same dates: withdrawals sell its tokens at that day's price, and contributions add the contributed tokens.
+
+## Requirements
+
+### Layer 1: quantity per underlying asset
+
+- **FR-001 Asset quantities.** For each underlying asset, show the quantity held today and its daily series over the selected range, with the change over the range (up, down or flat). This answers "did I gain, keep or lose quantity of each asset?", separately from USD value.
+  - Quantities come from the engine's existing per-asset quantity accounting (spec 017 FR-012). This spec adds no new quantity rule.
+  - Inside an LP, quantities shift between the pair's assets as the price moves. That shift is shown as it is, not netted away.
+
+### Layer 2: result in the reference asset
+
+- **FR-002 Holdings in units.** Show the wallet value in the reference asset: today, and as a daily series over the selected range.
+- **FR-003 Rewards against withdrawals.** A monthly table shows rewards earned and withdrawals made, in USD and in the reference asset. A month where withdrawals exceed rewards is marked "retiro de capital".
+- **FR-004 Strategy result in units.** For the selected range, show the strategy result in the reference asset, split into:
+  - units at the start and at the end;
+  - units contributed and units withdrawn.
+- **FR-005 Strategy against the shadow portfolio.** For the selected range, show the wallet value, the shadow portfolio value and their difference, in the reference asset and in USD. The difference is the value the strategy added on top of holding the same tokens. The market cancels out because both portfolios carry it, and the withdrawals cancel out because both make them.
+  - The start quantities come from the engine's existing per-token quantity accounting. No new reconstruction rule is introduced.
+  - If the start quantities or a price are missing, the comparison is `unavailable` with its reason. It is never estimated.
+- **FR-006 AERO sell price.** The same card shows the portfolio break-even AERO price from spec 018 FR-011, under its label "a cuánto tendría que vender mi AERO para compensar la impermanencia?", next to the current AERO price. This spec adds no new break-even rule; it only places that figure here.
+
+### Data and coverage
+
+- **FR-007 Coverage.** Every figure carries a coverage state and reason codes, following the Strategies invariants in `AGENTS.md`.
+  - A `cash_in` from a transaction the wallet did not sign (`third_party_transaction`) that has no explicit evidence of being external capital is flagged, never silently counted as a contribution.
+  - While F6-T5 is open, the 2026-11-12 bridge round trip is a known distortion and is shown as such.
+  - An `unresolved` cash flow makes the affected periods `partial`.
+  - An underlying asset or a reference asset with no stored price for a date makes that date `unavailable` for figures that need the price. Layer 1 quantities stay visible.
+- **FR-008 Data sources.** Request paths read only stored data: `portfolio_snapshots`, `engine_v2_cash_flows`, the rewards read model, the per-asset quantity accounting and stored price history (`server/prices/price-store.ts`). Historical prices are never fetched during a request (`AGENTS.md`, current-state amendment). Current prices may be fetched live under the 2026-12-07 amendment.
+
+## Layout
+
+- **FR-009** (user decision, 2026-12-10) The Overview shows one card that links to a detail screen.
+  - The card shows the wallet in the reference asset today (FR-002), the strategy result in units for the selected range (FR-004), the AERO sell price next to the current AERO price (FR-006), and a "retiro de capital" mark if any month in the range has one (FR-003).
+  - The detail screen shows the quantity per underlying asset (FR-001), the daily series in the reference asset (FR-002), the monthly rewards-against-withdrawals table (FR-003), the unit breakdown (FR-004) and the shadow portfolio comparison (FR-005).
+  - The reference asset selector is on the detail screen. The card uses the stored choice.
+
+## Out of scope
+
+- Fixing the bridge classification. That is F6-T5.
+- Explaining the gap between the historical and live value series. That needs its own bug investigation.
+- Projections such as an asset reaching a given price by a given year. The Cab shows measured results, not forecasts.
+
+## Acceptance
+
+- In the reference wallet (BTC and ETH as underlying assets, plus stablecoins and AERO), the default reference asset is the volatile asset with the largest share at the end of the range.
+- Once the bridge round trip is no longer counted as a contribution, FR-004 with BTC as reference asset, for 2026-07-09 to 2026-12-08, matches the manual calculation from the same tables: start units, end units, units withdrawn and zero units contributed.
+- Each month's FR-003 row matches the monthly sums of the rewards read model and of `cash_out`.
+- A wallet whose pools hold none of BTC or ETH shows its own underlying assets in FR-001 and defaults the reference asset to one of them.
+- Changing the reference asset changes FR-002 to FR-005 only. FR-001 quantities stay the same.
+- With the bridge still misclassified, the affected periods show the FR-007 flag instead of a confident figure.
+- FR-006 shows the same price as spec 018 FR-011 for the same wallet.
