@@ -20,6 +20,7 @@
  */
 import { encodePacked, getContractAddress, keccak256, pad, type Address, type Hex } from "viem";
 
+import { getSupportedChain } from "@/chains/chains";
 import type { MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 
 import { METAROUTER_ADDRESS } from "./metarouterCommands";
@@ -30,21 +31,11 @@ export const MAILBOX_PROCESS_TOPIC = "0x0d381c2a574ae8f04e213db7cfb4df8df712cdbd
 /** `SentTransferRemote(uint32 indexed destination, bytes32 indexed recipient, uint256 amount)` of a warp route. */
 export const SENT_TRANSFER_REMOTE_TOPIC = "0xd229aacb94204188fe8042965fa6b269c62dc5818b21238779ab64bdd17efeec";
 
-type HyperlaneChainConfig = {
-  mailbox: Address;
-  icaRouter: Address;
-  /** `bytecodeHash()` of the local ICA router (immutable, read on-chain). */
-  icaBytecodeHash: Hex;
-};
-
-/** Read on-chain on Base: `bytecodeHash()` of 0x0ca10c09…58c4, and the Mailbox that emits `Process`. */
-const HYPERLANE_CHAINS: Record<number, HyperlaneChainConfig> = {
-  8453: {
-    mailbox: "0xea87ae93fa0019a82a727bfd3ebd1cfca8f64f1d",
-    icaRouter: "0x0ca10c09cad7afe01619a4a9acdf6481938258c4",
-    icaBytecodeHash: "0x4cec99b23be6dc808d76ded6ae3e1c9a92832036589269941980427c789d90c1",
-  },
-};
+/** The chain's Mailbox, ICA router and its `bytecodeHash()`, from the chain configuration (F6-T1). */
+function hyperlaneChain(chainId: number) {
+  const config = getSupportedChain(chainId)?.hyperlane;
+  return config ? { mailbox: config.mailbox, icaRouter: config.icaRouter as Address, icaBytecodeHash: config.icaBytecodeHash } : null;
+}
 
 const ZERO_BYTES32 = pad("0x0");
 
@@ -55,7 +46,7 @@ export function walletInterchainAccount(input: {
   remoteRouter: Hex;
   wallet: string;
 }): Address | null {
-  const config = HYPERLANE_CHAINS[input.chainId];
+  const config = hyperlaneChain(input.chainId);
   if (!config) return null;
   const salt = keccak256(encodePacked(
     ["uint32", "bytes32", "bytes32", "bytes32", "bytes32"],
@@ -99,7 +90,7 @@ export function walletInterchainDeliveries(input: {
   chainId: number;
   wallet: string;
 }): Array<InterchainDelivery & { fromLogIndex: number; toLogIndex: number }> {
-  const config = HYPERLANE_CHAINS[input.chainId];
+  const config = hyperlaneChain(input.chainId);
   if (!config) return [];
   const logs = (input.tx.logs ?? []).map((log, index) => ({ log, index: logIndex(log, index) }));
   const isProcess = (log: (typeof logs)[number]["log"]) =>

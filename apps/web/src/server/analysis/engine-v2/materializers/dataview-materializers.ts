@@ -61,7 +61,8 @@ function confidenceDots(value: string) {
 }
 
 function externalTxUrl(chainId: number, txHash: string | null) {
-  return txHash ? `https://basescan.org/tx/${txHash}` : null;
+  const explorer = getSupportedChain(chainId)?.explorerBaseUrl;
+  return txHash && explorer ? `${explorer}/tx/${txHash}` : null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

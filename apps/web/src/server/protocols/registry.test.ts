@@ -14,7 +14,8 @@ test("lookup is case-insensitive and chain-scoped", () => {
   const mixed = lookupProtocolContract(8453, "0x4857DB576eE0e45F10525eC59527BfD10beeC60b");
   assert.equal(mixed?.role, "position_manager");
   assert.equal(mixed?.protocolVersion, "aero");
-  assert.equal(lookupProtocolContract(1, "0x4857DB576eE0e45F10525eC59527BfD10beeC60b"), null);
+  assert.equal(lookupProtocolContract(999_999, "0x4857DB576eE0e45F10525eC59527BfD10beeC60b"), null);
+  assert.equal(lookupProtocolContract(1, "0x4857DB576eE0e45F10525eC59527BfD10beeC60b")?.chainId, 1);
 });
 
 test("legacy and new contracts resolve to their own protocol version", () => {
@@ -44,7 +45,7 @@ test("registry has unique chain-scoped addresses stored in lowercase", () => {
 test("listProtocolContracts filters by role and version", () => {
   const tokens = listProtocolContracts({ chainId: 8453, role: "aero_token" });
   assert.deepEqual(tokens.map((item) => item.protocolVersion).sort(), ["aero", "aerodrome"]);
-  assert.equal(listProtocolContracts({ chainId: 1 }).length, 0);
+  assert.equal(listProtocolContracts({ chainId: 999_999 }).length, 0);
 });
 
 test("Aero emission contracts carry their evidence and verification state", () => {
@@ -96,4 +97,27 @@ test("the voting escrow is resolved by address, never by registry order", () => 
   assert.equal(escrow(UNKNOWN, [SAERO, LEGACY_ESCROW]), null);
   assert.equal(escrow(LEGACY_VOTER, [SAERO]), null);
   assert.equal(escrow(LEGACY_VOTER, [], 1), null);
+});
+
+test("leaf chains list their Aero contracts from the chain configuration", () => {
+  const ethereum = listProtocolContracts({ chainId: 1 });
+  const byRole = (role: string) => ethereum.filter((item) => item.role === role).map((item) => item.address);
+  assert.deepEqual(byRole("leaf_voter"), ["0x382409fad8503fbcdbb27a4211551fa03e884078"]);
+  assert.deepEqual(byRole("position_manager"), ["0x4857db576ee0e45f10525ec59527bfd10beec60b"]);
+  assert.deepEqual(byRole("metarouter"), ["0x0fef9e88a7b76bcdbf451780c6774fe32965ee98"]);
+  assert.deepEqual(byRole("emissions_receipt_token"), ["0x9e148c5716b5aadcfd3b71ceae9ee7a9e22c29e2"]);
+  const [registry] = listProtocolContracts({ chainId: 1, role: "factory_registry" });
+  assert.equal(registry?.address, "0xdd1705e23762f4d6e44d8c31bd8ea80c54612239");
+  assert.equal(registry?.firstObservedBlock, 26206275);
+  // Locks live only on the root chain.
+  assert.equal(byRole("voting_escrow").length, 0);
+  assert.equal(byRole("aero_token").length, 0);
+  // Arc keeps its "Aero Lite" position manager besides the full one.
+  assert.equal(listProtocolContracts({ chainId: 5042, role: "position_manager" }).length, 2);
+});
+
+test("Base keeps one entry per contract: leaf entries are generated only for leaf chains", () => {
+  const keys = PROTOCOL_CONTRACT_REGISTRY.map((item) => `${item.chainId}:${item.address}:${item.role}`);
+  assert.equal(new Set(keys).size, keys.length);
+  assert.equal(listProtocolContracts({ chainId: 8453, role: "leaf_voter" }).length, 1);
 });
