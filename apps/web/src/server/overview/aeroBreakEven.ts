@@ -17,10 +17,21 @@ export type PortfolioAeroBreakEvenResponse = { aeroBreakEven: PortfolioAeroBreak
 
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
-/** The `earned_aero` row of the portfolio read model; null when no analysis stored one. */
+const findEarnedRow = (rows: Array<Record<string, unknown>> | null) => rows?.find((item) => isNumber(item.claimedAero) && isNumber(item.heldAero));
+
+/**
+ * A row stored before locked AERO was followed by claim has no `lockUnresolvedAero`, and its locked
+ * amount includes AERO whose origin was lost. It is not read as resolved until the wallet is analyzed again.
+ */
+export function isEarnedAeroSummaryOutdated(rows: Array<Record<string, unknown>> | null): boolean {
+  const row = findEarnedRow(rows);
+  return Boolean(row) && !isNumber(row!.lockUnresolvedAero);
+}
+
+/** The `earned_aero` row of the portfolio read model; null when no analysis stored a current one. */
 export function toEarnedAeroSummary(rows: Array<Record<string, unknown>> | null): EarnedAeroSummary | null {
-  const row = rows?.find((item) => isNumber(item.claimedAero) && isNumber(item.heldAero));
-  if (!row) return null;
+  const row = findEarnedRow(rows);
+  if (!row || isEarnedAeroSummaryOutdated(rows)) return null;
   const amount = (key: keyof EarnedAeroSummary) => (isNumber(row[key]) ? (row[key] as number) : 0);
   return {
     claimedAero: amount("claimedAero"),
@@ -52,6 +63,7 @@ export async function getPortfolioAeroBreakEven(input: { chainId: number; wallet
   const view = portfolioAeroBreakEven({
     blocks: withAero.map((row) => row.aeroBreakEven),
     earned: toEarnedAeroSummary(earnedRows),
+    earnedOutdated: isEarnedAeroSummaryOutdated(earnedRows),
     price: liveAeroPrice(liveSnapshot, input.chainId),
   });
   if (!view) return { aeroBreakEven: null };

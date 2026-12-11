@@ -71,6 +71,7 @@ export const BREAK_EVEN_REASONS = {
   priceUnavailable: "aero_price_unavailable",
   priceStale: "aero_price_stale",
   depositsExcluded: "earned_aero_deposits_excluded",
+  earnedSummaryOutdated: "earned_aero_summary_outdated",
 } as const;
 
 const unique = (codes: string[]) => [...new Set(codes)];
@@ -362,6 +363,8 @@ export type PortfolioAeroBreakEvenView = {
 export function portfolioAeroBreakEven(input: {
   blocks: AeroBreakEvenView[];
   earned: EarnedAeroSummary | null;
+  /** The stored summary predates `lockUnresolvedAero`: no figure from it until the wallet is analyzed again. */
+  earnedOutdated?: boolean;
   price: { priceUsd: number | null; reasonCodes: string[] };
 }): PortfolioAeroBreakEvenView | null {
   if (input.blocks.length === 0) return null;
@@ -370,10 +373,10 @@ export function portfolioAeroBreakEven(input: {
   const sum = (values: Array<number | null>) => values.reduce<number>((total, value) => total + (value ?? 0), 0);
   const view: PortfolioAeroBreakEvenView = {
     status: "unavailable",
-    coverage: excluded.length > 0 || (input.earned?.reasonCodes.length ?? 0) > 0 ? "partial" : "full",
+    coverage: excluded.length > 0 || input.earnedOutdated || (input.earned?.reasonCodes.length ?? 0) > 0 ? "partial" : "full",
     reasonCodes: unique([
       ...excluded.flatMap((block) => block.reasonCodes),
-      ...(input.earned ? input.earned.reasonCodes : [BREAK_EVEN_REASONS.inputsNotMaterialized]),
+      ...(input.earned ? input.earned.reasonCodes : [input.earnedOutdated ? BREAK_EVEN_REASONS.earnedSummaryOutdated : BREAK_EVEN_REASONS.inputsNotMaterialized]),
       ...input.price.reasonCodes,
     ]),
     includedCount: included.length,

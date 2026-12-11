@@ -246,6 +246,7 @@
     "earned_aero_bridged": "AERO ganado se puenteó a otra red; allí no se sigue.",
     "earned_aero_arrival_untracked": "Parte del AERO reclamado no llegó a los libros de la wallet, así que no se sabe qué pasó con él.",
     "earned_aero_lock_unresolved": "AERO ganado entró en un bloqueo que se fusionó, dividió, administró, migró, movió o no se identificó, así que no se puede rastrear más.",
+    "earned_aero_summary_outdated": "El resumen del AERO ganado se guardó antes de seguir el AERO en staking por reclamo, así que no se usa; analizá la wallet de nuevo para ver esta cifra.",
     "earned_aero_deposits_excluded": "Algunos depósitos quedaron fuera y las ventas de AERO no se pueden separar por depósito, así que no se muestra la cifra después de ventas.",
     "reward_rate_unavailable": "La tasa de recompensas AERO de la posición no está disponible, así que no se pueden calcular la cobertura ni la volatilidad de equilibrio.",
     "volatility_unavailable": "La volatilidad realizada de esta ventana no está disponible, así que no se pueden calcular los números del modelo.",
