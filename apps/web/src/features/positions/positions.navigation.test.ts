@@ -10,6 +10,7 @@ import {
   legacyDepositsListTarget,
   legacyStrategiesListTarget,
   legacyStrategyDetailTarget,
+  safeReturnTo,
 } from "@/features/positions/positions.navigation";
 
 const DEPOSIT = "8453:0x827922686190790b37229fd06084350e74485b72:42";
@@ -69,12 +70,35 @@ test("/strategies maps to the strategy kind with chain-scoped selection and rena
   assert.equal(query(legacyStrategiesListTarget(params("selectedStrategyId=exposure-1"))).selected, "strategy:8453:exposure-1");
 });
 
+const EXPOSURES = [{ strategyId: "vault-a", strategyExposureId: "exposure-1" }];
+
 test("/strategies/{id} maps to the strategy position detail on the URL's chain", () => {
-  assert.equal(legacyStrategyDetailTarget("exposure-1", params("chainId=10")), `/positions/${encodeURIComponent("strategy:10:exposure-1")}`);
+  assert.equal(legacyStrategyDetailTarget("exposure-1", params("chainId=10"), EXPOSURES), `/positions/${encodeURIComponent("strategy:10:exposure-1")}`);
   assert.equal(
-    query(legacyStrategyDetailTarget("exposure-1", params("returnTo=%2Fstrategies"))).returnTo,
+    query(legacyStrategyDetailTarget("exposure-1", params("returnTo=%2Fstrategies"), EXPOSURES)).returnTo,
     "/strategies",
   );
+});
+
+test("/strategies/{strategyId} resolves the strategy id to its one exposure; an ambiguous or unknown id opens the list with the not-found note", () => {
+  assert.equal(legacyStrategyDetailTarget("vault-a", params("chainId=8453"), EXPOSURES), `/positions/${encodeURIComponent("strategy:8453:exposure-1")}`);
+  const two = [...EXPOSURES, { strategyId: "vault-a", strategyExposureId: "exposure-2" }];
+  assert.equal(legacyStrategyDetailTarget("vault-a", params("chainId=8453"), two), "/positions?kind=strategy&notFound=1");
+  assert.equal(legacyStrategyDetailTarget("missing", params(""), EXPOSURES), "/positions?kind=strategy&notFound=1");
+  // Without the wallet's exposures (not signed in, or the read failed) nothing is guessed.
+  assert.equal(legacyStrategyDetailTarget("exposure-1", params(""), null), "/positions?kind=strategy&notFound=1");
+});
+
+test("returnTo only follows a same-origin relative path, after URL normalization", () => {
+  assert.equal(safeReturnTo("/positions?kind=strategy#x"), "/positions?kind=strategy#x");
+  assert.equal(safeReturnTo(decodeURIComponent("%2F%0A%2Fattacker.example")), null);
+  assert.equal(safeReturnTo("/\\attacker.example"), null);
+  assert.equal(safeReturnTo("/\t/attacker.example"), null);
+  assert.equal(safeReturnTo("/\\\\attacker.example"), null);
+  assert.equal(safeReturnTo("\\attacker.example"), null);
+  assert.equal(safeReturnTo("//attacker.example"), null);
+  assert.equal(safeReturnTo("https://attacker.example/positions"), null);
+  assert.equal(safeReturnTo(null), null);
 });
 
 test("cross-links point at the positions view", () => {

@@ -31,12 +31,28 @@ export function cockpitSectionFromHash(hash: string) {
   return match ? match[1]! : null;
 }
 
-/** Only an app-relative path is followed back; anything else falls back to the list. */
+const RETURN_TO_BASE = "http://cab.invalid";
+
+/**
+ * Only a same-origin, app-relative path is followed back; anything else falls back to the list. The check runs on
+ * the URL as a browser normalizes it (control characters dropped, backslashes read as slashes), and the normalized
+ * path is what is returned, so `/\n/host` or `/\\host` can never become `//host`.
+ */
 export function safeReturnTo(value: string | null | undefined) {
-  return value && value.startsWith("/") && !value.startsWith("//") && !value.startsWith("/\\") ? value : null;
+  if (!value || !value.startsWith("/")) return null;
+  let url: URL;
+  try {
+    url = new URL(value, RETURN_TO_BASE);
+  } catch {
+    return null;
+  }
+  if (url.origin !== RETURN_TO_BASE) return null;
+  const path = `${url.pathname}${url.search}${url.hash}`;
+  return path.startsWith("/") && !path.startsWith("//") && !path.startsWith("/\\") ? path : null;
 }
 
-function legacyChainId(params: URLSearchParams) {
+/** The chain an old URL names, or the supported chain when it names none. */
+export function legacyChainId(params: URLSearchParams) {
   const value = Number(params.get("chainId"));
   return Number.isInteger(value) && value > 0 ? value : SUPPORTED_CHAIN_ID;
 }
@@ -105,8 +121,21 @@ export function legacyDepositDetailTarget(depositId: string, old: URLSearchParam
   return detailTarget(depositPositionKey(depositId), old);
 }
 
-export function legacyStrategyDetailTarget(strategyExposureId: string, old: URLSearchParams) {
-  return detailTarget(strategyPositionKey(legacyChainId(old), strategyExposureId), old);
+export type LegacyStrategyExposureRef = { strategyId: string; strategyExposureId: string };
+
+/**
+ * The old detail route accepted a strategy id or a strategy exposure id. The id is resolved against the signed-in
+ * wallet's exposures on the URL's chain, and only one unambiguous exposure is opened; otherwise (no match, several
+ * exposures of one strategy, or exposures unknown) the strategy list opens with the not-found note (FR-023).
+ */
+export function legacyStrategyDetailTarget(legacyId: string, old: URLSearchParams, exposures: LegacyStrategyExposureRef[] | null) {
+  const matches = new Set(
+    (exposures ?? [])
+      .filter((exposure) => exposure.strategyExposureId === legacyId || exposure.strategyId === legacyId)
+      .map((exposure) => exposure.strategyExposureId),
+  );
+  if (matches.size !== 1) return positionsPath(new URLSearchParams({ kind: "strategy", notFound: "1" }));
+  return detailTarget(strategyPositionKey(legacyChainId(old), [...matches][0]!), old);
 }
 
 /** Puts the given keys first, keeping the rest in their order. */
