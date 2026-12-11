@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
+import { DecisionPanelContainer } from "@/features/decision/DecisionPanel.container";
 import { DepositDetailComponent } from "@/features/deposits/DepositDetail.component";
 import { useAnalysisStatusQuery, useDepositDetailViewQuery } from "@/queries/hooks";
 import { queryKeys } from "@/queries/keys";
@@ -97,6 +98,9 @@ export function DepositDetailContainer(input: DepositDetailContainerProps) {
       locale={i18n.language}
       onRetry={onRetry}
       onClose={onClose}
+      cockpit={(deposit) => (deposit.status !== "closed" && deposit.poolKind === "cl"
+        ? <DecisionPanelContainer depositId={deposit.depositId} defaultOpen={deposit.isInRange === false} />
+        : null)}
     />
   );
 }

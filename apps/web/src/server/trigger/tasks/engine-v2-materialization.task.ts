@@ -4,6 +4,7 @@ import { decodeFunctionResult, encodeFunctionData, parseAbi } from "viem";
 
 import { nativePriceToken } from "@/chains/chains";
 import { strategyExitEmissions } from "@/server/analysis/engine-v2/accounting/reward-accounting";
+import { backfillWalletHourlyPrices } from "@/server/analysis/backfill-hourly-prices";
 import { backfillWalletDailyPrices } from "@/server/analysis/backfill-wallet-daily-prices";
 import { resolveTransferredPoolShareContents, resolveTransferredShareContents, shareContentsKey } from "@/server/analysis/resolve-transferred-share-contents";
 import { finalizeAnalysisRun, updateAnalysisRunProgress, type AnalysisRunCoverage } from "@/server/analysis/analysis-run.repository";
@@ -47,6 +48,7 @@ import { taskInfo, taskWarn } from "@/server/trigger/tasks/task-logging";
 
 export type EngineV2MaterializationDeps = {
   backfillPrices?: typeof backfillWalletDailyPrices;
+  backfillHourlyPrices?: typeof backfillWalletHourlyPrices;
   loadAccountingInput?: (input: { chainId: number; walletAddress: string }) => Promise<EngineV2AccountingInput>;
   loadMaterializationContext?: typeof loadMaterializationContext;
   loadMaterializedRowStats?: typeof loadMaterializedRowStatsFromDb;
@@ -1263,6 +1265,21 @@ export async function runEngineV2AccountChronological(rawPayload: unknown, deps:
     }
   } catch (error) {
     taskWarn("engine-v2-account-chronological", "daily price backfill failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  // Candles and realized volatility of the out-of-range panel (spec 020 FR-003); same failure rule.
+  const backfillHourly = deps.backfillHourlyPrices ?? (deps.persistRows ? null : backfillWalletHourlyPrices);
+  try {
+    const hourly = await backfillHourly?.({ chainId: payload.chainId, walletAddress: payload.walletAddress });
+    if (hourly) {
+      taskInfo("engine-v2-account-chronological", "backfilled hourly prices", {
+        storedCount: hourly.storedCount,
+        failedTokenCount: hourly.failedTokenAddresses.length,
+      });
+    }
+  } catch (error) {
+    taskWarn("engine-v2-account-chronological", "hourly price backfill failed", {
       error: error instanceof Error ? error.message : String(error),
     });
   }

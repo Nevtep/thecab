@@ -26,6 +26,7 @@ import type { OverviewViewModel } from "@/features/overview/overview.types";
 import { splitLockRows } from "@/features/overview/protocolPositions.utils";
 import { formatDateTime, formatNumber, formatPercent, formatUsdValue } from "@/i18n/formatters";
 
+import { DecisionBadge } from "@/features/decision/DecisionBadge";
 import { RebalanceButton } from "@/features/rebalance/RebalanceButton";
 import { rebalanceTarget } from "@/features/rebalance/rebalanceEligibility";
 import styles from "./ProtocolPositionsSection.module.css";
@@ -646,6 +647,10 @@ export function ProtocolPositionsSection({
                                   <CabIcon name="copy" size="sm" tone={copiedReferenceKey === row.positionKey ? "signal" : "muted"} />
                                 </CabButton>
                                 {rebalanceRef ? <RebalanceButton position={rebalanceRef} /> : null}
+                                {/* Read-only analysis is not gated on being signable: any concentrated position gets its badge. */}
+                                {row.tokenId && row.metadata.positionContractAddress ? (
+                                  <DecisionBadge depositId={`${row.chainId}:${row.metadata.positionContractAddress.toLowerCase()}:${row.tokenId}`} />
+                                ) : null}
                               </div>
                               <div className={styles.tokenReferenceSubline}>
                                 {referenceSubline ? (

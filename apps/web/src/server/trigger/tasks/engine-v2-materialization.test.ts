@@ -566,3 +566,28 @@ test("the analysis stores the balance check, and a failed on-chain read as unava
   const failed = await persist(async () => { throw new Error("rpc down"); });
   assert.deepEqual(failed.rows.map((row) => (row.rowJson as { status: string }).status), ["unavailable"]);
 });
+
+test("after persisting the rows the analysis backfills hourly prices, and a failure does not stop it", async () => {
+  const calls: Array<{ chainId: number; walletAddress: string }> = [];
+  const triggered: string[] = [];
+  const run = (backfillHourlyPrices: NonNullable<Parameters<typeof runEngineV2AccountChronological>[1]>["backfillHourlyPrices"]) =>
+    runEngineV2AccountChronological(payload, {
+      loadAccountingInput: async () => ({ events }),
+      loadMaterializationContext: async () => emptyMaterializationContext(),
+      persistAccounting: async () => undefined,
+      persistRows: async () => undefined,
+      backfillHourlyPrices,
+      trigger: async (taskId) => {
+        triggered.push(taskId);
+      },
+    });
+  await run(async (input) => {
+    calls.push(input);
+    return { storedCount: 3, failedTokenAddresses: [] };
+  });
+  await run(async () => {
+    throw new Error("provider down");
+  });
+  assert.deepEqual(calls, [{ chainId: payload.chainId, walletAddress: payload.walletAddress }]);
+  assert.deepEqual(triggered, ["engine-v2-materialize-read-models", "engine-v2-materialize-read-models"]);
+});

@@ -29,6 +29,7 @@ import type {
 } from "@/features/deposits/deposits.types";
 import type { DepositsTableColumnKey } from "@/features/deposits/deposits.viewPrefs";
 import { PositionLabelCell } from "@/features/deposits/components/PositionLabelCell";
+import { DecisionBadge } from "@/features/decision/DecisionBadge";
 
 const columnHelper = createColumnHelper<DepositSummaryRowViewModel>();
 
@@ -156,6 +157,14 @@ export function DepositsTable({
             label={labels.status[info.getValue()]}
           />
         ),
+      }),
+      columnHelper.display({
+        id: "statusBadge",
+        header: () => labels.columns.statusBadge,
+        // Spec 020 FR-012: open concentrated deposits only; closed and basic ones have no range to decide on.
+        cell: (info) => (info.row.original.status !== "closed" && info.row.original.poolKind === "cl"
+          ? <DecisionBadge depositId={info.row.original.depositId} />
+          : <span>—</span>),
       }),
       columnHelper.accessor((row) => row.openedAt, {
         id: "opened",

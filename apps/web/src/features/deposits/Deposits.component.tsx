@@ -145,6 +145,7 @@ export function DepositsComponent(input: DepositsComponentProps) {
     position: t("deposits:list.columns.position"),
     pool: t("deposits:list.columns.pool"),
     status: t("deposits:list.columns.status"),
+    statusBadge: t("deposits:list.columns.statusBadge"),
     opened: t("deposits:list.columns.opened"),
     closed: t("deposits:list.columns.closed"),
     openedValue: t("deposits:list.columns.openedValue"),

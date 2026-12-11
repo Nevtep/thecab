@@ -8,6 +8,7 @@ export type DepositsTableColumnKey =
   | "position"
   | "pool"
   | "status"
+  | "statusBadge"
   | "opened"
   | "closed"
   | "openedValue"
@@ -37,6 +38,7 @@ const KNOWN_COLUMN_KEYS: DepositsTableColumnKey[] = [
   "position",
   "pool",
   "status",
+  "statusBadge",
   "opened",
   "closed",
   "openedValue",
