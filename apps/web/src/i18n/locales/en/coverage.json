@@ -144,6 +144,7 @@
     "bridge_amount_unexplained": "The amount sent to the bridge does not explain what it delivers",
     "bridge_delivery_mixed_with_other_inflows": "A bridge return arrived together with other funds that cannot be told apart",
     "bridge_delivery_attribution_unavailable": "Native funds arrived with a bridge return and cannot be attributed",
+    "bridge_origin_unlinked": "A bridge arrived, but its origin is not one of this wallet's own bridges on another chain yet",
     "swap_order_unresolved": "The swap ran on both sides of a bridge, so its place in the batch is unknown",
     "metarouter_input_decode_failed": "A router command could not be decoded",
     "metarouter_operation_not_supported": "A router operation is not supported yet",

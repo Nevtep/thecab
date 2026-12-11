@@ -37,7 +37,7 @@ export function extractCanonicalMovements(input: {
 }) {
   const wrappedNativeAddress = input.chainId === undefined
     ? null
-    : getSupportedChain(input.chainId)?.wrappedNativeAddress.toLowerCase() ?? null;
+    : getSupportedChain(input.chainId)?.wrappedNativeAddress?.toLowerCase() ?? null;
   const walletAddress = input.walletAddress.toLowerCase();
   const movements: Array<Omit<
     typeof canonicalAssetMovements.$inferInsert,

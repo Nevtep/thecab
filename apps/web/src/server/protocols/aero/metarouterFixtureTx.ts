@@ -12,15 +12,18 @@ import { decodeTransactionLogs } from "@/server/history-source/decode-logs";
 import { normalizeLog } from "@/server/history-source/normalize";
 
 import type { RawFixtureLog } from "./migrationFixtureTx";
+import { withBundledAbis } from "./bundledAbis";
 import { registry } from "./syntheticMetarouterTx";
 
 export const METAROUTER_FIXTURE_WALLET = "0xb4cdced602d0cf229996dd2055147e145e0f7a10";
 
 export type MetarouterFixtureName =
   "mint-a" | "mint-b" | "swap" | "withdraw" | "basic-add-liquidity" | "basic-add-and-stake"
-  | "bridge-out" | "bridge-return-delivery";
+  | "bridge-out" | "bridge-return-delivery" | "ethereum-bridge-in" | "ethereum-bridge-out";
 
 export type RawMetarouterFixture = {
+  /** Absent in the Base fixtures written before the multichain phase. */
+  chainId?: number;
   hash: `0x${string}`;
   from: string;
   to: string;
@@ -57,5 +60,5 @@ export function metarouterTx(name: MetarouterFixtureName): MoralisDecodedTransac
       data: log.data,
       topics: log.topics,
     })),
-  }, registry());
+  }, fixture.chainId && fixture.chainId !== 8453 ? withBundledAbis(fixture.chainId, new Map()) : registry());
 }
