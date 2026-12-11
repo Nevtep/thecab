@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildPositionDetailApiPath, buildPositionsApiPath } from "@/features/positions/positions.queries";
+import {
+  analysisJustFinished,
+  buildPositionDetailApiPath,
+  buildPositionsApiPath,
+  positionsRefreshKeys,
+  previousForSameIdentity,
+} from "@/features/positions/positions.queries";
 import { createDefaultPositionsUrlState } from "@/features/positions/positions.urlState";
 import { queryKeys } from "@/queries/keys";
 
@@ -26,4 +32,26 @@ test("refresh and post-analysis reload cover the positions list, its detail and 
 test("API paths carry the chain and encode the position key", () => {
   assert.equal(buildPositionsApiPath({ chainId: 8453, state: createDefaultPositionsUrlState() }).startsWith("/api/positions?chainId=8453&kind=all&status=open"), true);
   assert.equal(buildPositionDetailApiPath({ chainId: 8453, positionKey: "deposit:8453:0xpm:1" }), "/api/positions/deposit%3A8453%3A0xpm%3A1?chainId=8453");
+});
+
+test("the previous list stays as placeholder only for the same wallet and chain", () => {
+  const previous = { items: [] } as never;
+  const keep = previousForSameIdentity({ chainId: 8453, walletAddress: WALLET });
+  assert.equal(keep(previous, { queryKey: queryKeys.positions({ chainId: 8453, walletAddress: WALLET, filters: { kind: "deposit" } }) }), previous);
+  assert.equal(keep(previous, { queryKey: queryKeys.positions({ chainId: 10, walletAddress: WALLET }) }), undefined);
+  assert.equal(keep(previous, { queryKey: queryKeys.positions({ chainId: 8453, walletAddress: "0xother" }) }), undefined);
+  assert.equal(keep(undefined, undefined), undefined);
+});
+
+test("a finished analysis refreshes the positions list, the shared detail and the kind sections", () => {
+  assert.equal(analysisJustFinished("running", "ready"), true);
+  assert.equal(analysisJustFinished("queued", "failed"), true);
+  assert.equal(analysisJustFinished("ready", "ready"), false);
+  assert.equal(analysisJustFinished(null, "ready"), false);
+  assert.deepEqual(positionsRefreshKeys({ chainId: 8453, walletAddress: WALLET }), [
+    ["positions", 8453, WALLET],
+    ["position", 8453, WALLET],
+    ["deposit", 8453],
+    ["strategy", 8453],
+  ]);
 });

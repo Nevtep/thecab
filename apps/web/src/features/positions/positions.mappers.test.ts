@@ -7,6 +7,8 @@ import {
   derivePositionsScreenState,
   mapPositionRow,
   mapPositionsKpis,
+  positionsSortFromSorting,
+  positionsSortingFromSort,
 } from "@/features/positions/positions.mappers";
 import { createDefaultPositionsUrlState } from "@/features/positions/positions.urlState";
 import { depositRow, strategyRow } from "@/server/positions/__fixtures__/positionRows";
@@ -131,4 +133,21 @@ test("a strategy detail names its references and keeps its spec 018 blocks unava
   assert.equal(results.impermanentLoss, "— (coverage:reasons.strategy_il_not_computed)");
   assert.equal(results.capitalBreakEven, "— (coverage:reasons.strategy_composition_not_reconstructed)");
   assert.equal(results.rangeShare, undefined);
+});
+
+test("the detail keeps the value's as-of age when the live value fell back to a persisted one", async () => {
+  const { mapPositionDetail } = await import("@/features/positions/positions.mappers");
+  const stale = depositToPosition(depositRow({ coverageReasonCodes: ["live_value_stale"] }), 8453);
+  const header = Object.fromEntries(mapPositionDetail(stale, "en", t).header.map((item) => [item.key, item.value]));
+  assert.match(header.value!, /positions:value\.asOf/);
+});
+
+test("header sorting maps to the named server sorts, Coverage included, and back", () => {
+  assert.deepEqual(positionsSortingFromSort("value_desc"), [{ id: "value", desc: true }]);
+  assert.deepEqual(positionsSortingFromSort("coverage_asc"), [{ id: "coverage", desc: false }]);
+  assert.deepEqual(positionsSortingFromSort("returnpct_desc"), []);
+  assert.equal(positionsSortFromSorting([{ id: "coverage", desc: true }]), "coverage_desc");
+  assert.equal(positionsSortFromSorting([{ id: "totalReturn", desc: false }]), "return_asc");
+  assert.equal(positionsSortFromSorting([{ id: "rewards", desc: false }]), null);
+  assert.equal(positionsSortFromSorting([]), null);
 });

@@ -3,6 +3,8 @@ import test from "node:test";
 
 import {
   POSITIONS_COLUMN_KEYS,
+  POSITIONS_TOGGLEABLE_COLUMN_KEYS,
+  withColumnHidden,
   buildPositionsViewPrefsStorageKey,
   createDefaultPositionsViewPreferences,
   parsePositionsViewPreferences,
@@ -22,4 +24,14 @@ test("the column catalog follows FR-008 and unknown stored columns are dropped",
   });
   assert.deepEqual(parsePositionsViewPreferences("not json"), createDefaultPositionsViewPreferences());
   assert.deepEqual(parsePositionsViewPreferences(null), createDefaultPositionsViewPreferences());
+});
+
+test("a hidden column can be shown again and the position column is always shown", () => {
+  const defaults = createDefaultPositionsViewPreferences();
+  assert.ok(defaults.hiddenColumns.includes("closed"));
+  const shown = withColumnHidden(defaults, "closed", false);
+  assert.equal(shown.hiddenColumns.includes("closed"), false);
+  assert.ok(withColumnHidden(shown, "rewards", true).hiddenColumns.includes("rewards"));
+  assert.equal(POSITIONS_TOGGLEABLE_COLUMN_KEYS.includes("position" as never), false);
+  assert.deepEqual(withColumnHidden(defaults, "position", true), defaults);
 });

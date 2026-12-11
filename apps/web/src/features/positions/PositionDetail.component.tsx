@@ -48,7 +48,17 @@ export function PositionDetailComponent(input: PositionDetailComponentProps) {
     );
   }
   if (input.screenState === "not_found" || !input.position) {
-    return <CabEmptyState title={t("positions:notFound.title")} description={t("positions:notFound.description")} />;
+    // The close or back action stays, so the panel closes and the full-screen page goes back to `returnTo`.
+    return (
+      <CabStack gap="$3">
+        <CabEmptyState title={t("positions:notFound.title")} description={t("positions:notFound.description")} />
+        {input.onClose ? (
+          <CabStack row justifyContent="center">
+            <CabButton tone="secondary" density="compact" onPress={input.onClose}>{input.closeLabel ?? t("positions:detail.close")}</CabButton>
+          </CabStack>
+        ) : null}
+      </CabStack>
+    );
   }
 
   const translate = (key: string, options?: Record<string, unknown>) => t(key, options ?? {});

@@ -1,8 +1,7 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
@@ -11,7 +10,7 @@ import { getOverviewNavigationItems } from "@/features/overview/overview.mappers
 import { PositionsComponent } from "@/features/positions/Positions.component";
 import { derivePositionsScreenState, type PositionsFilterChip } from "@/features/positions/positions.mappers";
 import { buildPositionDetailHref } from "@/features/positions/positions.navigation";
-import { usePositionsListQuery } from "@/features/positions/positions.queries";
+import { usePositionsListQuery, useRefreshPositionsOnAnalysisCompletion } from "@/features/positions/positions.queries";
 import {
   buildPositionsListPath,
   createDefaultPositionsUrlState,
@@ -24,8 +23,6 @@ import type { PositionsSort } from "@/server/positions/positions.contract";
 import { SUPPORTED_CHAIN_ID } from "@/wallet/supportedChains";
 import { useCabWallet } from "@/wallet/useCabWallet";
 
-const isPending = (status: string | null) => status === "queued" || status === "running";
-const isSettled = (status: string | null) => status === "ready" || status === "stale" || status === "failed" || status === "not_analyzed";
 
 /** What removing a chip resets (FR-019). */
 const CHIP_RESET: Record<PositionsFilterChip["key"], (defaults: PositionsUrlState) => Partial<PositionsUrlState>> = {
@@ -41,10 +38,8 @@ const CHIP_RESET: Record<PositionsFilterChip["key"], (defaults: PositionsUrlStat
 
 export function PositionsContainer() {
   const router = useRouter();
-  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const { t, i18n } = useTranslation(["positions", "navigation"]);
-  const previousStatus = useRef<string | null>(null);
   const { address, chainId, isConnected, isAuthenticated, isSupportedChain, isAuthReady } = useCabWallet();
 
   const walletAddress = address?.toLowerCase() ?? "";
@@ -54,25 +49,12 @@ export function PositionsContainer() {
 
   const analysisStatusQuery = useAnalysisStatusQuery({ walletAddress, chainId: resolvedChainId }, { enabled: isWalletReady });
   const listQuery = usePositionsListQuery({ chainId: resolvedChainId, walletAddress, state }, { enabled: isWalletReady });
-  const { preferences } = usePositionsViewPreferences({ chainId: resolvedChainId, walletAddress });
+  const { preferences, toggleColumn, setDensity, resetPreferences } = usePositionsViewPreferences({ chainId: resolvedChainId, walletAddress });
   const readable = readableAnalysisStatus(analysisStatusQuery.data);
   const navigationItems = useMemo(() => getOverviewNavigationItems((readable ?? "not_analyzed") as never), [readable]);
 
   // FR-029: a finished re-analysis refreshes the list and an open detail, keeping the URL state.
-  useEffect(() => {
-    const next = analysisStatusQuery.data?.status ?? null;
-    const previous = previousStatus.current;
-    previousStatus.current = next;
-    if (!walletAddress || !previous || previous === next || !isPending(previous) || !isSettled(next)) return;
-    for (const queryKey of [
-      ["positions", resolvedChainId, walletAddress],
-      ["position", resolvedChainId, walletAddress],
-      ["deposit", resolvedChainId],
-      ["strategy", resolvedChainId],
-    ]) {
-      void queryClient.invalidateQueries({ queryKey });
-    }
-  }, [analysisStatusQuery.data?.status, queryClient, resolvedChainId, walletAddress]);
+  useRefreshPositionsOnAnalysisCompletion({ chainId: resolvedChainId, walletAddress, analysisStatus: analysisStatusQuery.data?.status ?? null });
 
   const errorCode = listQuery.error instanceof Error ? listQuery.error.message : null;
   const screenState = derivePositionsScreenState({
@@ -143,6 +125,10 @@ export function PositionsContainer() {
         state={state}
         locale={i18n.language}
         hiddenColumns={preferences.hiddenColumns}
+        density={preferences.density}
+        onToggleColumn={toggleColumn}
+        onDensityChange={setDensity}
+        onResetView={resetPreferences}
         isRefreshing={listQuery.isFetching && !listQuery.isLoading}
         listHref={listHref}
         onRetry={() => void listQuery.refetch()}

@@ -6,6 +6,7 @@ import { formatDatedValue } from "@/features/deposits/deposits.mappers";
 import type { PositionsUrlState } from "@/features/positions/positions.urlState";
 import type { PositionsTableColumnKey } from "@/features/positions/positions.viewPrefs";
 import { formatDate, formatPercent, formatSignedPercent, formatSignedUsd, formatTokenPriceUsd, formatUsd } from "@/i18n/formatters";
+import type { PositionsSort } from "@/server/positions/positions.contract";
 import type {
   PositionFigure,
   PositionsKpi,
@@ -253,7 +254,8 @@ export function mapPositionDetail(position: PositionSummaryView, locale: string,
         ...(refs.strategyId && refs.strategyId !== refs.strategyExposureId ? [item("strategy", t("positions:detail.header.strategy"), refs.strategyId)] : []),
         ...(refs.wrapperAddress ? [item("wrapper", t("positions:detail.header.wrapper"), refs.wrapperAddress)] : []),
       ]),
-    item("value", t(position.status === "closed" ? "positions:detail.header.closedValue" : "positions:detail.header.currentValue"), cells.value.text),
+    // The label already says "closed"; a current value keeps its "As of" age when the live read fell back.
+    item("value", t(position.status === "closed" ? "positions:detail.header.closedValue" : "positions:detail.header.currentValue"), cellText(position.status === "closed" ? value(cells.value.text) : cells.value)),
     item("totalReturn", t("positions:detail.header.totalReturn"), cellText(cells.totalReturn)),
     item("coverage", t("positions:detail.header.coverage"), t(`coverage:level.${position.coverageStatus}`)),
     item("confidence", t("positions:detail.header.confidence"), t(`coverage:confidence.${position.confidence}`)),
@@ -283,4 +285,26 @@ function figureCell(input: PositionFigure, locale: string, t: Translate): Positi
 /** The range share line shown with the deposit's range indicator (FR-015). */
 export function rangeShareText(position: PositionSummaryView, locale: string, t: Translate) {
   return position.kind === "deposit" ? `${t("positions:detail.results.rangeShare")}: ${cellText(rangeShareCell(position, locale, t))}` : null;
+}
+
+/** Columns whose header sorts the merged set on the server, with the named sort field each maps to (FR-020). */
+export const POSITIONS_SORTABLE_COLUMNS = {
+  opened: "opened",
+  value: "value",
+  totalReturn: "return",
+  coverage: "coverage",
+} as const satisfies Partial<Record<PositionsTableColumnKey, string>>;
+
+type SortableColumn = keyof typeof POSITIONS_SORTABLE_COLUMNS;
+
+export function positionsSortingFromSort(sort: PositionsSort): Array<{ id: SortableColumn; desc: boolean }> {
+  const [field, direction] = sort.split("_") as [string, string];
+  const column = (Object.keys(POSITIONS_SORTABLE_COLUMNS) as SortableColumn[]).find((key) => POSITIONS_SORTABLE_COLUMNS[key] === field);
+  return column ? [{ id: column, desc: direction === "desc" }] : [];
+}
+
+export function positionsSortFromSorting(sorting: Array<{ id: string; desc: boolean }>): PositionsSort | null {
+  const first = sorting[0];
+  if (!first || !(first.id in POSITIONS_SORTABLE_COLUMNS)) return null;
+  return `${POSITIONS_SORTABLE_COLUMNS[first.id as SortableColumn]}_${first.desc ? "desc" : "asc"}` as PositionsSort;
 }

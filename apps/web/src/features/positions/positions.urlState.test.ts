@@ -61,3 +61,11 @@ test("the API query carries the chain and every filter, without the selection", 
   assert.equal(query.get("search"), "weth");
   assert.equal(query.get("selected"), null);
 });
+
+test("an inverted date range falls back to the default empty range", () => {
+  const state = parsePositionsUrlState(new URLSearchParams("from=2026-03-01&to=2026-02-01"));
+  assert.equal(state.from, null);
+  assert.equal(state.to, null);
+  // An ordered or one-sided range is kept as it was.
+  assert.deepEqual([parsePositionsUrlState(new URLSearchParams("from=2026-02-01&to=2026-02-01")).from, parsePositionsUrlState(new URLSearchParams("to=2026-02-01")).to], ["2026-02-01", "2026-02-01"]);
+});

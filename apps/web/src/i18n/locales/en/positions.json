@@ -188,5 +188,15 @@
       "deposit": "Deposit detail",
       "strategy": "Strategy detail"
     }
+  },
+  "view": {
+    "title": "Columns and density",
+    "columns": "Columns",
+    "density": {
+      "label": "Density",
+      "comfortable": "Comfortable",
+      "compact": "Compact"
+    },
+    "reset": "Reset view"
   }
 }

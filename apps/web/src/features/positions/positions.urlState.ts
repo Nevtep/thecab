@@ -79,13 +79,17 @@ function pickPage(value: string | null) {
 export function parsePositionsUrlState(params: URLSearchParams): PositionsUrlState {
   const defaults = createDefaultPositionsUrlState();
   const selected = params.get("selected");
+  const from = pickDay(params.get("from"));
+  const to = pickDay(params.get("to"));
+  // An inverted range is invalid state: it falls back to the default empty range instead of a request the API rejects.
+  const inverted = from !== null && to !== null && from > to;
   return {
     kind: pick(params.get("kind"), POSITIONS_KIND_FILTER_VALUES, defaults.kind),
     status: pick(params.get("status"), POSITIONS_STATUS_FILTER_VALUES, defaults.status),
     protocol: pick(params.get("protocol"), POSITIONS_PROTOCOL_FILTER_VALUES, defaults.protocol),
     poolId: normalizeOpaqueEntityId(params.get("pool")),
-    from: pickDay(params.get("from")),
-    to: pickDay(params.get("to")),
+    from: inverted ? defaults.from : from,
+    to: inverted ? defaults.to : to,
     returnSign: pick(params.get("returnSign"), POSITIONS_RETURN_SIGN_FILTER_VALUES, defaults.returnSign),
     coverage: pick(params.get("coverage"), POSITIONS_COVERAGE_FILTER_VALUES, defaults.coverage),
     search: (params.get("search") ?? "").slice(0, 120),

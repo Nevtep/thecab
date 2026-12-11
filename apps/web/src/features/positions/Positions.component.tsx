@@ -18,6 +18,7 @@ import { PositionDetailContainer } from "@/features/positions/PositionDetail.con
 import { PositionsFiltersBar } from "@/features/positions/components/PositionsFiltersBar";
 import { PositionsKpiStrip } from "@/features/positions/components/PositionsKpiStrip";
 import { PositionsTable } from "@/features/positions/components/PositionsTable";
+import { PositionsViewControls } from "@/features/positions/components/PositionsViewControls";
 import {
   activeFilterChips,
   derivePositionsEmptyState,
@@ -27,7 +28,7 @@ import {
   type PositionsScreenState,
 } from "@/features/positions/positions.mappers";
 import type { PositionsUrlState } from "@/features/positions/positions.urlState";
-import type { PositionsTableColumnKey } from "@/features/positions/positions.viewPrefs";
+import type { PositionsTableColumnKey, PositionsTableDensity } from "@/features/positions/positions.viewPrefs";
 import { POSITIONS_PAGE_SIZE_VALUES, type PositionsPageSize, type PositionsSort } from "@/server/positions/positions.contract";
 import type { PositionsListResponse } from "@/server/positions/positions.types";
 
@@ -39,6 +40,10 @@ type PositionsComponentProps = {
   state: PositionsUrlState;
   locale: string;
   hiddenColumns: PositionsTableColumnKey[];
+  density: PositionsTableDensity;
+  onToggleColumn: (column: PositionsTableColumnKey, hidden: boolean) => void;
+  onDensityChange: (density: PositionsTableDensity) => void;
+  onResetView: () => void;
   isRefreshing: boolean;
   listHref: string;
   onRetry: () => void;
@@ -120,6 +125,16 @@ export function PositionsComponent(input: PositionsComponentProps) {
             rows={rows}
             loading={input.isRefreshing}
             hiddenColumns={input.hiddenColumns}
+            density={input.density}
+            toolbar={(
+              <PositionsViewControls
+                hiddenColumns={input.hiddenColumns}
+                density={input.density}
+                onToggleColumn={input.onToggleColumn}
+                onDensityChange={input.onDensityChange}
+                onReset={input.onResetView}
+              />
+            )}
             sort={input.state.sort}
             selectedKey={selected}
             emptyState={emptyState}

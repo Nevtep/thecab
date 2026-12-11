@@ -45,6 +45,17 @@ export type PositionsViewPreferences = {
 /** A new key: the old deposits preferences are not migrated, because the catalog changed (FR-008). */
 const STORAGE_KEY_PREFIX = "cab:positions:viewPrefs";
 
+/** Columns the user can hide or show; the position label always stays, so every row keeps its identity. */
+export const POSITIONS_TOGGLEABLE_COLUMN_KEYS = POSITIONS_COLUMN_KEYS.filter(
+  (key): key is Exclude<PositionsTableColumnKey, "position"> => key !== "position",
+);
+
+export function withColumnHidden(prefs: PositionsViewPreferences, column: PositionsTableColumnKey, hidden: boolean): PositionsViewPreferences {
+  if (column === "position") return prefs;
+  const without = prefs.hiddenColumns.filter((c) => c !== column);
+  return { ...prefs, hiddenColumns: hidden ? [...without, column] : without };
+}
+
 export function buildPositionsViewPrefsStorageKey(chainId: number, walletAddress: string) {
   return `${STORAGE_KEY_PREFIX}:${chainId}:${walletAddress.toLowerCase()}`;
 }
@@ -122,11 +133,7 @@ export function usePositionsViewPreferences(input: { chainId: number; walletAddr
   const toggleColumn = useCallback(
     (column: PositionsTableColumnKey, hidden: boolean) => {
       setPreferences((prev) => {
-        const without = prev.hiddenColumns.filter((c) => c !== column);
-        const next: PositionsViewPreferences = {
-          ...prev,
-          hiddenColumns: hidden ? [...without, column] : without,
-        };
+        const next = withColumnHidden(prev, column, hidden);
         persist(next);
         return next;
       });

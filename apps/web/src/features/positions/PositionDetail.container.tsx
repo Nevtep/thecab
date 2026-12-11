@@ -8,7 +8,8 @@ import { DepositDetailContainer } from "@/features/deposits/DepositDetail.contai
 import { PositionDetailComponent } from "@/features/positions/PositionDetail.component";
 import { rangeShareText } from "@/features/positions/positions.mappers";
 import { buildPositionDetailHref } from "@/features/positions/positions.navigation";
-import { usePositionDetailQuery } from "@/features/positions/positions.queries";
+import { usePositionDetailQuery, useRefreshPositionsOnAnalysisCompletion } from "@/features/positions/positions.queries";
+import { useAnalysisStatusQuery } from "@/queries/hooks";
 import { SUPPORTED_CHAIN_ID } from "@/wallet/supportedChains";
 import { StrategyDetailContainer } from "@/features/strategies/StrategyDetail.container";
 import { useCabWallet } from "@/wallet/useCabWallet";
@@ -29,6 +30,16 @@ export function PositionDetailContainer(input: PositionDetailContainerProps) {
   const walletAddress = address?.toLowerCase() ?? "";
   const resolvedChainId = chainId ?? SUPPORTED_CHAIN_ID;
   const isWalletReady = isAuthReady && Boolean(walletAddress) && isConnected && isAuthenticated && isSupportedChain;
+
+  // The full-screen page mounts without the list, so it follows analysis completion itself (FR-029); the panel
+  // relies on the list's subscription.
+  const isPage = !input.onClose;
+  const analysisStatusQuery = useAnalysisStatusQuery({ walletAddress, chainId: resolvedChainId }, { enabled: isWalletReady && isPage });
+  useRefreshPositionsOnAnalysisCompletion({
+    chainId: resolvedChainId,
+    walletAddress: isPage ? walletAddress : "",
+    analysisStatus: analysisStatusQuery.data?.status ?? null,
+  });
 
   const query = usePositionDetailQuery({ chainId: resolvedChainId, walletAddress, positionKey: input.positionKey }, { enabled: isWalletReady });
   const errorCode = query.error instanceof Error ? query.error.message : null;
