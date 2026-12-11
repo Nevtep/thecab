@@ -18,7 +18,7 @@ const view = (overrides: Partial<PortfolioAeroBreakEvenView> = {}): PortfolioAer
   differenceVsHoldingUsd: 100,
   aeroEarnedTotal: 2000,
   averageBreakEvenPriceUsd: 0.6,
-  earned: { claimedAero: 2000, heldAero: 1000, soldAero: 1000, soldProceedsUsd: 500, unpricedSoldAero: 0, lockedAero: 0, lockUnresolvedAero: 0, sentAero: 0, bridgedAero: 0, unclassifiedAero: 0, reasonCodes: [] },
+  earned: { claimedAero: 2000, heldAero: 1000, soldAero: 1000, soldProceedsUsd: 500, unpricedSoldAero: 0, lockedAero: 0, lockUnresolvedAero: 0, withdrawnAero: 0, withdrawnProceedsUsd: 0, unpricedWithdrawnAero: 0, bridgedAero: 0, unclassifiedAero: 0, reasonCodes: [] },
   pendingAero: 0,
   remainingToCoverUsd: 700,
   uncoveredUsd: null,
@@ -41,6 +41,18 @@ test("the Overview answers at what AERO price the impermanent loss is offset", (
   assert.equal(value(viewModel, "impermanentLoss"), "-$1,400.00");
   assert.equal(value(viewModel, "differenceVsHolding"), "+$100.00");
   assert.equal(viewModel?.partialLabel, null);
+});
+
+test("AERO sent out of the wallet is shown as a withdrawal with what it counts for, and one with no price apart", () => {
+  const viewModel = mapPortfolioAeroBreakEvenToViewModel({
+    view: view({ earned: { ...view().earned!, withdrawnAero: 50, withdrawnProceedsUsd: 15, unpricedWithdrawnAero: 10 } }),
+    locale: "en-US", translate,
+  });
+  assert.equal(value(viewModel, "withdrawnAero"), "overview:aeroBreakEven.soldFor{\"amount\":\"50\",\"usd\":\"$15.00\"}");
+  assert.equal(value(viewModel, "unpricedWithdrawnAero"), "10");
+  assert.equal(value(viewModel, "sentAero"), undefined);
+  // With no withdrawal, neither row is shown.
+  assert.equal(value(mapPortfolioAeroBreakEvenToViewModel({ view: view(), locale: "en-US", translate }), "withdrawnAero"), undefined);
 });
 
 test("a partial figure says so, with its counts and reasons", () => {

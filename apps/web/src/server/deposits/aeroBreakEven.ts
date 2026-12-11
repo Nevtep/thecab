@@ -320,7 +320,14 @@ export type EarnedAeroSummary = {
   lockedAero: number;
   /** In a lock that cannot be resolved (identity unknown, merged, split, managed, migrated, moved). */
   lockUnresolvedAero: number;
-  sentAero: number;
+  /**
+   * AERO sent out of the wallet by a plain transfer: a withdrawal, counted as sold at the price stored for
+   * the transfer time (spec 018 decision 8). Apart from `soldAero`, which is what swaps sold.
+   */
+  withdrawnAero: number;
+  withdrawnProceedsUsd: number;
+  /** A withdrawal with no stored price at the transfer: unresolved, never guessed. */
+  unpricedWithdrawnAero: number;
   bridgedAero: number;
   unclassifiedAero: number;
   reasonCodes: string[];
@@ -417,7 +424,7 @@ export function portfolioAeroBreakEven(input: {
   if (excluded.length > 0) return { ...summed, reasonCodes: unique([...summed.reasonCodes, BREAK_EVEN_REASONS.depositsExcluded]) };
   if (!input.earned || input.price.priceUsd === null) return summed;
   const price = input.price.priceUsd;
-  const remaining = toCover - input.earned.soldProceedsUsd;
+  const remaining = toCover - input.earned.soldProceedsUsd - input.earned.withdrawnProceedsUsd;
   // Locked AERO is still earned AERO of its deposit, valued at the current price like the held one.
   const sellable = input.earned.heldAero + input.earned.lockedAero + pendingAero;
   const settled = { ...summed, remainingToCoverUsd: remaining };

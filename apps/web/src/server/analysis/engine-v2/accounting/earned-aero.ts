@@ -18,7 +18,10 @@ export type EarnedAeroOutflow = {
   purpose: EarnedAeroPurpose;
   tokenAddress: string;
   amountRaw: string;
-  /** Swaps only: the earned AERO's share of what the swap received, in USD; null when it cannot be split or priced. */
+  /**
+   * Swaps: the earned AERO's share of what the swap received, in USD. Withdrawals (`cash_out`): the
+   * amount at the price stored for the transfer time. Null when it cannot be split or priced.
+   */
   proceedsUsd: string | null;
   /**
    * The claim event that paid this AERO, so a sale can be traced to the deposit that claimed it
@@ -54,6 +57,7 @@ export const EARNED_AERO_REASONS = {
   swapProceedsUnknown: "earned_aero_swap_proceeds_unknown",
   outflowUnclassified: "earned_aero_outflow_unclassified",
   bridged: "earned_aero_bridged",
+  withdrawalPriceMissing: "earned_aero_withdrawal_price_missing",
   arrivalUntracked: "earned_aero_arrival_untracked",
   lockUnresolved: "earned_aero_lock_unresolved",
 } as const;
@@ -83,6 +87,7 @@ export function earnedAeroReasonCodes(input: { outflows: EarnedAeroOutflow[]; un
   const codes = new Set<string>();
   for (const flow of input.outflows) {
     if (flow.purpose === "swap" && flow.proceedsUsd === null) codes.add(EARNED_AERO_REASONS.swapProceedsUnknown);
+    if (flow.purpose === "cash_out" && flow.proceedsUsd === null) codes.add(EARNED_AERO_REASONS.withdrawalPriceMissing);
     if (flow.purpose === "deployment" || flow.purpose === "unclassified" || flow.purpose === "other") codes.add(EARNED_AERO_REASONS.outflowUnclassified);
     if (flow.purpose === "bridge_out") codes.add(EARNED_AERO_REASONS.bridged);
   }
@@ -93,20 +98,22 @@ export function earnedAeroReasonCodes(input: { outflows: EarnedAeroOutflow[]; un
 
 /** What happened to the AERO one deposit claimed, from the claims that paid it (spec 018 FR-015). */
 export type DepositEarnedAeroFate = {
-  /** Sold in a swap whose proceeds are known. */
+  /**
+   * Sold in a swap, or withdrawn from the wallet by a plain transfer, with known proceeds. A withdrawal
+   * counts as sold at the price of the transfer time, whatever the transfer paid for (spec 018 decision 8).
+   */
   soldAero: number;
   soldProceedsUsd: number;
   /** Still in the wallet. */
   heldAero: number;
   /** In an identified lock: still this deposit's AERO, with the same break-even basis (spec 018 decision 8). */
   lockedAero: number;
-  /** Sent away, bridged, deployed, in a lock that cannot be resolved, spent in a swap with unknown proceeds, or never seen in the books. */
+  /** Bridged, deployed, in a staking that cannot be resolved, spent with unknown proceeds, or never seen in the books. */
   unresolvedAero: number;
   reasonCodes: string[];
 };
 
 export const FATE_REASONS = {
-  sent: "earned_aero_sent",
   claimShared: "earned_aero_claim_shared_by_deposits",
 } as const;
 
@@ -148,7 +155,7 @@ export function depositEarnedAeroFates(input: {
     const deposit = sole(outflow.claimEventId);
     if (!deposit) continue;
     const entry = of(deposit);
-    if (outflow.purpose === "swap" && outflow.proceedsUsd !== null) {
+    if ((outflow.purpose === "swap" || outflow.purpose === "cash_out") && outflow.proceedsUsd !== null) {
       entry.sold += amount;
       entry.proceeds += Number(outflow.proceedsUsd);
       continue;
@@ -156,7 +163,7 @@ export function depositEarnedAeroFates(input: {
     entry.unresolved += amount;
     entry.reasons.add(
       outflow.purpose === "swap" ? EARNED_AERO_REASONS.swapProceedsUnknown
-        : outflow.purpose === "cash_out" ? FATE_REASONS.sent
+        : outflow.purpose === "cash_out" ? EARNED_AERO_REASONS.withdrawalPriceMissing
         : outflow.purpose === "bridge_out" ? EARNED_AERO_REASONS.bridged
         : EARNED_AERO_REASONS.outflowUnclassified,
     );

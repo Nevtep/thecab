@@ -647,6 +647,15 @@ function priceAtEvent(input: {
   return input.migratedAt && input.occurredAt >= input.migratedAt ? priceOf(LEGACY_AERO_ADDRESS) : null;
 }
 
+/**
+ * Whether a movement was valued only by a quote farther from the transfer than the match window
+ * (the carried-forward fallback). Such a value is kept for display but is not evidence of proceeds.
+ */
+function movementPriceIsStale(input: Parameters<typeof priceAtEvent>[0]) {
+  const point = priceAtEvent(input);
+  return Boolean(point) && "pricedAt" in point! && Math.abs(point!.pricedAt.getTime() - input.occurredAt.getTime()) > HISTORICAL_PRICE_MATCH_WINDOW_MS;
+}
+
 function movementUsdValue(input: {
   /** Chain of the movement: its native coin is priced as that chain's wrapped token. */
   chainId: number | undefined;
@@ -767,7 +776,12 @@ export function hydrateAccountingInputWithPersistedPrices(input: {
           tokenDecimalsByAddress,
           pricePointsByToken,
         });
-        return valueUsdAtEvent ? { ...movement, valueUsdAtEvent } : movement;
+        if (!valueUsdAtEvent) return movement;
+        const tokenAddress = movement.assetType === "native"
+          ? (event.chainId === undefined ? null : nativePriceToken(event.chainId))
+          : normalizeAddress(movement.tokenAddress);
+        const stale = tokenAddress ? movementPriceIsStale({ tokenAddress, occurredAt: event.occurredAt, migratedAt, pricePointsByToken }) : false;
+        return stale ? { ...movement, valueUsdAtEvent, priceStale: true } : { ...movement, valueUsdAtEvent };
       });
 
       // Emissions paid on a strategy exit are a reward, not withdrawn capital.

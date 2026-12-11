@@ -451,7 +451,8 @@
       "unpricedSoldAero": "AERO vendido sin precio conocido",
       "lockedAero": "AERO bloqueado (sigue ganado, mismo equilibrio)",
       "lockUnresolvedAero": "AERO en un bloqueo que no se puede rastrear",
-      "sentAero": "AERO enviado fuera (no vendible)",
+      "withdrawnAero": "AERO retirado de la wallet (contado como vendido al precio de la transferencia)",
+      "unpricedWithdrawnAero": "AERO retirado sin precio guardado en la transferencia",
       "bridgedAero": "AERO puenteado a otra red",
       "unclassifiedAero": "AERO movido de forma no clasificada",
       "averageBreakEvenPrice": "Equilibrio promedio, todo el AERO ganado al precio actual",
@@ -460,7 +461,7 @@
       "differenceVsHolding": "Diferencia con holdear"
     },
     "notes": {
-      "formula": "Equilibrio = (pérdida impermanente − otros ingresos − lo que trajo el AERO vendido) / AERO conservado, bloqueado y pendiente. Un bloqueo no cambia el equilibrio del AERO que contiene. El AERO enviado sigue contando como ganado pero no se puede vender.",
+      "formula": "Equilibrio = (pérdida impermanente − otros ingresos − lo que trajo el AERO vendido) / AERO conservado, bloqueado y pendiente. Un bloqueo no cambia el equilibrio del AERO que contiene. El AERO retirado de la wallet cuenta como vendido al precio de AERO de la transferencia, sin importar para qué fue.",
       "notAdvice": "Una referencia, no un consejo para vender o conservar AERO."
     }
   },
@@ -577,7 +578,7 @@
       },
       "notes": {
         "formula": "El precio donde la posición más sus recompensas iguala el capital puesto. Es una referencia, no un consejo de mantener o vender.",
-        "rewards": "Recompensas: otros ingresos como se reclamaron, AERO vendido a lo que trajo su swap, AERO en cartera o pendiente al precio actual."
+        "rewards": "Recompensas: otros ingresos como se reclamaron, AERO vendido a lo que trajo su swap o retirado de la wallet al precio de la transferencia, AERO en cartera o pendiente al precio actual."
       }
     }
   },

@@ -339,7 +339,7 @@
       },
       "notes": {
         "formula": "The price where the position plus its rewards equals the capital put in. It is a reference, not advice to hold or sell.",
-        "rewards": "Rewards: other income as claimed, AERO sold at what its swap brought, AERO held or pending at the current price."
+        "rewards": "Rewards: other income as claimed, AERO sold at what its swap brought or withdrawn from the wallet at the price of the transfer, AERO held or pending at the current price."
       }
     }
   }

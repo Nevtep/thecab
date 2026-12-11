@@ -2206,7 +2206,8 @@ test("the portfolio row says what happened to the AERO the deposits earned", () 
         { eventId: "s", txHash: "0xs", occurredAt: new Date(0), purpose: "swap", tokenAddress: NEW_AERO, amountRaw: "300000000000000000000", proceedsUsd: "240" },
         { eventId: "s2", txHash: "0xs2", occurredAt: new Date(0), purpose: "swap", tokenAddress: NEW_AERO, amountRaw: "100000000000000000000", proceedsUsd: null },
         { eventId: "l", txHash: "0xl", occurredAt: new Date(0), purpose: "lock", tokenAddress: NEW_AERO, amountRaw: "100000000000000000000", proceedsUsd: null },
-        { eventId: "c", txHash: "0xc", occurredAt: new Date(0), purpose: "cash_out", tokenAddress: LEGACY_AERO, amountRaw: "50000000000000000000", proceedsUsd: null },
+        { eventId: "c", txHash: "0xc", occurredAt: new Date(0), purpose: "cash_out", tokenAddress: LEGACY_AERO, amountRaw: "50000000000000000000", proceedsUsd: "15" },
+        { eventId: "c2", txHash: "0xc2", occurredAt: new Date(0), purpose: "cash_out", tokenAddress: NEW_AERO, amountRaw: "20000000000000000000", proceedsUsd: null },
         { eventId: "u", txHash: "0xu", occurredAt: new Date(0), purpose: "deployment", tokenAddress: NEW_AERO, amountRaw: "50000000000000000000", proceedsUsd: null },
       ],
       reasonCodes: ["earned_aero_swap_proceeds_unknown", "earned_aero_outflow_unclassified"],
@@ -2223,7 +2224,9 @@ test("the portfolio row says what happened to the AERO the deposits earned", () 
     unpricedSoldAero: 100,
     lockedAero: 100,
     lockUnresolvedAero: 30,
-    sentAero: 50,
+    withdrawnAero: 50,
+    withdrawnProceedsUsd: 15,
+    unpricedWithdrawnAero: 20,
     bridgedAero: 0,
     unclassifiedAero: 50,
     reasonCodes: ["earned_aero_swap_proceeds_unknown", "earned_aero_outflow_unclassified"],
@@ -2379,6 +2382,30 @@ test("AERO a deposit claimed and locked is stored as the deposit's own, and adds
   // One source for both screens: what the deposits lock is what the portfolio row reports as locked.
   const [portfolio] = materializePortfolioRows(locked as unknown as Parameters<typeof materializePortfolioRows>[0]);
   assert.equal((portfolio?.rowJson as { lockedAero: number }).lockedAero, 400);
+});
+
+test("AERO a deposit claimed and withdrawn from the wallet counts as sold for the deposit and for the portfolio alike", () => {
+  const { accounting, context } = stableVolatileFixture({ earned: true });
+  const withdrawn = {
+    ...accounting,
+    earnedAero: {
+      ...accounting.earnedAero!,
+      outflows: [
+        { eventId: "s", txHash: "0xs", occurredAt: new Date(0), purpose: "swap", tokenAddress: NEW_AERO, amountRaw: "500000000000000000000", proceedsUsd: "400", claimEventId: "claim1" },
+        { eventId: "w", txHash: "0xw", occurredAt: new Date(0), purpose: "cash_out", tokenAddress: NEW_AERO, amountRaw: "100000000000000000000", proceedsUsd: "30", claimEventId: "claim1" },
+      ] as NonNullable<typeof accounting.earnedAero>["outflows"],
+    },
+  };
+  // The deposit sold 600 AERO (500 by a swap, 100 withdrawn) for 430 USD in all.
+  assert.deepEqual(positionInputs(withdrawn, context).earnedAero, {
+    soldAero: 600, soldProceedsUsd: 430, heldAero: 400, lockedAero: 0, unresolvedAero: 0, reasonCodes: [],
+  });
+  // The portfolio row reports the same AERO and USD, split by what happened to it.
+  const [portfolio] = materializePortfolioRows(withdrawn as unknown as Parameters<typeof materializePortfolioRows>[0]);
+  const row = portfolio?.rowJson as Record<string, number>;
+  assert.equal(row.soldAero + row.withdrawnAero, 600);
+  assert.equal(row.soldProceedsUsd + row.withdrawnProceedsUsd, 430);
+  assert.equal(row.unpricedWithdrawnAero, 0);
 });
 
 test("without a book of the earned AERO, a deposit that claimed AERO has no fate for it", () => {

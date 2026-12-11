@@ -2876,7 +2876,8 @@ const AERO_DECIMALS = 18;
 
 /**
  * Wallet-wide figures. `earned_aero`: what happened to the AERO manual deposits earned after
- * its claim (spec 018 FR-012), in AERO, with the USD a swap received for it.
+ * its claim (spec 018 FR-012), in AERO, with the USD a swap received for it or its value at the
+ * transfer when it was withdrawn from the wallet.
  */
 export function materializePortfolioRows(accounting: EngineV2AccountingOutput): EngineV2ReadModelRowInput[] {
   const earned = accounting.earnedAero;
@@ -2887,6 +2888,7 @@ export function materializePortfolioRows(accounting: EngineV2AccountingOutput): 
     .filter((flow) => flow.purpose === purpose && (priced === undefined || (flow.proceedsUsd !== null) === priced))
     .reduce((sum, flow) => sum + BigInt(flow.amountRaw), 0n);
   const priced = earned.outflows.filter((flow) => flow.purpose === "swap" && flow.proceedsUsd !== null);
+  const withdrawn = earned.outflows.filter((flow) => flow.purpose === "cash_out" && flow.proceedsUsd !== null);
   const chainId = accounting.events[0]?.chainId ?? 0;
   const { newAero, legacyAero } = aeroTokenVersions(chainId);
   const heldOf = (token: string | null) => BigInt((token ? earned.heldByTokenRaw?.[token] : undefined) ?? "0");
@@ -2910,7 +2912,10 @@ export function materializePortfolioRows(accounting: EngineV2AccountingOutput): 
       // A lock is a holding state: its earned AERO is still owned, and still has the claim that paid it.
       lockedAero: aero(sumRaw(earned.lockedClaims)),
       lockUnresolvedAero: aero(sumRaw(earned.lockUnresolvedClaims)),
-      sentAero: aero(total("cash_out")),
+      // A plain transfer out is a withdrawal of AERO from the wallet, sold at the price of the transfer time.
+      withdrawnAero: aero(total("cash_out", true)),
+      withdrawnProceedsUsd: Number(sumDecimals(withdrawn.map((flow) => flow.proceedsUsd))),
+      unpricedWithdrawnAero: aero(total("cash_out", false)),
       bridgedAero: aero(total("bridge_out")),
       unclassifiedAero: aero(total("deployment") + total("unclassified") + total("other")),
       reasonCodes,

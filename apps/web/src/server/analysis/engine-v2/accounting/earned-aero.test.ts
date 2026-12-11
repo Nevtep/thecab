@@ -57,7 +57,7 @@ test("a swap spends the oldest AERO first and counts earned AERO at its share of
   assert.equal(earnedAero.heldRaw, "50");
 });
 
-test("earned AERO that is locked or sent away is not sellable, by purpose", () => {
+test("earned AERO that is staked or sent away is told apart by purpose", () => {
   const { earnedAero } = accountCashAndResidualInventory({
     events: [
       claim("c1", 0, "100"),
@@ -69,7 +69,59 @@ test("earned AERO that is locked or sent away is not sellable, by purpose", () =
   });
   assert.deepEqual(earnedAero.outflows.map((flow) => [flow.purpose, flow.amountRaw]), [["lock", "30"], ["cash_out", "20"]]);
   assert.equal(earnedAero.heldRaw, "50");
+  // The unpriced transfer is a withdrawal with no stored price: partial, not a guess.
+  assert.deepEqual(earnedAero.reasonCodes, ["earned_aero_withdrawal_price_missing"]);
+});
+
+test("earned AERO sent out of the wallet is a withdrawal, sold at the transfer-time price, oldest AERO first", () => {
+  const { earnedAero } = accountCashAndResidualInventory({
+    events: [
+      event("buy", "cash_in_token_transfer", "cash", 0, [{ direction: "in", tokenAddress: AERO, amountRaw: "50" }]),
+      claim("c1", 1, "100"),
+      // 100 AERO leave at 0.3 USD each: the 50 bought AERO go first, 50 earned AERO are withdrawn for 15.
+      event("gift", "cash_out_token_transfer", "cash", 2, [{ direction: "out", tokenAddress: AERO, amountRaw: "100", valueUsdAtEvent: "30" }]),
+    ],
+    earnedArrivals: earned([["c1", AERO, "100"]]),
+  });
+  assert.deepEqual(earnedAero.outflows.map((flow) => [flow.purpose, flow.amountRaw, flow.proceedsUsd]), [["cash_out", "50", "15"]]);
+  assert.equal(earnedAero.heldRaw, "50");
   assert.deepEqual(earnedAero.reasonCodes, []);
+});
+
+test("earned AERO withdrawn with no stored price at the transfer stays unresolved, never guessed", () => {
+  const { earnedAero } = accountCashAndResidualInventory({
+    events: [
+      claim("c1", 0, "100"),
+      event("gift", "cash_out_token_transfer", "cash", 1, [{ direction: "out", tokenAddress: AERO, amountRaw: "40" }]),
+    ],
+    earnedArrivals: earned([["c1", AERO, "100"]]),
+  });
+  assert.deepEqual(earnedAero.outflows.map((flow) => [flow.purpose, flow.proceedsUsd]), [["cash_out", null]]);
+  assert.deepEqual(earnedAero.reasonCodes, ["earned_aero_withdrawal_price_missing"]);
+});
+
+test("a withdrawal priced only by a stale quote does not count as resolved proceeds", () => {
+  const { earnedAero } = accountCashAndResidualInventory({
+    events: [
+      claim("c1", 0, "100"),
+      event("gift", "cash_out_token_transfer", "cash", 1, [{ direction: "out", tokenAddress: AERO, amountRaw: "40", valueUsdAtEvent: "12", priceStale: true } as Movement]),
+    ],
+    earnedArrivals: earned([["c1", AERO, "100"]]),
+  });
+  assert.deepEqual(earnedAero.outflows.map((flow) => [flow.purpose, flow.proceedsUsd]), [["cash_out", null]]);
+  assert.deepEqual(earnedAero.reasonCodes, ["earned_aero_withdrawal_price_missing"]);
+});
+
+test("a bridge of earned AERO stays a bridge: no proceeds even when the movement has a value", () => {
+  const { earnedAero } = accountCashAndResidualInventory({
+    events: [
+      claim("c1", 0, "100"),
+      event("b", "bridge_transfer_out", "bridge", 1, [{ direction: "out", tokenAddress: AERO, amountRaw: "10", valueUsdAtEvent: "3" }]),
+    ],
+    earnedArrivals: earned([["c1", AERO, "100"]]),
+  });
+  assert.deepEqual(earnedAero.outflows.map((flow) => [flow.purpose, flow.proceedsUsd]), [["bridge_out", null]]);
+  assert.deepEqual(earnedAero.reasonCodes, ["earned_aero_bridged"]);
 });
 
 test("a swap whose proceeds cannot be split, or are unpriced, leaves its earned AERO without proceeds", () => {
@@ -483,7 +535,7 @@ test("a deposit's AERO is sold, held or unresolved by the claims that paid it", 
   });
   assert.deepEqual(fates.get("A"), {
     soldAero: 100, soldProceedsUsd: 60, heldAero: 30, lockedAero: 20, unresolvedAero: 30,
-    reasonCodes: ["earned_aero_sent", "earned_aero_bridged", "earned_aero_outflow_unclassified"],
+    reasonCodes: ["earned_aero_withdrawal_price_missing", "earned_aero_bridged", "earned_aero_outflow_unclassified"],
   });
   assert.deepEqual(fates.get("B"), { soldAero: 0, soldProceedsUsd: 0, heldAero: 0, lockedAero: 0, unresolvedAero: 50, reasonCodes: ["earned_aero_swap_proceeds_unknown"] });
 });
@@ -521,4 +573,17 @@ test("locked AERO stays the claiming deposit's, and a lock that cannot be resolv
   });
   assert.deepEqual(fates.get("A"), { soldAero: 0, soldProceedsUsd: 0, heldAero: 0, lockedAero: 100, unresolvedAero: 0, reasonCodes: [] });
   assert.deepEqual(fates.get("B"), { soldAero: 0, soldProceedsUsd: 0, heldAero: 0, lockedAero: 0, unresolvedAero: 40, reasonCodes: ["earned_aero_lock_unresolved"] });
+});
+
+test("a priced withdrawal counts as sold for the deposit that claimed the AERO; the rest keeps its basis", () => {
+  const fates = depositEarnedAeroFates({
+    claimOwners: new Map([["c1", ["A"]]]),
+    arrivals: new Map([["c1", 100n * unit]]),
+    earned: {
+      claimedRaw: "0", heldRaw: "0", heldByTokenRaw: {}, reasonCodes: [],
+      heldClaims: [{ claimEventId: "c1", tokenAddress: AERO, amountRaw: raw(50) }],
+      outflows: [flow({ claimEventId: "c1", amountRaw: raw(50), purpose: "cash_out", proceedsUsd: "15" })],
+    },
+  });
+  assert.deepEqual(fates.get("A"), { soldAero: 50, soldProceedsUsd: 15, heldAero: 50, lockedAero: 0, unresolvedAero: 0, reasonCodes: [] });
 });
