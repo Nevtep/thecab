@@ -99,7 +99,7 @@ const find = (tx: Fixture, address: string, eventName: string) =>
 
 test("the Aero manifest points to artifacts that match its entries", () => {
   const aero = manifest("aero-abi-registry.json");
-  assert.equal(aero.entries.length, 11);
+  assert.equal(aero.entries.length, 12);
   for (const entry of aero.entries) {
     assert.equal(entry.chainId, 8453);
     assert.equal(entry.address, entry.address.toLowerCase());
@@ -156,7 +156,7 @@ test("migration inputs decode with the repo ABIs", () => {
 
 test("every log of a contract with a repo ABI decodes; the rest are exactly the known unverified emitters", () => {
   const expected: Record<(typeof FIXTURE_NAMES)[number], string[]> = {
-    "migration-deposit-venft": ["0x49d7d4f17ec56ef8fa04e464af5d1a4942cc31e6"],
+    "migration-deposit-venft": [],
     "migration-deposit-liquid": [],
     "migration-slipstream-lp": [
       "0x2a430bebd2082d8e05d56d64dede8944279bbc24",
@@ -167,14 +167,12 @@ test("every log of a contract with a repo ABI decodes; the rest are exactly the 
     "claim-emissions-cl-gauge": [
       "0x14018f5afaeca44bb49d5036267d836723b57c91",
       "0x382409fad8503fbcdbb27a4211551fa03e884078",
-      "0x49d7d4f17ec56ef8fa04e464af5d1a4942cc31e6",
       "0x4f347fec2aeb8fdb569045af4d0806ee7f7f6194",
       "0x59268a34ba897e82368fee39839ffc661d4f9c97",
       "0x7ea1079604af6da2282b80f4cdc6cea7b07914fe",
     ],
     "claim-emissions-v2-gauge": [
       "0x382409fad8503fbcdbb27a4211551fa03e884078",
-      "0x49d7d4f17ec56ef8fa04e464af5d1a4942cc31e6",
       "0x4f347fec2aeb8fdb569045af4d0806ee7f7f6194",
       "0x59268a34ba897e82368fee39839ffc661d4f9c97",
       "0x7ea1079604af6da2282b80f4cdc6cea7b07914fe",

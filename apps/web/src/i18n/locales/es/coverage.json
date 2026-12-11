@@ -214,6 +214,7 @@
     "transferred_to_external_wallet": "Transferido a otra wallet",
     "unrecognizedContract": "Contrato no reconocido",
     "unrecognized_asset": "Activo no reconocido",
+    "vote_gauge_pool_unresolved": "Un gauge votado no pudo asociarse a su pool en el catálogo de Aero",
     "voterTextEvidence": "Identificado por el nombre del contrato de votación",
     "votingEscrowTextEvidence": "Identificado por el nombre del voting escrow",
     "zeroOrDustValue": "Valor cero o insignificante",

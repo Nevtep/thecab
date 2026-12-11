@@ -16,7 +16,8 @@ import { syntheticTimestamp } from "./metarouterFixtureTx";
 import { registry } from "./syntheticMetarouterTx";
 
 export type DirectFixtureName =
-  "direct-gauge-withdraw" | "direct-npm-multicall" | "basic-volatile-pool-call" | "claim-emissions-v2-gauge-b";
+  | "direct-gauge-withdraw" | "direct-npm-multicall" | "basic-volatile-pool-call" | "claim-emissions-v2-gauge-b"
+  | "root-voter-allocate";
 
 export const directFixture = (name: DirectFixtureName) => JSON.parse(readFileSync(
   resolve(process.cwd(), "src/server/protocols/aero/__fixtures__", `${name}.json`),
