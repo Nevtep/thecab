@@ -15,7 +15,11 @@ const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const CBBTC = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
 const STRANGER = "0x00000000000000000000000000000000000000ee";
 const POOL = "0x00000000000000000000000000000000000000bb";
-const context = { chain, wallet: WALLET, gauge: GAUGE, tokens: [USDC, CBBTC], pool: POOL, tokenId: 42n, tickSpacing: 100, fundAmounts: { [USDC]: 5n } };
+const context = {
+  chain, wallet: WALLET, gauge: GAUGE, tokens: [USDC, CBBTC], pool: POOL, tokenId: 42n, tickSpacing: 100, fundAmounts: { [USDC]: 5n },
+  range: { tickLower: -62200, tickUpper: -61300 },
+  minimums: { exit0: 1n, exit1: 2n, swapOut: 7n, mint0: 8n, mint1: 9n },
+};
 const abi = parseAbi([
   "function approve(address,uint256)",
   "function setApprovalForAll(address,bool)",
@@ -104,4 +108,25 @@ test("the same token funded twice is refused even when each command matches the 
   const fund = ops.find((op) => op.name === "FUND_ERC20")!;
   const doubled = [...ops.slice(0, ops.indexOf(fund) + 1), fund, ...ops.slice(ops.indexOf(fund) + 1)];
   assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(doubled, 1_800_000_000n)), context), { ok: false, reason: "AMOUNT_NOT_ALLOWED" });
+});
+
+test("zero minimums, a zero minOut or mint ticks other than the reviewed range are refused", () => {
+  const guard = (ops: ReturnType<typeof plan>) => guardRebalanceTx(execute(encodeRebalanceExecute(ops, 1_800_000_000n)), context);
+  assert.deepEqual(guard(plan({ exitMinimums: { amount0Min: 0n, amount1Min: 0n } })), { ok: false, reason: "AMOUNT_NOT_ALLOWED" });
+  assert.deepEqual(guard(plan({ swap: { pool: POOL, tokenIn: USDC, sharePips: 400_000n, minAmountOut: 0n } })), { ok: false, reason: "AMOUNT_NOT_ALLOWED" });
+  const mint = { token0: USDC, token1: CBBTC, tickSpacing: 100, tickLower: -62200, tickUpper: -61300, amount0Min: 8n, amount1Min: 9n };
+  assert.deepEqual(guard(plan({ mint: { ...mint, amount0Min: 0n, amount1Min: 0n } })), { ok: false, reason: "AMOUNT_NOT_ALLOWED" });
+  assert.deepEqual(guard(plan({ mint: { ...mint, tickLower: -887200, tickUpper: 887200 } })), { ok: false, reason: "RANGE_NOT_ALLOWED" });
+  assert.deepEqual(guard(plan({ swap: null })), { ok: true, kind: "execute" }, "no swap is fine when the plan has none");
+  assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(plan({ swap: null }), 1_800_000_000n)), { ...context, minimums: { ...context.minimums, swapOut: null } }), { ok: true, kind: "execute" });
+});
+
+test("a second swap or a second mint in one execute is refused", () => {
+  const ops = plan();
+  const swap = ops.find((op) => op.name === "CL_SWAP_EXACT_IN")!;
+  const mint = ops.find((op) => op.name === "MINT_CL_POSITION")!;
+  const twoSwaps = [...ops.slice(0, ops.indexOf(swap) + 1), swap, ...ops.slice(ops.indexOf(swap) + 1)];
+  assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(twoSwaps, 1_800_000_000n)), context), { ok: false, reason: "COMMAND_NOT_ALLOWED" });
+  const twoMints = [...ops.slice(0, -1), { ...mint, recipient: WALLET }, ops.at(-1)!];
+  assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(twoMints, 1_800_000_000n)), context), { ok: false, reason: "COMMAND_NOT_ALLOWED" });
 });

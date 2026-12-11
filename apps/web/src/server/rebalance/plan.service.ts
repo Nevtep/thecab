@@ -68,13 +68,21 @@ export type RebalancePlan = {
     owed0: bigint;
     owed1: bigint;
     owedToWallet: boolean;
+    /** Slippage minimums of the liquidity removal, as encoded in the batch. */
+    amount0Min: bigint;
+    amount1Min: bigint;
     pendingEmissions: bigint | null;
+    /**
+     * Where the gauge pays the pending AERO: the wallet, or the router when `approvedForClaim(wallet, router)`. AERO
+     * reaching the router is not measured by the exit simulation, which only follows the pool's two tokens.
+     */
+    emissionsTo: "wallet" | "router" | null;
     staked: boolean;
     penalty: { active: boolean; blocksLeft: bigint };
   };
   funds: Array<{ token: string; amount: bigint }>;
   swap: { tokenIn: string; tokenOut: string; amountIn: bigint; quotedOut: bigint; minAmountOut: bigint; impactBps: number; ticksCrossed: number } | null;
-  newPosition: { amount0: bigint; amount1: bigint; liquidity: bigint; staked: boolean; gauge: string | null };
+  newPosition: { amount0: bigint; amount1: bigint; amount0Min: bigint; amount1Min: bigint; liquidity: bigint; staked: boolean; gauge: string | null };
   /** What the router returns to the wallet at the end, estimated at the quoted price. */
   leftovers: { amount0: bigint; amount1: bigint };
   permissions: PlanPermission[];
@@ -235,6 +243,7 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
   }
 
   const deposit = depositedAmounts(sqrtAfter, newRange, mint0, mint1);
+  const mintMins = mintMinimums(sqrtAfter, newRange, mint0, mint1, request.slippageBps);
   const stakeNewPosition = (request.stakeNewPosition ?? position.staked) && state.gauge !== null;
   const ops = buildRebalanceOps({
     metarouter: router,
@@ -251,7 +260,7 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
       token1: pool.token1.address,
       tickSpacing: pool.tickSpacing,
       ...newRange,
-      ...mintMinimums(sqrtAfter, newRange, mint0, mint1, request.slippageBps),
+      ...mintMins,
     },
     stakeNewPosition,
     deadline,
@@ -269,6 +278,14 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
     tokenId: position.tokenId,
     tickSpacing: pool.tickSpacing,
     fundAmounts: Object.fromEntries(funds.map((fund) => [fund.token.toLowerCase(), fund.amount])),
+    range: newRange,
+    minimums: {
+      exit0: exitMinimums.amount0Min,
+      exit1: exitMinimums.amount1Min,
+      swapOut: swap?.minAmountOut ?? null,
+      mint0: mintMins.amount0Min,
+      mint1: mintMins.amount1Min,
+    },
   };
   if (![execute, ...permissions].every((tx) => guardRebalanceTx(tx, guardContext).ok)) return fail("GUARD_REFUSED");
 
@@ -308,13 +325,16 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
       owed0: toWallet0,
       owed1: toWallet1,
       owedToWallet: position.staked && !(state.gauge?.claimApproved ?? false),
+      amount0Min: exitMinimums.amount0Min,
+      amount1Min: exitMinimums.amount1Min,
+      emissionsTo: position.staked ? (state.gauge?.claimApproved ? "router" : "wallet") : null,
       pendingEmissions: position.staked ? state.gauge?.pendingEmissions ?? null : null,
       staked: position.staked,
       penalty,
     },
     funds,
     swap,
-    newPosition: { amount0: deposit.amount0, amount1: deposit.amount1, liquidity: deposit.liquidity, staked: stakeNewPosition, gauge: state.gauge?.address ?? null },
+    newPosition: { amount0: deposit.amount0, amount1: deposit.amount1, ...mintMins, liquidity: deposit.liquidity, staked: stakeNewPosition, gauge: state.gauge?.address ?? null },
     leftovers: { amount0: mint0 - deposit.amount0, amount1: mint1 - deposit.amount1 },
     permissions,
     execute,

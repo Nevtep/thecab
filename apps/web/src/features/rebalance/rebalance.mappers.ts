@@ -118,21 +118,33 @@ export function walletErrorCode(error: unknown): string {
   return error instanceof Error && KNOWN.has(error.message) ? error.message : "UNKNOWN";
 }
 
-/** The same allow-list the server applies, run again in the browser on what is about to be signed (fase 8, S8). */
-export function guardPlanTx(plan: RebalancePlanDto, walletAddress: string, tx: SignableTxDto): boolean {
-  const chain = getRebalanceChain(plan.chainId);
-  if (!chain) return false;
+/**
+ * The same allow-list the server applies, run again in the browser on what is about to be signed (fase 8, S8). What
+ * the user chose (chain, wallet, position, range, fund amounts) comes from the request they reviewed, never from the
+ * server answer being checked; the answer only supplies its pool, gauge and the minimums it shows.
+ */
+export function guardPlanTx(plan: RebalancePlanDto, reviewed: RebalancePlanRequestBody, tx: SignableTxDto): boolean {
+  const chain = getRebalanceChain(reviewed.chainId);
+  if (!chain || plan.chainId !== reviewed.chainId || plan.tokenId !== reviewed.tokenId) return false;
   return guardRebalanceTx(
     { to: tx.to, data: tx.data, value: BigInt(tx.value) },
     {
       chain,
-      wallet: walletAddress.toLowerCase(),
+      wallet: reviewed.walletAddress.toLowerCase(),
       gauge: plan.newPosition.gauge,
       tokens: [plan.pool.token0.address, plan.pool.token1.address],
       pool: plan.pool.address,
-      tokenId: BigInt(plan.tokenId),
+      tokenId: BigInt(reviewed.tokenId),
       tickSpacing: plan.pool.tickSpacing,
-      fundAmounts: Object.fromEntries(plan.funds.map((fund) => [fund.token.toLowerCase(), BigInt(fund.amount)])),
+      fundAmounts: Object.fromEntries(reviewed.funds.map((fund) => [fund.token.toLowerCase(), BigInt(fund.amount)])),
+      range: { tickLower: reviewed.tickLower, tickUpper: reviewed.tickUpper },
+      minimums: {
+        exit0: BigInt(plan.exit.amount0Min),
+        exit1: BigInt(plan.exit.amount1Min),
+        swapOut: plan.swap ? BigInt(plan.swap.minAmountOut) : null,
+        mint0: BigInt(plan.newPosition.amount0Min),
+        mint1: BigInt(plan.newPosition.amount1Min),
+      },
     },
   ).ok;
 }

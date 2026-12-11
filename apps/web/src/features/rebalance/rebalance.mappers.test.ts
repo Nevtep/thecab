@@ -14,6 +14,27 @@ import {
   tokenAmount,
 } from "./rebalance.mappers";
 
+const WALLET = "0x00000000000000000000000000000000000000aa";
+const GAUGE = "0x74a30b3357121a822adb91a539f4b11b5fb7cb3f";
+const POOL = "0x00000000000000000000000000000000000000bb";
+const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const CBBTC = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
+
+/** The parts of a server plan the browser guard reads. */
+const browserPlan = (overrides: { funds: Array<{ token: string; amount: string }>; tokenId?: string }) => ({
+  chainId: 8453,
+  tokenId: overrides.tokenId ?? "42",
+  pool: { address: POOL, tickSpacing: 100, token0: { address: USDC }, token1: { address: CBBTC } },
+  newPosition: { gauge: GAUGE, amount0Min: "8", amount1Min: "9" },
+  exit: { amount0Min: "1", amount1Min: "2" },
+  swap: { minAmountOut: "7" },
+  funds: overrides.funds,
+}) as never;
+
+const reviewedBody = (overrides: { funds: Array<{ token: string; amount: string }> }) => ({
+  chainId: 8453, walletAddress: WALLET, tokenId: "42", tickLower: -62200, tickUpper: -61300, slippageBps: 50, maxImpactBps: 100, funds: overrides.funds,
+});
+
 test("fund amounts are parsed exactly in token units and never above the free balance", () => {
   assert.deepEqual(parseFundAmount("1.5", 6, 2_000_000n), { status: "ok", amount: 1_500_000n });
   assert.deepEqual(parseFundAmount("0,25", 18, 10n ** 18n), { status: "ok", amount: 25n * 10n ** 16n });
@@ -70,17 +91,39 @@ test("the browser re-checks every transaction of a plan against the allow-list b
   const { guardPlanTx } = await import("./rebalance.mappers");
   const { getRebalanceChain } = await import("@/chains/rebalance");
   const chain = getRebalanceChain(8453)!;
-  const plan = {
-    chainId: 8453,
-    tokenId: "42",
-    pool: { address: "0x00000000000000000000000000000000000000bb", tickSpacing: 100, token0: { address: "0xt0" }, token1: { address: "0xt1" } },
-    newPosition: { gauge: null },
-    funds: [],
-  } as never;
+  const plan = browserPlan({ funds: [] });
+  const body = reviewedBody({ funds: [] });
   const approvePosition = { to: chain.positionManager, value: "0", data: `0x095ea7b3${chain.metarouter.slice(2).padStart(64, "0")}${(42).toString(16).padStart(64, "0")}` as `0x${string}` };
-  assert.equal(guardPlanTx(plan, "0xaa", approvePosition), true);
-  assert.equal(guardPlanTx(plan, "0xaa", { ...approvePosition, to: "0x00000000000000000000000000000000000000ee" }), false);
-  assert.equal(guardPlanTx(plan, "0xaa", { ...approvePosition, value: "1" }), false);
+  assert.equal(guardPlanTx(plan, body, approvePosition), true);
+  assert.equal(guardPlanTx(plan, body, { ...approvePosition, to: "0x00000000000000000000000000000000000000ee" }), false);
+  assert.equal(guardPlanTx(plan, body, { ...approvePosition, value: "1" }), false);
+});
+
+test("the browser guard binds funds, position, chain and range to the reviewed request, not to the server answer", async () => {
+  const { guardPlanTx } = await import("./rebalance.mappers");
+  const { getRebalanceChain } = await import("@/chains/rebalance");
+  const { buildRebalanceOps, encodeRebalanceExecute } = await import("@/rebalance/commands");
+  const chain = getRebalanceChain(8453)!;
+  const tx = (amount: bigint, tickLower = -62200) => ({
+    to: chain.metarouter,
+    value: "0",
+    data: encodeRebalanceExecute(buildRebalanceOps({
+      metarouter: chain.metarouter, clFactory: chain.clFactory, wallet: WALLET,
+      position: { tokenId: 42n, liquidity: 1000n, gauge: GAUGE, staked: true },
+      exitMinimums: { amount0Min: 1n, amount1Min: 2n },
+      funds: [{ token: USDC, amount }],
+      swap: { pool: POOL, tokenIn: USDC, sharePips: 400_000n, minAmountOut: 7n },
+      mint: { token0: USDC, token1: CBBTC, tickSpacing: 100, tickLower, tickUpper: -61300, amount0Min: 8n, amount1Min: 9n },
+      stakeNewPosition: true, deadline: 1_800_000_000n,
+    }), 1_800_000_000n),
+  });
+  const body = reviewedBody({ funds: [{ token: USDC, amount: "5" }] });
+  assert.equal(guardPlanTx(browserPlan({ funds: [{ token: USDC, amount: "5" }] }), body, tx(5n)), true);
+  // The server answer claims 999 and its calldata pulls 999: the reviewed request said 5.
+  assert.equal(guardPlanTx(browserPlan({ funds: [{ token: USDC, amount: "999" }] }), body, tx(999n)), false);
+  assert.equal(guardPlanTx(browserPlan({ funds: [{ token: USDC, amount: "5" }] }), body, tx(5n, -62300)), false, "mint ticks must be the reviewed range");
+  assert.equal(guardPlanTx(browserPlan({ funds: [], tokenId: "43" }), body, tx(5n)), false, "another position");
+  assert.equal(guardPlanTx(browserPlan({ funds: [] }), { ...body, chainId: 10 }, tx(5n)), false, "another chain");
 });
 
 test("only the newest preview may land: an older response or one from before an edit is dropped", () => {

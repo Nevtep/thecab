@@ -150,6 +150,7 @@ test("a staked position with permissions in place gets a single execute simulate
   assert.deepEqual([mint.tickLower, mint.tickUpper], [200, 400]);
   assert.equal(plan.exit.pendingEmissions, 5n);
   assert.equal(plan.exit.owedToWallet, true);
+  assert.equal(plan.exit.emissionsTo, "wallet");
   assert.equal(plan.newPosition.staked, true);
 });
 
@@ -171,6 +172,7 @@ test("an exit that cannot be simulated stops the plan instead of guessing the fe
 test("with approvedForClaim the gauge pays the router, so nothing is owed to the wallet", async () => {
   const plan = await buildRebalancePlan(request, deps({ with: state({ gauge: { ...state().gauge!, claimApproved: true } }) }));
   assert.equal(plan.status === "ready" && plan.exit.owedToWallet, false);
+  assert.equal(plan.status === "ready" && plan.exit.emissionsTo, "router", "the AERO goes to the router too");
 });
 
 test("missing permissions are returned as guarded transactions and run first in every simulation", async () => {

@@ -2,7 +2,8 @@
  * Whitelist every transaction must pass before The Cab asks the wallet to sign it (fase 8): the target is a contract
  * of the chain's registry (Metarouter, position manager), the gauge validated for the position, or a token of the
  * plan; each target accepts only its own selectors, and every permission goes to the Metarouter. An `execute` may
- * carry only the rebalance commands, with the router or the wallet as recipients.
+ * carry only the rebalance commands, each at most once (FUND_ERC20 once per token), with the router or the wallet as
+ * recipients, minting exactly the reviewed range and with exactly the plan's minimums.
  */
 import { decodeAbiParameters, decodeFunctionData, parseAbi, type Hex } from "viem";
 
@@ -29,6 +30,10 @@ export type GuardContext = {
   tickSpacing: number;
   /** Exact amounts the wallet funds the batch with, by token; an allowance must match one. */
   fundAmounts: Readonly<Record<string, bigint>>;
+  /** The range the user reviewed: the mint must use exactly these ticks. */
+  range: { tickLower: number; tickUpper: number };
+  /** The plan's slippage minimums; the calldata must carry these exact values. `swapOut` null: no swap allowed. */
+  minimums: { exit0: bigint; exit1: bigint; swapOut: bigint | null; mint0: bigint; mint1: bigint };
 };
 export type GuardResult =
   | { ok: true; kind: "execute" | "approve_token" | "approve_position" | "approve_gauge" }
@@ -47,7 +52,8 @@ export type GuardResult =
       | "FACTORY_NOT_ALLOWED"
       | "AMOUNT_NOT_ALLOWED"
       | "POSITION_NOT_ALLOWED"
-      | "POOL_NOT_ALLOWED";
+      | "POOL_NOT_ALLOWED"
+      | "RANGE_NOT_ALLOWED";
   };
 
 const lower = (value: unknown) => String(value).toLowerCase();
@@ -82,9 +88,16 @@ function guardExecute(data: Hex, context: GuardContext): GuardResult {
   const gauge = context.gauge ? lower(context.gauge) : null;
 
   const funded = new Set<string>();
+  const seen = new Set<string>();
   for (const operation of flattenMetarouterOperations(decoded.operations)) {
     if (operation.status !== "decoded" || operation.allowRevert || !REBALANCE_COMMANDS.includes(operation.name as RebalanceOpName)) {
       return refuse("COMMAND_NOT_ALLOWED");
+    }
+    // A second swap or mint could move or lock the router's balance outside the reviewed plan.
+    const name = operation.name as RebalanceOpName;
+    if (name !== "FUND_ERC20") {
+      if (seen.has(name)) return refuse("COMMAND_NOT_ALLOWED");
+      seen.add(name);
     }
     const args = operation.args as Args;
     const params = args.params ?? {};
@@ -102,6 +115,7 @@ function guardExecute(data: Hex, context: GuardContext): GuardResult {
       case "DECREASE_CL_LIQUIDITY":
         if (lower(args.factory) !== factory) return refuse("FACTORY_NOT_ALLOWED");
         if (params.tokenId !== context.tokenId) return refuse("POSITION_NOT_ALLOWED");
+        if (params.amount0Min !== context.minimums.exit0 || params.amount1Min !== context.minimums.exit1) return refuse("AMOUNT_NOT_ALLOWED");
         break;
       case "BURN_CL_POSITION":
         if (lower(args.factory) !== factory) return refuse("FACTORY_NOT_ALLOWED");
@@ -127,6 +141,8 @@ function guardExecute(data: Hex, context: GuardContext): GuardResult {
         if (!Array.isArray(params.pools) || params.pools.length !== 1 || lower(params.pools[0]) !== lower(context.pool)) return refuse("POOL_NOT_ALLOWED");
         if (!tokens.has(lower(params.tokenIn))) return refuse("TOKEN_NOT_ALLOWED");
         if (lower(params.recipient) !== router) return refuse("RECIPIENT_NOT_ALLOWED");
+        if (context.minimums.swapOut === null) return refuse("COMMAND_NOT_ALLOWED");
+        if (params.minAmountOut !== context.minimums.swapOut) return refuse("AMOUNT_NOT_ALLOWED");
         break;
       case "MINT_CL_POSITION":
         if (lower(params.factory) !== factory) return refuse("FACTORY_NOT_ALLOWED");
@@ -134,6 +150,8 @@ function guardExecute(data: Hex, context: GuardContext): GuardResult {
         if (params.payerIsUser0 !== false || params.payerIsUser1 !== false || params.sqrtPriceX96 !== 0n) return refuse("COMMAND_NOT_ALLOWED");
         if (!tokens.has(lower(params.token0)) || !tokens.has(lower(params.token1))) return refuse("TOKEN_NOT_ALLOWED");
         if (![router, lower(context.wallet)].includes(lower(params.recipient))) return refuse("RECIPIENT_NOT_ALLOWED");
+        if (Number(params.tickLower) !== context.range.tickLower || Number(params.tickUpper) !== context.range.tickUpper) return refuse("RANGE_NOT_ALLOWED");
+        if (params.amount0Min !== context.minimums.mint0 || params.amount1Min !== context.minimums.mint1) return refuse("AMOUNT_NOT_ALLOWED");
         break;
     }
   }

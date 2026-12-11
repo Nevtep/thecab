@@ -110,8 +110,8 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
     }
   };
 
-  const send = async (source: RebalancePlanDto, tx: SignableTxDto) => {
-    if (!guardPlanTx(source, position.walletAddress, tx)) throw new Error("GUARD_REFUSED");
+  const send = async (source: RebalancePlanDto, body: RebalancePlanRequestBody, tx: SignableTxDto) => {
+    if (!guardPlanTx(source, body, tx)) throw new Error("GUARD_REFUSED");
     const hash = await sendTransaction({ to: tx.to as `0x${string}`, data: tx.data, value: BigInt(tx.value), chainId: position.chainId });
     const receipt = await waitForTransactionReceipt(config, { hash, chainId: position.chainId });
     if (receipt.status !== "success") throw new Error("TX_REVERTED");
@@ -130,7 +130,7 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
       // Permissions first, one by one; then the plan is rebuilt with the state of the moment.
       for (const permission of plan.permissions) {
         setPhase("permission");
-        await send(plan, permission);
+        await send(plan, body, permission);
       }
       setPhase("rebuilding");
       const token = gate.begin();
@@ -145,7 +145,7 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
         return;
       }
       setPhase("execute");
-      const hash = await send(fresh, fresh.execute);
+      const hash = await send(fresh, body, fresh.execute);
       setTxHash(hash);
       setPhase("done");
       await Promise.all([
