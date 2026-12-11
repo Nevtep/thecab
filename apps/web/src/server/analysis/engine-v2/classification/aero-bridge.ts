@@ -155,8 +155,10 @@ const word = (data: string | null | undefined, index: number) => `0x${(data ?? "
  * the evidence the call is the wallet's own. The command moves no token here, only
  * the native message fee, which leaves as part of the wallet's own cross-chain
  * flow (`bridge_remote_call`, booked like a bridge-out). Commands are paired with
- * their logs in order only when both counts match; a command without its log, or
- * with a token fee this reader cannot attribute, stays unexplained.
+ * their logs in order only when both counts match, allowed reverts included; a
+ * command without its log, with a custom destination ISM (the account derivation
+ * assumes the default one) or with a token fee this reader cannot attribute, stays
+ * unexplained.
  */
 export function remoteCallDrafts(input: {
   chainId: number;
@@ -172,11 +174,14 @@ export function remoteCallDrafts(input: {
     && log.topic0?.toLowerCase() === REMOTE_CALL_DISPATCHED_TOPIC
     && asAddress(log.topic2) === METAROUTER_ADDRESS
     && word(log.data, 2) === pad(input.wallet as Hex).toLowerCase()) : [];
-  const required = input.operations.filter((operation) => !operation.mayHaveReverted);
-  if (dispatched.length !== required.length) return { drafts: [], unexplained: required };
+  // An allowed revert may still have run: pair every command when the counts match. Otherwise an
+  // allowed revert is only dropped when no dispatch exists that could be its own.
+  if (dispatched.length !== input.operations.length) {
+    return { drafts: [], unexplained: input.operations.filter((operation) => !operation.mayHaveReverted || dispatched.length > 0) };
+  }
   const drafts: Draft[] = [];
   const unexplained: MetarouterOperation[] = [];
-  required.forEach((operation, position) => {
+  input.operations.forEach((operation, position) => {
     const params = paramsOf(operation);
     const call = dispatched[position]!;
     const commitment = logs.find(({ log, index }) => index > call.index && log.address === call.log.address
@@ -185,6 +190,8 @@ export function remoteCallDrafts(input: {
     if (!call.log.topic1 || Number(BigInt(call.log.topic1)) !== Number(params.domain)
       || commitment?.log.topic1?.toLowerCase() !== String(params.commitment).toLowerCase()
       || word(call.log.data, 0) !== (destination ? pad(destination.hyperlane.icaRouter as Hex).toLowerCase() : null)
+      // The account is derived for the default (zero) ISM only; a custom ISM yields another account.
+      || word(call.log.data, 1) !== `0x${"0".repeat(64)}`
       || BigInt(params.tokenFee) > 0n) {
       unexplained.push(operation);
       return;

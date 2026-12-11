@@ -18,3 +18,12 @@ test("the wallet's events on its other chains split into dispatched and delivere
   assert.deepEqual([...messages.dispatched].sort(), ["0xaa", "0xbb"]);
   assert.deepEqual([...messages.delivered].sort(), ["0xcc", "0xdd"]);
 });
+
+test("a batched arrival records every one of its messages as delivered, linked or not", () => {
+  const messages = crossChainMessagesFromEvents([
+    { eventType: "bridge_transfer_in", metadataJson: { messageIds: ["0xA1", "0xa2"] } },
+    { eventType: "third_party_transaction_unattributed", metadataJson: { messageIds: ["0xa3"] } },
+  ]);
+  assert.deepEqual([...messages.delivered].sort(), ["0xa1", "0xa2", "0xa3"]);
+  assert.deepEqual([...messages.dispatched], []);
+});

@@ -13,12 +13,17 @@ import type { CrossChainMessages } from "./chronological-classifier";
 type EventRow = { eventType: string; metadataJson: Record<string, unknown> | null };
 
 const OWN_DISPATCH_TYPES = new Set(["bridge_transfer_out", "bridge_remote_call"]);
+/** Arrival events: a batched warp delivery records `messageIds` instead of one `messageId`. */
+const ARRIVAL_TYPES = new Set(["bridge_transfer_in", "third_party_transaction_unattributed"]);
 
 export function crossChainMessagesFromEvents(rows: EventRow[]): CrossChainMessages {
   const dispatched = new Set<string>();
   const delivered = new Set<string>();
   for (const row of rows) {
     const metadata = row.metadataJson ?? {};
+    if (ARRIVAL_TYPES.has(row.eventType) && Array.isArray(metadata.messageIds)) {
+      for (const id of metadata.messageIds) if (typeof id === "string") delivered.add(id.toLowerCase());
+    }
     const messageId = typeof metadata.messageId === "string" ? metadata.messageId.toLowerCase() : null;
     if (!messageId) continue;
     if (OWN_DISPATCH_TYPES.has(row.eventType) && metadata.recipientKind !== "unverified") dispatched.add(messageId);
