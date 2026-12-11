@@ -111,5 +111,5 @@ The reference wallet's figures stay out of this repository at the user's request
 
 ## Open questions
 
-1. **Stablecoin list per chain** (spec 018 open decision 6). The default reference asset needs to know which tokens are USD stablecoins. Until that list exists, the default is USD with `stablecoin_list_unconfigured`, and stablecoins are shown as themselves. Which tokens count as USD stablecoins on each chain?
+1. **Stablecoin list per chain** (spec 018 open decision 6). *Decided*: on Base, USDC, USDT and DAI are USD stablecoins, so the default reference asset is the volatile asset with the largest value. Chains without a list keep USD with `stablecoin_list_unconfigured`.
 2. **Per-asset quantity history.** FR-001's daily series and change, and FR-005's start quantities, need the engine to store a daily quantity per asset (spec 017 FR-012). Should that be a new engine task? Until then those figures stay `unavailable`.

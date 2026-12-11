@@ -67,6 +67,12 @@ export type SupportedChain = {
   nativePriceTokenAddress: string | null;
   /** Small chain-scoped bootstrap of core assets (lowercase address -> symbol), spec 004 FR-023. */
   coreTokens: Readonly<Record<string, string>>;
+  /**
+   * Tokens that count as US dollars (lowercase address -> symbol); empty where none is configured.
+   * Chosen by the product owner (spec 018 decision 6) and verified by `symbol()` on chain. The list only
+   * says what counts as a dollar leg; values still use the real price, so a depeg shows.
+   */
+  usdStablecoins: Readonly<Record<string, string>>;
   aero: AeroChainContracts;
   hyperlane: HyperlaneChainContracts;
 };
@@ -76,7 +82,7 @@ const AERO_LEAF_VOTER = "0x382409fad8503fbcdbb27a4211551fa03e884078";
 const AERO_POSITION_MANAGER = "0x4857db576ee0e45f10525ec59527bfd10beec60b";
 const AERO_METAROUTER = "0x0fef9e88a7b76bcdbf451780c6774fe32965ee98";
 
-function leafChain(input: Omit<SupportedChain, "aerodromePositionManagerAddress" | "rpcUrlEnvVar" | "wrappedNativeAddress" | "nativePriceTokenAddress" | "coreTokens" | "aero">
+function leafChain(input: Omit<SupportedChain, "aerodromePositionManagerAddress" | "rpcUrlEnvVar" | "wrappedNativeAddress" | "nativePriceTokenAddress" | "coreTokens" | "usdStablecoins" | "aero">
   & { wrappedNativeAddress?: string; nativePriceTokenAddress?: string; coreTokens?: Record<string, string>; aero: Omit<AeroChainContracts, "role" | "leafVoter" | "metarouter" | "positionManagers" | "metaquoter"> & { extraPositionManagers?: string[]; metaquoter?: string } }): SupportedChain {
   const { extraPositionManagers = [], ...aero } = input.aero;
   return {
@@ -86,6 +92,7 @@ function leafChain(input: Omit<SupportedChain, "aerodromePositionManagerAddress"
     wrappedNativeAddress: input.wrappedNativeAddress ?? null,
     nativePriceTokenAddress: input.nativePriceTokenAddress ?? null,
     coreTokens: input.coreTokens ?? {},
+    usdStablecoins: {},
     aero: { ...aero, role: "leaf", leafVoter: AERO_LEAF_VOTER, metarouter: AERO_METAROUTER, positionManagers: [AERO_POSITION_MANAGER, ...extraPositionManagers], metaquoter: aero.metaquoter ?? null },
   };
 }
@@ -112,6 +119,11 @@ export const SUPPORTED_CHAINS: Record<SupportedChainKey, SupportedChain> = {
       "0x60a3e35cc302bfa44cb288bc5a4f316fdb1adb42": "EURC",
       "0x940181a94a35a4569e4529a3cdfb74e38fd98631": "AERO",
       "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee": "AERO",
+    },
+    usdStablecoins: {
+      "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": "USDC",
+      "0xfde4c96c8593536e31f229ea8f37b2ada2699bb2": "USDT",
+      "0x50c5725949a6f0c72e6c4a641f24049a917db0cb": "DAI",
     },
     aero: {
       role: "root",
@@ -356,4 +368,15 @@ export function getExplorerTokenUrl(chainId: number, tokenAddress: string, token
 export function isCoreChainToken(chainId: number, tokenAddress: string | null | undefined): boolean {
   const address = tokenAddress?.toLowerCase();
   return Boolean(address && getSupportedChain(chainId)?.coreTokens[address]);
+}
+
+/** The chain's USD stablecoin addresses (lowercase); null when none is configured for it. */
+export function usdStablecoinAddresses(chainId: number): ReadonlySet<string> | null {
+  const addresses = Object.keys(getSupportedChain(chainId)?.usdStablecoins ?? {});
+  return addresses.length > 0 ? new Set(addresses) : null;
+}
+
+export function isUsdStablecoin(chainId: number, tokenAddress: string | null | undefined): boolean {
+  const address = tokenAddress?.toLowerCase();
+  return Boolean(address && getSupportedChain(chainId)?.usdStablecoins[address]);
 }

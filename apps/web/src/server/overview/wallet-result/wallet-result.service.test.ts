@@ -46,10 +46,16 @@ function deps(storedKey: string | null, calls: string[] = []): Partial<WalletRes
   };
 }
 
-test("spec 022: with no stored choice the figures are in USD and the missing stablecoin list is flagged", async () => {
+test("spec 022: with no stored choice the default is the largest volatile asset, since Base has a stablecoin list", async () => {
   const result = await getWalletResult({ chainId: 8453, walletAddress: WALLET, range: "30d" }, deps(null));
   assert.deepEqual({ key: result.reference.key, source: result.reference.source, reasonCodes: result.reference.reasonCodes },
-    { key: "USD", source: "default", reasonCodes: ["stablecoin_list_unconfigured"] });
+    { key: "BTC", source: "default", reasonCodes: [] });
+});
+
+test("spec 022: figures in USD when the user stores USD", async () => {
+  const result = await getWalletResult({ chainId: 8453, walletAddress: WALLET, range: "30d" }, deps("USD"));
+  assert.deepEqual({ key: result.reference.key, source: result.reference.source, reasonCodes: result.reference.reasonCodes },
+    { key: "USD", source: "stored", reasonCodes: [] });
   assert.deepEqual(result.reference.options.map((option) => option.key), ["USD", "BTC", "ETH"]);
   assert.deepEqual(result.holdings.today, { day: "2026-12-08", valueUsd: 12_000, units: 12_000 });
   // 12,000 + 1,000 − 2,000 − 10,000, with the unsigned contribution flagged (FR-007).
@@ -63,7 +69,7 @@ test("spec 022: with no stored choice the figures are in USD and the missing sta
 });
 
 test("FR-005: the shadow portfolio is unavailable, never estimated, while start quantities are not stored", async () => {
-  const result = await getWalletResult({ chainId: 8453, walletAddress: WALLET, range: "30d" }, deps(null));
+  const result = await getWalletResult({ chainId: 8453, walletAddress: WALLET, range: "30d" }, deps("USD"));
   assert.deepEqual(result.shadow, {
     walletValueUsd: 12_000, walletUnits: 12_000, shadowValueUsd: null, shadowUnits: null, differenceUsd: null, differenceUnits: null,
     coverage: { state: "unavailable", reasonCodes: ["shadow_start_quantities_not_stored"] },

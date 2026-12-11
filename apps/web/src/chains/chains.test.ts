@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { assertSupportedChain, getChainByHyperlaneDomain, getExplorerTxUrl, listSupportedChains } from "@/chains/chains";
+import { assertSupportedChain, getChainByHyperlaneDomain, getExplorerTxUrl, isUsdStablecoin, listSupportedChains, usdStablecoinAddresses } from "@/chains/chains";
 
 // F6-T1: chains() of the root Voter on Base, read 2026-12-11 (docs/aero-migration/fases/fase-6-multichain.md).
 const AERO_CHAIN_IDS = [8453, 10, 1, 42161, 57073, 4663, 5042, 99901];
@@ -69,4 +69,17 @@ test("a wrapped native token is configured only where a WETH9 deployment was ver
     [5042, null],
     [99901, null],
   ]);
+});
+
+test("USD stablecoins are configured per chain: Base counts USDC, USDT and DAI, no other chain has a list", () => {
+  assert.deepEqual([...(usdStablecoinAddresses(8453) ?? [])].sort(), [
+    "0x50c5725949a6f0c72e6c4a641f24049a917db0cb",
+    "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "0xfde4c96c8593536e31f229ea8f37b2ada2699bb2",
+  ]);
+  assert.equal(isUsdStablecoin(8453, "0x833589FCD6EDB6E08F4C7C32D4F71B54BDA02913"), true);
+  // EURC is a euro token with its own price, not a dollar leg.
+  assert.equal(isUsdStablecoin(8453, "0x60a3e35cc302bfa44cb288bc5a4f316fdb1adb42"), false);
+  assert.equal(isUsdStablecoin(8453, null), false);
+  for (const chain of listSupportedChains().filter((entry) => entry.chainId !== 8453)) assert.equal(usdStablecoinAddresses(chain.chainId), null);
 });
