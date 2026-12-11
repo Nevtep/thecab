@@ -103,6 +103,14 @@ test("the live state states its block and age, and says when it is the last good
   assert.equal(mapLiveAge(stale, "en-US", t), 'rebalance:decision.live.lastGood{"age":"15 min","block":"100"}');
 });
 
+test("the capital break-even tile names the volatile asset it prices, not the pool's first token", async () => {
+  const view = await reference();
+  const priced = { ...view, whereYouStand: { ...view.whereYouStand, breakEvenAsset: { address: "0xv", symbol: "CBBTC" } } };
+  assert.match(mapWhereYouStand(priced, "en-US", t)[2].label, /"symbol":"CBBTC"/);
+  const unknown = { ...view, whereYouStand: { ...view.whereYouStand, breakEvenAsset: { address: null, symbol: null } } };
+  assert.doesNotMatch(mapWhereYouStand(unknown, "en-US", t)[2].label, new RegExp(`"symbol":"${view.tokens.token0.symbol}"`));
+});
+
 test("unavailable capital and holding tiles show their translated reasons", async () => {
   const view = await reference();
   const unavailable = {
