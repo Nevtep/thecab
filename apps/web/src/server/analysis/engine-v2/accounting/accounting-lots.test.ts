@@ -386,8 +386,24 @@ test("a bridge of the wallet moves its funds between chains without booking capi
   assert.deepEqual(result.cashFlows.map((flow) => [flow.flowKind, flow.tokenAddress, flow.amountRaw]), [
     ["cash_in", token, "100"],
     ["bridge_out", token, "100"],
-    ["bridge_out", null, "3"],
+    ["bridge_out", "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "3"],
     ["bridge_in", token, "95"],
   ]);
   assert.equal(result.residualInventory[0]?.amountRaw, "95");
+});
+
+test("each idle lot says how much of its token arrived before it and how much the wallet holds by the books", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("cashin", 0, "cash_in", [move("in", PAIR_A, "30")]),
+      step("withdraw", 1, "manual_position_withdraw", [move("in", PAIR_A, "100")], POOL),
+      step("other", 2, "manual_position_withdraw", [move("in", PAIR_A, "100")], OTHER_POOL),
+    ],
+  });
+
+  assert.deepEqual(result.idleLots.map((lot) => [lot.poolId, lot.tokenAddress, lot.amountRaw, lot.aheadRaw, lot.walletBookedRaw, lot.valueUsd]), [
+    [POOL, PAIR_A, "100", "30", "230", "100"],
+    [OTHER_POOL, PAIR_A, "100", "130", "230", "100"],
+  ]);
 });

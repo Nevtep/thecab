@@ -138,7 +138,8 @@
     "capitalIn": "Capital entrante",
     "deposit": "Depósito",
     "strategy": "Estrategia",
-    "idleValueAmount": "Libre: {{value}}"
+    "idleValueAmount": "Libre: {{value}}",
+    "idleValueAmountAsOf": "Libre: {{value}}, al {{date}}"
   },
   "valueAsOf": "Al {{value}}",
   "chart": {

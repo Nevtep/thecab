@@ -249,6 +249,7 @@
     "rewardEventIdentity": "Evento de recompensa identificado",
     "persistedGovernanceEvent": "Evento de gobernanza guardado",
     "persistedGovernanceEpochSummary": "Resumen guardado del epoch",
+    "liveLockBallot": "Votos leídos en vivo del voter",
     "persisted_explicit_pool_association": "La evidencia indica la pool",
     "explicit_pool_evidence_required": "Ninguna evidencia indica una pool"
   }

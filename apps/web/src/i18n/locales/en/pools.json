@@ -138,7 +138,8 @@
     "capitalIn": "Capital in",
     "deposit": "Deposit",
     "strategy": "Strategy",
-    "idleValueAmount": "Idle: {{value}}"
+    "idleValueAmount": "Idle: {{value}}",
+    "idleValueAmountAsOf": "Idle: {{value}}, as of {{date}}"
   },
   "valueAsOf": "As of {{value}}",
   "chart": {

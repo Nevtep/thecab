@@ -1,12 +1,13 @@
 import { toMoneyValue } from "@/server/money/money-value";
 import { displayedPoolValueUsd, summarizePools } from "@/server/pools/poolsSummary";
+import { applyLiveIdleBalances } from "@/server/live/idle";
 import { applyLivePoolValues } from "@/server/live/overlay";
 import { getLiveSnapshot } from "@/server/live/snapshot";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import { listPoolSummaries, readPoolHistory, readPoolPositions, readPoolSummarySeries, readPoolTimeline } from "@/server/pools/pools.repository";
-import type { PoolDetailRequest, PoolDetailResponse, PoolPositions, PoolsListRequest, PoolsListResponse } from "@/server/pools/pools.types";
+import type { PoolDetailRequest, PoolDetailResponse, PoolPositions, PoolResidualToken, PoolsListRequest, PoolsListResponse } from "@/server/pools/pools.types";
 
 function compareNullableNumber(left: number | null, right: number | null) {
   if (left === right) {
@@ -65,7 +66,12 @@ async function listCurrentPoolSummaries(input: { walletAddress: string; chainId:
     listPoolSummaries(input),
     getLiveSnapshot(input).catch(() => null),
   ]);
-  return applyLivePoolValues(rows, liveSnapshot);
+  // Idle lots only serve the live spending order; they are not part of the response.
+  return applyLiveIdleBalances(applyLivePoolValues(rows, liveSnapshot), liveSnapshot).map((row) => {
+    const shown = { ...row };
+    delete shown.idleLots;
+    return shown;
+  });
 }
 
 export async function getPoolsList(input: PoolsListRequest): Promise<PoolsListResponse> {
@@ -166,6 +172,21 @@ export async function getPoolsList(input: PoolsListRequest): Promise<PoolsListRe
   };
 }
 
+/** The idle part of a pool, dated by its own read: live balance, last good one, or last analyzed day. */
+export function residualSegment(summary: {
+  currentResidualValueUsd: number;
+  coverageStatus: PoolDetailResponse["segments"]["residual"]["coverageStatus"];
+  residualTokens?: Array<Omit<PoolResidualToken, "money">>;
+  idleValueAsOf?: string | null;
+}): PoolDetailResponse["segments"]["residual"] {
+  return {
+    currentValueUsd: summary.currentResidualValueUsd,
+    coverageStatus: summary.coverageStatus,
+    asOf: summary.idleValueAsOf ?? null,
+    tokens: (summary.residualTokens ?? []).map((token) => ({ ...token, money: toMoneyValue({ amount: token.amountFormatted, usd: token.valueUsd }) })),
+  };
+}
+
 export async function getPoolDetail(input: PoolDetailRequest): Promise<PoolDetailResponse> {
   const access = await assertPoolsAccessible({
     walletAddress: input.walletAddress,
@@ -251,11 +272,7 @@ export async function getPoolDetail(input: PoolDetailRequest): Promise<PoolDetai
     segments: {
       manual: { currentValueUsd: summary.currentManualValueUsd, coverageStatus: summary.coverageStatus },
       strategy: { currentValueUsd: summary.currentStrategyValueUsd, coverageStatus: summary.coverageStatus },
-      residual: {
-        currentValueUsd: summary.currentResidualValueUsd,
-        coverageStatus: summary.coverageStatus,
-        tokens: (summary.residualTokens ?? []).map((token) => ({ ...token, money: toMoneyValue({ amount: token.amountFormatted, usd: token.valueUsd }) })),
-      },
+      residual: residualSegment(summary),
     },
     currentComposition: [
       {

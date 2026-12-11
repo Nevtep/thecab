@@ -54,6 +54,8 @@ export type PoolsListItem = {
   currentAttributedValueUsd: number;
   /** Idle balance of the pool; never part of the current value. */
   currentResidualValueUsd?: number;
+  /** When the idle balance was observed: the live block's capture time, or the last analyzed day. */
+  idleValueAsOf?: string | null;
   capitalInvestedUsd: number;
   capitalEnteredUsd: number;
   capitalWithdrawnUsd: number;
@@ -222,6 +224,8 @@ export type PoolDetailResponse = {
     residual: {
       currentValueUsd: number;
       coverageStatus: "full" | "share_level" | "partial" | "unknown";
+      /** When the idle balance was read live, from the last good read, or the last analyzed day. */
+      asOf?: string | null;
       tokens: PoolResidualToken[];
     };
   };

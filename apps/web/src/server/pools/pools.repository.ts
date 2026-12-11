@@ -17,6 +17,8 @@ type EngineV2PoolHistoryPoint = PoolHistoryPoint & {
 
 type EngineV2PoolReadModelRow = PoolsListRepositoryItem & {
   residualTokens?: PoolResidualToken[];
+  /** Open idle lots and their place in each token's spending order; internal, never returned. */
+  idleLots?: Array<{ tokenAddress: string; amountRaw: string; aheadRaw: string; walletBookedRaw: string; valueUsd: string | null; symbol: string | null; decimals: number | null }>;
   history?: {
     points?: unknown[];
   };

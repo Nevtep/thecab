@@ -1903,6 +1903,11 @@ export function materializePoolRows(
       currentStrategyValueUsd,
       currentResidualValueUsd,
       residualTokens: poolResidualTokens(currentResiduals, context),
+      // Its place in the order each token is spent, so a live balance can spend it for display.
+      idleLots: (accounting.idleLots ?? []).filter((lot) => lot.poolId === pool.poolId).map((lot) => {
+        const metadata = getTokenMetadata(context, lot.tokenAddress);
+        return { ...lot, symbol: metadata?.symbol ?? null, decimals: metadata?.decimals ?? null };
+      }),
       history: { points: historyPoints },
       timeline: { items: timelineItems },
       positions: {

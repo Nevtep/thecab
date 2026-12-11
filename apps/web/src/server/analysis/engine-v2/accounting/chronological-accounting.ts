@@ -47,6 +47,8 @@ export type EngineV2AccountingOutput = {
   cashFlows: ReturnType<typeof accountCashAndResidualInventory>["cashFlows"];
   residualInventory: ReturnType<typeof accountCashAndResidualInventory>["residualInventory"];
   residualLots: ReturnType<typeof accountCashAndResidualInventory>["residualLots"];
+  /** Open idle lots of pools and their place in the order each token is spent. */
+  idleLots?: ReturnType<typeof accountCashAndResidualInventory>["idleLots"];
   rebalances: ReturnType<typeof accountCashAndResidualInventory>["rebalances"];
   residualValueChanges?: ReturnType<typeof accountCashAndResidualInventory>["residualValueChanges"];
   deposits: ReturnType<typeof accountManualDeposits>;
@@ -105,6 +107,7 @@ export function runChronologicalAccounting(input: EngineV2AccountingInput): Engi
     cashFlows: cash.cashFlows,
     residualInventory: cash.residualInventory,
     residualLots: cash.residualLots,
+    idleLots: cash.idleLots,
     rebalances: cash.rebalances,
     residualValueChanges: cash.residualValueChanges,
     deposits,

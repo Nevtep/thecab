@@ -127,6 +127,7 @@ type PoolsTableProps = {
     value: string;
     valueAsOf: (value: string) => string;
     idleValue: (value: string) => string;
+    idleValueAsOf: (value: string, date: string) => string;
     averageCapital: string;
     portfolioShare: string;
     rewards: string;
@@ -256,6 +257,13 @@ function CompositionSection(input: {
   );
 }
 
+/** The idle balance carries its own date: it is read apart from the positions' value. */
+function idleLabel(row: PoolsListViewModel["items"][number], labels: PoolsTableProps["labels"]) {
+  return row.formattedIdleValueAsOf
+    ? labels.idleValueAsOf(row.formattedIdleValueUsd!, row.formattedIdleValueAsOf)
+    : labels.idleValue(row.formattedIdleValueUsd!);
+}
+
 export function PoolsTable(input: PoolsTableProps) {
   const [sorting, setSorting] = useState<SortingState>([{ id: "value", desc: true }]);
   const columns = useMemo(
@@ -320,7 +328,7 @@ export function PoolsTable(input: PoolsTableProps) {
           <DataTableValueCell
             primary={row.original.formattedAverageCapitalUsd ?? input.labels.unknown}
             secondary={row.original.formattedIdleValueUsd
-              ? `${input.labels.averageCapital} · ${input.labels.idleValue(row.original.formattedIdleValueUsd)}`
+              ? `${input.labels.averageCapital} · ${idleLabel(row.original, input.labels)}`
               : input.labels.averageCapital}
           />
         ) : (
@@ -329,7 +337,7 @@ export function PoolsTable(input: PoolsTableProps) {
             secondary={[
               row.original.formattedCapitalInvestedUsd,
               row.original.formattedValueAsOf ? input.labels.valueAsOf(row.original.formattedValueAsOf) : null,
-              row.original.formattedIdleValueUsd ? input.labels.idleValue(row.original.formattedIdleValueUsd) : null,
+              row.original.formattedIdleValueUsd ? idleLabel(row.original, input.labels) : null,
             ].filter(Boolean).join(" · ")}
           />
         ),

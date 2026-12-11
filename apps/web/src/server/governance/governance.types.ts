@@ -122,6 +122,8 @@ export type GovernanceEpochSummary = {
   confidence: GovernanceConfidence;
   /** What each lock did in this epoch; absent in analyses stored before it existed. */
   byLock?: Record<string, GovernanceEpochLockSlice>;
+  /** Set when the voted pools are the current ballot read live; `storedCard` says the analysis had the week too. */
+  liveBallot?: { asOf: string; storedCard: boolean };
 };
 
 export type GovernanceEpochLockSlice = Pick<

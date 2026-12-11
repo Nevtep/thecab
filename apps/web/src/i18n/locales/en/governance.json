@@ -249,6 +249,7 @@
     "rewardEventIdentity": "Reward event identified",
     "persistedGovernanceEvent": "Stored governance event",
     "persistedGovernanceEpochSummary": "Stored epoch summary",
+    "liveLockBallot": "Ballot read live from the voter",
     "persisted_explicit_pool_association": "Pool named by the evidence",
     "explicit_pool_evidence_required": "No evidence names a pool"
   }
