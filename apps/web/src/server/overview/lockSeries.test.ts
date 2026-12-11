@@ -66,3 +66,11 @@ test("a migrated successor alone still says since when the old token was locked"
   assert.equal(history.heldFrom.get(old)?.toISOString(), new Date(day(2)).toISOString());
   assert.deepEqual(history.changes.filter((change) => change.tokenAddress === old).map((change) => change.amount).sort((a, b) => a - b), [-100, 100]);
 });
+
+test("joining an Autopilot Relay keeps the locked quantity: the AERO stay the wallet's", () => {
+  const migrated = item("m", "lock_migrated", 2, "12742");
+  // Even a join that carried an amount moves the stake between escrow ids, not out of the wallet.
+  const joined = item("j", "relay_joined", 3, "12742");
+  const { changes } = lockQuantityHistory([lockRow(AERO_ESCROW, "10137", [migrated, joined])], 8453);
+  assert.deepEqual(changes.map((change) => [change.eventId, change.amount]), [["m", -12742], ["m", 12742]]);
+});
