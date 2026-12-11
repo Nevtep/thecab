@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { formatUnits } from "viem";
 import { useAccount, useConfig, useSendTransaction, useSwitchChain } from "wagmi";
-import { waitForTransactionReceipt } from "wagmi/actions";
+import { getAccount, waitForTransactionReceipt } from "wagmi/actions";
 
 import { getSupportedChain } from "@/chains/chains";
 import { typicalDailyMove } from "@/rebalance/chartData";
@@ -12,6 +12,7 @@ import type { TickRange } from "@/rebalance/tickMath";
 
 import { RebalancePanelView, type RebalanceSignPhase } from "./RebalancePanel.component";
 import {
+  assertSender,
   awaitSubmitted,
   buildPlanRequest,
   createLatestGate,
@@ -126,7 +127,10 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
   const send = async (source: RebalancePlanDto, body: RebalancePlanRequestBody, tx: SignableTxDto) => {
     const opened = context.data?.state;
     if (!opened || !guardPlanTx(source, body, opened, tx)) throw new Error("GUARD_REFUSED");
-    const hash = await sendTransaction({ to: tx.to as `0x${string}`, data: tx.data, value: BigInt(tx.value), chainId: position.chainId });
+    // The account of this moment, not the one when signing started: a switch in between aborts instead of
+    // sending from another wallet than the one the plan was guarded and simulated for.
+    const account = assertSender(getAccount(config).address, position.walletAddress);
+    const hash = await sendTransaction({ account, to: tx.to as `0x${string}`, data: tx.data, value: BigInt(tx.value), chainId: position.chainId });
     setTxHash(hash);
     const outcome = await awaitSubmitted(hash, async (submitted) =>
       (await waitForTransactionReceipt(config, { hash: submitted as `0x${string}`, chainId: position.chainId })).status);
