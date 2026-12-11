@@ -69,18 +69,28 @@ export const BREAK_EVEN_REASONS = {
   pendingShared: "earned_shared_across_gauge_positions",
   priceUnavailable: "aero_price_unavailable",
   priceStale: "aero_price_stale",
+  legacyAeroUnresolved: "legacy_aero_unresolved",
+  depositsExcluded: "earned_aero_deposits_excluded",
 } as const;
 
 const unique = (codes: string[]) => [...new Set(codes)];
 
-/** Every AERO token of a chain, legacy and new: one asset 1:1 through `LiquidMigrated` (spec 017 FR-009). */
+/** Every AERO token of a chain, legacy and new. They are one asset only through `LiquidMigrated` (spec 017 FR-009). */
 export function aeroTokenAddresses(chainId: number) {
   return new Set(listProtocolContracts({ chainId, role: "aero_token" }).map((entry) => entry.address.toLowerCase()));
 }
 
+/** The new AERO and the legacy AERO of a chain, kept apart. */
+export function aeroTokenVersions(chainId: number) {
+  const entries = listProtocolContracts({ chainId, role: "aero_token" });
+  return {
+    newAero: entries.find((entry) => entry.protocolVersion === "aero")?.address.toLowerCase() ?? null,
+    legacyAero: entries.find((entry) => entry.protocolVersion !== "aero")?.address.toLowerCase() ?? null,
+  };
+}
+
 function newAeroAddress(chainId: number) {
-  return listProtocolContracts({ chainId, role: "aero_token" })
-    .find((entry) => entry.protocolVersion === "aero")?.address.toLowerCase() ?? null;
+  return aeroTokenVersions(chainId).newAero;
 }
 
 export function computeAeroBreakEven(input: {
@@ -153,8 +163,14 @@ export function pendingAero(input: {
   }
   const unavailable = { amount: null, reasonCodes: [BREAK_EVEN_REASONS.pendingUnavailable] };
   if (!input.pending || !input.pending.complete || input.pending.stale) return unavailable;
-  const aero = aeroTokenAddresses(input.chainId);
-  const items = input.pending.items.filter((item) => item.kind === "emissions" && aero.has(item.tokenAddress.toLowerCase()));
+  // Every pending AERO, emissions and fees, as the claimed AERO counts every AERO claim.
+  const { newAero, legacyAero } = aeroTokenVersions(input.chainId);
+  const token = (item: { tokenAddress: string }) => item.tokenAddress.toLowerCase();
+  // Legacy AERO is AERO only once `LiquidMigrated` converts it (spec 017 FR-009).
+  if (legacyAero && input.pending.items.some((item) => token(item) === legacyAero && item.amount !== 0)) {
+    return { amount: null, reasonCodes: [BREAK_EVEN_REASONS.legacyAeroUnresolved] };
+  }
+  const items = input.pending.items.filter((item) => newAero !== null && token(item) === newAero);
   if (items.some((item) => item.shared)) return { amount: null, reasonCodes: [BREAK_EVEN_REASONS.pendingShared] };
   if (items.some((item) => item.amount === null)) return unavailable;
   return { amount: items.reduce((sum, item) => sum + (item.amount ?? 0), 0), reasonCodes: [] };
@@ -300,6 +316,8 @@ export function poolAeroBreakEven<T extends BreakEvenRow & { depositId: string; 
 export type EarnedAeroSummary = {
   claimedAero: number;
   heldAero: number;
+  /** Earned legacy AERO not migrated: not AERO until `LiquidMigrated` (spec 017 FR-009), never in the divisor. */
+  heldLegacyAero: number;
   soldAero: number;
   soldProceedsUsd: number;
   unpricedSoldAero: number;
@@ -392,6 +410,9 @@ export function portfolioAeroBreakEven(input: {
     averageBreakEvenPriceUsd: toCover > 0 && aeroEarnedTotal > 0 ? toCover / aeroEarnedTotal : null,
     pendingAero,
   };
+  // The earned AERO row covers every deposit; with some left out, its sales and held AERO
+  // would offset losses of deposits it was not earned by. No rule splits it, so no figure.
+  if (excluded.length > 0) return { ...summed, reasonCodes: unique([...summed.reasonCodes, BREAK_EVEN_REASONS.depositsExcluded]) };
   if (!input.earned || input.price.priceUsd === null) return summed;
   const price = input.price.priceUsd;
   const remaining = toCover - input.earned.soldProceedsUsd;

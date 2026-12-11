@@ -241,7 +241,11 @@
     "earned_aero_swap_proceeds_unknown": "Un swap de AERO ganado recibió varios tokens o tokens sin precio, así que no se sabe cuánto trajo.",
     "earned_aero_outflow_unclassified": "AERO ganado salió de la wallet de una forma que no es swap, bloqueo ni transferencia.",
     "earned_aero_bridged": "AERO ganado se puenteó a otra red; allí no se sigue.",
-    "earned_aero_arrival_untracked": "Parte del AERO reclamado no llegó a los libros de la wallet, así que no se sabe qué pasó con él."
+    "earned_aero_arrival_untracked": "Parte del AERO reclamado no llegó a los libros de la wallet, así que no se sabe qué pasó con él.",
+    "earned_aero_lock_unresolved": "AERO ganado entró en un bloqueo que se fusionó, dividió, movió o no se identificó, así que no se sabe si volvió.",
+    "earned_aero_legacy_unmigrated": "Parte del AERO ganado es AERO legacy sin migrar; cuenta como AERO recién después de LiquidMigrated.",
+    "legacy_aero_unresolved": "Parte de este AERO es AERO legacy; es un mismo activo con AERO solo a través de LiquidMigrated, que ningún reclamo muestra acá.",
+    "earned_aero_deposits_excluded": "Algunos depósitos quedaron fuera y las ventas de AERO no se pueden separar por depósito, así que no se muestra la cifra después de ventas."
   },
   "confidence": {
     "high": "Confianza alta",

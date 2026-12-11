@@ -99,17 +99,29 @@ test("a stale, missing or unread price is never used", () => {
 
 // Pending AERO ---------------------------------------------------------------
 
-test("pending AERO sums the deposit's own AERO emissions, legacy and new", () => {
+test("pending AERO sums the deposit's own AERO, emissions and fees, like the claimed AERO", () => {
   const result = pendingAero({
     pending: { items: [
-      { kind: "emissions", tokenAddress: LEGACY_AERO, tokenSymbol: "AERO", amount: 3, shared: false },
       { kind: "emissions", tokenAddress: NEW_AERO, tokenSymbol: "AERO", amount: 2, shared: false },
+      { kind: "fees", tokenAddress: NEW_AERO, tokenSymbol: "AERO", amount: 4, shared: false },
       { kind: "fees", tokenAddress: USDC, tokenSymbol: "USDC", amount: 9, shared: false },
     ], complete: true, asOf: "x", stale: false },
     positionReasonCodes: [],
     chainId: 8453,
   });
-  assert.deepEqual(result, { amount: 5, reasonCodes: [] });
+  assert.deepEqual(result, { amount: 6, reasonCodes: [] });
+});
+
+test("pending legacy AERO is not summed with AERO", () => {
+  const result = pendingAero({
+    pending: { items: [
+      { kind: "fees", tokenAddress: LEGACY_AERO, tokenSymbol: "AERO", amount: 3, shared: false },
+      { kind: "emissions", tokenAddress: NEW_AERO, tokenSymbol: "AERO", amount: 2, shared: false },
+    ], complete: true, asOf: "x", stale: false },
+    positionReasonCodes: [],
+    chainId: 8453,
+  });
+  assert.deepEqual(result, { amount: null, reasonCodes: ["legacy_aero_unresolved"] });
 });
 
 test("gauge AERO shared across positions is never split", () => {
@@ -337,7 +349,7 @@ test("a pool's block aggregates its own manual deposits only", () => {
 
 const earnedRow = (overrides: Record<string, unknown> = {}) => ({
   claimedAero: 2000, heldAero: 1000, soldAero: 1000, soldProceedsUsd: 500, unpricedSoldAero: 0,
-  lockedAero: 0, sentAero: 0, bridgedAero: 0, unclassifiedAero: 0, reasonCodes: [] as string[], ...overrides,
+  heldLegacyAero: 0, lockedAero: 0, sentAero: 0, bridgedAero: 0, unclassifiedAero: 0, reasonCodes: [] as string[], ...overrides,
 });
 
 test("the portfolio break-even is the IL left after sales over the AERO still held", () => {
@@ -393,18 +405,34 @@ test("pending AERO of open deposits can still be sold, so it counts with the hel
   assert.equal(portfolio?.breakEvenPriceUsd, 1);
 });
 
-test("unavailable deposits are left out and unclassified outflows make the figure partial", () => {
+test("unclassified outflows make the figure partial", () => {
   const loss = computeAeroBreakEven({ ...base, ilUsd: -1000, aeroClaimed: 1000, otherIncomeUsd: 0 });
-  const missing = computeAeroBreakEven({ ...base, ilUsd: null, reasonCodes: ["il_unavailable_multiple_exits"] });
   const portfolio = portfolioAeroBreakEven({
-    blocks: [loss, missing],
+    blocks: [loss],
     earned: earnedRow({ heldAero: 1000, soldAero: 0, soldProceedsUsd: 0, reasonCodes: ["earned_aero_outflow_unclassified"] }),
     price: { priceUsd: 1, reasonCodes: [] },
   });
   assert.equal(portfolio?.coverage, "partial");
-  assert.deepEqual([portfolio?.includedCount, portfolio?.excludedCount], [1, 1]);
-  assert.deepEqual(portfolio?.reasonCodes, ["il_unavailable_multiple_exits", "earned_aero_outflow_unclassified"]);
+  assert.deepEqual(portfolio?.reasonCodes, ["earned_aero_outflow_unclassified"]);
   assert.equal(portfolio?.breakEvenPriceUsd, 1);
+});
+
+test("with deposits left out, sales and held AERO of every deposit cannot offset the rest: no sale-adjusted figure", () => {
+  const loss = computeAeroBreakEven({ ...base, ilUsd: -1000, aeroClaimed: 1000, otherIncomeUsd: 0 });
+  const missing = computeAeroBreakEven({ ...base, ilUsd: null, reasonCodes: ["il_unavailable_multiple_exits"] });
+  const portfolio = portfolioAeroBreakEven({
+    blocks: [loss, missing],
+    earned: earnedRow({ heldAero: 1000, soldAero: 500, soldProceedsUsd: 2000 }),
+    price: { priceUsd: 1, reasonCodes: [] },
+  });
+  assert.equal(portfolio?.status, "unavailable");
+  assert.equal(portfolio?.coverage, "partial");
+  assert.deepEqual([portfolio?.includedCount, portfolio?.excludedCount], [1, 1]);
+  assert.deepEqual(portfolio?.reasonCodes, ["il_unavailable_multiple_exits", "earned_aero_deposits_excluded"]);
+  assert.equal(portfolio?.remainingToCoverUsd, null);
+  assert.equal(portfolio?.breakEvenPriceUsd, null);
+  // The FR-011 average uses the included deposits on both sides, so it stays.
+  assert.equal(portfolio?.averageBreakEvenPriceUsd, 1);
 });
 
 test("without the earned AERO row, every deposit unavailable, or no price, there is no figure", () => {
