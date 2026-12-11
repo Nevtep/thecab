@@ -82,29 +82,35 @@ const logIndex = (log: { log_index?: string | number | null }, fallback: number)
  * router, so a delivery's execution is the logs after its `Process` and before
  * the next one. It belongs to the wallet only when the account derived for the
  * wallet emits a log in that range itself: a topic that merely names the account
- * proves nothing. `fromLogIndex` is inclusive, `toLogIndex` exclusive (null: end).
+ * proves nothing. Nothing marks when the account's call returns, so the range
+ * ends at the last log the account emits or is named in: a later log may belong
+ * to the relayer. `fromLogIndex` is inclusive, `toLogIndex` exclusive.
  */
 export function walletInterchainDeliveries(input: {
   tx: MoralisDecodedTransaction;
   chainId: number;
   wallet: string;
-}): Array<InterchainDelivery & { fromLogIndex: number; toLogIndex: number | null }> {
+}): Array<InterchainDelivery & { fromLogIndex: number; toLogIndex: number }> {
   const config = HYPERLANE_CHAINS[input.chainId];
   if (!config) return [];
   const logs = (input.tx.logs ?? []).map((log, index) => ({ log, index: logIndex(log, index) }));
   const isProcess = (log: (typeof logs)[number]["log"]) =>
     log.address?.toLowerCase() === config.mailbox && log.topic0?.toLowerCase() === MAILBOX_PROCESS_TOPIC;
   const processes = logs.filter(({ log }) => isProcess(log));
-  const deliveries: Array<InterchainDelivery & { fromLogIndex: number; toLogIndex: number | null }> = [];
+  const deliveries: Array<InterchainDelivery & { fromLogIndex: number; toLogIndex: number }> = [];
   for (const [position, { log, index }] of processes.entries()) {
     if (topicAddress(log.topic3) !== config.icaRouter || !log.topic1 || !log.topic2) continue;
     const origin = Number(BigInt(log.topic1));
     const remoteRouter = log.topic2 as Hex;
     const account = walletInterchainAccount({ chainId: input.chainId, origin, remoteRouter, wallet: input.wallet });
-    const toLogIndex = processes[position + 1]?.index ?? null;
-    const executed = logs.some((entry) => entry.index > index && (toLogIndex === null || entry.index < toLogIndex)
-      && entry.log.address?.toLowerCase() === account);
-    if (account && executed) deliveries.push({ origin, remoteRouter, account, fromLogIndex: index, toLogIndex });
+    const nextProcess = processes[position + 1]?.index ?? Number.POSITIVE_INFINITY;
+    const inRange = logs.filter((entry) => entry.index > index && entry.index < nextProcess);
+    const executed = inRange.some((entry) => entry.log.address?.toLowerCase() === account);
+    const touched = inRange.filter((entry) => entry.log.address?.toLowerCase() === account
+      || [entry.log.topic1, entry.log.topic2, entry.log.topic3].some((topic) => topicAddress(topic) === account));
+    if (account && executed) {
+      deliveries.push({ origin, remoteRouter, account, fromLogIndex: index, toLogIndex: Math.max(...touched.map((entry) => entry.index)) + 1 });
+    }
   }
   return deliveries;
 }

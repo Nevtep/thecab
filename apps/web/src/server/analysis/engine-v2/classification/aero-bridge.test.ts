@@ -239,3 +239,34 @@ test("native funds in a transaction with the wallet's own delivery are not booke
     ["third_party_transaction_unattributed", "unresolved", ["third_party_transaction", "bridge_delivery_attribution_unavailable"]],
   ]);
 });
+
+test("a payment after the delivery's last account log is not part of the bridge", () => {
+  const tx = metarouterTx("bridge-return-delivery");
+  const delivered = tx.logs!.find((log) => log.address?.toLowerCase() === CBBTC)!;
+  const later: MoralisDecodedTransaction = { ...tx, logs: [...tx.logs!, { ...delivered, log_index: "99" }] };
+
+  assert.deepEqual(classify(later).map((event) => [event.eventType, event.reasonCodes]), [
+    ["third_party_transaction_unattributed", ["third_party_transaction", "bridge_delivery_mixed_with_other_inflows"]],
+  ]);
+});
+
+test("swaps on both sides of a bridge leave the swap's place unresolved", () => {
+  const bridgeInput = commandInput(0x12, { token: TOKEN_A, bridge: WARP_ROUTE, domain: 1, recipient: WALLET });
+  const events = classify(buildTx({
+    data: executeData([{ byte: 0x08 }, { byte: 0x12, input: bridgeInput }, { byte: 0x08 }]),
+    logs: [
+      erc20(TOKEN_B, WALLET, THIRD_PARTY, 50n),
+      erc20(TOKEN_A, THIRD_PARTY, WALLET, 160n),
+      erc20(TOKEN_A, WALLET, WARP_ROUTE, 100n),
+      {
+        address: WARP_ROUTE,
+        topics: [SENT_TRANSFER_REMOTE, `0x${"1".padStart(64, "0")}`, `0x${WALLET.slice(2).padStart(64, "0")}`],
+        data: `0x${(100n).toString(16).padStart(64, "0")}` as `0x${string}`,
+      },
+    ],
+  }), WALLET);
+
+  const swap = events.find((event) => event.eventType === "swap")!;
+  assert.equal(swap.coverageStatus, "partial");
+  assert.ok(swap.reasonCodes.includes("swap_order_unresolved"));
+});

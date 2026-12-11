@@ -167,8 +167,7 @@ export function classifyThirdPartyTransaction(input: {
   const delivered = known.filter((movement) => {
     const index = (movement.evidenceJson as { logIndex?: unknown } | null)?.logIndex;
     if (index === null || index === undefined) return false;
-    return deliveries.some((delivery) => Number(index) > delivery.fromLogIndex
-      && (delivery.toLogIndex === null || Number(index) < delivery.toLogIndex));
+    return deliveries.some((delivery) => Number(index) > delivery.fromLogIndex && Number(index) < delivery.toLogIndex);
   });
   if (delivered.length > 0 && delivered.length !== known.length) return unattributed("bridge_delivery_mixed_with_other_inflows");
   // Native transfers carry no log index: with an own delivery in the transaction they cannot be attributed either way.

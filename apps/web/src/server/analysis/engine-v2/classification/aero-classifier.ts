@@ -590,9 +590,13 @@ function classifyMetarouterExecute(input: {
       }))
       : [];
     const position = (operation: MetarouterOperation) => decodedOperations.indexOf(operation);
+    const firstSwap = Math.min(...swaps.map(position));
     const lastSwap = Math.max(...swaps.map(position));
     // Only bridges that left their log ran; a skipped allowed revert sets no boundary.
     const firstBridge = Math.min(...bridges.evidenced.map(position));
+    const lastBridge = Math.max(...bridges.evidenced.map(position));
+    // Swaps on both sides of a bridge are one aggregate event: its place cannot be told.
+    const orderUnresolved = bridges.evidenced.length > 0 && lastSwap > firstBridge && firstSwap < lastBridge;
     const twoSided = swapMovements.some((movement) => movement.direction === "in")
       && swapMovements.some((movement) => movement.direction === "out");
     const firstDeployment = drafts.filter((draft) => ["manual_position_created", "manual_position_increase", "manual_pool_deposit_router", "manual_gauge_stake"].includes(draft.eventType)
@@ -602,7 +606,7 @@ function classifyMetarouterExecute(input: {
       eventType: "swap",
       eventFamily: "swap",
       order: firstDeployment.length ? Math.min(...firstDeployment.map((draft) => draft.order)) - 0.5 : Number.MAX_SAFE_INTEGER - 1,
-      reasons: twoSided ? [] : ["swap_quantities_unresolved"],
+      reasons: [...(twoSided ? [] : ["swap_quantities_unresolved"]), ...(orderUnresolved ? ["swap_order_unresolved"] : [])],
       movements: swapMovements,
       metadata: {},
     });
