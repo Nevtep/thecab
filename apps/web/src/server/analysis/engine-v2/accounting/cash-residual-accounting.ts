@@ -141,6 +141,7 @@ function isBalanceOnlyEvent(event: EngineV2DomainEventLike) {
   return false;
 }
 
+const EXCLUDED_COVERAGE = "excluded";
 /** A reverted transaction: its value and transfers never happened. */
 const FAILED_EVENT_TYPE = "failed_transaction";
 /** Marks a balance that moved through a transaction no rule recognised. */
@@ -658,6 +659,9 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
 
   for (const event of input.events) {
     payFeesDueBefore(event);
+    // Excluded transfers (spam, unrecognised assets, no economic effect) stay out of
+    // the books; only the gas their transaction cost was paid, above.
+    if (event.coverageStatus === EXCLUDED_COVERAGE) continue;
     const movements = movementEntries(event);
     if (MIGRATION_EVENT_TYPES.has(event.eventType)) {
       if (event.eventType === "liquid_migrated") migrateResidualToken(event, movements);

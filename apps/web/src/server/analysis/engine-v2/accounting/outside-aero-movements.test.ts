@@ -299,3 +299,28 @@ test("a router execute outside every protocol moves balances only, like an uncla
   // With protocol evidence it keeps its previous treatment: the receipt is not a token balance.
   assert.deepEqual(balances(accountCashAndResidualInventory({ events: [cashIn, routerExecute("aerodrome")] }).residualInventory), { [USDC]: "60" });
 });
+
+test("an excluded event books nothing, but the gas its transaction cost is still paid", () => {
+  const cashIn = event("a", "cash_in_native", "cash", 0, [{ direction: "in", tokenAddress: null, amountRaw: "100", assetType: "native" }]);
+  const spam = {
+    ...event("s", "excluded_unrecognized_asset_transfer", "activity", 1, [
+      { direction: "out", tokenAddress: null, amountRaw: "40", assetType: "native" },
+      { direction: "in", tokenAddress: USDC, amountRaw: "9", assetType: "erc20" },
+    ]),
+    coverageStatus: "excluded",
+  };
+  const { residualInventory } = accountCashAndResidualInventory({ events: [cashIn, spam], transactionFees: [fee("0xs", 1, "2")] });
+
+  assert.deepEqual(balances(residualInventory), { [ETH]: "98" });
+});
+
+test("a known asset that left in an unattributed mixture still leaves the balance", () => {
+  const { residualInventory } = accountCashAndResidualInventory({
+    events: [
+      event("a", "cash_in_token_transfer", "cash", 0, [{ direction: "in", tokenAddress: USDC, amountRaw: "100", assetType: "erc20" }]),
+      relayed("m", 1, "mixed_known_and_unknown_assets", null, [{ direction: "out", tokenAddress: USDC, amountRaw: "40", assetType: "erc20" }]),
+    ],
+  });
+
+  assert.deepEqual(balances(residualInventory), { [USDC]: "60" });
+});
