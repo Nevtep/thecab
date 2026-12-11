@@ -14,6 +14,16 @@ export function formatUsd(value: number, locale: string): string {
   }).format(value);
 }
 
+/** A unit price, with the precision a sub-dollar token price needs. */
+export function formatTokenPriceUsd(value: number, locale: string): string {
+  return new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 4,
+    maximumFractionDigits: 4,
+  }).format(value);
+}
+
 export function formatCompactUsd(value: number, locale: string): string {
   return new Intl.NumberFormat(locale, {
     style: "currency",

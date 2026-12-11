@@ -14,6 +14,7 @@ import {
   useAnalysisStatusQuery,
   useOverviewActivityQuery,
   useOverviewChartQuery,
+  useOverviewAeroBreakEvenQuery,
   useOverviewBalanceCheckQuery,
   useOverviewProtocolPositionsQuery,
   useOverviewQuery,
@@ -119,6 +120,10 @@ export function OverviewContainer() {
     },
   );
   const balanceCheckQuery = useOverviewBalanceCheckQuery(
+    { walletAddress: walletAddress ?? "", chainId: resolvedChainId },
+    { enabled: enableTertiarySlices },
+  );
+  const aeroBreakEvenQuery = useOverviewAeroBreakEvenQuery(
     { walletAddress: walletAddress ?? "", chainId: resolvedChainId },
     { enabled: enableTertiarySlices },
   );
@@ -273,6 +278,7 @@ export function OverviewContainer() {
     void chartQuery.refetch();
     void activityQuery.refetch();
     void protocolPositionsQuery.refetch();
+    void aeroBreakEvenQuery.refetch();
     void walletChainsQuery.refetch();
     void analysisStatusQuery.refetch();
   }
@@ -321,6 +327,7 @@ export function OverviewContainer() {
       activityViewModel={activityViewModel}
       protocolPositionsViewModel={protocolPositionsViewModel}
       balanceCheck={balanceCheckQuery.data ?? null}
+      aeroBreakEven={aeroBreakEvenQuery.data ?? null}
       visibleAssetRows={visibleRows}
       hiddenAssetRows={hiddenRows}
       showHiddenAssets={showHiddenAssets}

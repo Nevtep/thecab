@@ -344,7 +344,7 @@ test("buildGaugePoolIdByGaugeAddress ignores legacy UUID pool ids from lifecycle
   );
 });
 
-const ALL_SURFACES = ["activity", "balance_check", "deposits", "governance", "pools", "residuals", "rewards", "strategies"];
+const ALL_SURFACES = ["activity", "balance_check", "deposits", "governance", "pools", "portfolio", "residuals", "rewards", "strategies"];
 
 async function publishedScopes(loaded: typeof events) {
   const published: Array<{ recomputed?: { chainId: number; walletAddress: string; surfaces: readonly string[] } }> = [];

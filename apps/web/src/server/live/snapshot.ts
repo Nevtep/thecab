@@ -198,7 +198,12 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
     ...relayRewards.map((reward) => reward.token),
   ];
   const basicTokens = basic.positions.flatMap((p) => [p.token0, p.token1]);
-  const tokens = [...new Set([...positions.positions.flatMap((p) => [p.token0, p.token1]), ...basicTokens, ...rewardTokens, ...lockTokens.values()])];
+  // The current AERO price is always read: the AERO break-even compares with it (spec 018 FR-005).
+  const aeroPriceTokens = listProtocolContracts({ chainId: input.chainId, role: "aero_token" })
+    .filter((entry) => entry.protocolVersion === "aero")
+    .map((entry) => entry.address as Address);
+  const tokens = [...new Set([...positions.positions.flatMap((p) => [p.token0, p.token1]), ...basicTokens, ...rewardTokens, ...lockTokens.values(), ...aeroPriceTokens]
+    .map((token) => token.toLowerCase() as Address))];
   const info = await (deps.loadInfo ?? loadTokenInfo)({ chainId: input.chainId, tokens, block });
   const valuations = valuePositions(positions.positions, info);
   const rewards = [

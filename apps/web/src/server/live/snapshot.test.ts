@@ -168,7 +168,8 @@ test("claimable Relay rewards travel with the snapshot, its token info and its s
   const fresh = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d);
   assert.ok(fresh.status === "ok");
   assert.deepEqual(fresh.status === "ok" && fresh.snapshot.relayRewards, [reward]);
-  assert.deepEqual(requested, [reward.token]);
+  // Besides the reward token, the AERO price the break-even compares with (spec 018 FR-005).
+  assert.deepEqual(requested, [reward.token, "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee"]);
   // Without decimals the amount cannot be shown as a confident total.
   assert.ok(fresh.status === "ok" && fresh.snapshot.reasonCodes.includes(`decimals_unavailable:${reward.token}`));
 
@@ -288,4 +289,15 @@ test("a chain that does not answer within the deadline falls back to its last go
     deadlineMs: 20, readBlock: () => new Promise(() => undefined),
   }));
   assert.equal(none.status, "unavailable");
+});
+
+test("the snapshot reads the AERO price even when the wallet holds no position or lock (spec 018 FR-005)", async () => {
+  clearLiveSnapshotMemoryForTests();
+  const requested: string[] = [];
+  const d = deps({ loadInfo: async ({ tokens }) => { requested.push(...tokens.map((token) => token.toLowerCase())); return new Map(); } });
+  const result = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d);
+  assert.equal(result.status, "ok");
+  assert.deepEqual(requested, ["0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee"]);
+  // A price that is only read, not owed, adds no reason code.
+  assert.equal(result.status === "ok" && result.snapshot.coverage, "full");
 });

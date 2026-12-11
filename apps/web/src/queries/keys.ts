@@ -42,6 +42,8 @@ export const queryKeys = {
     ["overview-protocol-positions", chainId, walletAddress ?? "", range] as const,
   overviewBalanceCheck: ({ chainId, walletAddress }: BaseParams) =>
     ["overview-balance-check", chainId, walletAddress ?? ""] as const,
+  overviewAeroBreakEven: ({ chainId, walletAddress }: BaseParams) =>
+    ["overview-aero-break-even", chainId, walletAddress ?? ""] as const,
   overviewScope: ({ chainId, walletAddress }: BaseParams) =>
     [
       ["overview", chainId, walletAddress ?? ""] as const,
@@ -50,6 +52,7 @@ export const queryKeys = {
       ["overview-chart", chainId, walletAddress ?? ""] as const,
       ["overview-protocol-positions", chainId, walletAddress ?? ""] as const,
       ["overview-balance-check", chainId, walletAddress ?? ""] as const,
+      ["overview-aero-break-even", chainId, walletAddress ?? ""] as const,
       // Every chain at once: refreshed with the overview of any selected chain.
       ["wallet-chains", walletAddress ?? ""] as const,
     ],

@@ -19,6 +19,8 @@ import { CoverageStatement } from "@/features/data-coverage/CoverageStatement.co
 import { DepositCoveredRangeNote } from "@/features/deposits/components/DepositCoveredRangeNote";
 import { DepositDetailHeader } from "@/features/deposits/components/DepositDetailHeader";
 import { DepositLifecycleTimeline } from "@/features/deposits/components/DepositLifecycleTimeline";
+import { AeroBreakEvenPanel } from "@/features/deposits/components/AeroBreakEvenPanel";
+import { mapAeroBreakEvenToViewModel } from "@/features/deposits/aeroBreakEven.mappers";
 import { DepositPerformanceDecomposition } from "@/features/deposits/components/DepositPerformanceDecomposition";
 import { DepositRangeIndicator } from "@/features/deposits/components/DepositRangeIndicator";
 import { DepositStrategiesCrossLink } from "@/features/deposits/components/DepositStrategiesCrossLink";
@@ -44,7 +46,7 @@ function explorerUrl(chainId: number, tokenId: string | null) {
 }
 
 export function DepositDetailComponent(input: DepositDetailComponentProps) {
-  const { t } = useTranslation(["deposits", "rewards"]);
+  const { t } = useTranslation(["deposits", "rewards", "coverage"]);
   const label = (key: string, fallback: string) => t(key, { defaultValue: fallback }) ?? fallback;
 
   if (input.screenState === "loading") {
@@ -169,6 +171,15 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
       />
 
       <DepositPerformanceDecomposition viewModel={viewModel.decomposition} />
+
+      <AeroBreakEvenPanel
+        viewModel={mapAeroBreakEvenToViewModel({
+          block: deposit.aeroBreakEven,
+          ns: "deposits",
+          locale: input.locale,
+          translate: (key, options) => t(key, options ?? {}),
+        })}
+      />
 
       {viewModel.strategyCrossLink ? (
         <DepositStrategiesCrossLink

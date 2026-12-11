@@ -19,7 +19,12 @@
     "idleValue": "Idle value",
     "change": "Change",
     "estimatedRealizedRewards": "Estimated realized rewards",
-    "realizedRewardKinds": { "emissions": "Emissions", "tradingFees": "Trading fees", "governance": "Governance", "unidentified": "Unidentified" },
+    "realizedRewardKinds": {
+      "emissions": "Emissions",
+      "tradingFees": "Trading fees",
+      "governance": "Governance",
+      "unidentified": "Unidentified"
+    },
     "manualDeposits": "Manual deposits",
     "automatedStrategies": "Automated strategies",
     "residualAttributed": "Residual attributed",
@@ -420,5 +425,43 @@
     "empty": "No positions or locks on this chain",
     "incomplete": "Some positions or locks on this chain may be missing",
     "partialTotal": "Excludes chains that are not available or not priced"
+  },
+  "aeroBreakEven": {
+    "title": "AERO price needed to offset impermanent loss",
+    "status": {
+      "covered_by_other_income": "Covered by other income",
+      "covered": "AERO covers the impermanent loss",
+      "not_covered": "AERO does not cover the impermanent loss",
+      "no_aero": "No AERO left to sell",
+      "unavailable": "Unavailable"
+    },
+    "partial": "Partial: {{included}} deposits included, {{excluded}} left out",
+    "alreadyOffset": "Already offset",
+    "soldFor": "{{amount}} for {{usd}}",
+    "labels": {
+      "breakEvenPrice": "Break-even price of the AERO held",
+      "currentAeroPrice": "Current AERO price",
+      "margin": "Margin",
+      "remainingToCover": "Impermanent loss left to offset",
+      "uncovered": "Uncovered, with no AERO left",
+      "aeroEarned": "AERO earned",
+      "heldAero": "AERO held",
+      "heldLegacyAero": "Legacy AERO held, not migrated",
+      "pendingAero": "AERO pending",
+      "soldAero": "AERO sold",
+      "unpricedSoldAero": "AERO sold without a known price",
+      "lockedAero": "AERO locked (not sellable)",
+      "sentAero": "AERO sent away (not sellable)",
+      "bridgedAero": "AERO bridged to another chain",
+      "unclassifiedAero": "AERO moved in a way not classified",
+      "averageBreakEvenPrice": "Average break-even, all AERO earned at the current price",
+      "rewards": "Rewards",
+      "impermanentLoss": "Impermanent loss",
+      "differenceVsHolding": "Difference vs holding"
+    },
+    "notes": {
+      "formula": "Break-even = (impermanent loss − other income − what sold AERO brought) / AERO held and pending. Locked or sent AERO still counts as earned but cannot be sold.",
+      "notAdvice": "A reference, not advice to sell or hold AERO."
+    }
   }
 }
