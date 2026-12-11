@@ -68,6 +68,7 @@
       "position": "Position",
       "pool": "Pool",
       "status": "Status",
+      "statusBadge": "Range status",
       "opened": "Opened",
       "closed": "Closed",
       "openedValue": "Opened value",
