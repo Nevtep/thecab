@@ -1,6 +1,6 @@
 # Feature Spec 021: Impermanent Loss And Break-Even For Strategy Positions
 
-**Status**: Draft. **Depends on**: spec 012 (strategies lifecycle), spec 016 (engine v2 read models), spec 017 (FR-006 live reads, FR-009 AERO pricing), spec 018 (impermanent loss, AERO break-even, net LP result, asset and capital break-even), spec 019 (unified Positions view, FR-010 to FR-014). Spec 020's position cockpit and badge stay deposit-only (spec 019 FR-008b).
+**Status**: Implemented (2026-12-11), open decisions below still pending. **Depends on**: spec 012 (strategies lifecycle), spec 016 (engine v2 read models), spec 017 (FR-006 live reads, FR-009 AERO pricing), spec 018 (impermanent loss, AERO break-even, net LP result, asset and capital break-even), spec 019 (unified Positions view, FR-010 to FR-014). Spec 020's position cockpit and badge stay deposit-only (spec 019 FR-008b).
 **Research**: `docs/spec/the-cab-protocol-mechanics-research-aerodrome-mellow.md` §7 and §8.
 
 ## Goal
@@ -78,9 +78,27 @@ The user wants to see whether an automated strategy beat simply holding the depo
 - No strategy reward appears in a deposit, pool or portfolio block.
 - Unit tests cover the basket method, every FR-002 case and the Mellow adapter; the regression set includes the reference wallet's Mellow transactions. No Playwright or browser tests.
 
+## Implementation notes (2026-12-11)
+
+- **Where**: the basket method is `apps/web/src/server/strategies/strategyImpermanentLoss.ts`. The engine v2 strategies materializer stores its result per exposure as `impermanentLossInputs` (entry basket, exit basket, HODL value, exit value, IL and its reason codes, AERO earned, other income, coverage). Values appear only after a wallet is analyzed again; older rows show `strategy_il_inputs_not_materialized`.
+- **Mellow adapter (FR-007)**: the repository holds the verified `LpWrapper` ABI for the observed Mellow wrappers (`docs/api-research/abis/base-8453/`). Research §8.11:
+  - Q1 (ABI): answered for those wrappers. `mint` and `withdraw` are the calls the engine classifies as `strategy_deposit` and `strategy_withdraw`.
+  - Q5 (share mint and burn): the wrapper emits `Deposit` and `Withdraw` with `amount0`, `amount1`, `lpAmount` and `totalSupply`, and ERC-20 `Transfer` from and to the zero address for the shares.
+  - Q7 (share value): the `LpWrapper` ABI has no `tvl()`, only `previewMint`, `totalSupply`, `positionId` and `pool`. The FR-006 formula is not confirmed, so FR-006 stays off and open exposures show `strategy_share_value_unreadable`.
+  - Q11 (fee share minting): the wrapper ABI has no fee event; fees taken as share dilution stay inside the exit basket, as Definitions says the figure includes them. It is not separated.
+- **Baskets (FR-001, FR-002)**: the entry basket is, per deposit transaction, what the wallet sent minus what came back of the same pool token; the exit basket is what the single withdrawal returned of the pool's two tokens. Only the pool's two tokens count, and the wrapper's share token is never basket. A token paid to the exposure as a reward in the withdrawal (through `strategy_exposure_id`) is left out of the exit basket; if it is also a pool token, the exit is `strategy_exit_basket_unresolved`. Any other token, native coin or unknown quantity leaves the basket unresolved. Exit-block prices come from the withdrawal's own valued movements; HODL is the entry basket at those prices.
+- **Coverage**: every Mellow event carries `missing_explicit_evidence` (its accounting is partial by classification). The method accepts that gap only, because it checks the quantities itself; any other gap is `il_unavailable_coverage`.
+- **Reason codes**: FR-002 codes plus `strategy_exit_basket_unresolved` (exit not separable from rewards or other movements), `strategy_share_transfer_out` (shares left by transfer), `strategy_il_inputs_not_materialized` (row analyzed before this spec), and the spec 018 codes `il_unavailable_partial_withdrawal`, `il_unavailable_multiple_exits`, `il_unavailable_transfer_in`, `il_unavailable_hold_unpriced`, `il_unavailable_coverage`.
+- **Spec 018 blocks (FR-004)**: AERO break-even and difference vs holding as for deposits; the pending AERO of an open strategy is not read, so its claimed AERO is a lower bound. Asset and capital break-even of a closed strategy stay `break_even_price_not_implemented`, as for deposits (spec 018 open decision 6); an open strategy's capital break-even is `strategy_value_curve_unknown`.
+- **AERO price**: strategy rows take the current AERO price from the shared cached live read. A strategy-only list or a strategy detail makes that one cached read only when a strategy has a computed IL; otherwise it stays DB-only (spec 019 FR-031).
+- **Totals (FR-008)**: the Positions impermanent-loss and difference-vs-holding totals cover deposits only, are partial, and say how many strategies they leave out. Pool blocks and the wallet-wide AERO break-even read deposits only, as before.
+- **Not done**: the regression check against a reference wallet's Mellow transactions (D4). Autopilot has no adapter. The sAERO Relay is not a Positions row, so its `not_applicable` blocks have no row to show on.
+
 ## Open decisions
 
 - **D1 (label)** For a strategy, the figure is the vault's whole result vs holding before claimed rewards: it includes the vault's internal rebalances and fees, which cannot be separated (Definitions). Should it use the same "Impermanent loss" label as deposits with an explanatory note (recommended, so the columns stay the same), or its own label such as "Vault result vs holding"?
 - **D2 (pool totals)** Should strategy impermanent loss and AERO join the spec 018 pool blocks (FR-007), next to the deposits in the same pool? Today those blocks exclude strategies.
 - **D3 (wallet-wide break-even)** Should strategies count in the wallet-wide AERO break-even on the Overview (spec 018 FR-011, FR-012, placed on the Overview by spec 019 FR-009a)?
 - **D4 (reference wallet)** Which wallet and which Mellow exposures should be the reference for the success criteria? The repository has no Mellow reference transactions for this check yet.
+- **D5 (AERO price on strategy-only reads)** Spec 019 FR-031 says strategy rows add no live read. To give a strategy its break-even status, a strategy-only list or detail now makes one read of the shared cached snapshot, for the AERO price only, when a strategy has a computed IL. Keep it, or show the break-even status only on lists that already read the snapshot?
+- **D6 (accepted coverage gap)** Mellow events are `partial` with `missing_explicit_evidence` only because the classifier marks their accounting partial. The method accepts that gap and checks the basket quantities itself. Is that acceptable, or should strategy IL wait until those events are `full`?
