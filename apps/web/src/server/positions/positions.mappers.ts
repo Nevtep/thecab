@@ -3,6 +3,7 @@
  * taken from its own read model unchanged; nothing is revalued, and a field the source leaves null stays
  * unavailable, never zero.
  */
+import { SHARE_COST_UNKNOWN_REASON } from "@/server/analysis/engine-v2/materializers/dataview-materializers";
 import { BREAK_EVEN_REASONS, computeAeroBreakEven, type AeroBreakEvenView } from "@/server/deposits/aeroBreakEven";
 import { knownValueChangeUsd } from "@/server/deposits/depositReturn";
 import type { DepositSummaryView } from "@/server/deposits/deposits.types";
@@ -147,7 +148,9 @@ export function strategyToPosition(
     status: strategyStatus(row.status),
     openedAt: dates.openedAt,
     closedAt: dates.closedAt,
-    netCapitalUsd: row.depositedValueUsd - row.withdrawnValueUsd,
+    // Unpriced transferred shares are missing from the deposited value, so the basis is unknown, not smaller
+    // (the same rule as the strategy detail's deposited value).
+    netCapitalUsd: row.coverageReasonCodes.includes(SHARE_COST_UNKNOWN_REASON) ? null : row.depositedValueUsd - row.withdrawnValueUsd,
     currentValueUsd: closed ? null : row.currentEstimatedValueUsd,
     closedValueUsd: closed ? row.closeValueUsd ?? null : null,
     currentValueAsOf: row.currentValueAsOf ?? null,

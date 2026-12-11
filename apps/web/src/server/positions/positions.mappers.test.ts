@@ -147,3 +147,10 @@ test("strategy spec 018 blocks are unavailable with the strategy reason codes, n
   assert.deepEqual(position.assetBreakEvenPriceUsd, { status: "unavailable", value: null, reasonCodes: ["strategy_il_not_computed"] });
   assert.deepEqual(position.capitalBreakEvenPriceUsd, { status: "unavailable", value: null, reasonCodes: ["strategy_composition_not_reconstructed"] });
 });
+
+test("a strategy whose share cost is unknown keeps its net capital unavailable instead of an incomplete basis", () => {
+  const unknown = strategyToPosition(strategyRow({ coverageReasonCodes: ["share_level_only", "strategy_share_cost_unknown"] }), 8453);
+  assert.equal(unknown.netCapitalUsd, null);
+  // A known cost still subtracts withdrawals from deposits.
+  assert.equal(strategyToPosition(strategyRow(), 8453).netCapitalUsd, 550);
+});

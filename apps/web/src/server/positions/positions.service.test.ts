@@ -4,7 +4,7 @@ import test from "node:test";
 import { POSITIONS_DEFAULTS } from "@/server/positions/positions.contract";
 import { depositToPosition, strategyToPosition } from "@/server/positions/positions.mappers";
 import { depositRow, strategyRow } from "@/server/positions/__fixtures__/positionRows";
-import { buildPositionsListResponse, findPosition, type PositionsListQuery } from "@/server/positions/positions.service";
+import { buildPositionsListResponse, findPosition, readPositionRows, type PositionsListQuery } from "@/server/positions/positions.service";
 import type { PositionSummaryView } from "@/server/positions/positions.types";
 
 const CHAIN = 8453;
@@ -175,4 +175,26 @@ test("a position is found only by its full key on the active chain", () => {
   assert.equal(findPosition(ALL, strategy.positionKey, 10), null);
   assert.equal(findPosition(ALL, "strategy:10:exposure-1", 10), null);
   assert.equal(findPosition(ALL, "1", CHAIN), null);
+});
+
+function rowDeps(calls: string[]) {
+  return {
+    findDepositSummaries: async () => { calls.push("deposits"); return [depositRow()]; },
+    findStrategyExposures: async () => { calls.push("strategies"); return [strategyRow()]; },
+    getLiveSnapshot: async () => { calls.push("live"); return null; },
+    pendingContext: async () => { calls.push("pending"); return { metadata: new Map() } as never; },
+  };
+}
+
+test("strategy details and strategy-only lists make no live read, and still count every position", async () => {
+  const calls: string[] = [];
+  const rows = await readPositionRows({ walletAddress: "0xabc", chainId: CHAIN, liveDeposits: false }, rowDeps(calls) as never);
+  assert.deepEqual(calls.sort(), ["deposits", "strategies"]);
+  assert.deepEqual(rows.map((row) => row.kind).sort(), ["deposit", "strategy"]);
+});
+
+test("lists that can show deposits keep the deposits' live overlay", async () => {
+  const calls: string[] = [];
+  await readPositionRows({ walletAddress: "0xabc", chainId: CHAIN }, rowDeps(calls) as never);
+  assert.ok(calls.includes("live") && calls.includes("pending"));
 });

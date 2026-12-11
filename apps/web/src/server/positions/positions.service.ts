@@ -176,15 +176,32 @@ async function assertPositionsAccessible(input: { walletAddress: string; chainId
   return readable;
 }
 
-/** Every position of a wallet on one chain: the deposits screen's rows plus the strategies screen's rows. */
-export async function readPositionRows(input: { walletAddress: string; chainId: number }) {
+const DEFAULT_ROW_DEPS = { findDepositSummaries, findStrategyExposures, getLiveSnapshot, pendingContext };
+export type PositionRowDeps = typeof DEFAULT_ROW_DEPS;
+
+/**
+ * Every position of a wallet on one chain: the deposits screen's rows plus the strategies screen's rows. The live
+ * overlay of open deposits runs only when deposit values can be shown (`liveDeposits`); a strategy detail or a
+ * strategy-only list stays DB-only (FR-031) and still reads every row, so the unfiltered counts stay right.
+ */
+export async function readPositionRows(
+  input: { walletAddress: string; chainId: number; liveDeposits?: boolean },
+  deps: PositionRowDeps = DEFAULT_ROW_DEPS,
+) {
+  const scope = { walletAddress: input.walletAddress, chainId: input.chainId };
+  const live = input.liveDeposits ?? true;
   const [deposits, strategies, liveSnapshot] = await Promise.all([
-    findDepositSummaries(input),
-    findStrategyExposures(input),
-    getLiveSnapshot(input).catch(() => null),
+    deps.findDepositSummaries(scope),
+    deps.findStrategyExposures(scope),
+    live ? deps.getLiveSnapshot(scope).catch(() => null) : Promise.resolve(null),
   ]);
-  const { metadata } = await pendingContext(liveSnapshot, input.chainId);
-  const depositRows = applyAeroBreakEven(applyLiveDepositValues(deposits, liveSnapshot), { result: liveSnapshot, chainId: input.chainId, metadata });
+  const depositRows = live
+    ? applyAeroBreakEven(applyLiveDepositValues(deposits, liveSnapshot), {
+      result: liveSnapshot,
+      chainId: input.chainId,
+      metadata: (await deps.pendingContext(liveSnapshot, input.chainId)).metadata,
+    })
+    : deposits;
   return [
     ...depositRows.map((row) => depositToPosition(row, input.chainId)),
     ...withoutCurrentValueWhenClosed(strategies).map((row) => strategyToPosition(row, input.chainId)),
@@ -193,7 +210,7 @@ export async function readPositionRows(input: { walletAddress: string; chainId: 
 
 export async function getPositionsList(input: PositionsListRequest): Promise<PositionsListResponse> {
   const analysisStatus = await assertPositionsAccessible(input);
-  const rows = await readPositionRows(input);
+  const rows = await readPositionRows({ ...input, liveDeposits: input.kind !== "strategy" });
   return buildPositionsListResponse({ walletAddress: input.walletAddress, chainId: input.chainId, analysisStatus, request: input, rows });
 }
 
@@ -206,7 +223,8 @@ export function findPosition(rows: PositionSummaryView[], positionKey: string, c
 
 export async function getPositionDetail(input: PositionDetailRequest): Promise<PositionDetailResponse> {
   const analysisStatus = await assertPositionsAccessible(input);
-  const position = findPosition(await readPositionRows(input), input.positionKey, input.chainId);
+  const liveDeposits = parsePositionKey(input.positionKey)?.kind !== "strategy";
+  const position = findPosition(await readPositionRows({ ...input, liveDeposits }), input.positionKey, input.chainId);
   if (!position) throw new Error("POSITIONS_REQUEST_FAILED:POSITION_NOT_FOUND");
   return { walletAddress: input.walletAddress, chainId: input.chainId, analysisStatus, position };
 }
