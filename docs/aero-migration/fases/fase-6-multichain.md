@@ -68,6 +68,19 @@ La tx 3 emite tres mensajes de Hyperlane hacia Base, cada uno con su `messageId`
 | `0x91c02de7…3308` | tx 5 | La llamada que hace el swap; la cuenta interchain emite el mismo compromiso `0x2b8fbe8e…a73b` enviado en la tx 3 |
 | `0x8251e711…a6b3` | no buscada | Pendiente de identificar |
 
+### Impacto contable observado (2026-12-10)
+
+En la base local, con el motor v2 (`engine_v2_cash_flows`, wallet de referencia en Base):
+
+| Tx | Lo que registra hoy | Lo que corresponde |
+|---|---|---|
+| 1 (`0x9caa2ab4…0fd23`) | `unresolved`, sin token ni valor (`swap_quantities_unresolved`, `metarouter_unresolved_commands`, `missing_asset_movements`) | Swap de cbBTC a USDC y salida del bridge hacia Ethereum, como traspaso interno |
+| 5 (`0x033e5883…fb65`) | `cash_in` del cbBTC recibido (`third_party_transaction`) | Entrada del bridge de regreso, como traspaso interno: no suma capital aportado |
+
+La salida no se contabiliza y la vuelta cuenta como aporte. El capital aportado queda inflado por el valor del cbBTC que vuelve, y toda métrica de rentabilidad que lo use sale peor de lo que es. En el análisis de rentabilidad de la wallet de referencia, ese aporte fantasma alcanzó para invertir la comparación contra holdear: con el error, la estrategia parecía rendir menos que holdear; sin él, rinde más.
+
+Para cerrar F6-T5 hay que verificar que el `cash_in` de la tx 5 desaparezca y que la tx 1 deje de quedar `unresolved`.
+
 ## Criterios de salida
 - [ ] Lista de cadenas y contratos con evidencia.
 - [ ] Posiciones y locks de todas las cadenas soportadas visibles en la wallet de referencia.
