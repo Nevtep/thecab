@@ -148,6 +148,8 @@
     "chain_stale": "Esta cadena no respondió; se muestran los últimos valores leídos",
     "bridge_origin_unlinked": "Llegó un bridge, pero su origen todavía no figura entre los bridges propios de esta wallet en otra cadena",
     "swap_order_unresolved": "El swap corrió a ambos lados de un bridge, así que no se sabe su lugar en el lote",
+    "missing_explicit_owner": "El reward no tiene un dueño explícito, así que no se asigna a ningún depósito",
+    "relay_backing_unavailable": "No se pudo leer el monto que respalda el stake en el Relay",
     "metarouter_input_decode_failed": "No se pudo decodificar un comando del router",
     "metarouter_operation_not_supported": "Una operación del router todavía no está soportada",
     "metarouter_operation_without_evidence": "Una operación del router no dejó evidencia de lo que hizo",
