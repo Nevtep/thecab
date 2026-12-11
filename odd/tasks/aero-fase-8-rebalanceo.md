@@ -24,12 +24,12 @@ Quoted verbatim from `docs/aero-migration/fases/fase-8-rebalanceo.md`.
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 | S1 | inline | pending | |
-| T2 | S2 | inline | pending | |
-| T3 | S3, S8, S11 | inline | pending | |
-| T4 | S4, S8, S10, S11 | inline | pending | |
-| T5 | S5 | inline | pending | |
-| T6 | S6, S9, S10 | inline | pending | |
+| T1 | S1 | inline | done (source + eth_call/eth_simulateV1, no fork) | 20af56b |
+| T2 | S2 | inline | partial: 3-tx rebalances classify right; single-tx form waits for T7 | doc |
+| T3 | S3, S8, S11 | inline | done | b91252c, a3d98e4 |
+| T4 | S4, S8, S10, S11 | inline | done | 6237d2d, a3d98e4 |
+| T5 | S5 | inline | done (not reviewed in a browser) | 4e55962, ba3ce8a |
+| T6 | S6, S9, S10 | inline | done (not reviewed in a browser) | cd75f84, a3d98e4 |
 | T7 | S7, S12 | user (manual signing) | not run: signing is the user's | |
 
 Route evidence: no Writer trigger reason (units are sequential and depend on each other); all inline.
@@ -37,3 +37,7 @@ Route evidence: no Writer trigger reason (units are sequential and depend on eac
 ## Log
 
 - L1 (user, 2026-12-10): "Deliver phase 8 rebalance (user roadmap, 2026-12-10); signing is manual by the user"
+- L2 (2026-12-11): T1 semantics confirmed from verified Metarouter source and slipstream repo; Metaquoter 0x1ddf…7868 verified on chain (`8453: ok`). eth_call/eth_simulateV1 from the wallet: all three live positions simulate ok; without STAKE_GAUGE the batch reverts NftNotCleared.
+- L3 (2026-12-11): T2 read-only DB check: 0 of 151 Metarouter txs are single-tx rebalances; 3-tx USDC/cbBTC rebalances classify as withdraw+unstake+reward claim / swap / create+stake with no capital flows.
+- L4 (2026-12-11): independent verifier (risk: moves funds) found B1, impact understated because the quote includes the position's own liquidity; fixed in a3d98e4 with guard binding (position, pool, spacing, exact fund amounts) and a browser-side guard run.
+- L5 (2026-12-11): open user questions recorded in the phase doc: stake policy of the new position, definition of the typical daily move, which 4 CryptoRange rebalances.
