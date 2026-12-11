@@ -166,3 +166,12 @@ test("a pool whose open deposit a complete live read does not find says the depo
   const [unpriced] = applyLivePoolValues([pool()], result({ positions: [position("1", null)] }));
   assert.deepEqual(unpriced.coverageReasonCodes, ["live_value_unavailable"]);
 });
+
+test("a pool says a deposit left only when a fresh read holds no position with its identity", () => {
+  const reasons = (snapshot: object, status = "ok") => applyLivePoolValues([pool()], result(snapshot, status))[0].coverageReasonCodes;
+  // Owned NFT whose pool could not be resolved, or with no liquidity left: still held.
+  assert.ok(!reasons({ positions: [position("1", null, { pool: null })] }).includes("live_position_not_held"));
+  assert.ok(!reasons({ positions: [position("1", 0, { closed: true })] }).includes("live_position_not_held"));
+  // A stale fallback keeps the uncertainty.
+  assert.ok(!reasons({ positions: [] }, "stale").includes("live_position_not_held"));
+});

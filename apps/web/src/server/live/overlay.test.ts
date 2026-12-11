@@ -165,3 +165,13 @@ test("an open deposit a complete live read does not find is flagged as no longer
   assert.deepEqual(applyLiveDepositValues([row()], partial)[0].coverageReasonCodes, ["live_value_unavailable"]);
   assert.deepEqual(applyLiveDepositValues([row()], null)[0].coverageReasonCodes, ["live_value_unavailable"]);
 });
+
+test("only a fresh read of every held position can say a deposit is no longer held", () => {
+  const read = (positions: unknown[], status: "ok" | "stale" = "ok") =>
+    ({ status, snapshot: { positions, capturedAt: CAPTURED, reasonCodes: [] } }) as never;
+  const reasons = (input: never) => applyLiveDepositValues([row()], input)[0].coverageReasonCodes;
+  // A zero-liquidity NFT is still the wallet's: it is held, just not valued.
+  assert.deepEqual(reasons(read([live(0, { closed: true })])), ["live_value_unavailable"]);
+  // A last-good copy may predate the deposit: it cannot prove an exit.
+  assert.deepEqual(reasons(read([], "stale")), ["live_value_unavailable"]);
+});
