@@ -1477,7 +1477,7 @@ function depositEarnedAeroFatesOf(accounting: EngineV2AccountingOutput, chainId:
   });
 }
 
-const NO_EARNED_AERO: DepositEarnedAeroFate = { soldAero: 0, soldProceedsUsd: 0, heldAero: 0, unresolvedAero: 0, reasonCodes: [] };
+const NO_EARNED_AERO: DepositEarnedAeroFate = { soldAero: 0, soldProceedsUsd: 0, heldAero: 0, lockedAero: 0, unresolvedAero: 0, reasonCodes: [] };
 
 export function materializeDepositRows(
   accounting: EngineV2AccountingOutput,
@@ -2892,7 +2892,7 @@ export function materializePortfolioRows(accounting: EngineV2AccountingOutput): 
   const heldOf = (token: string | null) => BigInt((token ? earned.heldByTokenRaw?.[token] : undefined) ?? "0");
   // Legacy and new AERO are one token: held legacy AERO counts as held AERO (spec 018 decision 4).
   const reasonCodes = [...earned.reasonCodes];
-  const locked = total("lock") - total("unlock");
+  const sumRaw = (claims: Array<{ amountRaw: string }> | undefined) => (claims ?? []).reduce((sum, claim) => sum + BigInt(claim.amountRaw), 0n);
   return [row({
     chainId,
     walletAddress: accounting.events[0]?.walletAddress ?? "",
@@ -2907,7 +2907,9 @@ export function materializePortfolioRows(accounting: EngineV2AccountingOutput): 
       soldAero: aero(total("swap", true)),
       soldProceedsUsd: Number(sumDecimals(priced.map((flow) => flow.proceedsUsd))),
       unpricedSoldAero: aero(total("swap", false)),
-      lockedAero: aero(locked > 0n ? locked : 0n),
+      // A lock is a holding state: its earned AERO is still owned, and still has the claim that paid it.
+      lockedAero: aero(sumRaw(earned.lockedClaims)),
+      lockUnresolvedAero: aero(sumRaw(earned.lockUnresolvedClaims)),
       sentAero: aero(total("cash_out")),
       bridgedAero: aero(total("bridge_out")),
       unclassifiedAero: aero(total("deployment") + total("unclassified") + total("other")),

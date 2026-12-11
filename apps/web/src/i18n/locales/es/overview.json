@@ -449,7 +449,8 @@
       "pendingAero": "AERO pendiente",
       "soldAero": "AERO vendido",
       "unpricedSoldAero": "AERO vendido sin precio conocido",
-      "lockedAero": "AERO bloqueado (no vendible)",
+      "lockedAero": "AERO bloqueado (sigue ganado, mismo equilibrio)",
+      "lockUnresolvedAero": "AERO en un bloqueo que no se puede rastrear",
       "sentAero": "AERO enviado fuera (no vendible)",
       "bridgedAero": "AERO puenteado a otra red",
       "unclassifiedAero": "AERO movido de forma no clasificada",
@@ -459,7 +460,7 @@
       "differenceVsHolding": "Diferencia con holdear"
     },
     "notes": {
-      "formula": "Equilibrio = (pérdida impermanente − otros ingresos − lo que trajo el AERO vendido) / AERO conservado y pendiente. El AERO bloqueado o enviado sigue contando como ganado pero no se puede vender.",
+      "formula": "Equilibrio = (pérdida impermanente − otros ingresos − lo que trajo el AERO vendido) / AERO conservado, bloqueado y pendiente. Un bloqueo no cambia el equilibrio del AERO que contiene. El AERO enviado sigue contando como ganado pero no se puede vender.",
       "notAdvice": "Una referencia, no un consejo para vender o conservar AERO."
     }
   },

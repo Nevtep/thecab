@@ -53,6 +53,7 @@ export function mapPortfolioAeroBreakEvenToViewModel(input: {
     },
     ...optional("unpricedSoldAero", earned?.unpricedSoldAero),
     ...optional("lockedAero", earned?.lockedAero),
+    ...optional("lockUnresolvedAero", earned?.lockUnresolvedAero),
     ...optional("sentAero", earned?.sentAero),
     ...optional("bridgedAero", earned?.bridgedAero),
     ...optional("unclassifiedAero", earned?.unclassifiedAero),

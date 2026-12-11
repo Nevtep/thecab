@@ -139,7 +139,7 @@ test("without earned arrivals nothing changes and nothing is earned", () => {
     { direction: "in", tokenAddress: USDC, amountRaw: "30", valueUsdAtEvent: "30" },
   ])];
   const plain = accountCashAndResidualInventory({ events });
-  assert.deepEqual(plain.earnedAero, { claimedRaw: "0", heldRaw: "0", heldByTokenRaw: {}, heldClaims: [], outflows: [], reasonCodes: [] });
+  assert.deepEqual(plain.earnedAero, { claimedRaw: "0", heldRaw: "0", heldByTokenRaw: {}, heldClaims: [], lockedClaims: [], lockUnresolvedClaims: [], outflows: [], reasonCodes: [] });
   // Following earned AERO changes no other figure of the books.
   const followed = accountCashAndResidualInventory({ events, earnedArrivals: earned([["c1", AERO, "100"]]) });
   assert.deepEqual({ ...followed, earnedAero: null }, { ...plain, earnedAero: null });
@@ -217,8 +217,8 @@ test("earned AERO withdrawn from its lock is earned and held again", () => {
     links: lockLinks("lk", "wd") as never,
     earnedArrivals: earned([["c1", AERO, "100"]]),
   });
-  assert.deepEqual(earnedAero.outflows.map((flow) => [flow.purpose, flow.amountRaw, flow.proceedsUsd]), [
-    ["lock", "100", null], ["unlock", "100", null], ["swap", "40", "30"],
+  assert.deepEqual(earnedAero.outflows.map((flow) => [flow.purpose, flow.amountRaw, flow.proceedsUsd, flow.claimEventId]), [
+    ["lock", "100", null, "c1"], ["unlock", "100", null, "c1"], ["swap", "40", "30", "c1"],
   ]);
   assert.equal(earnedAero.heldRaw, "60");
   assert.equal(earnedAero.claimedRaw, "100");
@@ -315,7 +315,7 @@ test("earned AERO keeps its claim through a 1:1 migration", () => {
   assert.deepEqual(earnedAero.heldClaims, [{ claimEventId: "c1", tokenAddress: AERO, amountRaw: "60" }]);
 });
 
-test("earned AERO that comes back from a lock has lost its claim", () => {
+test("earned AERO that comes back from a lock is still the claim's AERO", () => {
   const { earnedAero } = accountCashAndResidualInventory({
     events: [
       claim("c1", 0, "100"),
@@ -325,8 +325,87 @@ test("earned AERO that comes back from a lock has lost its claim", () => {
     links: lockLinks("lk", "wd") as never,
     earnedArrivals: earned([["c1", AERO, "100"]]),
   });
-  assert.deepEqual(earnedAero.outflows.map((flow) => [flow.purpose, flow.claimEventId]), [["lock", "c1"], ["unlock", null]]);
-  assert.deepEqual(earnedAero.heldClaims, [{ claimEventId: null, tokenAddress: AERO, amountRaw: "100" }]);
+  assert.deepEqual(earnedAero.outflows.map((flow) => [flow.purpose, flow.claimEventId]), [["lock", "c1"], ["unlock", "c1"]]);
+  assert.deepEqual(earnedAero.heldClaims, [{ claimEventId: "c1", tokenAddress: AERO, amountRaw: "100" }]);
+  assert.deepEqual(earnedAero.lockedClaims, []);
+});
+
+test("earned AERO in an identified lock keeps its claim while it is locked, created or increased", () => {
+  const { earnedAero } = accountCashAndResidualInventory({
+    events: [
+      claim("c1", 0, "100"),
+      claim("c2", 1, "50"),
+      event("lk", "governance_lock_created", "governance", 2, [{ direction: "out", tokenAddress: AERO, amountRaw: "100" }]),
+      event("inc", "governance_lock_increase", "governance", 3, [{ direction: "out", tokenAddress: AERO, amountRaw: "30" }]),
+    ],
+    links: lockLinks("lk", "inc") as never,
+    earnedArrivals: earned([["c1", AERO, "100"], ["c2", AERO, "50"]]),
+  });
+  assert.deepEqual(earnedAero.lockedClaims, [
+    { claimEventId: "c1", tokenAddress: AERO, amountRaw: "100" },
+    { claimEventId: "c2", tokenAddress: AERO, amountRaw: "30" },
+  ]);
+  assert.deepEqual(earnedAero.heldClaims, [{ claimEventId: "c2", tokenAddress: AERO, amountRaw: "20" }]);
+  assert.deepEqual(earnedAero.lockUnresolvedClaims, []);
+  assert.deepEqual(earnedAero.reasonCodes, []);
+});
+
+test("AERO a lock gives back keeps its place in the arrival order, so a sale spends the oldest claim first", () => {
+  const { earnedAero } = accountCashAndResidualInventory({
+    events: [
+      claim("c1", 0, "100"),
+      event("lk", "governance_lock_created", "governance", 1, [{ direction: "out", tokenAddress: AERO, amountRaw: "100" }]),
+      claim("c2", 2, "100"),
+      event("wd", "governance_lock_withdraw", "governance", 3, [{ direction: "in", tokenAddress: AERO, amountRaw: "100" }]),
+      event("s", "swap_exact_tokens", "swap", 4, [
+        { direction: "out", tokenAddress: AERO, amountRaw: "100" },
+        { direction: "in", tokenAddress: USDC, amountRaw: "50000000", valueUsdAtEvent: "50" },
+      ]),
+    ],
+    links: lockLinks("lk", "wd") as never,
+    earnedArrivals: earned([["c1", AERO, "100"], ["c2", AERO, "100"]]),
+  });
+  const sales = earnedAero.outflows.filter((flow) => flow.purpose === "swap");
+  assert.deepEqual(sales.map((flow) => [flow.claimEventId, flow.amountRaw, flow.proceedsUsd]), [["c1", "100", "50"]]);
+  assert.deepEqual(earnedAero.heldClaims, [{ claimEventId: "c2", tokenAddress: AERO, amountRaw: "100" }]);
+});
+
+test("earned AERO in a lock that cannot be resolved keeps its claim but is reported unresolved", () => {
+  const unknown = accountCashAndResidualInventory({
+    events: [
+      claim("c1", 0, "100"),
+      event("lk", "governance_lock_created", "governance", 1, [{ direction: "out", tokenAddress: AERO, amountRaw: "100" }]),
+    ],
+    earnedArrivals: earned([["c1", AERO, "100"]]),
+  });
+  assert.deepEqual(unknown.earnedAero.lockedClaims, []);
+  assert.deepEqual(unknown.earnedAero.lockUnresolvedClaims, [{ claimEventId: "c1", tokenAddress: AERO, amountRaw: "100" }]);
+  const merged = accountCashAndResidualInventory({
+    events: [
+      claim("c1", 0, "100"),
+      event("lk", "governance_lock_created", "governance", 1, [{ direction: "out", tokenAddress: AERO, amountRaw: "100" }]),
+      event("mg", "governance_lock_merge", "governance", 2, []),
+    ],
+    links: lockLinks("lk", "mg") as never,
+    earnedArrivals: earned([["c1", AERO, "100"]]),
+  });
+  assert.deepEqual(merged.earnedAero.lockedClaims, []);
+  assert.deepEqual(merged.earnedAero.lockUnresolvedClaims, [{ claimEventId: "c1", tokenAddress: AERO, amountRaw: "100" }]);
+});
+
+test("a withdrawal whose lock is not identified leaves every locked earned AERO unresolved", () => {
+  const { earnedAero } = accountCashAndResidualInventory({
+    events: [
+      claim("c1", 0, "100"),
+      event("lk", "governance_lock_created", "governance", 1, [{ direction: "out", tokenAddress: AERO, amountRaw: "100" }]),
+      event("wd", "governance_lock_withdraw", "governance", 2, [{ direction: "in", tokenAddress: AERO, amountRaw: "100" }]),
+    ],
+    links: lockLinks("lk") as never,
+    earnedArrivals: earned([["c1", AERO, "100"]]),
+  });
+  assert.deepEqual(earnedAero.lockedClaims, []);
+  assert.deepEqual(earnedAero.lockUnresolvedClaims, [{ claimEventId: "c1", tokenAddress: AERO, amountRaw: "100" }]);
+  assert.deepEqual(earnedAero.reasonCodes, ["earned_aero_lock_unresolved"]);
 });
 
 // Spec 018 FR-015: the fate of the AERO each deposit claimed -----------------------------
@@ -344,22 +423,21 @@ test("a deposit's AERO is sold, held or unresolved by the claims that paid it", 
     earned: {
       claimedRaw: "0", heldRaw: "0", heldByTokenRaw: {}, reasonCodes: [],
       heldClaims: [{ claimEventId: "c3", tokenAddress: AERO, amountRaw: raw(30) }],
+      lockedClaims: [{ claimEventId: "c3", tokenAddress: AERO, amountRaw: raw(20) }],
       outflows: [
         flow({ claimEventId: "c1", amountRaw: raw(100), proceedsUsd: "60" }),
         flow({ claimEventId: "c2", amountRaw: raw(50), proceedsUsd: null }),
-        flow({ claimEventId: "c3", amountRaw: raw(20), purpose: "lock" }),
         flow({ claimEventId: "c3", amountRaw: raw(10), purpose: "cash_out" }),
-        flow({ claimEventId: null, amountRaw: raw(20), purpose: "unlock" }),
         flow({ claimEventId: "c3", amountRaw: raw(10), purpose: "bridge_out" }),
         flow({ claimEventId: "c3", amountRaw: raw(10), purpose: "deployment" }),
       ],
     },
   });
   assert.deepEqual(fates.get("A"), {
-    soldAero: 100, soldProceedsUsd: 60, heldAero: 30, unresolvedAero: 50,
-    reasonCodes: ["earned_aero_locked", "earned_aero_sent", "earned_aero_bridged", "earned_aero_outflow_unclassified"],
+    soldAero: 100, soldProceedsUsd: 60, heldAero: 30, lockedAero: 20, unresolvedAero: 30,
+    reasonCodes: ["earned_aero_sent", "earned_aero_bridged", "earned_aero_outflow_unclassified"],
   });
-  assert.deepEqual(fates.get("B"), { soldAero: 0, soldProceedsUsd: 0, heldAero: 0, unresolvedAero: 50, reasonCodes: ["earned_aero_swap_proceeds_unknown"] });
+  assert.deepEqual(fates.get("B"), { soldAero: 0, soldProceedsUsd: 0, heldAero: 0, lockedAero: 0, unresolvedAero: 50, reasonCodes: ["earned_aero_swap_proceeds_unknown"] });
 });
 
 test("AERO that never reached the books, or whose claim was shared by deposits, stays unresolved", () => {
@@ -374,9 +452,25 @@ test("AERO that never reached the books, or whose claim was shared by deposits, 
   });
   // c1 traced 60 of 100; c2 is one claim paid to two deposits, so it has no order between them.
   assert.deepEqual(fates.get("A"), {
-    soldAero: 0, soldProceedsUsd: 0, heldAero: 60, unresolvedAero: 80, reasonCodes: ["earned_aero_arrival_untracked", "earned_aero_claim_shared_by_deposits"],
+    soldAero: 0, soldProceedsUsd: 0, heldAero: 60, lockedAero: 0, unresolvedAero: 80, reasonCodes: ["earned_aero_arrival_untracked", "earned_aero_claim_shared_by_deposits"],
   });
   assert.deepEqual(fates.get("B"), {
-    soldAero: 0, soldProceedsUsd: 0, heldAero: 0, unresolvedAero: 40, reasonCodes: ["earned_aero_claim_shared_by_deposits"],
+    soldAero: 0, soldProceedsUsd: 0, heldAero: 0, lockedAero: 0, unresolvedAero: 40, reasonCodes: ["earned_aero_claim_shared_by_deposits"],
   });
+});
+
+test("locked AERO stays the claiming deposit's, and a lock that cannot be resolved leaves it unresolved", () => {
+  const fates = depositEarnedAeroFates({
+    claimOwners: new Map([["c1", ["A"]], ["c2", ["B"]]]),
+    arrivals: new Map([["c1", 100n * unit], ["c2", 40n * unit]]),
+    earned: {
+      claimedRaw: "0", heldRaw: "0", heldByTokenRaw: {}, reasonCodes: ["earned_aero_lock_unresolved"],
+      heldClaims: [],
+      lockedClaims: [{ claimEventId: "c1", tokenAddress: AERO, amountRaw: raw(100) }],
+      lockUnresolvedClaims: [{ claimEventId: "c2", tokenAddress: AERO, amountRaw: raw(40) }],
+      outflows: [flow({ claimEventId: "c1", amountRaw: raw(100), purpose: "lock" })],
+    },
+  });
+  assert.deepEqual(fates.get("A"), { soldAero: 0, soldProceedsUsd: 0, heldAero: 0, lockedAero: 100, unresolvedAero: 0, reasonCodes: [] });
+  assert.deepEqual(fates.get("B"), { soldAero: 0, soldProceedsUsd: 0, heldAero: 0, lockedAero: 0, unresolvedAero: 40, reasonCodes: ["earned_aero_lock_unresolved"] });
 });

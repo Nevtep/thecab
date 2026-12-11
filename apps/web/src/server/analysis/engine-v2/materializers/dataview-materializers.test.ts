@@ -2198,6 +2198,8 @@ test("the portfolio row says what happened to the AERO the deposits earned", () 
       claimedRaw: "1000000000000000000000",
       heldRaw: "450000000000000000000",
       heldByTokenRaw: { [NEW_AERO]: "400000000000000000000", [LEGACY_AERO]: "50000000000000000000" },
+      lockedClaims: [{ claimEventId: "c1", tokenAddress: NEW_AERO, amountRaw: "100000000000000000000" }],
+      lockUnresolvedClaims: [{ claimEventId: "c2", tokenAddress: NEW_AERO, amountRaw: "30000000000000000000" }],
       outflows: [
         { eventId: "l2", txHash: "0xl2", occurredAt: new Date(0), purpose: "lock", tokenAddress: NEW_AERO, amountRaw: "70000000000000000000", proceedsUsd: null },
         { eventId: "w", txHash: "0xw", occurredAt: new Date(0), purpose: "unlock", tokenAddress: NEW_AERO, amountRaw: "70000000000000000000", proceedsUsd: null },
@@ -2220,6 +2222,7 @@ test("the portfolio row says what happened to the AERO the deposits earned", () 
     soldProceedsUsd: 240,
     unpricedSoldAero: 100,
     lockedAero: 100,
+    lockUnresolvedAero: 30,
     sentAero: 50,
     bridgedAero: 0,
     unclassifiedAero: 50,
@@ -2355,8 +2358,27 @@ test("a closed USDC and volatile deposit row stores its capital, baskets and the
     rewardsPriced: true,
     reasonCodes: [],
     assetReasonCodes: [],
-    earnedAero: { soldAero: 600, soldProceedsUsd: 480, heldAero: 400, unresolvedAero: 0, reasonCodes: [] },
+    earnedAero: { soldAero: 600, soldProceedsUsd: 480, heldAero: 400, lockedAero: 0, unresolvedAero: 0, reasonCodes: [] },
   });
+});
+
+test("AERO a deposit claimed and locked is stored as the deposit's own, and adds up with the portfolio row", () => {
+  const { accounting, context } = stableVolatileFixture({ earned: true });
+  const locked = {
+    ...accounting,
+    earnedAero: {
+      ...accounting.earnedAero!,
+      heldClaims: [],
+      lockedClaims: [{ claimEventId: "claim1", tokenAddress: NEW_AERO, amountRaw: "400000000000000000000" }],
+      lockUnresolvedClaims: [],
+    },
+  };
+  assert.deepEqual(positionInputs(locked, context).earnedAero, {
+    soldAero: 600, soldProceedsUsd: 480, heldAero: 0, lockedAero: 400, unresolvedAero: 0, reasonCodes: [],
+  });
+  // One source for both screens: what the deposits lock is what the portfolio row reports as locked.
+  const [portfolio] = materializePortfolioRows(locked as unknown as Parameters<typeof materializePortfolioRows>[0]);
+  assert.equal((portfolio?.rowJson as { lockedAero: number }).lockedAero, 400);
 });
 
 test("without a book of the earned AERO, a deposit that claimed AERO has no fate for it", () => {
@@ -2368,7 +2390,7 @@ test("a deposit whose claimed AERO the books never saw arrive has it unresolved"
   const { accounting, context } = stableVolatileFixture({ earned: true });
   const untracked = { ...accounting, earnedAero: { ...accounting.earnedAero!, heldClaims: [] } };
   assert.deepEqual(positionInputs(untracked, context).earnedAero, {
-    soldAero: 600, soldProceedsUsd: 480, heldAero: 0, unresolvedAero: 400, reasonCodes: ["earned_aero_arrival_untracked"],
+    soldAero: 600, soldProceedsUsd: 480, heldAero: 0, lockedAero: 0, unresolvedAero: 400, reasonCodes: ["earned_aero_arrival_untracked"],
   });
 });
 

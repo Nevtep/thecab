@@ -349,7 +349,7 @@ test("a pool's block aggregates its own manual deposits only", () => {
 
 const earnedRow = (overrides: Record<string, unknown> = {}) => ({
   claimedAero: 2000, heldAero: 1000, soldAero: 1000, soldProceedsUsd: 500, unpricedSoldAero: 0,
-  lockedAero: 0, sentAero: 0, bridgedAero: 0, unclassifiedAero: 0, reasonCodes: [] as string[], ...overrides,
+  lockedAero: 0, lockUnresolvedAero: 0, sentAero: 0, bridgedAero: 0, unclassifiedAero: 0, reasonCodes: [] as string[], ...overrides,
 });
 
 test("the portfolio break-even is the IL left after sales over the AERO still held", () => {
@@ -403,6 +403,18 @@ test("pending AERO of open deposits can still be sold, so it counts with the hel
   const portfolio = portfolioAeroBreakEven({ blocks: [open], earned: earnedRow({ heldAero: 500, soldAero: 0, soldProceedsUsd: 0 }), price: { priceUsd: 1, reasonCodes: [] } });
   assert.equal(portfolio?.pendingAero, 500);
   assert.equal(portfolio?.breakEvenPriceUsd, 1);
+});
+
+test("locked earned AERO keeps its break-even basis: it counts with the held AERO, at the current price", () => {
+  const loss = computeAeroBreakEven({ ...base, ilUsd: -1000, aeroClaimed: 1000, otherIncomeUsd: 0 });
+  const portfolio = portfolioAeroBreakEven({
+    blocks: [loss],
+    earned: earnedRow({ claimedAero: 1000, heldAero: 200, lockedAero: 300, soldAero: 500, soldProceedsUsd: 250 }),
+    price: { priceUsd: 1, reasonCodes: [] },
+  });
+  // 1,000 − 250 sold = 750 left, over 200 held + 300 locked.
+  assert.equal(portfolio?.remainingToCoverUsd, 750);
+  assert.equal(portfolio?.breakEvenPriceUsd, 1.5);
 });
 
 test("unclassified outflows make the figure partial", () => {

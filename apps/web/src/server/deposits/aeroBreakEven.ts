@@ -315,7 +315,10 @@ export type EarnedAeroSummary = {
   soldAero: number;
   soldProceedsUsd: number;
   unpricedSoldAero: number;
+  /** In identified locks: still earned, with the break-even basis of its deposit (spec 018 decision 8). */
   lockedAero: number;
+  /** In a lock that cannot be resolved (identity unknown, merged, split, managed, migrated, moved). */
+  lockUnresolvedAero: number;
   sentAero: number;
   bridgedAero: number;
   unclassifiedAero: number;
@@ -343,7 +346,7 @@ export type PortfolioAeroBreakEvenView = {
   remainingToCoverUsd: number | null;
   /** `no_aero`: what is left to cover with no AERO to sell. */
   uncoveredUsd: number | null;
-  /** FR-012: remaining / (held + pending AERO). */
+  /** FR-012: remaining / (held + locked + pending AERO). */
   breakEvenPriceUsd: number | null;
   currentAeroPriceUsd: number | null;
   marginPct: number | null;
@@ -412,7 +415,8 @@ export function portfolioAeroBreakEven(input: {
   if (!input.earned || input.price.priceUsd === null) return summed;
   const price = input.price.priceUsd;
   const remaining = toCover - input.earned.soldProceedsUsd;
-  const sellable = input.earned.heldAero + pendingAero;
+  // Locked AERO is still earned AERO of its deposit, valued at the current price like the held one.
+  const sellable = input.earned.heldAero + input.earned.lockedAero + pendingAero;
   const settled = { ...summed, remainingToCoverUsd: remaining };
   if (toCover <= 0) return { ...settled, status: "covered_by_other_income" };
   if (remaining <= 0) return { ...settled, status: "covered" };

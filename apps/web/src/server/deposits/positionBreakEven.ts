@@ -237,7 +237,8 @@ export function capitalRewardsUsd(input: {
   if (fate.unresolvedAero > 0) {
     return { usd: null, reasonCodes: unique([...fate.reasonCodes, POSITION_BREAK_EVEN_REASONS.saleUnresolved]) };
   }
-  const aeroAtCurrent = fate.heldAero + input.pendingAero;
+  // Locked AERO is still the deposit's AERO with its own basis: it counts at the current price, like the held one.
+  const aeroAtCurrent = fate.heldAero + (fate.lockedAero ?? 0) + input.pendingAero;
   if (aeroAtCurrent > 0 && input.currentAeroPriceUsd === null) return { usd: null, reasonCodes: unique(input.reasonCodes) };
   return { usd: input.otherIncomeUsd + fate.soldProceedsUsd + aeroAtCurrent * (input.currentAeroPriceUsd ?? 0), reasonCodes: [] };
 }

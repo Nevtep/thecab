@@ -29,6 +29,7 @@ export function toEarnedAeroSummary(rows: Array<Record<string, unknown>> | null)
     soldProceedsUsd: amount("soldProceedsUsd"),
     unpricedSoldAero: amount("unpricedSoldAero"),
     lockedAero: amount("lockedAero"),
+    lockUnresolvedAero: amount("lockUnresolvedAero"),
     sentAero: amount("sentAero"),
     bridgedAero: amount("bridgedAero"),
     unclassifiedAero: amount("unclassifiedAero"),
