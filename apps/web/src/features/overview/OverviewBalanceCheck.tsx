@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { CabBadge, CabCard, CabStack, CabText } from "@/design-system";
 import { cabColors } from "@/design-system/tokens";
-import { formatDecimalAmount } from "@/i18n/formatters";
+import { formatExactDecimalAmount } from "@/i18n/formatters";
 import type { BalanceCheckResponse } from "@/server/overview/balanceCheck";
 
 type OverviewBalanceCheckProps = {
@@ -21,7 +21,8 @@ const TONE = { match: "success", differs: "warning", unavailable: "neutral" } as
 export function OverviewBalanceCheck({ check }: OverviewBalanceCheckProps) {
   const { t, i18n } = useTranslation("overview");
   if (!check) return null;
-  const amount = (value: string | null) => formatDecimalAmount(value, i18n.language, t("balanceCheck.unavailableAmount"));
+  // Exact: rounding could show a real difference as two equal amounts and a zero.
+  const amount = (value: string | null) => formatExactDecimalAmount(value, i18n.language, t("balanceCheck.unavailableAmount"));
   const columnLabel = { letterSpacing: "0.12em", textTransform: "uppercase" } as const;
 
   return (

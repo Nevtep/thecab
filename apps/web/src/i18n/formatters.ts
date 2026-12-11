@@ -187,6 +187,21 @@ export function formatDecimalAmount(
   return parsed === null ? fallback : formatTokenAmount(parsed, locale, options);
 }
 
+/**
+ * A stored decimal with every significant digit, for comparisons where rounding
+ * would hide a difference. Grouping and separators follow the locale.
+ */
+export function formatExactDecimalAmount(value: string | null | undefined, locale: string, fallback: string): string {
+  const match = value ? /^(-)?(\d+)(?:\.(\d+))?$/.exec(value.trim()) : null;
+  if (!match) return fallback;
+  const [, minus, integer, fraction = ""] = match;
+  const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+  const separator = new Intl.NumberFormat(locale).formatToParts(1.5).find((part) => part.type === "decimal")?.value ?? ".";
+  const digits = fraction.replace(/0+$/, "");
+  const zero = BigInt(integer) === 0n && digits.length === 0;
+  return `${minus && !zero ? "-" : ""}${format.format(BigInt(integer))}${digits ? `${separator}${digits}` : ""}`;
+}
+
 /** The one display form of a token amount and its value. */
 export function formatMoney(money: MoneyValue | undefined, locale: string, fallback: string, options: TokenFormatOptions = {}) {
   const smallest = 10 ** -(options.maximumFractionDigits ?? 6);
