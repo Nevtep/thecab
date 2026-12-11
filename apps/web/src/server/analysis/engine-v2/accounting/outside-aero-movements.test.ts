@@ -220,3 +220,36 @@ test("gas never comes out of a pool's idle ETH: what free ETH cannot cover stays
   assert.ok(gas.reasonCodes.includes("gas_fee_exceeds_free_native"));
   assert.equal(gas.coverageStatus, "partial");
 });
+
+const relayed = (id: string, minute: number, reason: string, protocolVersion: string | null, movements: Movement[]) => ({
+  ...event(id, "third_party_transaction_unattributed", "activity", minute, movements),
+  reasonCodes: ["third_party_transaction", reason],
+  metadataJson: { protocolVersion },
+});
+
+test("known assets a relayer moved both ways for the wallet move its balances, outside every protocol", () => {
+  const { residualInventory, cashFlows } = accountCashAndResidualInventory({
+    events: [
+      event("a", "cash_in_token_transfer", "cash", 0, [{ direction: "in", tokenAddress: USDC, amountRaw: "100", assetType: "erc20" }]),
+      // An approved USDC spend that paid the wallet ETH.
+      relayed("r", 1, "mixed_wallet_flows", null, [
+        { direction: "out", tokenAddress: USDC, amountRaw: "100", assetType: "erc20" },
+        { direction: "in", tokenAddress: null, amountRaw: "30", assetType: "native" },
+      ]),
+    ],
+  });
+
+  assert.deepEqual(balances(residualInventory), { [ETH]: "30" });
+  assert.deepEqual(cashFlows.map((flow) => flow.eventId), ["a"]);
+});
+
+test("other unattributed relayed transactions still book nothing new", () => {
+  const { residualInventory } = accountCashAndResidualInventory({
+    events: [
+      relayed("u", 0, "mixed_known_and_unknown_assets", null, [{ direction: "in", tokenAddress: USDC, amountRaw: "5", assetType: "erc20" }]),
+      relayed("p", 1, "mixed_wallet_flows", "aero", [{ direction: "in", tokenAddress: USDC, amountRaw: "5", assetType: "erc20" }]),
+    ],
+  });
+
+  assert.deepEqual(residualInventory, []);
+});

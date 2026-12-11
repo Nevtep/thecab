@@ -110,19 +110,31 @@ function isAeroPositionOrLock(chainId: number, tokenAddress: string | null) {
 
 const UNCLASSIFIED_EVENT_TYPE = "unclassified_transaction";
 const UNMAPPED_CALL_EVENT_TYPE = "protocol_contract_call_unmapped";
+/** Someone else's transaction that moved known assets both into and out of the wallet. */
+const RELAYED_EVENT_TYPE = "third_party_transaction_unattributed";
+const RELAYED_BOTH_WAYS_REASON = "mixed_wallet_flows";
+
+/** Classification writes `protocolVersion: null` only when no registry contract took part. */
+function hasNoProtocolEvidence(event: EngineV2DomainEventLike) {
+  const metadata = asRecord(event.metadataJson);
+  return "protocolVersion" in metadata && metadata.protocolVersion === null
+    && asStringArray(metadata.protocolVersions).length === 0;
+}
 
 /**
- * Moves balances without a label: an unclassified transaction, or a call no rule
- * maps on a contract outside every protocol (its ABI alone, like WETH's, proves
- * nothing). Unresolved protocol calls keep their movements out of the books.
+ * Moves balances without a label: an unclassified transaction; a call no rule maps
+ * on a contract outside every protocol (its ABI alone, like WETH's, proves
+ * nothing); or a relayed transaction that moved only known assets both ways for
+ * the wallet, outside every protocol. Unresolved protocol calls, unknown assets
+ * and excluded transfers keep their movements out of the books.
  */
 function isBalanceOnlyEvent(event: EngineV2DomainEventLike) {
   if (event.eventType === UNCLASSIFIED_EVENT_TYPE) return true;
-  if (event.eventType !== UNMAPPED_CALL_EVENT_TYPE) return false;
-  const metadata = asRecord(event.metadataJson);
-  // Classification writes `protocolVersion: null` only when no registry contract took part.
-  return "protocolVersion" in metadata && metadata.protocolVersion === null
-    && asStringArray(metadata.protocolVersions).length === 0;
+  if (event.eventType === UNMAPPED_CALL_EVENT_TYPE) return hasNoProtocolEvidence(event);
+  if (event.eventType === RELAYED_EVENT_TYPE) {
+    return event.reasonCodes.includes(RELAYED_BOTH_WAYS_REASON) && hasNoProtocolEvidence(event);
+  }
+  return false;
 }
 
 /** A reverted transaction: its value and transfers never happened. */
