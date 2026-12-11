@@ -104,4 +104,11 @@ On the reference wallet, the three positions above reproduce the on-chain review
 
 ## Open decisions
 
-None. The portfolio-level total is FR-011 (user decision, 2026-12-10).
+The portfolio-level total is FR-011 (user decision, 2026-12-10). Questions found during implementation (2026-12-11), each implemented as stated below until decided:
+
+1. **FR-012, pending AERO in the divisor.** Pending AERO of open deposits can still be claimed and sold, but FR-012 names only held AERO as the divisor. Should the portfolio divisor be `heldAero` or `heldAero + pendingAero`? *Implemented*: `heldAero + pendingAero`, both shown.
+2. **FR-012, bridged earned AERO.** Earned AERO bridged to the same wallet on another chain is not followed there. Is it held (sellable) or not sellable? *Implemented*: not sellable, figure `partial` with `earned_aero_bridged`.
+3. **FR-012, AERO deployed into a pool or swapped for several tokens.** Earned AERO added to an LP, or spent in a swap that received several or unpriced tokens, has no proceeds per earned AERO. *Implemented*: shown apart, figure `partial` (`earned_aero_outflow_unclassified`, `earned_aero_swap_proceeds_unknown`).
+4. **FR-001, legacy AERO.** Claims paid in legacy AERO are summed 1:1 with AERO (spec 017 FR-009) and valued at the current AERO price. Confirm.
+5. **FR-015 vs FR-012.** FR-015 values a position's rewards "as in FR-012" (sold AERO at swap proceeds), but FR-012 says sold AERO cannot be traced to one deposit without a new rule. Which rule assigns sales to a deposit? *Not implemented*.
+6. **FR-014, FR-015, FR-016, stablecoin legs.** They need chain-scoped USD-stablecoin configuration, which does not exist (`chains.ts` lists core token symbols only). Which tokens count as USD stablecoins per chain? *Not implemented*.

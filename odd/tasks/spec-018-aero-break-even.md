@@ -21,12 +21,15 @@ Branch: `feat/spec-018-aero-break-even` from `origin/upgrades` (one PR → `upgr
 - S16 (FR-016) "The Overview shows, for each volatile asset the wallet holds, the price at which the whole wallet's value equals the net capital the user brought in. ... If the net capital or any value is not fully covered, the figure is `partial` or `unavailable` with its reason codes, never a confident price."
 
 ## Tasks
-- T1 [S1 S2 S3 S5 S6 S10] break-even domain + claimed AERO and IL materialized on the deposit row + request-time overlay on deposit detail. Route: inline. Status: pending.
-- T2 [S4] shared pending AERO handling. Route: inline. Status: pending.
-- T3 [S7] pool aggregation on pool detail. Route: inline. Status: pending.
-- T4 [S8 S9 S13] deposit and pool UI + i18n en/es. Route: inline. Status: pending.
-- T5 [S11 S12 S13] Overview portfolio break-even. Route: inline. Status: pending.
-- T6 [S14 S15 S16] asset and capital break-even. Route: inline. Status: pending.
+- T1 [S1 S2 S3 S5 S6 S10] break-even domain + claimed AERO and IL materialized on the deposit row + request-time overlay on deposit detail. Route: inline. Status: done (5c21c35).
+- T2 [S4] shared pending AERO handling. Route: inline. Status: done (5c21c35).
+- T3 [S7] pool aggregation on pool detail. Route: inline. Status: done (5c21c35).
+- T4 [S8 S9 S13] deposit and pool UI + i18n en/es. Route: inline. Status: done (27bd1a8); list tables not changed.
+- T5 [S11 S12 S13] Overview portfolio break-even. Route: inline. Status: done (7e16fd6 engine, 3515f85 Overview).
+- T6 [S14 S15 S16] asset and capital break-even. Route: inline. Status: blocked, open decisions 5-6 in the spec.
 
 ## Log
 - L1 "Implement spec 018 (user roadmap, 2026-12-10)"
+- L2 (2026-12-11) Interpretations, recorded in the spec's Open decisions 1-4: portfolio divisor includes pending AERO; bridged, deployed and multi-token-swapped earned AERO make the figure partial; legacy AERO 1:1. Any missing input gives `unavailable` (FR-004/FR-005 literal); a pool with an unavailable deposit is unavailable with counts.
+- L3 (2026-12-11) Local DB, read-only: claimed AERO of tokenId 6338802 matches the review (2,939.58); its IL is unavailable locally (coverage), so the break-even success criteria were not reproduced without a re-analysis. Earned AERO tracker ran over the local wallets: outflows classified as swap and deployment, figure partial.
+- L4 (2026-12-11) T6 blocked: FR-014/015/016 need a USD-stablecoin configuration and an FR-015 sales rule (Open decisions 5-6).
