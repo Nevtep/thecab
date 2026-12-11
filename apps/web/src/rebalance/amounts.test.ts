@@ -4,6 +4,7 @@ import test from "node:test";
 import { getAmountsForLiquidity, getSqrtRatioAtTick } from "@/server/live/clMath";
 
 import {
+  batchPriceBound,
   executableShare,
   lacksPriceProtection,
   depositedAmounts,
@@ -99,4 +100,38 @@ test("a swap share is encoded first and its executable amount is what the router
 test("a minimum that rounds to zero while the token is expected means no price protection", () => {
   assert.equal(lacksPriceProtection([{ expected: 10n, minimum: 0n }]), true);
   assert.equal(lacksPriceProtection([{ expected: 0n, minimum: 0n }, { expected: 10n, minimum: 9n }]), false);
+});
+
+test("minimums are the band's lowest amounts with integer rounding only, no extra haircut", () => {
+  const sqrt = getSqrtRatioAtTick(0);
+  const liquidity = 10n ** 18n;
+  const full = { tickLower: -887200, tickUpper: 887200 };
+  const mins = removalMinimums(sqrt, full, liquidity, 1);
+  const band = priceBand(sqrt, 1).map((point) => getAmountsForLiquidity({ sqrtRatioX96: point, ...full, liquidity }));
+  assert.equal(mins.amount0Min, band.reduce((min, a) => (a.amount0 < min ? a.amount0 : min), band[0].amount0));
+  assert.equal(mins.amount1Min, band.reduce((min, a) => (a.amount1 < min ? a.amount1 : min), band[0].amount1));
+  // Copilot's case: with 1 bps slippage a move to tick 10 (about 10 bps) must break a minimum.
+  const moved = getAmountsForLiquidity({ sqrtRatioX96: getSqrtRatioAtTick(10), ...full, liquidity });
+  assert.ok(moved.amount0 < mins.amount0Min || moved.amount1 < mins.amount1Min);
+});
+
+test("a batch whose amounts do not change with the price has no price bound", () => {
+  const sqrt = getSqrtRatioAtTick(0);
+  const liquidity = 10n ** 18n;
+  // Copilot's case: no swap, from [1000, 2000] to [2000, 3000] at tick 0, only token0 in and out.
+  const exitRange = { tickLower: 1000, tickUpper: 2000 };
+  const newRange = { tickLower: 2000, tickUpper: 3000 };
+  const exit = getAmountsForLiquidity({ sqrtRatioX96: sqrt, ...exitRange, liquidity });
+  const insensitive = batchPriceBound({
+    sqrtPriceX96: sqrt, slippageBps: 50, exitRange, liquidity, exitMinimums: removalMinimums(sqrt, exitRange, liquidity, 50),
+    extra0: 0n, extra1: 0n, newRange, mintMinimums: mintMinimums(sqrt, newRange, exit.amount0, exit.amount1, 50),
+  });
+  assert.deepEqual(insensitive, { down: false, up: false });
+  // A position across the price is bounded both ways.
+  const across = { tickLower: -1000, tickUpper: 1000 };
+  const amounts = getAmountsForLiquidity({ sqrtRatioX96: sqrt, ...across, liquidity });
+  assert.deepEqual(batchPriceBound({
+    sqrtPriceX96: sqrt, slippageBps: 50, exitRange: across, liquidity, exitMinimums: removalMinimums(sqrt, across, liquidity, 50),
+    extra0: 0n, extra1: 0n, newRange: across, mintMinimums: mintMinimums(sqrt, across, amounts.amount0, amounts.amount1, 50),
+  }), { down: true, up: true });
 });

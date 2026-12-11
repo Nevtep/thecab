@@ -4,6 +4,7 @@ import test from "node:test";
 import enRebalance from "@/i18n/locales/en/rebalance.json";
 
 import {
+  assertSender,
   awaitSubmitted,
   createLatestGate,
   phaseAfterInvalidate,
@@ -27,16 +28,16 @@ const browserPlan = (overrides: { funds: Array<{ token: string; amount: string }
   chainId: 8453,
   tokenId: overrides.tokenId ?? "42",
   pool: { address: POOL, tickSpacing: 100, token0: { address: USDC }, token1: { address: CBBTC } },
-  newPosition: { gauge: GAUGE, amount0Min: "8", amount1Min: "9" },
+  newPosition: { gauge: GAUGE, amount0Min: "8", amount1Min: "9", staked: true },
   exit: { amount0Min: "1", amount1Min: "2" },
-  swap: { minAmountOut: "7" },
+  swap: { tokenIn: USDC, sharePips: "400000", minAmountOut: "7" },
   funds: overrides.funds,
 }) as never;
 
 /** The state the panel loaded on its own for the position it was opened for. */
 const opened = (overrides: { pool?: string; gauge?: string | null; tokenId?: string } = {}) => ({
   chainId: 8453,
-  position: { tokenId: overrides.tokenId ?? "42" },
+  position: { tokenId: overrides.tokenId ?? "42", staked: true },
   pool: { address: overrides.pool ?? POOL, tickSpacing: 100, token0: { address: USDC }, token1: { address: CBBTC } },
   gauge: overrides.gauge === undefined ? { address: GAUGE } : overrides.gauge === null ? null : { address: overrides.gauge },
 }) as never;
@@ -181,4 +182,10 @@ test("signing rebuilds from the reviewed request, not from what the form says no
   });
   assert.deepEqual(rebuildRequest(reviewed, { sqrtPriceX96: "123" }), { ...reviewed, expectedSqrtPriceX96: "123" });
   assert.equal(reviewed.expectedSqrtPriceX96, undefined, "the reviewed body is not mutated");
+});
+
+test("every transaction is sent from the position's wallet; another connected account aborts it", () => {
+  assert.equal(assertSender("0xAA", "0xaa"), "0xaa");
+  assert.throws(() => assertSender("0xbb", "0xaa"), /WRONG_WALLET/);
+  assert.throws(() => assertSender(undefined, "0xaa"), /WRONG_WALLET/);
 });

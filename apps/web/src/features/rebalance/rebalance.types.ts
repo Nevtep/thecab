@@ -48,7 +48,7 @@ export type RebalancePlanDto = {
   slippageBps: number;
   exit: { amount0: string; amount1: string; owed0: string; owed1: string; owedToWallet: boolean; amount0Min: string; amount1Min: string; pendingEmissions: string | null; emissionsTo: "wallet" | "router" | null; staked: boolean; penalty: { active: boolean; blocksLeft: string } };
   funds: Array<{ token: string; amount: string }>;
-  swap: { tokenIn: string; tokenOut: string; amountIn: string; quotedOut: string; minAmountOut: string; impactBps: number; ticksCrossed: number } | null;
+  swap: { tokenIn: string; tokenOut: string; sharePips: string; amountIn: string; quotedOut: string; minAmountOut: string; impactBps: number; ticksCrossed: number } | null;
   newPosition: { amount0: string; amount1: string; amount0Min: string; amount1Min: string; liquidity: string; staked: boolean; gauge: string | null };
   leftovers: { amount0: string; amount1: string };
   permissions: PlanPermissionDto[];

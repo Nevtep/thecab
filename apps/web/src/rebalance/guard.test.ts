@@ -19,6 +19,9 @@ const context = {
   chain, wallet: WALLET, gauge: GAUGE, tokens: [USDC, CBBTC], pool: POOL, tokenId: 42n, tickSpacing: 100, fundAmounts: { [USDC]: 5n },
   range: { tickLower: -62200, tickUpper: -61300 },
   minimums: { exit0: 1n, exit1: 2n, swapOut: 7n, mint0: 8n, mint1: 9n },
+  swap: { tokenIn: USDC, sharePips: 400_000n },
+  staked: true,
+  stakeNew: true,
 };
 const abi = parseAbi([
   "function approve(address,uint256)",
@@ -117,8 +120,8 @@ test("zero minimums, a zero minOut or mint ticks other than the reviewed range a
   const mint = { token0: USDC, token1: CBBTC, tickSpacing: 100, tickLower: -62200, tickUpper: -61300, amount0Min: 8n, amount1Min: 9n };
   assert.deepEqual(guard(plan({ mint: { ...mint, amount0Min: 0n, amount1Min: 0n } })), { ok: false, reason: "AMOUNT_NOT_ALLOWED" });
   assert.deepEqual(guard(plan({ mint: { ...mint, tickLower: -887200, tickUpper: 887200 } })), { ok: false, reason: "RANGE_NOT_ALLOWED" });
-  assert.deepEqual(guard(plan({ swap: null })), { ok: true, kind: "execute" }, "no swap is fine when the plan has none");
-  assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(plan({ swap: null }), 1_800_000_000n)), { ...context, minimums: { ...context.minimums, swapOut: null } }), { ok: true, kind: "execute" });
+  assert.deepEqual(guard(plan({ swap: null })), { ok: false, reason: "COMMAND_MISSING" }, "the plan's swap cannot be dropped");
+  assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(plan({ swap: null }), 1_800_000_000n)), { ...context, swap: null, minimums: { ...context.minimums, swapOut: null } }), { ok: true, kind: "execute" }, "no swap is fine when the plan has none");
 });
 
 test("a second swap or a second mint in one execute is refused", () => {
@@ -129,4 +132,31 @@ test("a second swap or a second mint in one execute is refused", () => {
   assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(twoSwaps, 1_800_000_000n)), context), { ok: false, reason: "COMMAND_NOT_ALLOWED" });
   const twoMints = [...ops.slice(0, -1), { ...mint, recipient: WALLET }, ops.at(-1)!];
   assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(twoMints, 1_800_000_000n)), context), { ok: false, reason: "COMMAND_NOT_ALLOWED" });
+});
+
+test("the swap must spend exactly the plan's token and encoded share", () => {
+  const guard = (swap: NonNullable<Parameters<typeof plan>[0]>["swap"]) => guardRebalanceTx(execute(encodeRebalanceExecute(plan({ swap }), 1_800_000_000n)), context);
+  assert.deepEqual(guard({ pool: POOL, tokenIn: USDC, sharePips: 600_000n, minAmountOut: 7n }), { ok: false, reason: "AMOUNT_NOT_ALLOWED" });
+  assert.deepEqual(guard({ pool: POOL, tokenIn: CBBTC, sharePips: 400_000n, minAmountOut: 7n }), { ok: false, reason: "TOKEN_NOT_ALLOWED" });
+});
+
+test("the mint must spend the whole router balance of both tokens", () => {
+  const data = encodeRebalanceExecute(plan(), 1_800_000_000n);
+  // Re-encode the mint input with half spends: 500000 pips instead of 1000000.
+  const half = data.replace(/(0{58}0f4240)/g, (match, _g, offset) => (offset > 0 ? "0".repeat(59) + "7a120" : match));
+  assert.notEqual(half, data);
+  assert.deepEqual(guardRebalanceTx(execute(half as Hex), context), { ok: false, reason: "AMOUNT_NOT_ALLOWED" });
+});
+
+test("a batch without its closing commands, its mint or its stake is refused", () => {
+  const without = (name: string) => plan().filter((op) => op.name !== name);
+  for (const name of ["UNSTAKE_GAUGE", "DECREASE_CL_LIQUIDITY", "COLLECT_CL_FEES", "BURN_CL_POSITION", "CL_SWAP_EXACT_IN", "MINT_CL_POSITION", "STAKE_GAUGE"]) {
+    assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(without(name), 1_800_000_000n)), context), { ok: false, reason: "COMMAND_MISSING" }, name);
+  }
+  const noMintNoStake = plan().filter((op) => op.name !== "MINT_CL_POSITION" && op.name !== "STAKE_GAUGE");
+  assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(noMintNoStake, 1_800_000_000n)), context), { ok: false, reason: "COMMAND_MISSING" });
+  // An unstaked position has no unstake; a plan that does not stake has no stake.
+  const unstaked = plan({ position: { tokenId: 42n, liquidity: 1000n, gauge: GAUGE, staked: false }, stakeNewPosition: false });
+  assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(unstaked, 1_800_000_000n)), { ...context, staked: false, stakeNew: false }), { ok: true, kind: "execute" });
+  assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(plan(), 1_800_000_000n)), { ...context, staked: false, stakeNew: false }), { ok: false, reason: "COMMAND_NOT_ALLOWED" });
 });

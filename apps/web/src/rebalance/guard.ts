@@ -3,7 +3,9 @@
  * of the chain's registry (Metarouter, position manager), the gauge validated for the position, or a token of the
  * plan; each target accepts only its own selectors, and every permission goes to the Metarouter. An `execute` may
  * carry only the rebalance commands, each at most once (FUND_ERC20 once per token), with the router or the wallet as
- * recipients, minting exactly the reviewed range and with exactly the plan's minimums.
+ * recipients, minting exactly the reviewed range with the whole router balance, swapping exactly the plan's share and
+ * with exactly the plan's minimums. The closing commands and one mint (and the stakes the plan asks for) must all be
+ * there: a batch that only withdraws is not the reviewed rebalance.
  */
 import { decodeAbiParameters, decodeFunctionData, parseAbi, type Hex } from "viem";
 
@@ -34,6 +36,11 @@ export type GuardContext = {
   range: { tickLower: number; tickUpper: number };
   /** The plan's slippage minimums; the calldata must carry these exact values. `swapOut` null: no swap allowed. */
   minimums: { exit0: bigint; exit1: bigint; swapOut: bigint | null; mint0: bigint; mint1: bigint };
+  /** The plan's swap: its input token and the share of the router balance it is encoded with; null for no swap. */
+  swap: { tokenIn: string; sharePips: bigint } | null;
+  /** The position is staked (the batch must unstake it) and the new one is staked (the batch must stake it). */
+  staked: boolean;
+  stakeNew: boolean;
 };
 export type GuardResult =
   | { ok: true; kind: "execute" | "approve_token" | "approve_position" | "approve_gauge" }
@@ -53,7 +60,8 @@ export type GuardResult =
       | "AMOUNT_NOT_ALLOWED"
       | "POSITION_NOT_ALLOWED"
       | "POOL_NOT_ALLOWED"
-      | "RANGE_NOT_ALLOWED";
+      | "RANGE_NOT_ALLOWED"
+      | "COMMAND_MISSING";
   };
 
 const lower = (value: unknown) => String(value).toLowerCase();
@@ -63,6 +71,12 @@ function fundAmount(context: GuardContext, token: unknown) {
   const entry = Object.entries(context.fundAmounts).find(([address]) => lower(address) === lower(token));
   return entry ? entry[1] : null;
 }
+
+const ALL_PIPS = 1_000_000n;
+const spendIs = (spend: unknown, mode: number, value: bigint) => {
+  const entry = spend as { mode?: unknown; value?: unknown } | undefined;
+  return Number(entry?.mode) === mode && entry?.value === value;
+};
 
 const payloadTokenId = (payload: unknown) => decodeAbiParameters([{ type: "uint256" }], payload as Hex)[0];
 
@@ -103,11 +117,13 @@ function guardExecute(data: Hex, context: GuardContext): GuardResult {
     const params = args.params ?? {};
     switch (operation.name as RebalanceOpName) {
       case "UNSTAKE_GAUGE":
+        if (!context.staked) return refuse("COMMAND_NOT_ALLOWED");
         if (args.allowPenalty !== false) return refuse("COMMAND_NOT_ALLOWED");
         if (lower(args.gauge) !== gauge) return refuse("GAUGE_NOT_ALLOWED");
         if (payloadTokenId(args.payload) !== context.tokenId) return refuse("POSITION_NOT_ALLOWED");
         break;
       case "STAKE_GAUGE":
+        if (!context.stakeNew) return refuse("COMMAND_NOT_ALLOWED");
         if (lower(args.gauge) !== gauge) return refuse("GAUGE_NOT_ALLOWED");
         // 0 is the position minted in this batch.
         if (payloadTokenId(args.payload) !== 0n) return refuse("POSITION_NOT_ALLOWED");
@@ -139,9 +155,11 @@ function guardExecute(data: Hex, context: GuardContext): GuardResult {
       case "CL_SWAP_EXACT_IN":
         if (params.payerIsUser !== false) return refuse("COMMAND_NOT_ALLOWED");
         if (!Array.isArray(params.pools) || params.pools.length !== 1 || lower(params.pools[0]) !== lower(context.pool)) return refuse("POOL_NOT_ALLOWED");
-        if (!tokens.has(lower(params.tokenIn))) return refuse("TOKEN_NOT_ALLOWED");
+        if (!context.swap || context.minimums.swapOut === null) return refuse("COMMAND_NOT_ALLOWED");
+        if (lower(params.tokenIn) !== lower(context.swap.tokenIn)) return refuse("TOKEN_NOT_ALLOWED");
         if (lower(params.recipient) !== router) return refuse("RECIPIENT_NOT_ALLOWED");
-        if (context.minimums.swapOut === null) return refuse("COMMAND_NOT_ALLOWED");
+        // The share the plan quoted, as a share of the router balance (mode 1), not any other amount.
+        if (!spendIs(params.amountIn, 1, context.swap.sharePips)) return refuse("AMOUNT_NOT_ALLOWED");
         if (params.minAmountOut !== context.minimums.swapOut) return refuse("AMOUNT_NOT_ALLOWED");
         break;
       case "MINT_CL_POSITION":
@@ -152,9 +170,16 @@ function guardExecute(data: Hex, context: GuardContext): GuardResult {
         if (![router, lower(context.wallet)].includes(lower(params.recipient))) return refuse("RECIPIENT_NOT_ALLOWED");
         if (Number(params.tickLower) !== context.range.tickLower || Number(params.tickUpper) !== context.range.tickUpper) return refuse("RANGE_NOT_ALLOWED");
         if (params.amount0Min !== context.minimums.mint0 || params.amount1Min !== context.minimums.mint1) return refuse("AMOUNT_NOT_ALLOWED");
+        // The whole router balance of both tokens, as the preview assumes.
+        if (!spendIs(params.spend0, 1, ALL_PIPS) || !spendIs(params.spend1, 1, ALL_PIPS)) return refuse("AMOUNT_NOT_ALLOWED");
         break;
     }
   }
+  const required: RebalanceOpName[] = ["DECREASE_CL_LIQUIDITY", "COLLECT_CL_FEES", "BURN_CL_POSITION", "MINT_CL_POSITION"];
+  if (context.staked) required.push("UNSTAKE_GAUGE");
+  if (context.stakeNew) required.push("STAKE_GAUGE");
+  if (context.swap) required.push("CL_SWAP_EXACT_IN");
+  if (required.some((name) => !seen.has(name))) return refuse("COMMAND_MISSING");
   return { ok: true, kind: "execute" };
 }
 

@@ -9,7 +9,7 @@ import { encodeFunctionData, type Hex } from "viem";
 
 import { getRebalanceChain, type RebalanceChain } from "@/chains/rebalance";
 import { getAmountsForLiquidity, isInRange } from "@/server/live/clMath";
-import { depositedAmounts, executableShare, lacksPriceProtection, minimumOut, mintMinimums, removalMinimums } from "@/rebalance/amounts";
+import { batchPriceBound, depositedAmounts, executableShare, lacksPriceProtection, minimumOut, mintMinimums, removalMinimums } from "@/rebalance/amounts";
 import { buildExitOps, buildRebalanceOps, encodeRebalanceExecute, verifyRebalanceRoundTrip } from "@/rebalance/commands";
 import { guardRebalanceTx, type GuardContext, type SignableTx } from "@/rebalance/guard";
 import { sizeRebalanceSwap } from "@/rebalance/swapSizing";
@@ -81,7 +81,8 @@ export type RebalancePlan = {
     penalty: { active: boolean; blocksLeft: bigint };
   };
   funds: Array<{ token: string; amount: bigint }>;
-  swap: { tokenIn: string; tokenOut: string; amountIn: bigint; quotedOut: bigint; minAmountOut: bigint; impactBps: number; ticksCrossed: number } | null;
+  /** `sharePips` is the share of the router balance the swap is encoded with; `amountIn` is what it spends. */
+  swap: { tokenIn: string; tokenOut: string; sharePips: bigint; amountIn: bigint; quotedOut: bigint; minAmountOut: bigint; impactBps: number; ticksCrossed: number } | null;
   newPosition: { amount0: bigint; amount1: bigint; amount0Min: bigint; amount1Min: bigint; liquidity: bigint; staked: boolean; gauge: string | null };
   /** What the router returns to the wallet at the end, estimated at the quoted price. */
   leftovers: { amount0: bigint; amount1: bigint };
@@ -235,6 +236,7 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
     swap = {
       tokenIn,
       tokenOut: sized.zeroForOne ? pool.token1.address : pool.token0.address,
+      sharePips: share.sharePips,
       amountIn,
       quotedOut: quote.amountOut,
       minAmountOut: minimumOut(quote.amountOut, request.slippageBps),
@@ -290,6 +292,9 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
       mint0: mintMins.amount0Min,
       mint1: mintMins.amount1Min,
     },
+    swap: swap ? { tokenIn: swap.tokenIn, sharePips: share.sharePips } : null,
+    staked: position.staked,
+    stakeNew: stakeNewPosition,
   };
   if (![execute, ...permissions].every((tx) => guardRebalanceTx(tx, guardContext).ok)) return fail("GUARD_REFUSED");
 
@@ -306,7 +311,24 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
     { expected: deposit.amount0, minimum: mintMins.amount0Min },
     { expected: deposit.amount1, minimum: mintMins.amount1Min },
     ...(swap ? [{ expected: swap.quotedOut, minimum: swap.minAmountOut }] : []),
-  ])) blockers.push("NO_PRICE_PROTECTION");
+  ])) {
+    blockers.push("NO_PRICE_PROTECTION");
+  } else if (!swap) {
+    // Without a swap only the minimums bound the price, and only if the amounts depend on it past the band.
+    const nonNegative = (value: bigint) => (value > 0n ? value : 0n);
+    const bound = batchPriceBound({
+      sqrtPriceX96: pool.sqrtPriceX96,
+      slippageBps: request.slippageBps,
+      exitRange: currentRange,
+      liquidity: position.liquidity,
+      exitMinimums,
+      extra0: nonNegative(balance0 - exitExpected.amount0),
+      extra1: nonNegative(balance1 - exitExpected.amount1),
+      newRange,
+      mintMinimums: mintMins,
+    });
+    if (!bound.down || !bound.up) blockers.push("NO_PRICE_PROTECTION");
+  }
   if (request.expectedSqrtPriceX96 !== undefined && priceMoveBps(request.expectedSqrtPriceX96, pool.sqrtPriceX96) > request.slippageBps) {
     blockers.push("PRICE_MOVED");
   }

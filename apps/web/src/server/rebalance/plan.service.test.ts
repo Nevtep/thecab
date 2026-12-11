@@ -279,3 +279,14 @@ test("the quote, the preview and the mint use the amount the encoded share will 
   assert.equal(quoted, executable, "quoted amount = what the router spends");
   assert.equal(plan.swap.amountIn, executable, "preview amount = what the router spends");
 });
+
+test("a batch whose amounts ignore the price (no swap, one token in and out) is blocked too", async () => {
+  // Copilot's case: from [1000, 2000] to [2000, 3000] at tick 0, all token0, no swap, minimums positive.
+  const plan = await buildRebalancePlan({ ...request, tickLower: 2000, tickUpper: 3000 }, deps({
+    with: state({ position: { ...state().position, tickLower: 1000, tickUpper: 2000 } }),
+  }));
+  assert.equal(plan.status, "ready");
+  if (plan.status !== "ready") return;
+  assert.equal(plan.swap, null);
+  assert.ok(plan.blockers.includes("NO_PRICE_PROTECTION"), JSON.stringify(plan.blockers));
+});

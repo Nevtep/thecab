@@ -153,8 +153,20 @@ export function guardPlanTx(
         mint0: BigInt(plan.newPosition.amount0Min),
         mint1: BigInt(plan.newPosition.amount1Min),
       },
+      swap: plan.swap ? { tokenIn: plan.swap.tokenIn, sharePips: BigInt(plan.swap.sharePips) } : null,
+      staked: opened.position.staked,
+      stakeNew: plan.newPosition.staked,
     },
   ).ok;
+}
+
+/**
+ * The account a transaction is sent from must be the position's wallet; checked right before each send, since the
+ * user may switch accounts while earlier receipts are awaited.
+ */
+export function assertSender(connected: string | undefined, wallet: string): `0x${string}` {
+  if (!connected || connected.toLowerCase() !== wallet.toLowerCase()) throw new Error("WRONG_WALLET");
+  return wallet.toLowerCase() as `0x${string}`;
 }
 
 /** An edit drops a preview in flight, so its spinner stops; a signing phase is never interrupted by it. */

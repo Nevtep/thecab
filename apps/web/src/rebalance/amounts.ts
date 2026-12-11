@@ -54,11 +54,6 @@ export function priceBand(sqrtPriceX96: bigint, slippageBps: number): bigint[] {
   });
 }
 
-function shaved(value: bigint) {
-  // 0.1 % under the band minimum absorbs rounding between this model and the pool.
-  return (value * 999n) / 1000n;
-}
-
 /** Minimum amounts a removal of `liquidity` must give while the price stays inside the slippage band. */
 export function removalMinimums(sqrtPriceX96: bigint, range: TickRange, liquidity: bigint, slippageBps: number) {
   let amount0Min: bigint | null = null;
@@ -68,7 +63,7 @@ export function removalMinimums(sqrtPriceX96: bigint, range: TickRange, liquidit
     amount0Min = amount0Min === null || amounts.amount0 < amount0Min ? amounts.amount0 : amount0Min;
     amount1Min = amount1Min === null || amounts.amount1 < amount1Min ? amounts.amount1 : amount1Min;
   }
-  return { amount0Min: shaved(amount0Min ?? 0n), amount1Min: shaved(amount1Min ?? 0n) };
+  return { amount0Min: amount0Min ?? 0n, amount1Min: amount1Min ?? 0n };
 }
 
 /** Minimum amounts a mint of `amount0`/`amount1` must deposit while the price stays inside the slippage band. */
@@ -80,7 +75,7 @@ export function mintMinimums(sqrtPriceX96: bigint, range: TickRange, amount0: bi
     amount0Min = amount0Min === null || deposit.amount0 < amount0Min ? deposit.amount0 : amount0Min;
     amount1Min = amount1Min === null || deposit.amount1 < amount1Min ? deposit.amount1 : amount1Min;
   }
-  return { amount0Min: shaved(amount0Min ?? 0n), amount1Min: shaved(amount1Min ?? 0n) };
+  return { amount0Min: amount0Min ?? 0n, amount1Min: amount1Min ?? 0n };
 }
 
 /** Quoted output less the slippage the user chose; the quote, never an external price, sets it. */
@@ -109,6 +104,38 @@ export function executableShare(part: bigint, balance: bigint) {
  */
 export function lacksPriceProtection(entries: ReadonlyArray<{ expected: bigint; minimum: bigint }>) {
   return entries.some((entry) => entry.expected > 0n && entry.minimum === 0n);
+}
+
+/** Square-root price after the price moves by `fraction` (negative: down). */
+function movedSqrt(sqrtPriceX96: bigint, fraction: number) {
+  return (sqrtPriceX96 * BigInt(Math.round(Math.sqrt(1 + fraction) * 1e12))) / 1_000_000_000_000n;
+}
+
+/**
+ * Whether a batch without a swap reverts when the price leaves the slippage band, per direction: the exit's or the
+ * mint's minimums must fail one basis point past the band. A batch whose amounts do not depend on the price there
+ * (one token in and out, out of range on both sides) has no price bound at all.
+ */
+export function batchPriceBound(input: {
+  sqrtPriceX96: bigint;
+  slippageBps: number;
+  exitRange: TickRange;
+  liquidity: bigint;
+  exitMinimums: { amount0Min: bigint; amount1Min: bigint };
+  /** Router balance beyond the principal (fees, funds), which does not move with the price. */
+  extra0: bigint;
+  extra1: bigint;
+  newRange: TickRange;
+  mintMinimums: { amount0Min: bigint; amount1Min: bigint };
+}) {
+  const past = (input.slippageBps + 1) / 10_000;
+  const bounded = (sqrt: bigint) => {
+    const exit = getAmountsForLiquidity({ sqrtRatioX96: sqrt, ...input.exitRange, liquidity: input.liquidity });
+    if (exit.amount0 < input.exitMinimums.amount0Min || exit.amount1 < input.exitMinimums.amount1Min) return true;
+    const deposit = depositedAmounts(sqrt, input.newRange, exit.amount0 + input.extra0, exit.amount1 + input.extra1);
+    return deposit.amount0 < input.mintMinimums.amount0Min || deposit.amount1 < input.mintMinimums.amount1Min;
+  };
+  return { down: bounded(movedSqrt(input.sqrtPriceX96, -past)), up: bounded(movedSqrt(input.sqrtPriceX96, past)) };
 }
 
 export { PIPS };
