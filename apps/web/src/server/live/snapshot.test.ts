@@ -301,3 +301,27 @@ test("the snapshot reads the AERO price even when the wallet holds no position o
   // A price that is only read, not owed, adds no reason code.
   assert.equal(result.status === "ok" && result.snapshot.coverage, "full");
 });
+
+test("idle-only tokens get their decimals and price in the shared read, with nothing else changed", async () => {
+  clearLiveSnapshotMemoryForTests();
+  const idle = "0x00000000000000000000000000000000000000e9";
+  const native = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+  const requested: string[] = [];
+  const d = deps({
+    readIdleTokens: async () => [idle, native],
+    readBalances: async ({ tokens }) => ({ balances: Object.fromEntries(tokens.map((item) => [item, "40"])), reasonCodes: [] }),
+    loadInfo: async ({ tokens }) => {
+      requested.push(...tokens.map((token) => token.toLowerCase()));
+      return new Map(tokens.map((token) => [token.toLowerCase(), { decimals: 6, price: { usd: 1, lastUpdatedAt: null } }]));
+    },
+  });
+  const result = await getLiveSnapshot({ chainId: 8453, walletAddress: WALLET }, d);
+  assert.ok(result.status === "ok");
+  // The native coin has no contract to read: the chain names the token whose price stands for it.
+  assert.deepEqual(requested.sort(), [idle, "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee", "0x4200000000000000000000000000000000000006"].sort());
+  assert.deepEqual(result.snapshot.tokenInfo?.[idle], { decimals: 6, price: { usd: 1, lastUpdatedAt: null } });
+  // Existing consumers see the same snapshot: balances, coverage and reasons are unchanged.
+  assert.deepEqual(result.snapshot.walletBalances, { [idle]: "40", [native]: "40" });
+  assert.equal(result.snapshot.coverage, "full");
+  assert.deepEqual(result.snapshot.reasonCodes, []);
+});

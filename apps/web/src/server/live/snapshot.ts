@@ -1,5 +1,6 @@
 import type { Address } from "viem";
 
+import { NATIVE_TOKEN_ADDRESS, nativePriceToken } from "@/chains/chains";
 import { getRedisClient } from "@/server/cache/redis";
 import { listProtocolContracts } from "@/server/protocols/registry";
 
@@ -172,10 +173,11 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
   const idleTokens = deps.readIdleTokens ?? (deps.readPositions ? async () => [] : readIdleTokens);
   const readBalances = async () => {
     const tokens = await idleTokens(input).catch(() => null);
-    if (tokens === null) return { balances: {}, reasonCodes: ["idle_tokens_unavailable"], failed: null };
-    if (tokens.length === 0) return { balances: {}, reasonCodes: [], failed: [] as string[] };
+    if (tokens === null) return { balances: {}, reasonCodes: ["idle_tokens_unavailable"], failed: null, listed: [] as string[] };
+    if (tokens.length === 0) return { balances: {}, reasonCodes: [], failed: [] as string[], listed: [] as string[] };
     const read = await (deps.readBalances ?? readLiveTokenBalances)({ ...args, tokens });
-    return { ...read, failed: tokens.map((token) => token.toLowerCase()).filter((token) => read.balances[token] === undefined) };
+    const listed = tokens.map((token) => token.toLowerCase());
+    return { ...read, listed, failed: listed.filter((token) => read.balances[token] === undefined) };
   };
   const [positions, locks, basic, balances] = await Promise.all([
     (deps.readPositions ?? readLivePositions)(args),
@@ -202,7 +204,11 @@ async function compute(input: { chainId: number; walletAddress: string }, deps: 
   const aeroPriceTokens = listProtocolContracts({ chainId: input.chainId, role: "aero_token" })
     .filter((entry) => entry.protocolVersion === "aero")
     .map((entry) => entry.address as Address);
-  const tokens = [...new Set([...positions.positions.flatMap((p) => [p.token0, p.token1]), ...basicTokens, ...rewardTokens, ...lockTokens.values(), ...aeroPriceTokens]
+  // Idle tokens too, so a balance held outside any position can be shown in units and USD; the
+  // native coin has no contract to read (its price token is named by the chain configuration).
+  const nativeStandIn = balances.listed.includes(NATIVE_TOKEN_ADDRESS) ? nativePriceToken(input.chainId) : null;
+  const idleInfoTokens = [...balances.listed.filter((token) => token !== NATIVE_TOKEN_ADDRESS), ...(nativeStandIn ? [nativeStandIn] : [])] as Address[];
+  const tokens = [...new Set([...positions.positions.flatMap((p) => [p.token0, p.token1]), ...basicTokens, ...rewardTokens, ...lockTokens.values(), ...aeroPriceTokens, ...idleInfoTokens]
     .map((token) => token.toLowerCase() as Address))];
   const info = await (deps.loadInfo ?? loadTokenInfo)({ chainId: input.chainId, tokens, block });
   const valuations = valuePositions(positions.positions, info);
