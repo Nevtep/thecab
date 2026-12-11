@@ -1285,6 +1285,7 @@ function normalizeGovernanceEventType(value: string) {
   if (value === "nft_received_by_transfer") return "lock_received";
   if (value === "nft_sent_by_transfer") return "lock_sent";
   if (value === "governance_lock_merge") return "lock_merged";
+  if (value === "governance_lock_delegate") return "lock_delegated";
   if (value === "governance_managed_exit") return "relay_exited";
   if (value === "governance_relay_reward_claim") return "governance_reward";
   if (value.includes("reset")) return "vote_reset";

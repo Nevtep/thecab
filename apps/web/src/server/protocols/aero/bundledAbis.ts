@@ -22,6 +22,7 @@ import splitter from "./abis/0x9beb95cced809c0667bbb6577ee4066ac5cc1156.json";
 import maxiRelay from "./abis/0x3909f8b833a8beba57cef8c6e713e885b6c359ce.json";
 import protocolRelay from "./abis/0xd5e7843396308aeb6c6d790200923a18aeeb1fa0.json";
 import volatilePool from "./abis/0x0526cf035c1156b5c598b0d3c2445e38af2e8bde.json";
+import rootVoter from "./abis/0x49d7d4f17ec56ef8fa04e464af5d1a4942cc31e6.json";
 
 export type BundledAbiEntry = AbiRegistryEntry & {
   protocolVersion: ProtocolVersion;
@@ -35,7 +36,7 @@ export type BundledAbiEntry = AbiRegistryEntry & {
 
 const ARTIFACTS = [
   aeroToken, xAeroToken, votingEscrow, positionManager, metarouter, aerodromeMigration, lpMigrator, splitter,
-  maxiRelay, protocolRelay, volatilePool,
+  maxiRelay, protocolRelay, volatilePool, rootVoter,
 ] as unknown as Array<ContractAbiRecord & { abi: readonly unknown[] }>;
 
 /** Manifest kinds that are also engine contract kinds; the rest are plain observed contracts. */

@@ -215,6 +215,7 @@
     "governance_lock_created": "Lock created",
     "governance_lock_increase": "Lock amount increased",
     "governance_relay_exit": "Relay exit",
+    "governance_lock_delegate": "Lock voting power delegated",
     "governance_lock_extend": "Lock extended",
     "governance_lock_merge": "Locks merged",
     "governance_lock_withdraw": "Lock withdrawn",

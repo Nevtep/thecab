@@ -19,7 +19,7 @@ export const METAROUTER_FIXTURE_WALLET = "0xb4cdced602d0cf229996dd2055147e145e0f
 
 export type MetarouterFixtureName =
   "mint-a" | "mint-b" | "swap" | "withdraw" | "basic-add-liquidity" | "basic-add-and-stake"
-  | "bridge-out" | "bridge-return-delivery" | "ethereum-bridge-in" | "ethereum-bridge-out";
+  | "bridge-out" | "bridge-return-delivery" | "ethereum-bridge-in" | "ethereum-bridge-out" | "increase" | "relay-join";
 
 export type RawMetarouterFixture = {
   /** Absent in the Base fixtures written before the multichain phase. */

@@ -108,3 +108,20 @@ test("an epoch keeps what each lock did apart", async () => {
     [[`8453:${SAERO}:5`, "reset"], [`8453:${LEGACY}:5`, "not_reset"]],
   );
 });
+
+test("a lock delegation is a governance event and a lifecycle step of its own", async () => {
+  lockRows = [];
+  const { runChronologicalAccounting } = await import("@/server/analysis/engine-v2/accounting");
+  const { materializeGovernanceRows } = await import("./dataview-materializers");
+  const { loadMaterializationContext } = await import("./load-materialization-context");
+  const accounting = runChronologicalAccounting({ events: [{ ...event("d", SAERO), eventType: "governance_lock_delegate" }] });
+  const context = await loadMaterializationContext({ chainId: 8453, accounting });
+  const rows = materializeGovernanceRows(accounting, context).map((row) => row.rowJson as {
+    kind: string;
+    event?: { eventType: string; protocolSurface: string };
+    lockPanel?: { lifecycle: Array<{ eventType: string }> };
+  });
+
+  assert.deepEqual(rows.filter((row) => row.kind === "event").map((row) => [row.event!.eventType, row.event!.protocolSurface]), [["lock_delegated", "voting_escrow"]]);
+  assert.deepEqual(rows.filter((row) => row.kind === "lock").map((row) => row.lockPanel!.lifecycle.map((item) => item.eventType)), [["lock_delegated"]]);
+});

@@ -92,6 +92,15 @@ test("a Relay stake is marked delegated and, when its managed lock is permanent,
   assert.equal(out.summary.lockExpiry.permanent, true);
 });
 
+test("an owned sAERO stake carries the lock its voting power is delegated to, as read live", () => {
+  const delegated = applyLiveGovernance(response(), result([lock({ protocolVersion: "aero", relay: null, delegateTokenId: "77" })]));
+  assert.equal(delegated.locks.rows[0].delegateTokenId, "77");
+  const unread = applyLiveGovernance(response(), result([lock({ protocolVersion: "aero", relay: null, delegateTokenId: null })]));
+  assert.equal(unread.locks.rows[0].delegateTokenId, null);
+  const legacy = applyLiveGovernance(response(), result([lock({ relay: null })]));
+  assert.equal(legacy.locks.rows[0].delegateTokenId, undefined);
+});
+
 const GAUGE_A = "0x74a30b3357121a822adb91a539f4b11b5fb7cb3f";
 const GAUGE_B = "0x2f68e89ad5176d1fca1b4cac7265536a539807e7";
 const POOL_A = "0x42609aa1e58c5dd7e5a012dc74118fff975f0eac";

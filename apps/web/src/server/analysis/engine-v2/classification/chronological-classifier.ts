@@ -470,7 +470,7 @@ export function classifyTransactionsChronologically(input: {
     return classifyAeroDirectTransaction(aero) ?? classifyAeroTransaction(aero) ?? [unresolvedAeroCall(
       classifyManualDepositTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
       classifyStrategyTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
-      classifyGovernanceTransaction({ tx, walletAddress: input.walletAddress, registry }) ??
+      classifyGovernanceTransaction({ tx, walletAddress: input.walletAddress, registry, gauges: basicFacts.catalog.gauges }) ??
       classifyBaseTransaction({ tx, walletAddress: input.walletAddress, registry, chainId: input.chainId }),
       { tx, walletAddress: input.walletAddress, chainId: input.chainId, basicFacts },
     )];
