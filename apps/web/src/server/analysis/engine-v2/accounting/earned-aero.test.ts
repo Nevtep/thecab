@@ -100,6 +100,18 @@ test("earned AERO withdrawn with no stored price at the transfer stays unresolve
   assert.deepEqual(earnedAero.reasonCodes, ["earned_aero_withdrawal_price_missing"]);
 });
 
+test("a withdrawal priced only by a stale quote does not count as resolved proceeds", () => {
+  const { earnedAero } = accountCashAndResidualInventory({
+    events: [
+      claim("c1", 0, "100"),
+      event("gift", "cash_out_token_transfer", "cash", 1, [{ direction: "out", tokenAddress: AERO, amountRaw: "40", valueUsdAtEvent: "12", priceStale: true } as Movement]),
+    ],
+    earnedArrivals: earned([["c1", AERO, "100"]]),
+  });
+  assert.deepEqual(earnedAero.outflows.map((flow) => [flow.purpose, flow.proceedsUsd]), [["cash_out", null]]);
+  assert.deepEqual(earnedAero.reasonCodes, ["earned_aero_withdrawal_price_missing"]);
+});
+
 test("a bridge of earned AERO stays a bridge: no proceeds even when the movement has a value", () => {
   const { earnedAero } = accountCashAndResidualInventory({
     events: [

@@ -243,6 +243,7 @@
     "aero_price_stale": "Falló la lectura en vivo; nunca se usa un precio viejo de AERO.",
     "earned_aero_swap_proceeds_unknown": "Un swap de AERO ganado recibió varios tokens o tokens sin precio, así que no se sabe cuánto trajo.",
     "earned_aero_outflow_unclassified": "AERO ganado salió de la wallet de una forma que no es swap, bloqueo ni transferencia.",
+    "earned_aero_sent": "Parte del AERO que reclamó este depósito se envió a otra dirección.",
     "earned_aero_withdrawal_price_missing": "El AERO ganado que salió de la wallet no tiene precio guardado para el momento de la transferencia, así que no se sabe cuánto cuenta.",
     "earned_aero_bridged": "AERO ganado se puenteó a otra red; allí no se sigue.",
     "earned_aero_arrival_untracked": "Parte del AERO reclamado no llegó a los libros de la wallet, así que no se sabe qué pasó con él.",

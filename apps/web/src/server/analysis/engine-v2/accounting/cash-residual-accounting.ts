@@ -170,6 +170,8 @@ function movementEntries(event: EngineV2DomainEventLike): Array<{
   tokenAddress: string | null;
   amountRaw: string | null;
   valueUsdAtEvent: string | null;
+  /** The value came from a quote outside the match window around the transfer: shown, never proceeds. */
+  priceStale?: boolean;
   /** An identity, not an amount of a token: never residual inventory. */
   positionOrLockNft?: boolean;
   /** Any NFT (ERC721 or ERC1155): never a token balance. */
@@ -194,6 +196,7 @@ function movementEntries(event: EngineV2DomainEventLike): Array<{
         tokenAddress: item.assetType === "native" ? NATIVE_TOKEN_ADDRESS : asString(item.tokenAddress),
         amountRaw: asString(item.amountRaw) ?? asString(item.amount),
         valueUsdAtEvent: asString(item.valueUsdAtEvent) ?? asString(item.amountUsd),
+        ...(item.priceStale === true ? { priceStale: true } : {}),
         ...(item.assetType === "erc721" && isAeroPositionOrLock(event.chainId, asString(item.tokenAddress))
           ? { positionOrLockNft: true }
           : {}),
@@ -488,7 +491,7 @@ export function accountCashAndResidualInventory(input: AccountingResidualInput) 
           amountRaw: amount.toString(),
           // A plain transfer out is a withdrawal, sold at the price stored for the transfer time: the
           // movement's own value, already priced from the price store. No stored price, no proceeds.
-          proceedsUsd: inputConsumption.purpose === "cash_out"
+          proceedsUsd: inputConsumption.purpose === "cash_out" && !inputConsumption.movement.priceStale
             ? shareOfUsd(inputConsumption.movement.valueUsdAtEvent, amount, movementTotal)
             : null,
           claimEventId: source.earnedOrigin ?? null,

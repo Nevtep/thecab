@@ -405,6 +405,27 @@ test("hydrateAccountingInputWithPersistedPrices values a reward from its own tok
   assert.equal(unpriced?.valueUsd, undefined);
 });
 
+test("a movement priced only by a quote far from the transfer is marked as stale; a near quote is not", () => {
+  const occurredAt = new Date("2026-09-11T00:00:00.000Z");
+  const aero = "0x00000000000000000000000000000000000000aa";
+  const event = {
+    id: "send", chainId: 8453, walletAddress: payload.walletAddress, eventType: "cash_out_token_transfer", eventFamily: "cash",
+    occurredAt, txHash: "0xsend", sequenceIndex: 0, coverageStatus: "full", confidence: "high", reasonCodes: [], metadataJson: {},
+    evidenceJson: { movements: [{ assetType: "erc20", direction: "out", tokenAddress: aero, amountRaw: "1000000000000000000" }] },
+  };
+  const hydrate = (pricedAt: Date) => (hydrateAccountingInputWithPersistedPrices({
+    accountingInput: { events: [event], links: [] },
+    tokenMetadataRows: [{ tokenAddress: aero, decimals: 18 }] as never,
+    pricePointRows: [{ tokenAddress: aero, priceUsd: "0.4", pricedAt }] as never,
+  }).events[0]!.evidenceJson as { movements: Array<Record<string, unknown>> }).movements[0]!;
+  const near = hydrate(new Date(occurredAt.getTime() - 30 * 60 * 1000));
+  assert.equal(Number(near.valueUsdAtEvent), 0.4);
+  assert.equal(near.priceStale, undefined);
+  const old = hydrate(new Date(occurredAt.getTime() - 20 * 24 * 60 * 60 * 1000));
+  assert.equal(Number(old.valueUsdAtEvent), 0.4);
+  assert.equal(old.priceStale, true);
+});
+
 const AERO_LEGACY = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
 const AERO_NEW = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
 const USDC = "0x00000000000000000000000000000000000000bb";
