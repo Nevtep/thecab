@@ -11,6 +11,7 @@ import { CabStack } from "@/design-system/primitives/CabStack";
 import { CabSwitch } from "@/design-system/primitives/CabSwitch";
 import { CabText } from "@/design-system/primitives/CabText";
 import { cabColors } from "@/design-system/tokens";
+import { formatSignificant } from "@/rebalance/format";
 import { rangePrices, type TickRange } from "@/rebalance/tickMath";
 
 import { tokenAmount } from "./rebalance.mappers";
@@ -78,7 +79,7 @@ function Notice({ tone, children }: { tone: "danger" | "warning" | "info" | "suc
   );
 }
 
-const shortNumber = (value: string | null) => (value === null ? "—" : Number(value).toPrecision(6).replace(/\.?0+$/, ""));
+const shortNumber = (value: string | null) => (value === null ? "—" : formatSignificant(Number(value)));
 
 /** Side panel of the rebalance flow (fase 8, F8-T6): range, funds, preview, permissions and signature. */
 export function RebalancePanelView(props: RebalancePanelViewProps) {

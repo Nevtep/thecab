@@ -98,3 +98,10 @@ test("permissions and operations are bound to this position, pool, spacing and f
   assert.deepEqual(other({ funds: [{ token: USDC, amount: 6n }] }), { ok: false, reason: "AMOUNT_NOT_ALLOWED" });
   assert.deepEqual(other({ mint: { token0: USDC, token1: CBBTC, tickSpacing: 200, tickLower: -62200, tickUpper: -61200, amount0Min: 8n, amount1Min: 9n } }), { ok: false, reason: "COMMAND_NOT_ALLOWED" });
 });
+
+test("the same token funded twice is refused even when each command matches the amount", () => {
+  const ops = plan();
+  const fund = ops.find((op) => op.name === "FUND_ERC20")!;
+  const doubled = [...ops.slice(0, ops.indexOf(fund) + 1), fund, ...ops.slice(ops.indexOf(fund) + 1)];
+  assert.deepEqual(guardRebalanceTx(execute(encodeRebalanceExecute(doubled, 1_800_000_000n)), context), { ok: false, reason: "AMOUNT_NOT_ALLOWED" });
+});

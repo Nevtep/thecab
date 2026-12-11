@@ -81,6 +81,7 @@ function guardExecute(data: Hex, context: GuardContext): GuardResult {
   const tokens = new Set(context.tokens.map(lower));
   const gauge = context.gauge ? lower(context.gauge) : null;
 
+  const funded = new Set<string>();
   for (const operation of flattenMetarouterOperations(decoded.operations)) {
     if (operation.status !== "decoded" || operation.allowRevert || !REBALANCE_COMMANDS.includes(operation.name as RebalanceOpName)) {
       return refuse("COMMAND_NOT_ALLOWED");
@@ -116,6 +117,9 @@ function guardExecute(data: Hex, context: GuardContext): GuardResult {
         // Exact amounts only: mode 1 would spend a share of the whole wallet balance.
         const spend = args.spend as { mode?: unknown; value?: unknown } | undefined;
         if (spend?.mode !== 0 || spend.value !== fundAmount(context, args.token)) return refuse("AMOUNT_NOT_ALLOWED");
+        // One pull per token: a repeated command would spend the reviewed amount twice.
+        if (funded.has(lower(args.token))) return refuse("AMOUNT_NOT_ALLOWED");
+        funded.add(lower(args.token));
         break;
       }
       case "CL_SWAP_EXACT_IN":

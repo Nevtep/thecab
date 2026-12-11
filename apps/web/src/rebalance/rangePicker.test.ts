@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { dragEdge, editDisplayedEdge, rangeShortcut, stepDisplayedEdge } from "./rangePicker";
-import { fullRange, isValidRange, rangePrices } from "./tickMath";
+import { fullRange, isValidRange, rangePrices, usableTickBounds } from "./tickMath";
 
 const pool = { tick: 1234, tickSpacing: 100, decimals0: 18, decimals1: 6 };
 
@@ -37,4 +37,16 @@ test("the displayed minimum and maximum map to the right tick when the quote is 
   const edited = editDisplayedEdge(range, "max", shown.upper, true, 18, 6, 100);
   assert.deepEqual(edited, range, "typing the shown price back keeps the range");
   assert.equal(editDisplayedEdge(range, "min", -1, false, 18, 6, 100), null);
+});
+
+test("shortcuts near the usable bounds stay inside them", () => {
+  const { min, max } = usableTickBounds(100);
+  const wide = rangeShortcut("current_width", { ...pool, tick: 10_000, current: { tickLower: min, tickUpper: max }, dailyMove: null });
+  assert.ok(wide && isValidRange(wide, 100), JSON.stringify(wide));
+  for (const tick of [887_150, 887_200, -887_150, -887_272]) {
+    const one = rangeShortcut("one_tick", { ...pool, tick, current: { tickLower: 0, tickUpper: 100 }, dailyMove: null });
+    assert.ok(one && isValidRange(one, 100), `${tick}: ${JSON.stringify(one)}`);
+  }
+  const daily = rangeShortcut("daily_move", { ...pool, tick: 887_250, decimals0: 0, decimals1: 0, current: { tickLower: 0, tickUpper: 100 }, dailyMove: 0.0001 });
+  assert.ok(daily === null || isValidRange(daily, 100), JSON.stringify(daily));
 });

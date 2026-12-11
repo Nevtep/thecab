@@ -45,14 +45,19 @@ export function isValidRange(range: TickRange, tickSpacing: number): boolean {
 
 /**
  * Ticks for a price range: the lower edge rounds down and the upper edge up, so the range always covers the
- * prices asked for, and an empty range widens to one spacing.
+ * prices asked for, and an empty range widens to one spacing without leaving the usable bounds.
  */
 export function rangeFromPrices(lowerPrice: number, upperPrice: number, decimals0: number, decimals1: number, tickSpacing: number): TickRange {
   if (!(upperPrice > lowerPrice)) throw new RangeError("RANGE");
-  const tickLower = snapTick(priceToTick(lowerPrice, decimals0, decimals1), tickSpacing, "floor");
+  const { min, max } = usableTickBounds(tickSpacing);
+  let tickLower = snapTick(priceToTick(lowerPrice, decimals0, decimals1), tickSpacing, "floor");
   let tickUpper = snapTick(priceToTick(upperPrice, decimals0, decimals1), tickSpacing, "ceil");
-  if (tickUpper <= tickLower) tickUpper = tickLower + tickSpacing;
-  return { tickLower, tickUpper };
+  // An empty range widens by one spacing inside the usable bounds: upwards, or downwards at the top bound.
+  if (tickUpper <= tickLower) {
+    if (tickLower + tickSpacing <= max) tickUpper = tickLower + tickSpacing;
+    else [tickLower, tickUpper] = [max - tickSpacing, max];
+  }
+  return { tickLower: Math.max(min, tickLower), tickUpper };
 }
 
 /** Moves one edge of the range by whole spacings, keeping the range valid. */

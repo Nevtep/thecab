@@ -56,10 +56,20 @@ export function pairPriceHistory(token0: UsdPrice[], token1: UsdPrice[]): PriceP
   return [...byDay].sort(([left], [right]) => left.localeCompare(right)).map(([timestamp, price]) => ({ timestamp, price }));
 }
 
-/** Median absolute relative change between consecutive points; null without two points. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Median absolute relative change between prices of consecutive calendar days; a change across a missing day is
+ * not a daily move. Null when no pair of consecutive days exists.
+ */
 export function typicalDailyMove(points: PricePoint[]): number | null {
-  const changes = points.slice(1).map((point, index) => Math.abs(point.price / points[index].price - 1)).sort((a, b) => a - b);
+  const changes: number[] = [];
+  for (let index = 1; index < points.length; index += 1) {
+    const gap = Date.parse(points[index].timestamp) - Date.parse(points[index - 1].timestamp);
+    if (gap === DAY_MS) changes.push(Math.abs(points[index].price / points[index - 1].price - 1));
+  }
   if (changes.length === 0) return null;
+  changes.sort((a, b) => a - b);
   const middle = Math.floor(changes.length / 2);
   return changes.length % 2 ? changes[middle] : (changes[middle - 1] + changes[middle]) / 2;
 }

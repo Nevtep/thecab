@@ -79,3 +79,12 @@ test("inverted quotes swap and invert the range edges", () => {
   assert.ok(Math.abs(inverted.lower - 1 / direct.upper) < 1e-9);
   assert.ok(Math.abs(inverted.upper - 1 / direct.lower) < 1e-9);
 });
+
+test("a price range snapped onto the top bound widens downwards, never past it", async () => {
+  const { rangeFromPrices: fromPrices, isValidRange: valid, tickToPrice: price } = await import("./tickMath");
+  const top = price(887_260, 0, 0);
+  const range = fromPrices(top, top * 1.00001, 0, 0, 100);
+  assert.ok(valid(range, 100), JSON.stringify(range));
+  const bottom = price(-887_260, 0, 0);
+  assert.ok(valid(fromPrices(bottom * 0.99999, bottom, 0, 0, 100), 100));
+});

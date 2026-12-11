@@ -30,6 +30,7 @@ import {
   type DisplayedEdge,
   type RangeShortcut,
 } from "@/rebalance/rangePicker";
+import { formatSignificant } from "@/rebalance/format";
 import { rangePrices, tickToPrice, type TickRange } from "@/rebalance/tickMath";
 
 export type CabRangePickerSegment = { tickLower: number; tickUpper: number; liquidity: number };
@@ -77,9 +78,7 @@ export type CabRangePickerChartProps = {
 const SHORTCUTS: RangeShortcut[] = ["current_width", "one_tick", "daily_move", "full"];
 
 function formatPrice(value: number) {
-  if (!Number.isFinite(value) || value <= 0) return "—";
-  if (value >= 1e6 || value < 1e-6) return value.toExponential(4);
-  return value.toPrecision(6).replace(/\.?0+$/, "");
+  return value > 0 ? formatSignificant(value) : "—";
 }
 
 /**

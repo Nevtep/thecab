@@ -32,8 +32,18 @@ test("pool price history pairs the two tokens' stored USD prices by day", () => 
 });
 
 test("the typical daily move is the median absolute change between consecutive days", () => {
-  const points = [100, 110, 99, 99, 103.95].map((price, index) => ({ timestamp: `d${index}`, price }));
+  const points = [100, 110, 99, 99, 103.95].map((price, index) => ({ timestamp: `2026-12-0${index + 1}`, price }));
   // Changes: 10%, 10%, 0%, 5% -> median 7.5%.
   assert.ok(Math.abs((typicalDailyMove(points) ?? 0) - 0.075) < 1e-9);
   assert.equal(typicalDailyMove(points.slice(0, 1)), null);
+});
+
+test("changes across a missing day are not daily moves", () => {
+  assert.equal(typicalDailyMove([{ timestamp: "2026-12-01", price: 100 }, { timestamp: "2026-12-11", price: 110 }]), null);
+  const gap = [
+    { timestamp: "2026-12-01", price: 100 },
+    { timestamp: "2026-12-02", price: 101 },
+    { timestamp: "2026-12-05", price: 150 },
+  ];
+  assert.ok(Math.abs((typicalDailyMove(gap) ?? 0) - 0.01) < 1e-9, "only Dec 1 -> Dec 2 counts");
 });

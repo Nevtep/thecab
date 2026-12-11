@@ -2,7 +2,7 @@
  * Range picker behaviour (fase 8, F8-T5), kept pure so the chart component only renders: shortcuts, dragging an
  * edge and editing the shown minimum or maximum. Every result is a valid range for the pool's tick spacing.
  */
-import { fullRange, priceToTick, rangeFromPrices, snapTick, stepRangeEdge, tickToPrice, type TickRange } from "./tickMath";
+import { fullRange, priceToTick, rangeFromPrices, snapTick, stepRangeEdge, tickToPrice, usableTickBounds, type TickRange } from "./tickMath";
 
 export type RangeShortcut = "current_width" | "one_tick" | "daily_move" | "full";
 export type DisplayedEdge = "min" | "max";
@@ -12,13 +12,18 @@ type PoolView = { tick: number; tickSpacing: number; decimals0: number; decimals
 export function rangeShortcut(kind: RangeShortcut, input: PoolView & { current: TickRange; dailyMove: number | null }): TickRange | null {
   const { tick, tickSpacing: spacing } = input;
   if (kind === "full") return fullRange(spacing);
+  const { min, max } = usableTickBounds(spacing);
   if (kind === "current_width") {
-    const width = input.current.tickUpper - input.current.tickLower;
-    const tickLower = snapTick(tick - width / 2, spacing, "floor");
+    // The same width, centred on the price and shifted as a whole to stay inside the usable bounds.
+    const width = Math.min(input.current.tickUpper - input.current.tickLower, max - min);
+    const tickLower = Math.min(max - width, Math.max(min, snapTick(tick - width / 2, spacing, "floor")));
     return { tickLower, tickUpper: tickLower + width };
   }
   if (kind === "one_tick") {
-    return { tickLower: snapTick(tick, spacing, "floor") - spacing, tickUpper: snapTick(tick, spacing, "ceil") + spacing };
+    // One spacing beyond the price on each side, snapped (and so clamped) after the offset.
+    const tickLower = snapTick(Math.floor(tick / spacing) * spacing - spacing, spacing, "floor");
+    const tickUpper = snapTick(Math.ceil(tick / spacing) * spacing + spacing, spacing, "ceil");
+    return tickUpper > tickLower ? { tickLower, tickUpper } : { tickLower: tickUpper - spacing, tickUpper };
   }
   if (input.dailyMove === null || !(input.dailyMove > 0) || input.dailyMove >= 1) return null;
   const price = tickToPrice(tick, input.decimals0, input.decimals1);
