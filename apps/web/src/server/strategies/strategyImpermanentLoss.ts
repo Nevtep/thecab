@@ -15,6 +15,7 @@ export const STRATEGY_IL_REASONS = {
   exitBasketUnresolved: "strategy_exit_basket_unresolved",
   shareTransferOut: "strategy_share_transfer_out",
   valueCurveUnknown: "strategy_value_curve_unknown",
+  rewardsUnpriced: "strategy_rewards_unpriced",
 } as const;
 
 /**
@@ -51,6 +52,8 @@ export type StrategyBasketMovement = {
   assetType: string | null;
   /** Token quantity in token units; null when unknown. */
   amount: number | null;
+  /** Raw quantity, when known: shows a transfer happened even if its decimals are unknown. */
+  amountRaw?: string | null;
   /** USD at the event's block; null when unpriced. */
   valueUsd: number | null;
 };
@@ -61,6 +64,8 @@ export type StrategyExitLeg = StrategyBasketLeg & { valueUsd: number | null };
 
 /** What the strategies read model stores per exposure (FR-003). */
 export type StrategyImpermanentLossInputs = AeroBreakEvenInputs & {
+  /** USD of every reward the exposure owns, at claim time; null when any of them is unpriced. */
+  rewardsUsd: number | null;
   entryBasket: StrategyBasketLeg[] | null;
   exitBasket: StrategyExitLeg[] | null;
   hodlValueUsd: number | null;
@@ -106,6 +111,19 @@ function netByToken(input: {
   return totals;
 }
 
+function receivedShares(event: StrategyBasketEvent, shareToken: string | null) {
+  if (!shareToken) return false;
+  return event.movements.some((movement) => {
+    if (lower(movement.tokenAddress) !== shareToken || movement.direction !== "in") return false;
+    if (movement.amount !== null) return movement.amount > 0;
+    try {
+      return movement.amountRaw ? BigInt(movement.amountRaw) > 0n : false;
+    } catch {
+      return false;
+    }
+  });
+}
+
 function unavailable(ilReasonCodes: string[], partial: Partial<StrategyBasketsResult> = {}): StrategyBasketsResult {
   return { entryBasket: null, exitBasket: null, hodlValueUsd: null, exitValueUsd: null, ilUsd: null, ilReasonCodes, ...partial };
 }
@@ -123,6 +141,11 @@ export function strategyBaskets(input: {
   lifecycle: StrategyBasketEvent[];
   /** `${txHash}:${tokenAddress}` of every reward the exposure owns, through `strategy_exposure_id`. */
   rewardTokensByTx: Set<string>;
+  /**
+   * Tokens a withdrawal can pay as emissions (AERO, legacy and new). When one is also a pool token, the
+   * returned quantity mixes principal and emissions; only the wrapper's `Withdraw` amounts could split it.
+   */
+  exitRewardTokenAddresses: Set<string>;
 }): StrategyBasketsResult {
   const adapter = STRATEGY_BASKET_ADAPTERS[input.protocol];
   if (!adapter) return unavailable([STRATEGY_IL_REASONS.providerNotSupported]);
@@ -144,6 +167,8 @@ export function strategyBaskets(input: {
     const totals = new Map<string, number>();
     let resolved = true;
     for (const event of entries) {
+      // `LpWrapper.mint` takes a recipient: only a deposit whose shares reached this wallet is its entry.
+      if (!receivedShares(event, shareToken)) { resolved = false; break; }
       const net = netByToken({ movements: event.movements, shareToken, poolTokens, rewardTokens: rewardTokens(event.txHash), sign: { out: 1, in: -1 } });
       if (!net || net.size === 0) { resolved = false; break; }
       for (const [token, { amount }] of net) totals.set(token, (totals.get(token) ?? 0) + amount);
@@ -166,6 +191,9 @@ export function strategyBaskets(input: {
   if (!entryBasket) return unavailable([STRATEGY_IL_REASONS.entryBasketUnresolved]);
 
   const exit = exits[0]!;
+  const emissionPoolToken = poolTokens && [...input.exitRewardTokenAddresses].some((token) => poolTokens.has(token.toLowerCase()));
+  // No persisted `Withdraw.amount0/amount1` separates principal from emissions paid in the same token.
+  if (emissionPoolToken) return unavailable([STRATEGY_IL_REASONS.exitBasketUnresolved], { entryBasket });
   const net = poolTokens ? netByToken({ movements: exit.movements, shareToken, poolTokens, rewardTokens: rewardTokens(exit.txHash), sign: { in: 1, out: -1 } }) : null;
   const exitLegs = net ? [...net].map(([tokenAddress, leg]) => ({ tokenAddress, amount: leg.amount, valueUsd: leg.valueUsd })) : [];
   if (!net || exitLegs.length === 0 || exitLegs.some((leg) => leg.amount < 0)) {

@@ -2293,6 +2293,7 @@ test("a closed strategy row stores its baskets, its IL at exit prices and the AE
     aeroClaimed: 50,
     otherIncomeUsd: 10,
     reasonCodes: [],
+    rewardsUsd: 50,
     coverageStatus: "partial",
   });
 });
@@ -2308,4 +2309,11 @@ test("legacy AERO earned by a strategy is not summed with AERO either", () => {
   const inputs = strategyInputs(strategyBreakEvenAccounting({ rewards: [{ tokenAddress: LEGACY_AERO, txHash: "0xclaim" }] }));
   assert.equal(inputs.aeroClaimed, null);
   assert.deepEqual(inputs.reasonCodes, ["legacy_aero_unresolved"]);
+});
+
+test("a strategy row says its rewards are not all valued when an owned AERO claim has no price", () => {
+  const inputs = strategyInputs(strategyBreakEvenAccounting({ rewards: [{ amountUsd: null, priceUnavailable: true }] }));
+  assert.equal(inputs.rewardsUsd, null);
+  // The AERO quantity is still known.
+  assert.equal(inputs.aeroClaimed, 50);
 });

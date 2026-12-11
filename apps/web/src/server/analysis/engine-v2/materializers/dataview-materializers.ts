@@ -1662,6 +1662,7 @@ function strategyImpermanentLossInputs(input: {
           direction: asString(movement.direction),
           assetType,
           amount: amount === null ? null : Number(amount),
+          amountRaw: asString(movement.amountRaw),
           valueUsd: toNullableNumber(asString(movement.valueUsdAtEvent)),
         };
       }),
@@ -1678,10 +1679,14 @@ function strategyImpermanentLossInputs(input: {
     rewardTokensByTx: new Set(input.owned.flatMap((reward) => reward.tokenAddress
       ? [`${reward.txHash.toLowerCase()}:${reward.tokenAddress.toLowerCase()}`]
       : [])),
+    exitRewardTokenAddresses: aeroTokenAddresses(input.chainId),
   });
+  const counted = input.owned.filter((reward) => reward.affectsTotals);
+  const rewardsPriced = counted.every((reward) => !reward.priceUnavailable && reward.amountUsd !== null);
   return {
     ...baskets,
-    ...ownedRewardBreakEvenInputs({ owned: input.owned.filter((reward) => reward.affectsTotals), context, chainId: input.chainId }),
+    ...ownedRewardBreakEvenInputs({ owned: counted, context, chainId: input.chainId }),
+    rewardsUsd: rewardsPriced ? Number(sumDecimals(counted.map((reward) => reward.amountUsd))) : null,
     coverageStatus: strategy.coverageStatus,
   };
 }

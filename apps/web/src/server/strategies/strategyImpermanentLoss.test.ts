@@ -33,6 +33,7 @@ function baskets(overrides: Partial<Parameters<typeof strategyBaskets>[0]> = {})
     poolTokenAddresses: [WETH, USDC],
     lifecycle: [ENTRY, EXIT],
     rewardTokensByTx: new Set(),
+    exitRewardTokenAddresses: new Set([AERO]),
     ...overrides,
   });
 }
@@ -56,8 +57,8 @@ test("excess returned in the deposit transaction is not capital entered", () => 
 
 test("several deposits add up to one entry basket", () => {
   const result = baskets({ lifecycle: [
-    deposit([move(WETH, "out", 0.4), move(USDC, "out", 800)], "0xd1"),
-    deposit([move(WETH, "out", 0.6), move(USDC, "out", 1200)], "0xd2"),
+    deposit([move(WETH, "out", 0.4), move(USDC, "out", 800), move(SHARE, "in", 4)], "0xd1"),
+    deposit([move(WETH, "out", 0.6), move(USDC, "out", 1200), move(SHARE, "in", 6)], "0xd2"),
     EXIT,
   ] });
   assert.deepEqual(result.entryBasket, [{ tokenAddress: WETH, amount: 1 }, { tokenAddress: USDC, amount: 2000 }]);
@@ -153,4 +154,25 @@ test("coverage gaps other than unresolved action evidence leave the figure unava
   assert.equal(gap.ilUsd, null);
   assert.deepEqual(gap.ilReasonCodes, ["il_unavailable_coverage", "price_unavailable"]);
   assert.deepEqual(baskets({ coverageStatus: "unknown" }).ilReasonCodes, ["il_unavailable_coverage"]);
+});
+
+test("a deposit whose shares this wallet did not receive leaves the entry basket unresolved", () => {
+  // `LpWrapper.mint` takes a recipient: paying for another recipient's shares is not this exposure's entry.
+  const forOther = deposit([move(WETH, "out", 1), move(USDC, "out", 2000)], "0xother");
+  const result = baskets({ lifecycle: [ENTRY, forOther, EXIT] });
+  assert.equal(result.ilUsd, null);
+  assert.equal(result.entryBasket, null);
+  assert.deepEqual(result.ilReasonCodes, [STRATEGY_IL_REASONS.entryBasketUnresolved]);
+  // Shares received with an unreadable quantity still show they were received.
+  const unreadable = baskets({ lifecycle: [deposit([move(WETH, "out", 1), move(USDC, "out", 2000), { ...move(SHARE, "in", null), amountRaw: "10" }]), EXIT] });
+  assert.equal(unreadable.ilUsd, -300);
+});
+
+test("an AERO pool's exit cannot tell principal AERO from emissions paid with it", () => {
+  const exit = withdraw([move(AERO, "in", 1000, 1000), move(USDC, "in", 3700, 3700), move(SHARE, "out", 10)]);
+  const entry = deposit([move(AERO, "out", 2000), move(USDC, "out", 2000), move(SHARE, "in", 10)]);
+  const result = baskets({ poolTokenAddresses: [AERO, USDC], lifecycle: [entry, exit] });
+  assert.equal(result.ilUsd, null);
+  assert.equal(result.exitBasket, null);
+  assert.deepEqual(result.ilReasonCodes, [STRATEGY_IL_REASONS.exitBasketUnresolved]);
 });
