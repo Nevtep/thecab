@@ -1,17 +1,17 @@
 {
   "title": "Governance",
-  "subtitle": "Inspect sAERO stakes, votes, relays, fees, bribes, rebases, and governance rewards.",
+  "subtitle": "Inspect sAERO stakes, votes and allocations, Autopilots, fees, bribes, rebases, and governance rewards.",
   "kpis": {
     "returnPeriod": "{{value}} over {{days}} days · annualized above",
-    "lockedAero": "Locked AERO",
+    "lockedAero": "Staked AERO",
     "veAeroExposure": "Voting power",
-    "lockExpiry": "Lock expiry",
+    "lockExpiry": "Stake expiry",
     "governanceRewards": "Governance rewards",
     "estimatedReturn": "Estimated governance return",
     "coverage": "Coverage",
     "lastRead": "read {{time}}",
-    "locks": "Active locks",
-    "locksMeta": "{{managed}} in Relay · {{past}} past",
+    "locks": "Active stakes",
+    "locksMeta": "{{managed}} in Autopilot · {{past}} past",
     "unpricedBribesExcluded_one": "{{count}} unpriced bribe not counted",
     "unpricedBribesExcluded_other": "{{count}} unpriced bribes not counted"
   },
@@ -19,7 +19,7 @@
     "refresh": "Refresh"
   },
   "panels": {
-    "lock": "Lock register",
+    "lock": "Stake register",
     "timeline": "Vote timeline by epoch",
     "rewards": "Governance rewards",
     "breakdown": "Reward type breakdown"
@@ -48,15 +48,15 @@
     "platform": "Platform",
     "empty": "No sAERO exposure has been materialized for this wallet.",
     "status": "Status",
-    "lockId": "Lock ID",
+    "lockId": "Stake ID",
     "createdAt": "Created",
     "expiresAt": "Expires",
-    "lockedAero": "Locked AERO",
+    "lockedAero": "Staked AERO",
     "veAero": "Voting power",
     "coverage": "Coverage",
     "confidence": "Confidence",
-    "lifecycle": "Lock lifecycle",
-    "noLifecycle": "No lock lifecycle evidence has been materialized yet.",
+    "lifecycle": "Stake lifecycle",
+    "noLifecycle": "No stake lifecycle evidence has been materialized yet.",
     "statuses": {
       "active": "Active",
       "expired": "Expired",
@@ -64,8 +64,8 @@
       "partial": "Partial",
       "unknown": "Unknown"
     },
-    "rewardsOfLock": "Rewards of lock #{{lock}}",
-    "showAllRewards": "Show all locks",
+    "rewardsOfLock": "Rewards of stake #{{lock}}",
+    "showAllRewards": "Show all stakes",
     "amountDelta": "AERO {{value}}",
     "durationDelta_one": "{{count}} day added",
     "durationDelta_other": "{{count}} days added",
@@ -73,33 +73,33 @@
     "kind": "Type",
     "managedTokenId": "Managed token",
     "kinds": {
-      "direct": "Direct wallet lock",
-      "deposited_managed": "Deposited-managed lock",
-      "managed_or_relay": "Managed or relay lock",
-      "protocol_grant": "Protocol-grant lock",
-      "unknown": "Unknown lock"
+      "direct": "Direct wallet stake",
+      "deposited_managed": "Deposited-managed stake",
+      "managed_or_relay": "Managed or Autopilot stake",
+      "protocol_grant": "Protocol-grant stake",
+      "unknown": "Unknown stake"
     },
     "delegated": "Delegated",
     "perpetual": "Perpetual"
   },
   "register": {
-    "relay": "Managed / Relay",
-    "inRelay": "In Relay",
+    "relay": "Managed / Autopilot",
+    "inRelay": "In Autopilot",
     "lastActivity": "Last activity",
     "rewardsClaimed": "Rewards claimed",
     "claims_one": "{{count}} claim",
     "claims_other": "{{count}} claims",
     "remainingDays_one": "{{count}} day left",
     "remainingDays_other": "{{count}} days left",
-    "selected": "Selected lock",
-    "noMatches": "No lock matches this filter.",
-    "epochsNotScoped": "Epochs show every lock. Run a new analysis to see them per lock.",
+    "selected": "Selected stake",
+    "noMatches": "No stake matches this filter.",
+    "epochsNotScoped": "Epochs show every stake. Run a new analysis to see them per stake.",
     "filters": {
       "all": "All",
       "active": "Active",
       "expired": "Expired",
       "withdrawn": "Withdrawn",
-      "managed": "Relay / managed",
+      "managed": "Autopilot / managed",
       "direct": "Direct",
       "partial": "Partial / unknown"
     }
@@ -133,27 +133,27 @@
   "surfaces": {
     "voting_escrow": "Voting escrow",
     "voter": "Voter",
-    "relay": "Relay",
+    "relay": "Autopilot",
     "briber": "Briber",
     "fee_distributor": "Fee distributor",
     "reward_distributor": "Reward distributor",
     "unknown": "Unknown"
   },
   "events": {
-    "lock_created": "Lock created",
-    "lock_increased": "Lock increased",
-    "lock_extended": "Lock extended",
-    "lock_relocked": "Relocked",
-    "lock_withdrawn": "Lock withdrawn",
+    "lock_created": "Stake created",
+    "lock_increased": "Stake increased",
+    "lock_extended": "Stake extended",
+    "lock_relocked": "Restaked",
+    "lock_withdrawn": "Stake withdrawn",
     "vote_cast": "Vote cast",
     "vote_reset": "Vote reset",
-    "lock_migrated": "Lock migrated",
-    "lock_merged": "Locks merged",
-    "lock_delegated": "Lock delegated",
-    "lock_received": "Lock received",
-    "lock_sent": "Lock sent",
-    "relay_joined": "Relay joined",
-    "relay_exited": "Relay exited",
+    "lock_migrated": "Stake migrated",
+    "lock_merged": "Stakes merged",
+    "lock_delegated": "Stake delegated",
+    "lock_received": "Stake received",
+    "lock_sent": "Stake sent",
+    "relay_joined": "Autopilot joined",
+    "relay_exited": "Autopilot exited",
     "bribe_claim": "Bribe claim",
     "fee_claim": "Fee claim",
     "rebase_claim": "Rebase claim",
@@ -165,7 +165,7 @@
     "bribe": "Bribe",
     "fee": "Fee",
     "rebase": "Rebase",
-    "relay": "Relay reward",
+    "relay": "Autopilot",
     "unknown": "Unknown"
   },
   "states": {
@@ -186,7 +186,7 @@
     "filteredTitle": "No governance results match",
     "filteredDescription": "Adjust or clear filters to inspect governance rewards, epochs, and events.",
     "rewardsTitle": "No governance rewards",
-    "rewardsDescription": "Rewards will appear here when bribe, fee, rebase, or relay claims are materialized."
+    "rewardsDescription": "Rewards will appear here when bribe, fee, rebase, or Autopilot claims are materialized."
   },
   "confidence": {
     "high": "High",
@@ -212,7 +212,7 @@
   },
   "detail": {
     "title": "Selected governance detail",
-    "empty": "Select a lock, governance reward, event, or epoch to inspect classification context.",
+    "empty": "Select a stake, governance reward, event, or epoch to inspect classification context.",
     "loading": "Loading selected governance detail...",
     "actionSummary": "Action summary",
     "transaction": "Transaction",
@@ -237,7 +237,7 @@
     "amount": "Amount",
     "valueUsd": "USD value",
     "epochSummary": "Epoch summary",
-    "lockSummary": "Lock summary",
+    "lockSummary": "Stake summary",
     "linkKinds": {
       "activity": "Activity",
       "reward": "Reward",
@@ -249,8 +249,8 @@
     "unassociatedRewardNoPoolContribution": "Reward remains visible in Governance but is not allocated to a pool without explicit evidence."
   },
   "evidence": {
-    "persistedGovernanceLockRow": "Stored lock record",
-    "explicitLockTokenId": "Lock token ID named on-chain",
+    "persistedGovernanceLockRow": "Stored stake record",
+    "explicitLockTokenId": "Stake token ID named on-chain",
     "persistedGovernanceRewardRow": "Stored reward record",
     "rewardEventIdentity": "Reward event identified",
     "persistedGovernanceEvent": "Stored governance event",

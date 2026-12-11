@@ -64,7 +64,7 @@
       "rebalance": "Rebalance",
       "moveToIdle": "Move to idle",
       "redeploy": "Redeploy",
-      "lock": "Lock",
+      "lock": "Stake",
       "vote": "Vote",
       "swap": "Swap"
     },
@@ -152,14 +152,14 @@
       "idle": "Idle assets",
       "manualDeposits": "Manual deposits",
       "automatedStrategies": "Automated strategies",
-      "governanceLocks": "Governance locks",
+      "governanceLocks": "Governance stakes",
       "stakedLp": "Staked LP",
       "deployedPositions": "Deployed positions"
     },
     "composition": {
       "idleDetailedBelow": "Idle assets remain detailed in the Assets section below.",
       "chartTitle": "Token mix in {{segment}}",
-      "chartSubtitleEstimated": "The donut uses current estimated USD weight and the rows show total locked token amounts.",
+      "chartSubtitleEstimated": "The donut uses current estimated USD weight and the rows show total staked token amounts.",
       "chartSubtitleAmounts": "The donut and rows show aggregated token amounts for this segment.",
       "tokenAmount": "{{symbol}} {{amount}}",
       "tokenAmountUnavailable": "{{symbol}} amount unavailable"
@@ -253,7 +253,7 @@
   },
   "lockedAero": {
     "title": "Staked AERO",
-    "subtitle": "Your locks and Relay stakes",
+    "subtitle": "Your stakes and Autopilot positions",
     "amount": "Amount",
     "terms": "Term",
     "delegated": "Delegated",
@@ -266,7 +266,7 @@
       "sharedEmissions": "Pending emissions shared by {{count}} positions: {{amount}} {{symbol}}"
     },
     "emptyTitle": "No protocol positions detected",
-    "emptyDescription": "Manual deposits, strategy exposure, and governance locks will appear here when recent provider evidence supports them.",
+    "emptyDescription": "Manual deposits, strategy exposure, and governance stakes will appear here when recent provider evidence supports them.",
     "reconstructionNotice": "Recent protocol reconstruction is capped to the latest 30 days. It improves current-state visibility, not full one-year history.",
     "shareLevelNotice": "Share-level positions are shown when the wallet clearly has strategy exposure but current position decomposition is incomplete.",
     "metadataUnavailable": "Position metadata is incomplete",
@@ -276,7 +276,7 @@
     "poolGroupLabel": "{{pool}} · {{feeTier}}",
     "positionValue": "{{value}} · {{status}}",
     "tokenId": "Token ID {{value}}",
-    "lockEndAt": "Lock ends {{value}}",
+    "lockEndAt": "Stake expires {{value}}",
     "lastRefreshedAt": "Last refresh {{value}}",
     "valueUpdatedAt": "Value updated {{value}}",
     "poolGroupCount_one": "1 position in this group",
@@ -316,7 +316,7 @@
     },
     "positionStatus": {
       "active": "Active",
-      "locked": "Locked",
+      "locked": "Staked",
       "staked": "Staked",
       "unknown": "Unknown"
     },
@@ -329,7 +329,7 @@
     "families": {
       "manual_deposit": "Manual deposit",
       "strategy_exposure": "Strategy exposure",
-      "governance_lock": "Governance lock",
+      "governance_lock": "Governance stake",
       "staked_lp": "Staked LP"
     },
     "summary": {
@@ -339,8 +339,8 @@
       "manualDepositCount_other": "{{count}} manual deposits",
       "strategyExposureCount_one": "1 strategy exposure",
       "strategyExposureCount_other": "{{count}} strategy exposures",
-      "governanceLockCount_one": "1 governance lock",
-      "governanceLockCount_other": "{{count}} governance locks"
+      "governanceLockCount_one": "1 governance stake",
+      "governanceLockCount_other": "{{count}} governance stakes"
     }
   },
   "actions": {
@@ -404,7 +404,7 @@
     }
   },
   "walletChains": {
-    "title": "Positions and locks by chain",
+    "title": "Positions and stakes by chain",
     "subtitle": "Every chain Aero supports, read live",
     "total": "Wallet total",
     "chainStatus": {
@@ -415,15 +415,15 @@
     "kind": {
       "concentrated": "Concentrated position",
       "basic": "Pool shares",
-      "lock": "Locked AERO"
+      "lock": "Staked AERO"
     },
     "custody": {
       "wallet": "In wallet",
       "gauge": "Staked"
     },
     "tokenId": "#{{value}}",
-    "empty": "No positions or locks on this chain",
-    "incomplete": "Some positions or locks on this chain may be missing",
+    "empty": "No positions or stakes on this chain",
+    "incomplete": "Some positions or stakes on this chain may be missing",
     "partialTotal": "Excludes chains that are not available or not priced"
   },
   "aeroBreakEven": {
@@ -449,8 +449,8 @@
       "pendingAero": "AERO pending",
       "soldAero": "AERO sold",
       "unpricedSoldAero": "AERO sold without a known price",
-      "lockedAero": "AERO locked (still earned, same break-even)",
-      "lockUnresolvedAero": "AERO in a lock that cannot be traced",
+      "lockedAero": "AERO staked (still earned, same break-even)",
+      "lockUnresolvedAero": "AERO in a stake that cannot be traced",
       "withdrawnAero": "AERO withdrawn from the wallet (counted as sold at the price of the transfer)",
       "unpricedWithdrawnAero": "AERO withdrawn with no stored price at the transfer",
       "bridgedAero": "AERO bridged to another chain",
@@ -461,7 +461,7 @@
       "differenceVsHolding": "Difference vs holding"
     },
     "notes": {
-      "formula": "Break-even = (impermanent loss − other income − what sold AERO brought) / AERO held, locked and pending. A lock does not change the break-even of the AERO in it. AERO withdrawn from the wallet counts as sold at the AERO price of the transfer, whatever it was for.",
+      "formula": "Break-even = (impermanent loss − other income − what sold AERO brought) / AERO held, staked and pending. A stake does not change the break-even of the AERO in it. AERO withdrawn from the wallet counts as sold at the AERO price of the transfer, whatever it was for.",
       "notAdvice": "A reference, not advice to sell or hold AERO."
     }
   },
@@ -608,7 +608,7 @@
       "moveNeeded": "Move needed from the current price",
       "quantity": "Quantity held, idle and in positions",
       "valueInWallet": "Value in the wallet today",
-      "lockedAero": "AERO locked, counted at the current price"
+      "lockedAero": "AERO staked, counted at the current price"
     },
     "asset": {
       "title": "Capital break-even price ({{symbol}})",
@@ -616,7 +616,7 @@
       "note": "Solved for this asset alone: when several assets move together there is no single break-even price."
     },
     "notes": {
-      "formula": "Net capital is what entered the wallet minus what left it, in USD at the event prices. The wallet value is its idle assets, open positions and locks; pending rewards are not counted. Open liquidity positions follow their own value curve.",
+      "formula": "Net capital is what entered the wallet minus what left it, in USD at the event prices. The wallet value is its idle assets, open positions and stakes; pending rewards are not counted. Open liquidity positions follow their own value curve.",
       "notAdvice": "A reference, not advice to buy, hold or sell."
     }
   }
