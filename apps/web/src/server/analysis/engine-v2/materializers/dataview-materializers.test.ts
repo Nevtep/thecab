@@ -2231,3 +2231,81 @@ test("the portfolio row says what happened to the AERO the deposits earned", () 
 test("a wallet whose books did not follow earned AERO has no portfolio row", () => {
   assert.deepEqual(materializePortfolioRows(breakEvenAccounting()), []);
 });
+
+const STRATEGY_SHARE = "0x00000000000000000000000000000000000000dd";
+
+/** A Mellow exposure: 1 WETH and 2000 USDC in, 0.5 WETH and 3200 USDC out with WETH at 3000, AERO paid on exit. */
+function strategyBreakEvenAccounting(input: { open?: boolean; rewards?: Array<Record<string, unknown>> } = {}) {
+  const exposureId = "exposure-1";
+  const erc20 = (tokenAddress: string, direction: "in" | "out", amountRaw: string, valueUsdAtEvent: string | null) => ({ assetType: "erc20", tokenAddress, direction, amountRaw, valueUsdAtEvent });
+  const event = (id: string, eventType: string, day: number, movements: unknown[]) => ({
+    id, chainId: 8453, walletAddress, eventType, eventFamily: "strategy", occurredAt: new Date(Date.UTC(2026, 0, day)),
+    txHash: `0x${id}`, sequenceIndex: day, coverageStatus: "partial", confidence: "high", reasonCodes: ["missing_explicit_evidence"],
+    metadataJson: { strategyExposureId: exposureId, wrapperAddress: STRATEGY_SHARE }, evidenceJson: { movements },
+  });
+  const events = [
+    event("sdeposit", "strategy_deposit", 1, [
+      erc20(HELD_WETH, "out", "1000000000000000000", "2000"), erc20(HELD_USDC, "out", "2000000000", "2000"), erc20(STRATEGY_SHARE, "in", "10", null),
+    ]),
+    ...(input.open ? [] : [event("swithdraw", "strategy_withdraw", 10, [
+      erc20(HELD_WETH, "in", "500000000000000000", "1500"), erc20(HELD_USDC, "in", "3200000000", "3200"),
+      erc20(NEW_AERO, "in", "50000000000000000000", "40"), erc20(STRATEGY_SHARE, "out", "10", null),
+    ])]),
+  ];
+  const reward = (overrides: Record<string, unknown>) => ({
+    rewardId: `reward-${String(overrides.rewardId ?? overrides.tokenAddress)}`, rewardType: "reward_claim", tokenAddress: NEW_AERO, amountRaw: "50000000000000000000", amountUsd: "40",
+    ownerStatus: "strategy", linkedEntityId: exposureId, poolId: "8453:0xpool", affectsTotals: true, poolContribution: "contributes",
+    coverageStatus: "full", confidence: "high", reasonCodes: [], txHash: "0xswithdraw", occurredAt: new Date(Date.UTC(2026, 0, 10)), ...overrides,
+  });
+  return {
+    events,
+    deposits: [],
+    strategies: [{
+      strategyExposureId: exposureId, strategyId: "strategy-1", wrapperAddress: STRATEGY_SHARE, poolId: "8453:0xpool",
+      currentSharesRaw: input.open ? "10" : "0", sharesReceivedRaw: "10", sharesRedeemedRaw: input.open ? "0" : "10",
+      depositedValueUsd: "4000", withdrawnValueUsd: input.open ? "0" : "4700",
+      lifecycle: events.map((item) => ({ eventId: item.id, eventType: item.eventType, txHash: item.txHash, occurredAt: item.occurredAt, valueUsd: null })),
+      coverageStatus: "partial", confidence: "high", reasonCodes: ["missing_explicit_evidence"],
+    }],
+    rewards: input.rewards?.map(reward) ?? [
+      reward({}),
+      reward({ rewardId: "fee", rewardType: "fee_claim", tokenAddress: HELD_USDC, amountRaw: "10000000", amountUsd: "10", txHash: "0xclaim" }),
+      // A deposit's AERO is never the strategy's.
+      reward({ rewardId: "deposit-aero", ownerStatus: "manual_deposit", linkedEntityId: "8453:0xpm:1", amountRaw: "7000000000000000000000" }),
+    ],
+    pools: [], residualInventory: [],
+  } as unknown as Parameters<typeof materializeStrategyRows>[0];
+}
+
+function strategyInputs(accounting: Parameters<typeof materializeStrategyRows>[0]) {
+  const [row] = materializeStrategyRows(accounting, breakEvenContext());
+  return (row?.rowJson as { impermanentLossInputs: Record<string, unknown> }).impermanentLossInputs;
+}
+
+test("a closed strategy row stores its baskets, its IL at exit prices and the AERO its exposure owns", () => {
+  assert.deepEqual(strategyInputs(strategyBreakEvenAccounting()), {
+    entryBasket: [{ tokenAddress: HELD_WETH, amount: 1 }, { tokenAddress: HELD_USDC, amount: 2000 }],
+    exitBasket: [{ tokenAddress: HELD_WETH, amount: 0.5, valueUsd: 1500 }, { tokenAddress: HELD_USDC, amount: 3200, valueUsd: 3200 }],
+    hodlValueUsd: 5000,
+    exitValueUsd: 4700,
+    ilUsd: -300,
+    ilReasonCodes: [],
+    aeroClaimed: 50,
+    otherIncomeUsd: 10,
+    reasonCodes: [],
+    coverageStatus: "partial",
+  });
+});
+
+test("an open strategy row stores its entry basket and no IL while its share value cannot be read", () => {
+  const inputs = strategyInputs(strategyBreakEvenAccounting({ open: true }));
+  assert.equal(inputs.ilUsd, null);
+  assert.deepEqual(inputs.ilReasonCodes, ["strategy_share_value_unreadable"]);
+  assert.deepEqual(inputs.entryBasket, [{ tokenAddress: HELD_WETH, amount: 1 }, { tokenAddress: HELD_USDC, amount: 2000 }]);
+});
+
+test("legacy AERO earned by a strategy is not summed with AERO either", () => {
+  const inputs = strategyInputs(strategyBreakEvenAccounting({ rewards: [{ tokenAddress: LEGACY_AERO, txHash: "0xclaim" }] }));
+  assert.equal(inputs.aeroClaimed, null);
+  assert.deepEqual(inputs.reasonCodes, ["legacy_aero_unresolved"]);
+});
