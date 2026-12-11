@@ -19,13 +19,15 @@ Objective: implement `specs/022-wallet-result-in-underlying-assets/spec.md`. Bra
 
 | ID | S# | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 | S1, S7, S10 | inline | pending | |
-| T2 | S2-S5, S7, S8, S10 | inline | pending | |
-| T3 | S6, S8, S9 | inline | pending | |
-| T4 | S9 (UI card, detail, selector, i18n) | inline | pending | |
-| T5 | docs (spec open questions, implementation notes) | inline | pending | |
+| T1 | S1, S7, S10 | inline | done (RED module missing, GREEN 20 tests) | b2c0914 |
+| T2 | S2-S5, S7, S8, S10 | inline | done (RED module missing, GREEN 11 tests) | 67f3898 |
+| T3 | S6, S8, S9 | inline | done (service and route tests) | 67f3898 |
+| T4 | S9 (UI card, detail, selector, i18n) | inline | done (mapper and query-key tests; UI not run in a browser) | 5b7b1ea |
+| T5 | docs (spec open questions, implementation notes) | inline | done | docs commit |
 
 ## Log
 
 - L1 (2026-12-11) "Implement specs/022-wallet-result-in-underlying-assets/spec.md completely and open a PR against upgrades."
 - L2 Exploration: no stored per-asset quantity series exists (spec 017 FR-012 is not persisted; only current live amounts and idle tokens in daily snapshots). No chain-scoped USD-stablecoin list exists (spec 018 open decision 6). No request-time reader of `engine_v2_cash_flows` exists. Decision under "No invented heuristics": FR-001 today quantities come from the shared live read; the daily series and range change are `unavailable` (`asset_quantity_history_not_stored`). FR-005 is `unavailable` (`shadow_start_quantities_not_stored`). The default reference asset cannot tell stablecoins apart, so it falls back to USD with `stablecoin_list_unconfigured` until the list exists; the user can pick any asset and the choice is stored.
+- L3 Checks (2026-12-11): `pnpm test:unit` 1827 pass, 0 fail; `npx tsc --noEmit -p .` clean; eslint on changed files clean; `pnpm i18n:check` parity; `pnpm ds:check` pass. Not run: the auth-gated UI in a browser (manual signoff), the acceptance comparisons against the reference wallet (they need a database read and a re-analysis after F6-T5).
+- L4 Verdict per S#: S1 partial (today only; series and change unavailable by design), S2 done, S3 done, S4 done, S5 unavailable by design (never estimated), S6 done, S7 done, S8 done, S9 done, S10 partial (stored choice works; default falls back to USD until a stablecoin list exists).

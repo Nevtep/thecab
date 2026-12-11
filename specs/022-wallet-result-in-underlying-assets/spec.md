@@ -1,6 +1,6 @@
 # Feature Spec 022: Wallet Result In Underlying Assets
 
-**Status**: Draft. **Depends on**: spec 016 (engine v2 cash flows and read models), spec 017 (FR-012 underlying asset quantity accounting), spec 018 (AERO break-even, FR-011 portfolio break-even), Aero migration phase 6 (F6-T5 bridges).
+**Status**: Implemented in part (2026-12-11; see "Implementation notes"). **Depends on**: spec 016 (engine v2 cash flows and read models), spec 017 (FR-012 underlying asset quantity accounting), spec 018 (AERO break-even, FR-011 portfolio break-even), Aero migration phase 6 (F6-T5 bridges).
 
 ## Goal
 
@@ -93,3 +93,22 @@ The reference wallet's figures stay out of this repository at the user's request
 - Changing the reference asset changes FR-002 to FR-005 only. FR-001 quantities stay the same.
 - With the bridge still misclassified, the affected periods show the FR-007 flag instead of a confident figure.
 - FR-006 shows the same price as spec 018 FR-011 for the same wallet.
+
+## Implementation notes (2026-12-11)
+
+- API: `GET /api/wallet/overview/wallet-result?walletAddress=&chainId=&range=` and `POST /api/wallet/overview/wallet-result/reference-asset` (session wallet only). Server code in `apps/web/src/server/overview/wallet-result/`; UI in `apps/web/src/features/overview/wallet-result/` and `/overview/wallet-result`.
+- The reference asset choice is stored in `user_preferences` with key `walletResultReferenceAsset`, per wallet and chain. No migration.
+- Explicit mappings come from the chain configuration only: the native coin and the chain's wrapped token as ETH when the native coin is ETH, and the configured `cbBTC` as BTC, labeled `cbbtc_as_btc_assumption`. Every other token, stablecoins included, is shown as itself.
+- FR-001 today's quantities come from the shared live read (open positions, basic pools, idle wallet balances and locks). Pending fees and emissions are not held yet and are left out. Legacy AERO and new AERO are shown as separate tokens, because no explicit quantity mapping merges them.
+- FR-001 daily series and range change: `unavailable` (`asset_quantity_history_not_stored`). The engine does not persist a per-asset quantity history (spec 017 FR-012 is not stored as a series), and this spec adds no quantity rule.
+- FR-002 "today" is the last day of the daily historical series, so it is never mixed with the live series.
+- FR-003 compares withdrawals and rewards in USD. When an unpriced reward or withdrawal leaves it open, the mark is not asserted and the month is `partial`.
+- FR-004 boundary (assumption): a daily snapshot is taken as the value at the end of its UTC day, so a flow on the start day is already inside the start value and a flow on the end day is counted.
+- FR-005: `unavailable` (`shadow_start_quantities_not_stored`) for the same reason as the FR-001 series. It is never estimated.
+- FR-006 shows `averageBreakEvenPriceUsd` of the spec 018 portfolio view (FR-011), next to its current AERO price.
+- FR-007 flags: `wallet_result_contribution_unsigned` (a `cash_in` with `third_party_transaction`, still counted in "units contributed" and shown apart), `wallet_result_unresolved_cash_flow`, `wallet_result_bridge_pending` (a bridge leg whose coverage is not `full`), `wallet_result_reference_price_missing`, `wallet_result_flow_value_missing` and `wallet_result_reward_value_missing`. The 2026-11-12 round trip shows up through the first two, with no transaction-specific rule.
+
+## Open questions
+
+1. **Stablecoin list per chain** (spec 018 open decision 6). The default reference asset needs to know which tokens are USD stablecoins. Until that list exists, the default is USD with `stablecoin_list_unconfigured`, and stablecoins are shown as themselves. Which tokens count as USD stablecoins on each chain?
+2. **Per-asset quantity history.** FR-001's daily series and change, and FR-005's start quantities, need the engine to store a daily quantity per asset (spec 017 FR-012). Should that be a new engine task? Until then those figures stay `unavailable`.
