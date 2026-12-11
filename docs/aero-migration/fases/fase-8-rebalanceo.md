@@ -196,6 +196,10 @@ Lo que no se pudo comprobar: la clasificación del rebalanceo en una sola transa
 - El Metaquoter cotiza en la misma simulación, después de la salida, así que ve el pool sin la liquidez de la posición. Su salida fija el `minOut` y su precio final fija el impacto y los mínimos del mint. Reemplaza al «peor entre Quoter y modelo» del ciclo anterior.
 - La firma reconstruye el plan con el pedido que el usuario revisó, no con el formulario actual; una respuesta vieja o anterior a un cambio se descarta.
 - La lista blanca se aplica en el servidor y otra vez en el navegador antes de cada firma, atada a la posición, al pool, al espaciado, a los montos exactos de fondos, al rango revisado y a los mínimos exactos del plan; un token fondeado dos veces, un segundo swap o un segundo mint se rechazan. En el navegador, la cadena, la wallet, la posición, el rango y los fondos salen del pedido que el usuario revisó, no de la respuesta del servidor que se está controlando.
+- El swap se codifica como fracción en pips del saldo del router; el monto que se cotiza, se muestra y entra en el mint es el que el router gasta de verdad (`Math.mulDiv(saldo, pips, 1e6)` de `FundsLib`, redondeado hacia abajo).
+- Sin swap solo si ya están todos los tokens que pide el rango nuevo: un rango que contiene el precio y falta uno de los dos tokens siempre lleva swap.
+- Protección de precio: los mínimos son el único límite de precio del lote. Si alguno queda en cero para un token que se espera recibir (banda de slippage más ancha que el rango), el plan se bloquea con `NO_PRICE_PROTECTION`. Ejemplo real: un rango de 50 ticks con 0,5 % de slippage queda bloqueado.
+- En el navegador, la posición, el pool, los tokens, el espaciado y el gauge salen del estado que el panel cargó para la posición abierta. Una transacción enviada conserva su hash y su enlace aunque no se pueda leer la confirmación.
 - AERO pendiente: con `approvedForClaim(wallet, router)` el gauge lo paga al Metarouter; la vista lo indica y aclara que no se mide cuánto llega a la wallet.
 
 ### Preguntas abiertas para el usuario
