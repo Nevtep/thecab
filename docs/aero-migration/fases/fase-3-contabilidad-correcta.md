@@ -135,7 +135,7 @@ Corregido en código, con tests. Revisado en pantalla por el usuario el 2026-12-
 - [x] Un mismo lock aparece como tres: el origen migrado (110971), su sucesor (10137) y el stake en el Relay (20366), con el historial copiado.
 - [x] La tarjeta del lock muestra solo los primeros 4 eventos del historial.
 - [x] El total de recompensas de Governance (102,32) deja fuera el rebase que Rewards y Overview sí suman (165,30).
-- [ ] Las tarjetas de epoch no muestran los pools votados (F3-T7).
+- [ ] Las tarjetas de epoch no muestran los pools votados (F3-T7). Parcial (2026-12-10): las semanas con voto de la wallet ya guardan sus pools (`votedPools`, 7 de 9 semanas de la wallet de referencia); la semana en curso ahora toma en vivo los votos del lock (para Aero, `allocatedGauges`/`allocations` del LeafVoter `0x382409fa…`) y nombra cada gauge por el pool con que lo registró el `FactoryRegistry` (catálogo guardado); un gauge que el catálogo no nombra queda sin pool y la tarjeta parcial. Verificado con los votos reales del stake #20366 del Relay: 7 gauges, los 7 con pool. Las semanas pasadas en que votó el Relay siguen sin pools: ningún evento de la wallet registra ese voto y leer votos de bloques pasados en la solicitud no está permitido (haría falta guardarlos desde un worker).
 - [x] La línea de vida de una estrategia repite cada cobro, sin formatear cantidades, y compara retiros contra depósitos aunque las participaciones iniciales no tengan costo.
 - [x] `engine_v2_cash_flows` y `engine_v2_accounting_lots` suman una copia completa en cada análisis (ninguna pantalla las lee).
 

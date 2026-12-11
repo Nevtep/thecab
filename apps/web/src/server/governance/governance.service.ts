@@ -4,8 +4,9 @@ import { governanceReturn } from "@/server/governance/governanceReturn";
 import { lockQuantityHistory, lockTokenAddress } from "@/server/overview/lockSeries";
 import { buildDailyPriceSeriesByToken } from "@/server/overview/overview.repository";
 import { readPrices } from "@/server/prices/price-store";
-import { applyLiveGovernance } from "@/server/live/governanceOverlay";
-import { getLiveSnapshot } from "@/server/live/snapshot";
+import { applyLiveEpochVotes, applyLiveGovernance } from "@/server/live/governanceOverlay";
+import { getLiveSnapshot, type LiveSnapshotResult } from "@/server/live/snapshot";
+import { aeroCatalogDbStore } from "@/server/protocols/aero/catalogStore";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import { getExplorerTxUrl } from "@/server/chains";
@@ -762,9 +763,24 @@ export async function getGovernanceDataView(input: GovernanceRequest): Promise<G
 
   const repository = await findGovernanceDataView(input);
   const accounted = buildReadyGovernanceResponse({ request: input, repository, analysis: { ...analysis, status: readable, isStale: readable === "stale" } });
-  const read = applyLiveGovernance(accounted, await getLiveSnapshot(input).catch(() => null));
+  const snapshot = await getLiveSnapshot(input).catch(() => null);
+  const read = applyLiveEpochVotes(applyLiveGovernance(accounted, snapshot), snapshot, {
+    gaugePools: await votedGaugePools(snapshot, input.chainId),
+    lock: input.lock,
+  });
   const live = withLiveLockDetail(withLockRegister(read, repository.allRewardRows), input);
   return withGovernanceReturn(live, repository, input).catch(() => live);
+}
+
+/**
+ * The pool each gauge was registered for, from the stored Aero catalog (a database read),
+ * only when a live ballot names gauges. Unreadable leaves every gauge without a pool.
+ */
+async function votedGaugePools(result: LiveSnapshotResult | null, chainId: number): Promise<ReadonlyMap<string, string>> {
+  const snapshot = result && result.status !== "unavailable" ? result.snapshot : null;
+  const named = snapshot?.locks.some((lock) => lock.votes?.kind === "chain_allocations" && (lock.votes.gauges?.length ?? 0) > 0);
+  if (!named) return new Map();
+  return aeroCatalogDbStore.readCatalog(chainId).then((catalog) => catalog.gauges).catch(() => new Map());
 }
 
 /** Whether the lock's own history adds up to what it holds now. */

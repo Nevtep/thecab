@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { applyLiveGovernance } from "./governanceOverlay";
+import { applyLiveEpochVotes, applyLiveGovernance } from "./governanceOverlay";
 
 const AERO = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
 const lock = (over: object = {}) => ({
@@ -90,4 +90,75 @@ test("a Relay stake is marked delegated and, when its managed lock is permanent,
   assert.deepEqual([out.locks.rows[0].delegated, out.locks.rows[0].permanent], [true, true]);
   assert.equal(out.summary.veAeroExposure.delegated, true);
   assert.equal(out.summary.lockExpiry.permanent, true);
+});
+
+const GAUGE_A = "0x74a30b3357121a822adb91a539f4b11b5fb7cb3f";
+const GAUGE_B = "0x2f68e89ad5176d1fca1b4cac7265536a539807e7";
+const POOL_A = "0x42609aa1e58c5dd7e5a012dc74118fff975f0eac";
+const POOL_B = "0x2dbe0e264c7c246e05c6614794899937f264cf7b";
+const voting = (gauges: Array<{ gauge: string; weightRaw: string }> | null, over: object = {}) => {
+  const live = result([lock({ protocolVersion: "aero", votes: { kind: "chain_allocations", chains: [{ chainId: "8453", amountRaw: "100" }], gauges }, ...over })]) as unknown as { snapshot: Record<string, unknown> };
+  // A Thursday 2026-12-10 read: the current epoch starts that day at 00:00 UTC.
+  live.snapshot.capturedAt = "2026-12-10T15:00:00.000Z";
+  return live as never;
+};
+const withEpochs = (epochs: object[]) => ({ ...(response() as object), epochTimeline: { epochs } }) as never;
+
+test("the current epoch card lists the pools the lock's votes go to, read live and named through the gauge registry", () => {
+  const gaugePools = new Map([[GAUGE_A, POOL_A], [GAUGE_B, POOL_B]]);
+  const live = voting([{ gauge: GAUGE_A, weightRaw: "75" }, { gauge: GAUGE_B, weightRaw: "25" }]);
+  const read = applyLiveGovernance(withEpochs([]), live);
+  const out = applyLiveEpochVotes(read, live, { gaugePools });
+
+  const [epoch] = out.epochTimeline.epochs;
+  assert.equal(epoch?.epochId, "observed:2026-12-10");
+  assert.equal(epoch?.epochLabel, "Observed week 2026-12-10");
+  assert.equal(epoch?.epochStartAt, "2026-12-10T00:00:00.000Z");
+  assert.deepEqual(epoch?.votedPools.map((pool) => [pool.poolId, pool.weightPercent]), [[`8453:${POOL_A}`, "75"], [`8453:${POOL_B}`, "25"]]);
+  assert.equal(epoch?.voteMode, "relay");
+  // The analysis has not covered this week yet: its rewards are not booked.
+  assert.equal(epoch?.coverageState, "partial");
+  assert.equal(epoch?.rewardState, "unknown");
+});
+
+test("a voted gauge the registry does not name is not given a pool, and the epoch says it is partial", () => {
+  const live = voting([{ gauge: GAUGE_A, weightRaw: "2" }, { gauge: GAUGE_B, weightRaw: "1" }]);
+  const out = applyLiveEpochVotes(applyLiveGovernance(withEpochs([]), live), live, { gaugePools: new Map([[GAUGE_A, POOL_A]]) });
+
+  const [epoch] = out.epochTimeline.epochs;
+  assert.deepEqual(epoch?.votedPools.map((pool) => [pool.poolId, pool.weightPercent]), [[`8453:${POOL_A}`, "66.6666"]]);
+  assert.equal(epoch?.coverageState, "partial");
+});
+
+test("live votes fill the stored card of the same week and leave past weeks alone", () => {
+  const stored = (id: string, start: string) => ({
+    epochId: id, epochLabel: `Observed week ${start}`, epochStartAt: `${start}T00:00:00.000Z`, epochEndAt: null, votedPools: [], voteMode: "relay",
+    resetState: "not_reset", rewardState: "claimed", feesUsd: null, bribesUsd: null, rebasesUsd: null, coverageState: "partial", confidence: "medium",
+  });
+  const live = voting([{ gauge: GAUGE_A, weightRaw: "1" }]);
+  const out = applyLiveEpochVotes(
+    applyLiveGovernance(withEpochs([stored("observed:2026-12-03", "2026-12-03"), stored("observed:2026-12-10", "2026-12-10")]), live),
+    live,
+    { gaugePools: new Map([[GAUGE_A, POOL_A]]) },
+  );
+
+  assert.deepEqual(out.epochTimeline.epochs.map((epoch) => [epoch.epochId, epoch.votedPools.length, epoch.rewardState]), [
+    ["observed:2026-12-03", 0, "claimed"],
+    ["observed:2026-12-10", 1, "claimed"],
+  ]);
+});
+
+test("votes that cannot be read add no card and change nothing", () => {
+  for (const live of [voting(null), result([lock({ protocolVersion: "aero", votes: null })]), null]) {
+    const out = applyLiveEpochVotes(withEpochs([]), live as never, { gaugePools: new Map() });
+    assert.deepEqual(out.epochTimeline.epochs, []);
+  }
+});
+
+test("with a lock selected, only that lock's live votes reach the epoch cards", () => {
+  const live = voting([{ gauge: GAUGE_A, weightRaw: "1" }]);
+  const read = applyLiveGovernance(withEpochs([]), live);
+  const options = { gaugePools: new Map([[GAUGE_A, POOL_A]]) };
+  assert.equal(applyLiveEpochVotes(read, live, { ...options, lock: "lock:8453:0xve:other" }).epochTimeline.epochs.length, 0);
+  assert.equal(applyLiveEpochVotes(read, live, { ...options, lock: "lock:8453:0xve:10137" }).epochTimeline.epochs.length, 1);
 });
