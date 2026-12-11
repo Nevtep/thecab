@@ -136,6 +136,5 @@ export function buildPositionsApiQueryString(input: { chainId: number; state: Po
 
 /** The part of the state the list query depends on: the selection and the note do not refetch the list. */
 export function positionsQueryKeyFilters(state: PositionsUrlState) {
-  const { selected: _selected, notFound: _notFound, ...filters } = state;
-  return filters;
+  return Object.fromEntries(Object.entries(state).filter(([key]) => key !== "selected" && key !== "notFound"));
 }

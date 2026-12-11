@@ -1,0 +1,192 @@
+{
+  "title": "Positions",
+  "subtitle": "Manual deposits and strategy exposures in one list, each with its own read model.",
+  "type": {
+    "label": "Type",
+    "deposit": "Deposit",
+    "strategy": "Strategy"
+  },
+  "protocol": {
+    "mellow": "Mellow"
+  },
+  "status": {
+    "open_in_range": "In range",
+    "open_out_of_range": "Out of range",
+    "open": "Open",
+    "closed": "Closed",
+    "unknown": "Unknown"
+  },
+  "cell": {
+    "notApplicable": "N/A",
+    "notApplicableTitle": "Does not apply to this kind of position",
+    "unavailableTitle": "Unavailable"
+  },
+  "pool": {
+    "unavailable": "Pool not mapped"
+  },
+  "value": {
+    "closed": "Closed value",
+    "asOf": "As of {{value}}"
+  },
+  "rangeShare": {
+    "outOfRange": "out of range, earns nothing now"
+  },
+  "columns": {
+    "position": "Position",
+    "type": "Type",
+    "pool": "Pool",
+    "status": "Status",
+    "opened": "Opened",
+    "closed": "Closed",
+    "netCapital": "Net capital",
+    "value": "Current or closed value",
+    "rangeShare": "Range share",
+    "statusBadge": "Status badge",
+    "rewards": "Rewards",
+    "impermanentLoss": "Impermanent loss",
+    "differenceVsHolding": "Difference vs holding",
+    "realizedPnl": "Realized PnL",
+    "unrealizedPnl": "Unrealized PnL",
+    "totalReturn": "Total return",
+    "estimatedApr": "Estimated APR",
+    "aeroBreakEven": "AERO break-even",
+    "coverage": "Coverage",
+    "confidence": "Confidence"
+  },
+  "kpis": {
+    "count": "Positions",
+    "countMeta": "{{open}} open · {{closed}} closed · {{deposits}} deposits · {{strategies}} strategies",
+    "netCapital": "Net capital",
+    "currentValue": "Current value",
+    "rewards": "Rewards",
+    "impermanentLoss": "Impermanent loss",
+    "differenceVsHolding": "Difference vs holding",
+    "realizedPnl": "Realized PnL",
+    "totalReturn": "Total return",
+    "partial": "Partial: includes {{included}}, excludes {{excluded}}",
+    "full": "Full coverage"
+  },
+  "filters": {
+    "kind": {
+      "label": "Type",
+      "all": "All",
+      "deposit": "Deposit",
+      "strategy": "Strategy"
+    },
+    "status": {
+      "label": "Status",
+      "all": "All",
+      "open": "Open",
+      "open_in_range": "In range",
+      "open_out_of_range": "Out of range",
+      "closed": "Closed"
+    },
+    "depositsOnly": "(deposits only)",
+    "strategiesOnly": "(strategies only)",
+    "protocol": {
+      "label": "Protocol",
+      "all": "All"
+    },
+    "pool": "Pool",
+    "dates": {
+      "label": "Opened",
+      "from": "From",
+      "to": "To"
+    },
+    "returnSign": {
+      "label": "Return",
+      "all": "All",
+      "positive": "Positive",
+      "negative": "Negative"
+    },
+    "coverage": {
+      "label": "Coverage",
+      "all": "All"
+    },
+    "search": "Search",
+    "searchPlaceholder": "Search label, pool, token ID or strategy reference",
+    "sort": {
+      "label": "Sort",
+      "opened_desc": "Newest",
+      "opened_asc": "Oldest",
+      "value_desc": "Value: high to low",
+      "value_asc": "Value: low to high",
+      "return_desc": "Return: high to low",
+      "return_asc": "Return: low to high",
+      "returnpct_desc": "Return %: high to low",
+      "returnpct_asc": "Return %: low to high",
+      "coverage_asc": "Coverage: best first",
+      "coverage_desc": "Coverage: worst first"
+    },
+    "more": "More filters",
+    "remove": "Remove filter {{label}}",
+    "clearFilters": "Clear filters"
+  },
+  "empty": {
+    "locked": {
+      "title": "No analyzed activity yet",
+      "description": "Positions unlock after the first successful analysis of this wallet on this chain."
+    },
+    "noPositions": {
+      "title": "No positions",
+      "description": "This wallet has no manual deposits and no strategy exposures on this chain."
+    },
+    "noStrategy": {
+      "title": "No strategy exposure detected",
+      "description": "No automated strategy holds liquidity for this wallet on this chain."
+    },
+    "filtered": {
+      "title": "No positions match these filters",
+      "description": "Change or clear the filters to see more positions.",
+      "action": "Clear filters"
+    }
+  },
+  "notFound": {
+    "title": "Position not found",
+    "description": "The link points to a position that has no match in the analyzed set. No other position was selected."
+  },
+  "list": {
+    "loading": "Loading positions…",
+    "error": {
+      "title": "We couldn’t load positions",
+      "description": "Please retry.",
+      "action": "Try again"
+    }
+  },
+  "detail": {
+    "loading": "Loading position…",
+    "error": {
+      "title": "We couldn’t load this position",
+      "description": "Please retry.",
+      "action": "Try again"
+    },
+    "close": "Close",
+    "back": "Back to positions",
+    "openFullScreen": "Open full screen",
+    "header": {
+      "pool": "Pool",
+      "status": "Status",
+      "opened": "Opened",
+      "closed": "Closed",
+      "tokenId": "NFT token ID",
+      "strategyExposure": "Strategy exposure",
+      "strategy": "Strategy",
+      "wrapper": "Wrapper",
+      "currentValue": "Current value",
+      "closedValue": "Closed value",
+      "totalReturn": "Total return",
+      "coverage": "Coverage",
+      "confidence": "Confidence"
+    },
+    "results": {
+      "title": "Results",
+      "rangeShare": "Range share"
+    },
+    "assetBreakEven": "Asset break-even price",
+    "capitalBreakEven": "Capital break-even price",
+    "kindSection": {
+      "deposit": "Deposit detail",
+      "strategy": "Strategy detail"
+    }
+  }
+}
