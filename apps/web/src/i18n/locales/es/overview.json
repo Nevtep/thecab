@@ -388,6 +388,8 @@
     "unavailableAmount": "No disponible",
     "rawUnits": "{{amount}} (unidades mínimas, decimales del token desconocidos)",
     "onChainUnavailable": "Sin leer",
+    "missingFeeDescription": "{{count}} transacciones enviadas por la wallet no tienen el dato de la comisión: al ETH reconstruido le faltan esas comisiones, así que no se compara.",
+    "rebuiltIncomplete": "Reconstrucción incompleta",
     "status": {
       "match": "Coincide con la cadena",
       "differs": "Hay diferencias",

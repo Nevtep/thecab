@@ -86,3 +86,22 @@ test("a check over transactions without a confirmed receipt is unavailable, even
     { status: "unavailable", block: "123", matchCount: 1, differsCount: 0, unavailableCount: 0, unconfirmedReceiptCount: 2 },
   ]);
 });
+
+test("an incomplete rebuild is stored and makes the check unavailable", () => {
+  const rows = materializeBalanceCheckRows({
+    chainId: 8453,
+    walletAddress: WALLET,
+    context,
+    reconciliation: {
+      block: "123",
+      transactionCount: 3,
+      missingFeeCount: 1,
+      rows: [{ tokenAddress: ETH, rebuiltRaw: "0", onChainRaw: "0", differenceRaw: null, status: "rebuilt_incomplete" }],
+    },
+  });
+
+  assert.deepEqual(rows.map((row) => row.rowJson.status), ["unavailable", "rebuilt_incomplete"]);
+  assert.deepEqual(rows[0]!.rowJson, {
+    status: "unavailable", block: "123", matchCount: 0, differsCount: 0, unavailableCount: 0, incompleteCount: 1, missingFeeCount: 1,
+  });
+});

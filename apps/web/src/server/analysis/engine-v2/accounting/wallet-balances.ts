@@ -28,6 +28,18 @@ export type WalletBalanceTransaction = {
 const SUCCEEDED = "1";
 const REVERTED = "0";
 
+/**
+ * Transactions the wallet sent whose fee is not known: the rebuilt native balance
+ * misses that debit, so it is incomplete rather than a zero-fee result.
+ */
+export function countMissingWalletFees(
+  walletAddress: string,
+  transactions: Array<Pick<WalletBalanceTransaction, "fromAddress" | "transactionFeeNative">>,
+) {
+  const wallet = walletAddress.toLowerCase();
+  return transactions.filter((tx) => tx.fromAddress?.toLowerCase() === wallet && !tx.transactionFeeNative).length;
+}
+
 /** Transactions whose outcome is not known: a rebuild over them is not conclusive. */
 export function countUnconfirmedReceipts(transactions: Array<Pick<WalletBalanceTransaction, "receiptStatus">>) {
   return transactions.filter((tx) => tx.receiptStatus !== SUCCEEDED && tx.receiptStatus !== REVERTED).length;
@@ -83,7 +95,8 @@ export type WalletBalanceComparison = {
   onChainRaw: string | null;
   /** On-chain minus rebuilt. */
   differenceRaw: string | null;
-  status: "match" | "differs" | "on_chain_unavailable";
+  /** `rebuilt_incomplete`: the rebuild misses data (a fee), so no difference is computed. */
+  status: "match" | "differs" | "on_chain_unavailable" | "rebuilt_incomplete";
 };
 
 export function compareWalletBalances(input: {
@@ -91,12 +104,17 @@ export function compareWalletBalances(input: {
   onChain: Map<string, string>;
   /** Tokens whose on-chain balance could not be read. */
   unavailable: Set<string>;
+  /** Tokens whose rebuilt balance is known to miss data. */
+  incomplete?: Set<string>;
 }): WalletBalanceComparison[] {
   return [...input.rebuilt.keys()].sort().map((tokenAddress) => {
     const rebuiltRaw = input.rebuilt.get(tokenAddress)!;
     const onChainRaw = input.onChain.get(tokenAddress);
     if (onChainRaw === undefined || input.unavailable.has(tokenAddress)) {
       return { tokenAddress, rebuiltRaw, onChainRaw: null, differenceRaw: null, status: "on_chain_unavailable" };
+    }
+    if (input.incomplete?.has(tokenAddress)) {
+      return { tokenAddress, rebuiltRaw, onChainRaw, differenceRaw: null, status: "rebuilt_incomplete" };
     }
     const difference = BigInt(onChainRaw) - BigInt(rebuiltRaw);
     return {

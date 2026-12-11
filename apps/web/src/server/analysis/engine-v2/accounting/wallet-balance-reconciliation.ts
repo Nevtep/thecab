@@ -6,6 +6,7 @@ import { erc20Abi, type Address } from "viem";
 import { NATIVE_TOKEN_ADDRESS } from "@/chains/chains";
 import {
   compareWalletBalances,
+  countMissingWalletFees,
   countUnconfirmedReceipts,
   rebuildWalletBalances,
   type WalletBalanceComparison,
@@ -21,6 +22,8 @@ export type WalletBalanceReconciliation = {
   transactionCount: number;
   /** Transactions without a confirmed receipt: their movements are not counted. */
   unconfirmedReceiptCount?: number;
+  /** Wallet-sent transactions without fee data: the native rebuild is incomplete. */
+  missingFeeCount?: number;
   rows: WalletBalanceComparison[];
 };
 
@@ -112,10 +115,17 @@ export async function reconcileWalletBalances(input: { chainId: number; walletAd
     block: history.lastBlock,
     tokens: [...rebuilt.keys()],
   });
+  const missingFeeCount = countMissingWalletFees(walletAddress, history.transactions);
   return {
     block: history.lastBlock.toString(),
+    missingFeeCount,
     transactionCount: history.transactions.length,
     unconfirmedReceiptCount: countUnconfirmedReceipts(history.transactions),
-    rows: compareWalletBalances({ rebuilt, onChain, unavailable }),
+    rows: compareWalletBalances({
+      rebuilt,
+      onChain,
+      unavailable,
+      incomplete: new Set(missingFeeCount > 0 ? [NATIVE_TOKEN_ADDRESS] : []),
+    }),
   };
 }

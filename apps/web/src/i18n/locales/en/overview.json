@@ -383,6 +383,8 @@
     "unavailableAmount": "Unavailable",
     "rawUnits": "{{amount}} (raw units, token decimals unknown)",
     "onChainUnavailable": "Not read",
+    "missingFeeDescription": "{{count}} transactions sent by the wallet have no fee data: the rebuilt ETH balance misses those fees, so it is not compared.",
+    "rebuiltIncomplete": "Rebuild incomplete",
     "status": {
       "match": "Matches the chain",
       "differs": "Differences",

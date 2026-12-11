@@ -43,3 +43,10 @@ Branch: `aero/fase-7-movimientos-fuera-de-aero` from `origin/main`. Delivery: as
   - The balance check table shares one content-sized grid and scrolls sideways on narrow cards; not verified in a browser, since Overview needs a wallet sign-in (fda1455).
   - Fee scheduling uses a time-ordered cursor plus a lookup by hash: 50,000 transactions went from about 17 s to about 0.07 s (caabc69).
   - RED observed for every behavior fix; the layout change has no automated test.
+- L14 (2026-12-11, Copilot cycle 4 on PR #19, 4 open threads):
+  - A `router_execute` with no protocol evidence moves balances only (91bb374).
+  - Excluded events no longer enter the generic spend loop; their gas is still paid (52ecb45). Not changed: known assets that left in an unattributed mixture keep leaving the queue (452b4bc, they did leave the wallet).
+  - A wallet-sent transaction without fee data makes native ETH `rebuilt_incomplete`, the stored check unavailable, and Overview says how many transactions lack fee data (212b436, answers cycle 3 comment 4882434644).
+  - Blocked, no code changed: the CLI fix (`unconfirmedReceiptCount` ignored, exit 0 when inconclusive) is in `apps/web/src/server/scripts/reconcile-wallet-balances.ts`, outside the authorized edit surfaces.
+  - Follow-up seen, not fixed: decoded-history infers contract kinds (router, pool, position manager, gauge) from verified contract names, so non-Aero contracts with those names can get `manual_*` events.
+  - RED observed for every fix.

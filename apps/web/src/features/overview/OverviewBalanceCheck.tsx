@@ -53,6 +53,11 @@ export function OverviewBalanceCheck({ check }: OverviewBalanceCheckProps) {
                 unavailableCount: check.unavailableCount,
               })}
           </CabText>
+          {check.missingFeeCount > 0 ? (
+            <CabText variant="caption" fontSize={13} color={cabColors.semantic.warning}>
+              {t("balanceCheck.missingFeeDescription", { count: check.missingFeeCount })}
+            </CabText>
+          ) : null}
           {check.unconfirmedReceiptCount > 0 ? (
             <CabText variant="caption" fontSize={13} color={cabColors.semantic.warning}>
               {t("balanceCheck.unconfirmedDescription", { count: check.unconfirmedReceiptCount })}
@@ -83,7 +88,9 @@ export function OverviewBalanceCheck({ check }: OverviewBalanceCheckProps) {
                   </div>
                   <div style={cell}>
                     <CabText variant="caption" color={token.status === "differs" ? cabColors.semantic.warning : cabColors.text.muted} fontSize={13}>
-                      {token.status === "differs" ? amount(token.differenceDecimal, token.differenceRaw) : t("balanceCheck.onChainUnavailable")}
+                      {token.status === "differs"
+                        ? amount(token.differenceDecimal, token.differenceRaw)
+                        : t(token.status === "rebuilt_incomplete" ? "balanceCheck.rebuiltIncomplete" : "balanceCheck.onChainUnavailable")}
                     </CabText>
                   </div>
                 </Fragment>

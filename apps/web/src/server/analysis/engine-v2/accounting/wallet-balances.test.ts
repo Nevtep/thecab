@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { compareWalletBalances, countUnconfirmedReceipts, rebuildWalletBalances, walletPaidFeeRaw } from "@/server/analysis/engine-v2/accounting/wallet-balances";
+import { compareWalletBalances, countMissingWalletFees, countUnconfirmedReceipts, rebuildWalletBalances, walletPaidFeeRaw } from "@/server/analysis/engine-v2/accounting/wallet-balances";
 
 const WALLET = "0x0000000000000000000000000000000000000001";
 const OTHER = "0x0000000000000000000000000000000000000002";
@@ -94,4 +94,24 @@ test("a transaction without a confirmed receipt moves nothing and is counted as 
 
   assert.deepEqual(Object.fromEntries(rebuildWalletBalances({ walletAddress: WALLET, transactions })), { [ETH]: "0" });
   assert.equal(countUnconfirmedReceipts(transactions), 1);
+});
+
+test("a wallet-sent transaction without fee data leaves the rebuilt ETH incomplete, never a match", () => {
+  const transactions = [
+    { fromAddress: WALLET, receiptStatus: "1", transactionFeeNative: null, movements: [] },
+    { fromAddress: WALLET, receiptStatus: "1", transactionFeeNative: "0.1", movements: [] },
+    { fromAddress: OTHER, receiptStatus: "1", transactionFeeNative: null, movements: [] },
+  ];
+  assert.equal(countMissingWalletFees(WALLET, transactions), 1);
+
+  const rows = compareWalletBalances({
+    rebuilt: new Map([[ETH, "0"], [USDC, "5"]]),
+    onChain: new Map([[ETH, "0"], [USDC, "5"]]),
+    unavailable: new Set(),
+    incomplete: new Set([ETH]),
+  });
+  assert.deepEqual(rows.find((row) => row.tokenAddress === ETH), {
+    tokenAddress: ETH, rebuiltRaw: "0", onChainRaw: "0", differenceRaw: null, status: "rebuilt_incomplete",
+  });
+  assert.equal(rows.find((row) => row.tokenAddress === USDC)?.status, "match");
 });

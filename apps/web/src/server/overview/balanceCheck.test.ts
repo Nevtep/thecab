@@ -32,3 +32,11 @@ test("the balance check says how many transactions had no confirmed receipt", ()
   assert.equal(toBalanceCheck([{ ...summary, unconfirmedReceiptCount: 3 }])?.unconfirmedReceiptCount, 3);
   assert.equal(toBalanceCheck([summary])?.unconfirmedReceiptCount, 0);
 });
+
+test("the balance check says how many wallet-sent transactions had no fee data", () => {
+  const summary = { status: "unavailable", block: "9", matchCount: 0, differsCount: 0, unavailableCount: 0 };
+  const check = toBalanceCheck([{ ...summary, missingFeeCount: 2 }, token("ETH", "rebuilt_incomplete"), token("USDC", "differs")]);
+  assert.equal(check?.missingFeeCount, 2);
+  assert.deepEqual(check?.tokens.map((item) => item.tokenSymbol), ["USDC", "ETH"]);
+  assert.equal(toBalanceCheck([summary])?.missingFeeCount, 0);
+});

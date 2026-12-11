@@ -10,7 +10,7 @@ export type BalanceCheckStatus = "match" | "differs" | "unavailable";
 export type BalanceCheckToken = {
   tokenAddress: string;
   tokenSymbol: string;
-  status: "differs" | "on_chain_unavailable";
+  status: "differs" | "on_chain_unavailable" | "rebuilt_incomplete";
   rebuiltDecimal: string | null;
   onChainDecimal: string | null;
   differenceDecimal: string | null;
@@ -27,11 +27,14 @@ export type BalanceCheckResponse = {
   unavailableCount: number;
   /** Transactions without a confirmed receipt: their movements were not counted. */
   unconfirmedReceiptCount: number;
-  /** Differences first, then tokens whose on-chain balance could not be read. */
+  /** Wallet-sent transactions without fee data: the rebuilt ETH is incomplete. */
+  missingFeeCount: number;
+  /** Differences first, then tokens that could not be read or whose rebuild is incomplete. */
   tokens: BalanceCheckToken[];
 };
 
-type StoredSummary = Omit<BalanceCheckResponse, "tokens" | "unconfirmedReceiptCount"> & { unconfirmedReceiptCount?: number };
+type StoredSummary = Omit<BalanceCheckResponse, "tokens" | "unconfirmedReceiptCount" | "missingFeeCount">
+  & { unconfirmedReceiptCount?: number; missingFeeCount?: number };
 
 const isSummary = (row: Record<string, unknown>): row is StoredSummary => typeof row.matchCount === "number";
 
@@ -48,6 +51,7 @@ export function toBalanceCheck(rows: Array<Record<string, unknown>> | null): Bal
     differsCount: summary.differsCount,
     unavailableCount: summary.unavailableCount,
     unconfirmedReceiptCount: summary.unconfirmedReceiptCount ?? 0,
+    missingFeeCount: summary.missingFeeCount ?? 0,
     tokens: [...tokens].sort((a, b) => rank(a) - rank(b) || a.tokenSymbol.localeCompare(b.tokenSymbol)),
   };
 }
