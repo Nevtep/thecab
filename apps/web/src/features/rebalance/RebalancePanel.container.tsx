@@ -11,7 +11,18 @@ import { typicalDailyMove } from "@/rebalance/chartData";
 import type { TickRange } from "@/rebalance/tickMath";
 
 import { RebalancePanelView, type RebalanceSignPhase } from "./RebalancePanel.component";
-import { buildPlanRequest, createLatestGate, explorerTxUrl, guardPlanTx, parseFundAmount, rebalanceErrorKey, rebuildRequest, walletErrorCode } from "./rebalance.mappers";
+import {
+  awaitSubmitted,
+  buildPlanRequest,
+  createLatestGate,
+  explorerTxUrl,
+  guardPlanTx,
+  parseFundAmount,
+  phaseAfterInvalidate,
+  rebalanceErrorKey,
+  rebuildRequest,
+  walletErrorCode,
+} from "./rebalance.mappers";
 import { requestRebalancePlan, useRebalanceContextQuery, type RebalancePositionRef } from "./rebalance.queries";
 import type { RebalancePlanDto, RebalancePlanRequestBody, SignableTxDto } from "./rebalance.types";
 
@@ -84,6 +95,7 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
   const clearPlan = () => {
     gate.invalidate();
     setReviewed(null);
+    setPhase(phaseAfterInvalidate);
   };
 
   const fail = (error: unknown) => {
@@ -110,11 +122,16 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
     }
   };
 
+  /** Signs one transaction; its hash is kept from the moment the wallet returns it. */
   const send = async (source: RebalancePlanDto, body: RebalancePlanRequestBody, tx: SignableTxDto) => {
-    if (!guardPlanTx(source, body, tx)) throw new Error("GUARD_REFUSED");
+    const opened = context.data?.state;
+    if (!opened || !guardPlanTx(source, body, opened, tx)) throw new Error("GUARD_REFUSED");
     const hash = await sendTransaction({ to: tx.to as `0x${string}`, data: tx.data, value: BigInt(tx.value), chainId: position.chainId });
-    const receipt = await waitForTransactionReceipt(config, { hash, chainId: position.chainId });
-    if (receipt.status !== "success") throw new Error("TX_REVERTED");
+    setTxHash(hash);
+    const outcome = await awaitSubmitted(hash, async (submitted) =>
+      (await waitForTransactionReceipt(config, { hash: submitted as `0x${string}`, chainId: position.chainId })).status);
+    if (outcome.status === "unknown") throw new Error("CONFIRMATION_UNKNOWN");
+    if (outcome.status === "reverted") throw new Error("TX_REVERTED");
     return hash;
   };
 
@@ -126,6 +143,7 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
       return;
     }
     setErrorKey(null);
+    setTxHash(null);
     try {
       // Permissions first, one by one; then the plan is rebuilt with the state of the moment.
       for (const permission of plan.permissions) {
@@ -145,8 +163,7 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
         return;
       }
       setPhase("execute");
-      const hash = await send(fresh, body, fresh.execute);
-      setTxHash(hash);
+      await send(fresh, body, fresh.execute);
       setPhase("done");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["wallet-chains"] }),
@@ -154,6 +171,11 @@ export function RebalancePanelContainer({ position, onClose }: { position: Rebal
         queryClient.invalidateQueries({ queryKey: ["rebalance-context", position.chainId] }),
       ]);
     } catch (error) {
+      // Submitted but not confirmed: keep the hash and its link, and no retry until it is checked.
+      if (error instanceof Error && error.message === "CONFIRMATION_UNKNOWN") {
+        setPhase("unconfirmed");
+        return;
+      }
       fail(error);
     }
   };

@@ -5,7 +5,7 @@ import { getRebalanceChain } from "@/chains/rebalance";
 import { guardRebalanceTx } from "@/rebalance/guard";
 import type { TickRange } from "@/rebalance/tickMath";
 
-import type { RebalancePlanDto, RebalancePlanRequestBody, SignableTxDto } from "./rebalance.types";
+import type { RebalancePlanDto, RebalancePlanRequestBody, RebalanceStateDto, SignableTxDto } from "./rebalance.types";
 
 /** Codes the rebalance API answers with; each has a translated message under `rebalance:errors`. */
 export const REBALANCE_ERROR_CODES = [
@@ -119,23 +119,31 @@ export function walletErrorCode(error: unknown): string {
 }
 
 /**
- * The same allow-list the server applies, run again in the browser on what is about to be signed (fase 8, S8). What
- * the user chose (chain, wallet, position, range, fund amounts) comes from the request they reviewed, never from the
- * server answer being checked; the answer only supplies its pool, gauge and the minimums it shows.
+ * The same allow-list the server applies, run again in the browser on what is about to be signed (fase 8, S8). The
+ * server answer being checked supplies only the minimums it shows. What the user chose (chain, wallet, range, fund
+ * amounts) comes from the request they reviewed; the position, its pool, spacing, tokens and gauge come from the
+ * state the panel loaded for the position it was opened for. Any disagreement refuses.
  */
-export function guardPlanTx(plan: RebalancePlanDto, reviewed: RebalancePlanRequestBody, tx: SignableTxDto): boolean {
+export function guardPlanTx(
+  plan: RebalancePlanDto,
+  reviewed: RebalancePlanRequestBody,
+  opened: Pick<RebalanceStateDto, "chainId" | "position" | "pool" | "gauge">,
+  tx: SignableTxDto,
+): boolean {
   const chain = getRebalanceChain(reviewed.chainId);
-  if (!chain || plan.chainId !== reviewed.chainId || plan.tokenId !== reviewed.tokenId) return false;
+  if (!chain || plan.chainId !== reviewed.chainId || opened.chainId !== reviewed.chainId) return false;
+  if (plan.tokenId !== opened.position.tokenId || reviewed.tokenId !== opened.position.tokenId) return false;
+  if (plan.pool.address.toLowerCase() !== opened.pool.address.toLowerCase()) return false;
   return guardRebalanceTx(
     { to: tx.to, data: tx.data, value: BigInt(tx.value) },
     {
       chain,
       wallet: reviewed.walletAddress.toLowerCase(),
-      gauge: plan.newPosition.gauge,
-      tokens: [plan.pool.token0.address, plan.pool.token1.address],
-      pool: plan.pool.address,
-      tokenId: BigInt(reviewed.tokenId),
-      tickSpacing: plan.pool.tickSpacing,
+      gauge: opened.gauge?.address ?? null,
+      tokens: [opened.pool.token0.address, opened.pool.token1.address],
+      pool: opened.pool.address,
+      tokenId: BigInt(opened.position.tokenId),
+      tickSpacing: opened.pool.tickSpacing,
       fundAmounts: Object.fromEntries(reviewed.funds.map((fund) => [fund.token.toLowerCase(), BigInt(fund.amount)])),
       range: { tickLower: reviewed.tickLower, tickUpper: reviewed.tickUpper },
       minimums: {
@@ -147,4 +155,21 @@ export function guardPlanTx(plan: RebalancePlanDto, reviewed: RebalancePlanReque
       },
     },
   ).ok;
+}
+
+/** An edit drops a preview in flight, so its spinner stops; a signing phase is never interrupted by it. */
+export function phaseAfterInvalidate<Phase extends string>(phase: Phase): Phase | "idle" {
+  return phase === "previewing" ? "idle" : phase;
+}
+
+/**
+ * Waits for a submitted transaction. Once the wallet returned a hash the transaction exists: a failure to read its
+ * receipt is `unknown`, never "nothing was signed", and the hash is kept so it can be followed in the explorer.
+ */
+export async function awaitSubmitted(hash: string, wait: (hash: string) => Promise<"success" | "reverted">) {
+  try {
+    return { status: (await wait(hash)) === "success" ? "confirmed" : "reverted", hash } as const;
+  } catch {
+    return { status: "unknown", hash } as const;
+  }
 }

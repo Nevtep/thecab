@@ -4,7 +4,9 @@ import test from "node:test";
 import enRebalance from "@/i18n/locales/en/rebalance.json";
 
 import {
+  awaitSubmitted,
   createLatestGate,
+  phaseAfterInvalidate,
   rebuildRequest,
   REBALANCE_ERROR_CODES,
   buildPlanRequest,
@@ -29,6 +31,14 @@ const browserPlan = (overrides: { funds: Array<{ token: string; amount: string }
   exit: { amount0Min: "1", amount1Min: "2" },
   swap: { minAmountOut: "7" },
   funds: overrides.funds,
+}) as never;
+
+/** The state the panel loaded on its own for the position it was opened for. */
+const opened = (overrides: { pool?: string; gauge?: string | null; tokenId?: string } = {}) => ({
+  chainId: 8453,
+  position: { tokenId: overrides.tokenId ?? "42" },
+  pool: { address: overrides.pool ?? POOL, tickSpacing: 100, token0: { address: USDC }, token1: { address: CBBTC } },
+  gauge: overrides.gauge === undefined ? { address: GAUGE } : overrides.gauge === null ? null : { address: overrides.gauge },
 }) as never;
 
 const reviewedBody = (overrides: { funds: Array<{ token: string; amount: string }> }) => ({
@@ -94,9 +104,9 @@ test("the browser re-checks every transaction of a plan against the allow-list b
   const plan = browserPlan({ funds: [] });
   const body = reviewedBody({ funds: [] });
   const approvePosition = { to: chain.positionManager, value: "0", data: `0x095ea7b3${chain.metarouter.slice(2).padStart(64, "0")}${(42).toString(16).padStart(64, "0")}` as `0x${string}` };
-  assert.equal(guardPlanTx(plan, body, approvePosition), true);
-  assert.equal(guardPlanTx(plan, body, { ...approvePosition, to: "0x00000000000000000000000000000000000000ee" }), false);
-  assert.equal(guardPlanTx(plan, body, { ...approvePosition, value: "1" }), false);
+  assert.equal(guardPlanTx(plan, body, opened(), approvePosition), true);
+  assert.equal(guardPlanTx(plan, body, opened(), { ...approvePosition, to: "0x00000000000000000000000000000000000000ee" }), false);
+  assert.equal(guardPlanTx(plan, body, opened(), { ...approvePosition, value: "1" }), false);
 });
 
 test("the browser guard binds funds, position, chain and range to the reviewed request, not to the server answer", async () => {
@@ -118,12 +128,40 @@ test("the browser guard binds funds, position, chain and range to the reviewed r
     }), 1_800_000_000n),
   });
   const body = reviewedBody({ funds: [{ token: USDC, amount: "5" }] });
-  assert.equal(guardPlanTx(browserPlan({ funds: [{ token: USDC, amount: "5" }] }), body, tx(5n)), true);
+  assert.equal(guardPlanTx(browserPlan({ funds: [{ token: USDC, amount: "5" }] }), body, opened(), tx(5n)), true);
   // The server answer claims 999 and its calldata pulls 999: the reviewed request said 5.
-  assert.equal(guardPlanTx(browserPlan({ funds: [{ token: USDC, amount: "999" }] }), body, tx(999n)), false);
-  assert.equal(guardPlanTx(browserPlan({ funds: [{ token: USDC, amount: "5" }] }), body, tx(5n, -62300)), false, "mint ticks must be the reviewed range");
-  assert.equal(guardPlanTx(browserPlan({ funds: [], tokenId: "43" }), body, tx(5n)), false, "another position");
-  assert.equal(guardPlanTx(browserPlan({ funds: [] }), { ...body, chainId: 10 }, tx(5n)), false, "another chain");
+  assert.equal(guardPlanTx(browserPlan({ funds: [{ token: USDC, amount: "999" }] }), body, opened(), tx(999n)), false);
+  assert.equal(guardPlanTx(browserPlan({ funds: [{ token: USDC, amount: "5" }] }), body, opened(), tx(5n, -62300)), false, "mint ticks must be the reviewed range");
+  assert.equal(guardPlanTx(browserPlan({ funds: [], tokenId: "43" }), body, opened(), tx(5n)), false, "another position");
+  assert.equal(guardPlanTx(browserPlan({ funds: [] }), { ...body, chainId: 10 }, opened(), tx(5n)), false, "another chain");
+});
+
+test("pool, gauge and position also come from the state the panel loaded for the opened position", async () => {
+  const { guardPlanTx } = await import("./rebalance.mappers");
+  const { getRebalanceChain } = await import("@/chains/rebalance");
+  const chain = getRebalanceChain(8453)!;
+  const plan = browserPlan({ funds: [], tokenId: "43" });
+  const body = { ...reviewedBody({ funds: [] }), tokenId: "43" };
+  // The answer and the request both say 43, but the panel was opened for 42.
+  const approve43 = { to: chain.positionManager, value: "0", data: `0x095ea7b3${chain.metarouter.slice(2).padStart(64, "0")}${(43).toString(16).padStart(64, "0")}` as `0x${string}` };
+  assert.equal(guardPlanTx(plan, body, opened(), approve43), false);
+  const approve42 = { ...approve43, data: `0x095ea7b3${chain.metarouter.slice(2).padStart(64, "0")}${(42).toString(16).padStart(64, "0")}` as `0x${string}` };
+  assert.equal(guardPlanTx(browserPlan({ funds: [] }), reviewedBody({ funds: [] }), opened(), approve42), true);
+  assert.equal(guardPlanTx(browserPlan({ funds: [] }), reviewedBody({ funds: [] }), opened({ pool: "0x00000000000000000000000000000000000000cc" }), approve42), false, "another pool");
+  const approveGauge = { to: GAUGE, value: "0", data: `0xa22cb465${chain.metarouter.slice(2).padStart(64, "0")}${"1".padStart(64, "0")}` as `0x${string}` };
+  assert.equal(guardPlanTx(browserPlan({ funds: [] }), reviewedBody({ funds: [] }), opened(), approveGauge), true);
+  assert.equal(guardPlanTx(browserPlan({ funds: [] }), reviewedBody({ funds: [] }), opened({ gauge: "0x00000000000000000000000000000000000000dd" }), approveGauge), false, "another gauge");
+});
+
+test("editing during a preview frees the preview button but never interrupts signing", () => {
+  assert.equal(phaseAfterInvalidate("previewing"), "idle");
+  for (const phase of ["permission", "rebuilding", "execute", "waiting", "done", "idle"] as const) assert.equal(phaseAfterInvalidate(phase), phase);
+});
+
+test("a submitted transaction keeps its hash when its confirmation cannot be read", async () => {
+  assert.deepEqual(await awaitSubmitted("0xh", async () => "success"), { status: "confirmed", hash: "0xh" });
+  assert.deepEqual(await awaitSubmitted("0xh", async () => "reverted"), { status: "reverted", hash: "0xh" });
+  assert.deepEqual(await awaitSubmitted("0xh", async () => { throw new Error("timeout"); }), { status: "unknown", hash: "0xh" });
 });
 
 test("only the newest preview may land: an older response or one from before an edit is dropped", () => {

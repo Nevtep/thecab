@@ -26,7 +26,7 @@ export type RebalanceFundRow = {
   problem: "invalid" | "exceeds" | null;
 };
 
-export type RebalanceSignPhase = "idle" | "previewing" | "permission" | "rebuilding" | "execute" | "waiting" | "done";
+export type RebalanceSignPhase = "idle" | "previewing" | "permission" | "rebuilding" | "execute" | "waiting" | "done" | "unconfirmed";
 
 export type RebalancePanelViewProps = {
   tokenId: string;
@@ -318,6 +318,15 @@ export function RebalancePanelView(props: RebalancePanelViewProps) {
               )}
             </CabStack>
           </CabCard>
+        ) : null}
+
+        {props.phase === "unconfirmed" && props.txUrl ? (
+          <CabStack gap="$2">
+            <Notice tone="warning">{t("sign.unconfirmed")}</Notice>
+            <a href={props.txUrl} target="_blank" rel="noreferrer" style={{ color: cabColors.brandExtended.signalTealUi, fontSize: 13 }}>
+              {t("sign.viewTx")}
+            </a>
+          </CabStack>
         ) : null}
 
         {props.phase === "done" && props.txUrl ? (
