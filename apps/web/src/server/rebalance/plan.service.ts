@@ -1,20 +1,22 @@
 /**
- * Rebalance plan (fase 8, F8-T4): reads the live state, sizes and quotes the swap, builds the Metarouter batch,
- * proves it decodes back to itself, guards it, lists the missing permissions and simulates it from the wallet.
- * It only reads: signing and sending are the user's, in their own wallet.
+ * Rebalance plan (fase 8, F8-T4): reads the live state at one block, simulates the exit on that block to learn what
+ * the router will hold (pending fees included), sizes the swap and quotes it with the Metaquoter on the state left
+ * after the exit, builds the Metarouter batch, proves it decodes back to itself, guards it, lists the missing
+ * permissions and simulates permissions plus batch from the wallet on the same block. It only reads: signing and
+ * sending are the user's, in their own wallet.
  */
 import { encodeFunctionData, type Hex } from "viem";
 
 import { getRebalanceChain, type RebalanceChain } from "@/chains/rebalance";
-import { getAmountsForLiquidity, isInRange } from "@/server/live/clMath";
+import { isInRange } from "@/server/live/clMath";
 import { depositedAmounts, minimumOut, mintMinimums, removalMinimums, shareInPips } from "@/rebalance/amounts";
-import { buildRebalanceOps, encodeRebalanceExecute, verifyRebalanceRoundTrip } from "@/rebalance/commands";
+import { buildExitOps, buildRebalanceOps, encodeRebalanceExecute, verifyRebalanceRoundTrip } from "@/rebalance/commands";
 import { guardRebalanceTx, type GuardContext, type SignableTx } from "@/rebalance/guard";
 import { sizeRebalanceSwap } from "@/rebalance/swapSizing";
 import { isValidRange } from "@/rebalance/tickMath";
 
 import { rebalanceErc20Abi, rebalanceGaugeAbi, rebalanceNpmAbi } from "./abis";
-import type { quoteExactInputSingle, simulateTransaction } from "./chainCalls";
+import { decodeQuote, encodeQuote, transfersTo, type SimCall, type SimulateCalls } from "./chainCalls";
 import type { RebalanceState, RebalanceStateError } from "./state";
 
 /** A signed batch must land within this time; past it the Metarouter reverts `Expired`. */
@@ -38,8 +40,8 @@ export type PlanRequest = {
 
 export type PlanDeps = {
   readState: (input: { chainId: number; walletAddress: string; tokenId: bigint }) => Promise<RebalanceState | RebalanceStateError>;
-  quote: typeof quoteExactInputSingle;
-  simulate: typeof simulateTransaction;
+  /** `eth_simulateV1` on the state of a block; null when the request fails. */
+  simulate: SimulateCalls;
   now: () => Date;
 };
 
@@ -59,9 +61,10 @@ export type RebalancePlan = {
   newRange: { tickLower: number; tickUpper: number };
   slippageBps: number;
   exit: {
+    /** What the exit leaves in the router: principal plus the fees collected into the batch, from the simulation. */
     amount0: bigint;
     amount1: bigint;
-    /** Fees owed to the position: into the batch when unstaked; to the wallet by the gauge when staked. */
+    /** Fees the gauge pays straight to the wallet on withdrawal (staked, without `approvedForClaim`), simulated. */
     owed0: bigint;
     owed1: bigint;
     owedToWallet: boolean;
@@ -76,7 +79,8 @@ export type RebalancePlan = {
   leftovers: { amount0: bigint; amount1: bigint };
   permissions: PlanPermission[];
   execute: SignableTx;
-  simulation: { status: "ok" } | { status: "failed"; reason: string } | { status: "pending_permissions" };
+  /** Permissions plus batch, from the wallet, on the plan's block. */
+  simulation: { status: "ok" } | { status: "failed"; reason: string };
   blockers: PlanBlocker[];
 };
 
@@ -90,6 +94,7 @@ export type PlanError = {
     | "INSUFFICIENT_BALANCE"
     | "DUPLICATE_FUND_TOKEN"
     | "NO_ACTIVE_LIQUIDITY"
+    | "EXIT_SIMULATION_FAILED"
     | "QUOTE_FAILED"
     | "ROUND_TRIP_FAILED"
     | "GUARD_REFUSED";
@@ -103,15 +108,6 @@ function priceMoveBps(from: bigint, to: bigint) {
   if (from === 0n) return Number.POSITIVE_INFINITY;
   const ratio = Number((to * to * 10n ** 18n) / (from * from)) / 1e18;
   return Math.abs(ratio - 1) * 10_000;
-}
-
-/** Mint minimums that hold at every price the swap may end at: the lower of each token's minimum. */
-function mintMinimumsAcross(prices: bigint[], range: { tickLower: number; tickUpper: number }, amount0: bigint, amount1: bigint, slippageBps: number) {
-  const all = prices.map((price) => mintMinimums(price, range, amount0, amount1, slippageBps));
-  return {
-    amount0Min: all.reduce((min, entry) => (entry.amount0Min < min ? entry.amount0Min : min), all[0].amount0Min),
-    amount1Min: all.reduce((min, entry) => (entry.amount1Min < min ? entry.amount1Min : min), all[0].amount1Min),
-  };
 }
 
 function permissionsFor(state: RebalanceState, chain: RebalanceChain, funds: PlanRequest["funds"]): PlanPermission[] {
@@ -170,14 +166,34 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
   }
   const fundOf = (token: string) => funds.filter((fund) => same(fund.token, token)).reduce((sum, fund) => sum + fund.amount, 0n);
 
-  // What leaves the position, at the current price.
+  const router = chain.metarouter;
+  const wallet = state.walletAddress;
+  const deadline = BigInt(Math.floor(deps.now().getTime() / 1000) + DEADLINE_SECONDS);
   const currentRange = { tickLower: position.tickLower, tickUpper: position.tickUpper };
-  const exitAmounts = getAmountsForLiquidity({ sqrtRatioX96: pool.sqrtPriceX96, ...currentRange, liquidity: position.liquidity });
-  const owedToWallet = position.staked;
-  const balance0 = exitAmounts.amount0 + (owedToWallet ? 0n : position.tokensOwed0) + fundOf(pool.token0.address);
-  const balance1 = exitAmounts.amount1 + (owedToWallet ? 0n : position.tokensOwed1) + fundOf(pool.token1.address);
+  const exitMinimums = removalMinimums(pool.sqrtPriceX96, currentRange, position.liquidity, request.slippageBps);
+  const positionInput = { tokenId: position.tokenId, liquidity: position.liquidity, gauge: state.gauge?.address ?? null, staked: position.staked };
+  const permissions = permissionsFor(state, chain, funds);
+  // Every simulation runs the missing permissions first, from the wallet, on the plan's block.
+  const prefix: SimCall[] = permissions.map((permission) => ({ from: wallet, to: permission.to, data: permission.data }));
+  const exitCall: SimCall = {
+    from: wallet,
+    to: router,
+    data: encodeRebalanceExecute(buildExitOps({ metarouter: router, clFactory: chain.clFactory, position: positionInput, exitMinimums, deadline }), deadline),
+  };
 
-  // The position's own liquidity leaves the pool before the swap.
+  // 1. The exit alone: what the router holds before the swap (principal plus every fee collected into it) and what
+  //    the gauge pays straight to the wallet. Nothing is estimated from stored `tokensOwed`.
+  const exitRun = await deps.simulate({ chainId: chain.chainId, block: state.block, calls: [...prefix, exitCall] });
+  const exitResult = exitRun?.at(-1);
+  if (!exitRun || !exitRun.every((result) => result.ok) || !exitResult?.ok) return fail("EXIT_SIMULATION_FAILED");
+  const received0 = transfersTo(exitResult.logs, pool.token0.address, router);
+  const received1 = transfersTo(exitResult.logs, pool.token1.address, router);
+  const toWallet0 = transfersTo(exitResult.logs, pool.token0.address, wallet, router);
+  const toWallet1 = transfersTo(exitResult.logs, pool.token1.address, wallet, router);
+  const balance0 = received0 + fundOf(pool.token0.address);
+  const balance1 = received1 + fundOf(pool.token1.address);
+
+  // 2. Swap size on the pool without the position's own liquidity, which leaves before the swap.
   const ownActive = isInRange(pool.tick, position.tickLower, position.tickUpper) ? position.liquidity : 0n;
   const activeLiquidity = pool.liquidity > ownActive ? pool.liquidity - ownActive : 0n;
   let sized: ReturnType<typeof sizeRebalanceSwap>;
@@ -187,23 +203,30 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
     return fail("NO_ACTIVE_LIQUIDITY");
   }
 
+  // 3. The Metaquoter on the state after the exit: its output sets `minOut` and its price after the swap, walking the
+  //    real tick curve, sets the impact and the mint minimums.
   let swap: RebalancePlan["swap"] = null;
   let sqrtAfter = pool.sqrtPriceX96;
   let mint0 = balance0;
   let mint1 = balance1;
   if (sized) {
     const tokenIn = sized.zeroForOne ? pool.token0.address : pool.token1.address;
-    const quote = await deps.quote({ chainId: chain.chainId, metaquoter: chain.metaquoter, pool: pool.address, tokenIn, amountIn: sized.amountIn });
-    if (!quote.ok) return fail("QUOTE_FAILED");
+    const quoteRun = await deps.simulate({
+      chainId: chain.chainId,
+      block: state.block,
+      calls: [...prefix, exitCall, { to: chain.metaquoter, data: encodeQuote({ pool: pool.address, tokenIn, amountIn: sized.amountIn }) }],
+    });
+    const quoteResult = quoteRun?.at(-1);
+    if (!quoteRun || !quoteRun.slice(0, -1).every((result) => result.ok)) return fail("EXIT_SIMULATION_FAILED");
+    if (!quoteResult?.ok) return fail("QUOTE_FAILED");
+    const quote = decodeQuote(quoteResult.data);
     swap = {
       tokenIn,
       tokenOut: sized.zeroForOne ? pool.token1.address : pool.token0.address,
       amountIn: sized.amountIn,
       quotedOut: quote.amountOut,
       minAmountOut: minimumOut(quote.amountOut, request.slippageBps),
-      // The quote runs with the position still in the pool; the batch swaps after removing it. The limit applies to
-      // the worse of the quote and the model without the position's liquidity.
-      impactBps: Math.max(priceMoveBps(pool.sqrtPriceX96, quote.sqrtPriceX96After), priceMoveBps(pool.sqrtPriceX96, sized.sqrtPriceX96After)),
+      impactBps: priceMoveBps(pool.sqrtPriceX96, quote.sqrtPriceX96After),
       ticksCrossed: quote.initializedTicksCrossed,
     };
     sqrtAfter = quote.sqrtPriceX96After;
@@ -213,13 +236,12 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
 
   const deposit = depositedAmounts(sqrtAfter, newRange, mint0, mint1);
   const stakeNewPosition = (request.stakeNewPosition ?? position.staked) && state.gauge !== null;
-  const deadline = BigInt(Math.floor(deps.now().getTime() / 1000) + DEADLINE_SECONDS);
   const ops = buildRebalanceOps({
-    metarouter: chain.metarouter,
+    metarouter: router,
     clFactory: chain.clFactory,
-    wallet: state.walletAddress,
-    position: { tokenId: position.tokenId, liquidity: position.liquidity, gauge: state.gauge?.address ?? null, staked: position.staked },
-    exitMinimums: removalMinimums(pool.sqrtPriceX96, currentRange, position.liquidity, request.slippageBps),
+    wallet,
+    position: positionInput,
+    exitMinimums,
     funds: funds.map((fund) => ({ token: fund.token.toLowerCase(), amount: fund.amount })),
     swap: swap && sized
       ? { pool: pool.address, tokenIn: swap.tokenIn, sharePips: shareInPips(sized.amountIn, sized.zeroForOne ? balance0 : balance1), minAmountOut: swap.minAmountOut }
@@ -229,7 +251,7 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
       token1: pool.token1.address,
       tickSpacing: pool.tickSpacing,
       ...newRange,
-      ...mintMinimumsAcross([sqrtAfter, ...(sized && ownActive > 0n ? [sized.sqrtPriceX96After] : [])], newRange, mint0, mint1, request.slippageBps),
+      ...mintMinimums(sqrtAfter, newRange, mint0, mint1, request.slippageBps),
     },
     stakeNewPosition,
     deadline,
@@ -237,10 +259,10 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
   const data = encodeRebalanceExecute(ops, deadline);
   if (!verifyRebalanceRoundTrip(data, ops, deadline).ok) return fail("ROUND_TRIP_FAILED");
 
-  const execute: SignableTx = { to: chain.metarouter, data, value: 0n };
+  const execute: SignableTx = { to: router, data, value: 0n };
   const guardContext: GuardContext = {
     chain,
-    wallet: state.walletAddress,
+    wallet,
     gauge: state.gauge?.address ?? null,
     tokens: [pool.token0.address, pool.token1.address],
     pool: pool.address,
@@ -248,7 +270,6 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
     tickSpacing: pool.tickSpacing,
     fundAmounts: Object.fromEntries(funds.map((fund) => [fund.token.toLowerCase(), fund.amount])),
   };
-  const permissions = permissionsFor(state, chain, funds);
   if (![execute, ...permissions].every((tx) => guardRebalanceTx(tx, guardContext).ok)) return fail("GUARD_REFUSED");
 
   const blockers: PlanBlocker[] = [];
@@ -259,11 +280,15 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
     blockers.push("PRICE_MOVED");
   }
 
-  let simulation: RebalancePlan["simulation"] = { status: "pending_permissions" };
-  if (permissions.length === 0) {
-    simulation = await deps.simulate({ chainId: chain.chainId, from: state.walletAddress, to: chain.metarouter, data });
-    if (simulation.status === "failed") blockers.push("SIMULATION_FAILED");
-  }
+  // 4. Permissions plus the batch, from the wallet, on the same block.
+  const finalRun = await deps.simulate({ chainId: chain.chainId, block: state.block, calls: [...prefix, { from: wallet, to: router, data }] });
+  const failed = finalRun?.find((result) => !result.ok);
+  const simulation: RebalancePlan["simulation"] = !finalRun
+    ? { status: "failed", reason: "SIMULATION_UNAVAILABLE" }
+    : failed && !failed.ok
+      ? { status: "failed", reason: failed.reason }
+      : { status: "ok" };
+  if (simulation.status === "failed") blockers.push("SIMULATION_FAILED");
 
   return {
     status: "ready",
@@ -278,11 +303,11 @@ export async function buildRebalancePlan(request: PlanRequest, deps: PlanDeps): 
     newRange,
     slippageBps: request.slippageBps,
     exit: {
-      amount0: exitAmounts.amount0,
-      amount1: exitAmounts.amount1,
-      owed0: position.tokensOwed0,
-      owed1: position.tokensOwed1,
-      owedToWallet,
+      amount0: received0,
+      amount1: received1,
+      owed0: toWallet0,
+      owed1: toWallet1,
+      owedToWallet: position.staked && !(state.gauge?.claimApproved ?? false),
       pendingEmissions: position.staked ? state.gauge?.pendingEmissions ?? null : null,
       staked: position.staked,
       penalty,

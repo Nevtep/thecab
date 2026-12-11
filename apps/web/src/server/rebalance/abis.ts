@@ -30,6 +30,7 @@ export const rebalanceGaugeAbi = parseAbi([
   "function stakedContains(address,uint256) view returns (bool)",
   "function depositBlock(uint256) view returns (uint256)",
   "function isApprovedForAll(address,address) view returns (bool)",
+  "function approvedForClaim(address,address) view returns (bool)",
   "function earned(address,uint256[]) view returns (uint256)",
   "function setApprovalForAll(address,bool)",
 ]);

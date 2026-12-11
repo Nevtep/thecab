@@ -176,11 +176,13 @@ export type BuildRebalanceInput = {
  * NFT, fund the chosen wallet balances, swap to the new proportion, mint with everything the router holds, and
  * stake the new position (id 0) when asked. The router returns the leftovers to the signer.
  */
-export function buildRebalanceOps(input: BuildRebalanceInput): RebalanceOp[] {
+/**
+ * The exit alone: unstake when staked, remove all liquidity, collect into the router and burn. Simulated by itself
+ * it shows what the router will hold before the swap, pending fees included.
+ */
+export function buildExitOps(input: Pick<BuildRebalanceInput, "metarouter" | "clFactory" | "position" | "exitMinimums" | "deadline">): RebalanceOp[] {
   const { position, clFactory: factory, metarouter, deadline } = input;
-  if (input.stakeNewPosition && !position.gauge) throw new Error("NO_GAUGE");
   if (position.staked && !position.gauge) throw new Error("NO_GAUGE");
-
   const ops: RebalanceOp[] = [];
   if (position.staked && position.gauge) ops.push({ name: "UNSTAKE_GAUGE", gauge: position.gauge, tokenId: position.tokenId });
   ops.push(
@@ -188,6 +190,14 @@ export function buildRebalanceOps(input: BuildRebalanceInput): RebalanceOp[] {
     { name: "COLLECT_CL_FEES", factory, tokenId: position.tokenId, recipient: metarouter },
     { name: "BURN_CL_POSITION", factory, tokenId: position.tokenId },
   );
+  return ops;
+}
+
+export function buildRebalanceOps(input: BuildRebalanceInput): RebalanceOp[] {
+  const { position, clFactory: factory, metarouter, deadline } = input;
+  if (input.stakeNewPosition && !position.gauge) throw new Error("NO_GAUGE");
+
+  const ops = buildExitOps(input);
   for (const fund of input.funds) {
     if (fund.amount > 0n) ops.push({ name: "FUND_ERC20", token: fund.token, amount: fund.amount });
   }

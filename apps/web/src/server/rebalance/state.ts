@@ -59,6 +59,11 @@ export type RebalanceState = {
     address: string;
     /** The Metarouter may withdraw the wallet's staked positions (`isApprovedForAll`). */
     routerApproved: boolean;
+    /**
+     * `approvedForClaim(wallet, router)`: when true, withdrawing through the router pays the position's fees and
+     * AERO to the router instead of the wallet (Gauge.withdrawFrom).
+     */
+    claimApproved: boolean;
     /** Estimate from `earned(wallet, [tokenId])`; null when the gauge does not answer it. */
     pendingEmissions: bigint | null;
     penalty: { active: boolean; blocksLeft: bigint };
@@ -67,7 +72,7 @@ export type RebalanceState = {
 
 export type RebalanceStateError = {
   status: "error";
-  code: "UNSUPPORTED_CHAIN" | "POSITION_UNAVAILABLE" | "NOT_OWNER" | "POOL_UNAVAILABLE" | "GAUGE_UNVERIFIED" | "PENALTY_UNREADABLE";
+  code: "UNSUPPORTED_CHAIN" | "POSITION_UNAVAILABLE" | "NOT_OWNER" | "POOL_UNAVAILABLE" | "GAUGE_UNVERIFIED" | "GAUGE_UNREADABLE" | "PENALTY_UNREADABLE";
 };
 
 export type ReadCalls = (calls: LiveCall[]) => Promise<LiveCallResult[]>;
@@ -143,7 +148,7 @@ export async function readRebalanceState(
   const hasGauge = typeof gaugeAddress === "string" && !same(gaugeAddress, ZERO);
   if (hasGauge) {
     const gaugeAbi = rebalanceGaugeAbi as Abi;
-    const [gaugePool, gaugeNft, gaugeFactory, stakedContains, depositBlock, routerApproved, earned] = values(await deps.read([
+    const [gaugePool, gaugeNft, gaugeFactory, stakedContains, depositBlock, routerApproved, earned, claimApproved] = values(await deps.read([
       call(gaugeAddress, gaugeAbi, "pool"),
       call(gaugeAddress, gaugeAbi, "nft"),
       call(gaugeAddress, gaugeAbi, "gaugeFactory"),
@@ -151,6 +156,7 @@ export async function readRebalanceState(
       call(gaugeAddress, gaugeAbi, "depositBlock", [input.tokenId]),
       call(gaugeAddress, gaugeAbi, "isApprovedForAll", [wallet, router]),
       call(gaugeAddress, gaugeAbi, "earned", [wallet, [input.tokenId]]),
+      call(gaugeAddress, gaugeAbi, "approvedForClaim", [wallet, router]),
     ]));
     const verified = same(gaugePool, poolAddress) && same(gaugeNft, npm);
     const stakedHere = same(owner, gaugeAddress);
@@ -158,6 +164,7 @@ export async function readRebalanceState(
       if (stakedHere) return { status: "error", code: "GAUGE_UNVERIFIED" };
     } else {
       if (stakedHere && stakedContains !== true) return { status: "error", code: "NOT_OWNER" };
+      if (stakedHere && typeof claimApproved !== "boolean") return { status: "error", code: "GAUGE_UNREADABLE" };
       let penalty = { active: false, blocksLeft: 0n };
       if (stakedHere) {
         const [config] = values(await deps.read([
@@ -175,6 +182,7 @@ export async function readRebalanceState(
       gauge = {
         address: String(gaugeAddress).toLowerCase(),
         routerApproved: routerApproved === true,
+        claimApproved: claimApproved === true,
         pendingEmissions: stakedHere && typeof earned === "bigint" ? earned : null,
         penalty,
       };

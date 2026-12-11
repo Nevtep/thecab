@@ -4,7 +4,7 @@ import { z } from "zod";
 import { assertAuthenticatedWallet } from "@/server/auth/walletAuth";
 import { multicall, readLatestBlock } from "@/server/live/multicall";
 
-import { quoteExactInputSingle, simulateTransaction } from "./chainCalls";
+import { alchemySimulateCalls } from "./chainCalls";
 import { buildRebalancePlan, type PlanError, type PlanRequest, type RebalancePlan } from "./plan.service";
 import { serializeBigints as serialize } from "./serialize";
 import { readRebalanceState } from "./state";
@@ -37,8 +37,7 @@ function defaultBuildPlan(request: PlanRequest) {
         read: (calls) => multicall({ chainId: input.chainId, calls, block, alone: true }),
       });
     },
-    quote: quoteExactInputSingle,
-    simulate: simulateTransaction,
+    simulate: alchemySimulateCalls,
     now: () => new Date(),
   });
 }

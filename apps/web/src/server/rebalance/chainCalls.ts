@@ -1,44 +1,31 @@
 /**
- * `eth_call` adapters of the rebalance plan (fase 8, F8-T4): the Slipstream Metaquoter and the simulation of a
- * transaction from the wallet. They go through the project's Alchemy endpoint of the chain, uncached, and keep the
- * revert data so a failure can be named. Nothing here signs or sends.
+ * Simulation adapter of the rebalance plan (fase 8, F8-T4). Calls run together with `eth_simulateV1` on the state of
+ * the block the plan was read at, so permissions, the exit, the quote and the batch see one state. It goes through
+ * the project's Alchemy endpoint of the chain and keeps revert data so a failure can be named. Nothing is signed or
+ * sent: `validation: false` runs the wallet's calls without a signature.
  */
-import { decodeErrorResult, decodeFunctionResult, encodeFunctionData, type Hex } from "viem";
+import { decodeErrorResult, decodeFunctionResult, encodeFunctionData, hexToBigInt, type Hex } from "viem";
 
-import { alchemyRpcUrl } from "@/server/providers/alchemy/rpc";
 import { getEnv } from "@/server/env";
+import { alchemyRpcUrl } from "@/server/providers/alchemy/rpc";
 
 import { metaquoterAbi, rebalanceErrorAbi } from "./abis";
 
-export type EthCallResult = { ok: true; data: Hex } | { ok: false; revertData: Hex | null; message: string };
-export type EthCallTx = { chainId: number; to: string; data: Hex; from?: string; value?: bigint };
-export type EthCall = (tx: EthCallTx) => Promise<EthCallResult>;
+export type SimCall = { from?: string; to: string; data: Hex };
+export type SimLog = { address: string; topics: string[]; data: Hex };
+export type SimResult = { ok: true; data: Hex; logs: SimLog[] } | { ok: false; reason: string };
+export type SimulateCalls = (input: { chainId: number; block: bigint; calls: SimCall[] }) => Promise<SimResult[] | null>;
 
-/** `eth_call` at the latest block through the chain's Alchemy endpoint, keeping the revert data. */
-export const alchemyEthCall: EthCall = async (tx) => {
-  const params = [{
-    to: tx.to,
-    data: tx.data,
-    ...(tx.from ? { from: tx.from } : {}),
-    ...(tx.value ? { value: `0x${tx.value.toString(16)}` } : {}),
-  }, "latest"];
-  const response = await fetch(alchemyRpcUrl(tx.chainId, getEnv()), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method: "eth_call", params }),
-    cache: "no-store",
-  });
-  if (!response.ok) return { ok: false, revertData: null, message: `HTTP_${response.status}` };
-  const json = (await response.json()) as { result?: Hex; error?: { message?: string; data?: unknown } };
-  if (json.error) {
-    const data = typeof json.error.data === "string" && json.error.data.startsWith("0x") ? (json.error.data as Hex) : null;
-    return { ok: false, revertData: data, message: json.error.message ?? "eth_call failed" };
-  }
-  return { ok: true, data: json.result ?? "0x" };
+type RpcBody = { jsonrpc: "2.0"; id: number; method: string; params: unknown[] };
+type RpcAnswer = {
+  result?: Array<{ calls: Array<{ status: string; returnData?: Hex; logs?: SimLog[]; error?: { message?: string } }> }>;
+  error?: { message?: string };
 };
 
+const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+
 /** The error name or revert string of a failed call; the node message when the data says nothing more. */
-export function describeRevert(revertData: Hex | null, message: string): string {
+export function describeRevert(revertData: Hex | null | undefined, message: string): string {
   if (!revertData || revertData === "0x") return message;
   try {
     const decoded = decodeErrorResult({ abi: rebalanceErrorAbi, data: revertData });
@@ -51,30 +38,61 @@ export function describeRevert(revertData: Hex | null, message: string): string 
   }
 }
 
-export async function quoteExactInputSingle(
-  input: { chainId: number; metaquoter: string; pool: string; tokenIn: string; amountIn: bigint },
-  ethCall: EthCall = alchemyEthCall,
-): Promise<{ ok: true; amountOut: bigint; sqrtPriceX96After: bigint; initializedTicksCrossed: number } | { ok: false; reason: string }> {
-  const data = encodeFunctionData({
+/** Runs the calls in one simulated block on top of `block`; null when the request itself fails. */
+export async function simulateCallsWith(
+  input: { chainId: number; block: bigint; calls: SimCall[] },
+  send: (body: RpcBody) => Promise<RpcAnswer>,
+): Promise<SimResult[] | null> {
+  const answer = await send({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "eth_simulateV1",
+    params: [{ blockStateCalls: [{ calls: input.calls }], validation: false }, `0x${input.block.toString(16)}`],
+  });
+  const calls = answer.result?.[0]?.calls;
+  if (answer.error || !calls || calls.length !== input.calls.length) return null;
+  return calls.map((call) => call.status === "0x1"
+    ? {
+        ok: true as const,
+        data: call.returnData ?? "0x",
+        logs: (call.logs ?? []).map((log) => ({ address: log.address.toLowerCase(), topics: log.topics, data: log.data })),
+      }
+    : { ok: false as const, reason: describeRevert(call.returnData, call.error?.message ?? "execution reverted") });
+}
+
+export const alchemySimulateCalls: SimulateCalls = (input) => simulateCallsWith(input, async (body) => {
+  const response = await fetch(alchemyRpcUrl(input.chainId, getEnv()), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  return response.ok ? ((await response.json()) as RpcAnswer) : { error: { message: `HTTP_${response.status}` } };
+});
+
+export function encodeQuote(input: { pool: string; tokenIn: string; amountIn: bigint }): Hex {
+  return encodeFunctionData({
     abi: metaquoterAbi,
     functionName: "quoteExactInputSingleV3",
     args: [input.pool as Hex, input.tokenIn as Hex, input.amountIn, 0n],
   });
-  const result = await ethCall({ chainId: input.chainId, to: input.metaquoter, data });
-  if (!result.ok) return { ok: false, reason: describeRevert(result.revertData, result.message) };
+}
+
+export function decodeQuote(data: Hex) {
   const [amountOut, sqrtPriceX96After, initializedTicksCrossed] = decodeFunctionResult({
     abi: metaquoterAbi,
     functionName: "quoteExactInputSingleV3",
-    data: result.data,
+    data,
   });
-  return { ok: true, amountOut, sqrtPriceX96After, initializedTicksCrossed };
+  return { amountOut, sqrtPriceX96After, initializedTicksCrossed };
 }
 
-/** Runs the transaction as the wallet would send it, at the latest block, without sending it. */
-export async function simulateTransaction(
-  tx: { chainId: number; from: string; to: string; data: Hex },
-  ethCall: EthCall = alchemyEthCall,
-): Promise<{ status: "ok" } | { status: "failed"; reason: string }> {
-  const result = await ethCall(tx);
-  return result.ok ? { status: "ok" } : { status: "failed", reason: describeRevert(result.revertData, result.message) };
+const topicAddress = (topic: string | undefined) => (topic ? `0x${topic.slice(-40)}`.toLowerCase() : "");
+
+/** Sum of ERC20 `Transfer`s of `token` to `to` in these logs, leaving out those sent by `exceptFrom`. */
+export function transfersTo(logs: SimLog[], token: string, to: string, exceptFrom?: string): bigint {
+  return logs
+    .filter((log) => log.address.toLowerCase() === token.toLowerCase() && log.topics[0] === TRANSFER_TOPIC && log.topics.length === 3)
+    .filter((log) => topicAddress(log.topics[2]) === to.toLowerCase() && (!exceptFrom || topicAddress(log.topics[1]) !== exceptFrom.toLowerCase()))
+    .reduce((sum, log) => sum + hexToBigInt(log.data), 0n);
 }

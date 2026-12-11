@@ -42,6 +42,7 @@ const baseAnswers = (): Answers => ({
   [`${GAUGE}:stakedContains:${WALLET},42`]: true,
   [`${GAUGE}:depositBlock:42`]: 900n,
   [`${GAUGE}:isApprovedForAll:${WALLET},${ROUTER}`]: true,
+  [`${GAUGE}:approvedForClaim:${WALLET},${ROUTER}`]: false,
   [`${GAUGE}:earned:${WALLET},42`]: 77n,
   [`${GAUGE_FACTORY}:effectivePenaltyConfig:${GAUGE}`]: { minStakeBlocks: 50n, penaltyRate: 1_000_000n },
 });
@@ -70,6 +71,7 @@ test("a staked position reads its pool, validated gauge, penalty window and perm
   assert.deepEqual(state.gauge, {
     address: GAUGE,
     routerApproved: true,
+    claimApproved: false,
     pendingEmissions: 77n,
     penalty: { active: false, blocksLeft: 0n },
   });
@@ -115,4 +117,12 @@ test("a position the wallet neither holds nor staked is refused, and a missing o
   const missing = baseAnswers();
   delete missing[`${NPM}:positions:42`];
   assert.deepEqual(await read(missing), { status: "error", code: "POSITION_UNAVAILABLE" });
+});
+
+test("whether the gauge pays the router (approvedForClaim) is read; unreadable on a staked position stops the plan", async () => {
+  const approved = await read({ ...baseAnswers(), [`${GAUGE}:approvedForClaim:${WALLET},${ROUTER}`]: true });
+  assert.equal(approved.status === "ok" && approved.gauge?.claimApproved, true);
+  const answers = baseAnswers();
+  delete answers[`${GAUGE}:approvedForClaim:${WALLET},${ROUTER}`];
+  assert.deepEqual(await read(answers), { status: "error", code: "GAUGE_UNREADABLE" });
 });

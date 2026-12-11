@@ -1,46 +1,60 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { encodeAbiParameters, encodeErrorResult, encodeFunctionResult } from "viem";
+import { encodeAbiParameters, encodeErrorResult, encodeFunctionResult, pad } from "viem";
 
 import { metaquoterAbi, rebalanceErrorAbi } from "./abis";
-import { describeRevert, quoteExactInputSingle, simulateTransaction, type EthCall } from "./chainCalls";
+import { decodeQuote, describeRevert, encodeQuote, simulateCallsWith, transfersTo, type SimLog } from "./chainCalls";
 
 const POOL = "0x00000000000000000000000000000000000000bb";
 const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
-const QUOTER = "0x1ddfec5058180c207f55bb77d95acdd0d8227868";
+const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
-test("a quote decodes the output, the price after and the ticks crossed", async () => {
-  const calls: unknown[] = [];
-  const ethCall: EthCall = async (tx) => {
-    calls.push(tx);
-    return { ok: true, data: encodeFunctionResult({ abi: metaquoterAbi, functionName: "quoteExactInputSingleV3", result: [990n, 123n, 2] }) };
-  };
-  const quote = await quoteExactInputSingle({ chainId: 8453, metaquoter: QUOTER, pool: POOL, tokenIn: USDC, amountIn: 1000n }, ethCall);
-  assert.deepEqual(quote, { ok: true, amountOut: 990n, sqrtPriceX96After: 123n, initializedTicksCrossed: 2 });
-  assert.equal((calls[0] as { to: string }).to, QUOTER);
-  assert.equal((calls[0] as { from?: string }).from, undefined, "a quote carries no wallet address");
-});
-
-test("a failed quote is reported, not replaced by an estimate", async () => {
-  const quote = await quoteExactInputSingle(
-    { chainId: 8453, metaquoter: QUOTER, pool: POOL, tokenIn: USDC, amountIn: 1000n },
-    async () => ({ ok: false, revertData: null, message: "execution reverted" }),
-  );
-  assert.deepEqual(quote, { ok: false, reason: "execution reverted" });
-});
-
-test("a simulation runs from the wallet and names the revert", async () => {
-  const seen: unknown[] = [];
+test("calls are simulated together on the state of the snapshot block, and each result keeps its logs or revert", async () => {
+  const bodies: unknown[] = [];
   const revert = encodeErrorResult({ abi: rebalanceErrorAbi, errorName: "TooLittleReceived", args: [10n, 9n] });
-  const failed = await simulateTransaction({ chainId: 8453, from: "0xaa", to: "0xbb", data: "0x1234" }, async (tx) => {
-    seen.push(tx);
-    return { ok: false, revertData: revert, message: "execution reverted" };
+  const results = await simulateCallsWith(
+    { chainId: 8453, block: 1000n, calls: [{ from: "0xaa", to: "0xbb", data: "0x12" }, { to: "0xcc", data: "0x34" }] },
+    async (body) => {
+      bodies.push(body);
+      return { result: [{ calls: [
+        { status: "0x1", returnData: "0xabcd", logs: [{ address: "0xT", topics: ["0x1"], data: "0x" }] },
+        { status: "0x0", returnData: revert, error: { message: "execution reverted" } },
+      ] }] };
+    },
+  );
+  const params = (bodies[0] as { method: string; params: [{ blockStateCalls: [{ calls: unknown[] }]; validation: boolean }, string] });
+  assert.equal(params.method, "eth_simulateV1");
+  assert.equal(params.params[1], "0x3e8", "pinned to the snapshot block");
+  assert.equal(params.params[0].validation, false);
+  assert.deepEqual(params.params[0].blockStateCalls[0].calls, [{ from: "0xaa", to: "0xbb", data: "0x12" }, { to: "0xcc", data: "0x34" }]);
+  assert.deepEqual(results, [
+    { ok: true, data: "0xabcd", logs: [{ address: "0xt", topics: ["0x1"], data: "0x" }] },
+    { ok: false, reason: "TooLittleReceived" },
+  ]);
+});
+
+test("a failed request is null, never an empty success", async () => {
+  assert.equal(await simulateCallsWith({ chainId: 8453, block: 1n, calls: [] }, async () => ({ error: { message: "boom" } })), null);
+});
+
+test("the quote call round-trips its arguments and result", () => {
+  const data = encodeQuote({ pool: POOL, tokenIn: USDC, amountIn: 1000n });
+  assert.ok(data.startsWith("0x"));
+  const result = encodeFunctionResult({ abi: metaquoterAbi, functionName: "quoteExactInputSingleV3", result: [990n, 123n, 2] });
+  assert.deepEqual(decodeQuote(result), { amountOut: 990n, sqrtPriceX96After: 123n, initializedTicksCrossed: 2 });
+});
+
+test("transfers to an address are summed per token, optionally excluding a sender", () => {
+  const log = (token: string, from: string, to: string, amount: bigint): SimLog => ({
+    address: token,
+    topics: [TRANSFER, pad(from as `0x${string}`), pad(to as `0x${string}`)],
+    data: encodeAbiParameters([{ type: "uint256" }], [amount]),
   });
-  assert.deepEqual(failed, { status: "failed", reason: "TooLittleReceived" });
-  assert.equal((seen[0] as { from: string }).from, "0xaa");
-  const ok = await simulateTransaction({ chainId: 8453, from: "0xaa", to: "0xbb", data: "0x1234" }, async () => ({ ok: true, data: "0x" }));
-  assert.deepEqual(ok, { status: "ok" });
+  const router = "0x00000000000000000000000000000000000000a1";
+  const logs = [log(USDC, POOL, router, 5n), log(USDC, POOL, router, 7n), log(USDC, router, POOL, 3n), log(POOL, POOL, router, 9n)];
+  assert.equal(transfersTo(logs, USDC, router), 12n);
+  assert.equal(transfersTo(logs, USDC, POOL, router), 0n, "the router's own transfers are excluded");
 });
 
 test("reverts decode Metarouter errors, revert strings, and fall back to the node message", () => {

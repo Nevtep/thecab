@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { decodeFunctionData, parseAbi, type Hex } from "viem";
+import { decodeFunctionData, encodeAbiParameters, encodeFunctionResult, pad, parseAbi, type Hex } from "viem";
 
 import { getRebalanceChain } from "@/chains/rebalance";
-import { getSqrtRatioAtTick } from "@/server/live/clMath";
+import { getAmountsForLiquidity, getSqrtRatioAtTick } from "@/server/live/clMath";
 import { decodeMetarouterExecute } from "@/server/protocols/aero/metarouterDecoder";
 
+import { metaquoterAbi } from "./abis";
+import type { SimCall, SimLog, SimResult } from "./chainCalls";
 import { buildRebalancePlan, type PlanDeps, type PlanRequest } from "./plan.service";
 import type { RebalanceState } from "./state";
 
@@ -34,7 +36,7 @@ const state = (overrides: Partial<RebalanceState> = {}): RebalanceState => ({
     tick: 0,
     liquidity: 10n ** 18n,
   },
-  gauge: { address: GAUGE, routerApproved: true, pendingEmissions: 5n, penalty: { active: false, blocksLeft: 0n } },
+  gauge: { address: GAUGE, routerApproved: true, claimApproved: false, pendingEmissions: 5n, penalty: { active: false, blocksLeft: 0n } },
   ...overrides,
 });
 
@@ -50,27 +52,75 @@ const request: PlanRequest = {
   funds: [],
 };
 
-function deps(overrides: Partial<PlanDeps> = {}): PlanDeps & { simulated: unknown[]; quoted: unknown[] } {
-  const simulated: unknown[] = [];
-  const quoted: unknown[] = [];
-  return {
-    simulated,
-    quoted,
-    readState: async () => state(),
-    quote: async (input) => {
-      quoted.push(input);
-      return { ok: true, amountOut: (input.amountIn * 999n) / 1000n, sqrtPriceX96After: getSqrtRatioAtTick(1), initializedTicksCrossed: 0 };
-    },
-    simulate: async (tx) => {
-      simulated.push(tx);
-      return { status: "ok" };
-    },
-    now: () => NOW,
-    ...overrides,
+const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+const transfer = (token: string, from: string, to: string, amount: bigint): SimLog => ({
+  address: token,
+  topics: [TRANSFER, pad(from as Hex), pad(to as Hex)],
+  data: encodeAbiParameters([{ type: "uint256" }], [amount]),
+});
+
+type Quote = (amountIn: bigint) => SimResult;
+const quoteOf = (amountOut: (amountIn: bigint) => bigint, tickAfter: number, crossed = 0): Quote => (amountIn) => ({
+  ok: true,
+  data: encodeFunctionResult({ abi: metaquoterAbi, functionName: "quoteExactInputSingleV3", result: [amountOut(amountIn), getSqrtRatioAtTick(tickAfter), crossed] }),
+  logs: [],
+});
+
+/**
+ * Fake `eth_simulateV1`: the last call says which run it is. The exit pays the router the position's principal at
+ * the pool price plus `fees`, and the wallet `walletFees`; the quote answers with `quote`; the batch with `final`.
+ */
+function fakeSimulate(options: { fees?: [bigint, bigint]; walletFees?: [bigint, bigint]; exit?: SimResult | null; quote?: Quote; final?: SimResult } = {}) {
+  const runs: Array<{ block: bigint; calls: SimCall[] }> = [];
+  const simulate: PlanDeps["simulate"] = async ({ block, calls }) => {
+    runs.push({ block, calls });
+    const last = calls.at(-1)!;
+    const prefix: SimResult[] = calls.slice(0, -1).map(() => ({ ok: true, data: "0x", logs: [] }));
+    const exitResult = (s: RebalanceState): SimResult => {
+      const principal = getAmountsForLiquidity({ sqrtRatioX96: s.pool.sqrtPriceX96, tickLower: s.position.tickLower, tickUpper: s.position.tickUpper, liquidity: s.position.liquidity });
+      const [fee0, fee1] = options.fees ?? [0n, 0n];
+      const [w0, w1] = options.walletFees ?? [0n, 0n];
+      return {
+        ok: true,
+        data: "0x",
+        logs: [
+          transfer(USDC, POOL, chain.metarouter, principal.amount0 + fee0),
+          transfer(CBBTC, POOL, chain.metarouter, principal.amount1 + fee1),
+          ...(w0 ? [transfer(USDC, POOL, WALLET, w0)] : []),
+          ...(w1 ? [transfer(CBBTC, POOL, WALLET, w1)] : []),
+          transfer(USDC, chain.metarouter, WALLET, 1n),
+        ],
+      };
+    };
+    if (last.to === chain.metaquoter) {
+      const exit = options.exit === undefined ? exitResult(currentState) : options.exit;
+      const decoded = decodeFunctionData({ abi: metaquoterAbi, data: last.data });
+      return exit === null ? null : [...prefix.slice(0, -1), exit, (options.quote ?? quoteOf((amountIn) => (amountIn * 999n) / 1000n, 1))(decoded.args[2] as bigint)];
+    }
+    const ops = decodeMetarouterExecute(last.data);
+    const isBatch = ops.status === "decoded" && ops.operations.some((operation) => operation.name === "MINT_CL_POSITION");
+    if (isBatch) return [...prefix, options.final ?? { ok: true, data: "0x", logs: [] }];
+    const exit = options.exit === undefined ? exitResult(currentState) : options.exit;
+    return exit === null ? null : [...prefix, exit];
   };
+  return { simulate, runs };
 }
 
-test("a staked position with permissions in place gets a simulated single execute", async () => {
+let currentState = state();
+
+function deps(overrides: Partial<PlanDeps> & { sim?: Parameters<typeof fakeSimulate>[0]; with?: RebalanceState } = {}) {
+  currentState = overrides.with ?? state();
+  const fake = fakeSimulate(overrides.sim);
+  return {
+    runs: fake.runs,
+    readState: async () => currentState,
+    simulate: fake.simulate,
+    now: () => NOW,
+    ...overrides,
+  } satisfies PlanDeps & { runs: unknown[] };
+}
+
+test("a staked position with permissions in place gets a single execute simulated on the plan's block", async () => {
   const d = deps();
   const plan = await buildRebalancePlan(request, d);
   assert.equal(plan.status, "ready", JSON.stringify(plan, (_key, value) => (typeof value === "bigint" ? value.toString() : value)));
@@ -80,13 +130,15 @@ test("a staked position with permissions in place gets a simulated single execut
   assert.deepEqual(plan.simulation, { status: "ok" });
   assert.equal(plan.execute.to, chain.metarouter);
   assert.equal(plan.execute.value, 0n);
-  assert.deepEqual(d.simulated, [{ chainId: 8453, from: WALLET, to: chain.metarouter, data: plan.execute.data }]);
+  assert.deepEqual(d.runs.map((run) => run.block), [1000n, 1000n, 1000n], "exit, quote and batch all on the snapshot block");
+  assert.deepEqual(d.runs[2].calls, [{ from: WALLET, to: chain.metarouter, data: plan.execute.data }]);
+  assert.equal(d.runs[1].calls.at(-1)?.to, chain.metaquoter);
+  assert.equal(d.runs[1].calls.at(-1)?.from, undefined, "the quote carries no wallet address");
   assert.equal(plan.deadline, BigInt(Math.floor(NOW.getTime() / 1000) + 20 * 60));
 
-  // Sell cbBTC (token1) for USDC, quoted from the Metaquoter, never an external price.
+  // Sell cbBTC (token1) for USDC, quoted from the Metaquoter after the exit, never an external price.
   assert.ok(plan.swap);
   assert.equal(plan.swap.tokenIn, CBBTC);
-  assert.equal((d.quoted[0] as { metaquoter: string }).metaquoter, chain.metaquoter);
   assert.equal(plan.swap.minAmountOut, (plan.swap.quotedOut * 9950n) / 10000n);
   const decoded = decodeMetarouterExecute(plan.execute.data);
   assert.equal(decoded.status, "decoded");
@@ -97,14 +149,33 @@ test("a staked position with permissions in place gets a simulated single execut
   const mint = (decoded.operations[5].args as { params: { tickLower: number; tickUpper: number } }).params;
   assert.deepEqual([mint.tickLower, mint.tickUpper], [200, 400]);
   assert.equal(plan.exit.pendingEmissions, 5n);
+  assert.equal(plan.exit.owedToWallet, true);
   assert.equal(plan.newPosition.staked, true);
 });
 
-test("missing permissions are returned as guarded transactions and the simulation waits for them", async () => {
+test("the router balance comes from the simulated exit, pending fees included, and sizes the swap", async () => {
+  const plain = await buildRebalancePlan(request, deps());
+  const withFees = await buildRebalancePlan(request, deps({ sim: { fees: [0n, 10n ** 9n], walletFees: [3n, 4n] } }));
+  assert.equal(plain.status === "ready" && withFees.status === "ready", true);
+  if (plain.status !== "ready" || withFees.status !== "ready" || !plain.swap || !withFees.swap) return;
+  assert.equal(withFees.exit.amount1 - plain.exit.amount1, 10n ** 9n, "fees collected into the router are part of the batch");
+  assert.ok(withFees.swap.amountIn > plain.swap.amountIn, "and the swap is sized on them");
+  assert.deepEqual([withFees.exit.owed0, withFees.exit.owed1], [3n, 4n], "fees the gauge pays the wallet, not counting the router's sweep");
+});
+
+test("an exit that cannot be simulated stops the plan instead of guessing the fees", async () => {
+  assert.deepEqual(await buildRebalancePlan(request, deps({ sim: { exit: null } })), { status: "error", code: "EXIT_SIMULATION_FAILED" });
+  assert.deepEqual(await buildRebalancePlan(request, deps({ sim: { exit: { ok: false, reason: "NotPositionOwner" } } })), { status: "error", code: "EXIT_SIMULATION_FAILED" });
+});
+
+test("with approvedForClaim the gauge pays the router, so nothing is owed to the wallet", async () => {
+  const plan = await buildRebalancePlan(request, deps({ with: state({ gauge: { ...state().gauge!, claimApproved: true } }) }));
+  assert.equal(plan.status === "ready" && plan.exit.owedToWallet, false);
+});
+
+test("missing permissions are returned as guarded transactions and run first in every simulation", async () => {
   const d = deps({
-    readState: async () => state({
-      gauge: { address: GAUGE, routerApproved: false, pendingEmissions: null, penalty: { active: false, blocksLeft: 0n } },
-    }),
+    with: state({ gauge: { ...state().gauge!, routerApproved: false, pendingEmissions: null } }),
   });
   const plan = await buildRebalancePlan({ ...request, funds: [{ token: USDC, amount: 1000n }, { token: CBBTC, amount: 5n }] }, d);
   assert.equal(plan.status, "ready");
@@ -115,30 +186,27 @@ test("missing permissions are returned as guarded transactions and the simulatio
   ]);
   const approve = decodeFunctionData({ abi: parseAbi(["function approve(address,uint256)"]), data: plan.permissions[1].data as Hex });
   assert.deepEqual([approve.args[0].toLowerCase(), approve.args[1]], [chain.metarouter, 1000n], "exact amount, to the Metarouter");
-  assert.deepEqual(plan.simulation, { status: "pending_permissions" });
-  assert.equal(d.simulated.length, 0);
+  for (const run of d.runs) {
+    assert.deepEqual(run.calls.slice(0, 2), plan.permissions.map((permission) => ({ from: WALLET, to: permission.to, data: permission.data })));
+  }
+  assert.deepEqual(plan.simulation, { status: "ok" });
 });
 
 test("an unstaked position asks for the position approval and keeps the new one unstaked by default", async () => {
-  const plan = await buildRebalancePlan(request, deps({
-    readState: async () => state({ position: { ...state().position, staked: false } }),
-  }));
+  const plan = await buildRebalancePlan(request, deps({ with: state({ position: { ...state().position, staked: false } }) }));
   assert.equal(plan.status, "ready");
   if (plan.status !== "ready") return;
   assert.deepEqual(plan.permissions.map((permission) => permission.kind), ["approve_position"]);
   assert.equal(plan.newPosition.staked, false);
+  assert.equal(plan.exit.owedToWallet, false);
 });
 
 test("an open penalty window, a large impact or a price move blocks signing", async () => {
-  const penalty = await buildRebalancePlan(request, deps({
-    readState: async () => state({ gauge: { address: GAUGE, routerApproved: true, pendingEmissions: null, penalty: { active: true, blocksLeft: 12n } } }),
-  }));
+  const penalty = await buildRebalancePlan(request, deps({ with: state({ gauge: { ...state().gauge!, penalty: { active: true, blocksLeft: 12n } } }) }));
   assert.equal(penalty.status, "ready");
   if (penalty.status === "ready") assert.deepEqual(penalty.blockers, ["PENALTY_ACTIVE"]);
 
-  const impact = await buildRebalancePlan(request, deps({
-    quote: async (input) => ({ ok: true, amountOut: input.amountIn / 2n, sqrtPriceX96After: getSqrtRatioAtTick(500), initializedTicksCrossed: 3 }),
-  }));
+  const impact = await buildRebalancePlan(request, deps({ sim: { quote: quoteOf((amountIn) => amountIn / 2n, 500, 3) } }));
   assert.equal(impact.status === "ready" && impact.blockers.includes("IMPACT_TOO_HIGH"), true);
 
   const moved = await buildRebalancePlan({ ...request, expectedSqrtPriceX96: getSqrtRatioAtTick(-60) }, deps());
@@ -147,58 +215,38 @@ test("an open penalty window, a large impact or a price move blocks signing", as
   assert.equal(still.status === "ready" && still.blockers.includes("PRICE_MOVED"), false);
 });
 
+test("the impact comes from the quote taken after the exit, which walks the pool without the position", async () => {
+  // Whatever the pool held before, the post-exit quote's price after the swap is the impact.
+  const plan = await buildRebalancePlan({ ...request, maxImpactBps: 1000 }, deps({ sim: { quote: quoteOf((amountIn) => amountIn, 300, 2) } }));
+  assert.equal(plan.status, "ready");
+  if (plan.status !== "ready" || !plan.swap) return;
+  assert.ok(Math.abs(plan.swap.impactBps - (1.0001 ** 300 - 1) * 10_000) < 0.01, String(plan.swap.impactBps));
+  assert.equal(plan.swap.ticksCrossed, 2);
+});
+
 test("a failed simulation blocks and names the revert", async () => {
-  const plan = await buildRebalancePlan(request, deps({ simulate: async () => ({ status: "failed", reason: "TooLittleReceived" }) }));
+  const plan = await buildRebalancePlan(request, deps({ sim: { final: { ok: false, reason: "TooLittleReceived" } } }));
   assert.equal(plan.status, "ready");
   if (plan.status !== "ready") return;
   assert.deepEqual(plan.simulation, { status: "failed", reason: "TooLittleReceived" });
   assert.deepEqual(plan.blockers, ["SIMULATION_FAILED"]);
 });
 
-test("invalid input is refused before any quote", async () => {
+test("invalid input is refused before anything is simulated", async () => {
   const d = deps();
   assert.deepEqual(await buildRebalancePlan({ ...request, tickLower: 150 }, d), { status: "error", code: "INVALID_RANGE" });
   assert.deepEqual(await buildRebalancePlan({ ...request, chainId: 10 }, d), { status: "error", code: "UNSUPPORTED_CHAIN" });
   assert.deepEqual(await buildRebalancePlan({ ...request, funds: [{ token: "0x00000000000000000000000000000000000000ee", amount: 1n }] }, d), { status: "error", code: "FUND_TOKEN_NOT_IN_POOL" });
   assert.deepEqual(await buildRebalancePlan({ ...request, funds: [{ token: USDC, amount: 10n ** 10n }] }, d), { status: "error", code: "INSUFFICIENT_BALANCE" });
-  assert.deepEqual(await buildRebalancePlan(request, deps({ readState: async () => state({ position: { ...state().position, liquidity: 0n } }) })), { status: "error", code: "EMPTY_POSITION" });
+  assert.deepEqual(await buildRebalancePlan({ ...request, funds: [{ token: USDC, amount: 6n * 10n ** 8n }, { token: USDC, amount: 6n * 10n ** 8n }] }, d), { status: "error", code: "DUPLICATE_FUND_TOKEN" });
+  assert.equal(d.runs.length, 0);
+  assert.deepEqual(await buildRebalancePlan(request, deps({ with: state({ position: { ...state().position, liquidity: 0n } }) })), { status: "error", code: "EMPTY_POSITION" });
   assert.deepEqual(await buildRebalancePlan(request, deps({ readState: async () => ({ status: "error", code: "NOT_OWNER" }) })), { status: "error", code: "NOT_OWNER" });
-  assert.deepEqual(await buildRebalancePlan(request, deps({ quote: async () => ({ ok: false, reason: "x" }) })), { status: "error", code: "QUOTE_FAILED" });
-  assert.equal(d.quoted.length, 0);
+  assert.deepEqual(await buildRebalancePlan(request, deps({ sim: { quote: () => ({ ok: false, reason: "x" }) } })), { status: "error", code: "QUOTE_FAILED" });
 });
 
 test("the swap is sized without the position's own liquidity, which leaves the pool before the swap", async () => {
   // The only active liquidity is the position itself: once removed, nothing is left to swap against.
-  const plan = await buildRebalancePlan(request, deps({
-    readState: async () => state({ pool: { ...state().pool, liquidity: 10n ** 12n } }),
-  }));
+  const plan = await buildRebalancePlan(request, deps({ with: state({ pool: { ...state().pool, liquidity: 10n ** 12n } }) }));
   assert.deepEqual(plan, { status: "error", code: "NO_ACTIVE_LIQUIDITY" });
-});
-
-test("the impact limit uses the worse of the quote and the model without the position's own liquidity", async () => {
-  // The position holds half of the active liquidity: the quote (taken with it still in the pool) understates the move.
-  const thin = state({
-    position: { ...state().position, liquidity: 5n * 10n ** 11n, tickLower: -1000, tickUpper: 1000 },
-    pool: { ...state().pool, liquidity: 10n ** 12n },
-  });
-  const plan = await buildRebalancePlan({ ...request, maxImpactBps: 1000 }, deps({
-    readState: async () => thin,
-    // A quote reporting almost no move.
-    quote: async (input) => ({ ok: true, amountOut: (input.amountIn * 999n) / 1000n, sqrtPriceX96After: getSqrtRatioAtTick(-1), initializedTicksCrossed: 0 }),
-  }));
-  assert.equal(plan.status, "ready");
-  if (plan.status !== "ready" || !plan.swap) return;
-  assert.ok(plan.swap.impactBps > 2, `impact ${plan.swap.impactBps} must come from the model, not the 1-tick quote`);
-  const strict = await buildRebalancePlan({ ...request, maxImpactBps: Math.floor(plan.swap.impactBps) - 1 }, deps({
-    readState: async () => thin,
-    quote: async (input) => ({ ok: true, amountOut: (input.amountIn * 999n) / 1000n, sqrtPriceX96After: getSqrtRatioAtTick(-1), initializedTicksCrossed: 0 }),
-  }));
-  assert.equal(strict.status === "ready" && strict.blockers.includes("IMPACT_TOO_HIGH"), true);
-});
-
-test("the same token twice in the funds is refused", async () => {
-  assert.deepEqual(
-    await buildRebalancePlan({ ...request, funds: [{ token: USDC, amount: 6n * 10n ** 8n }, { token: USDC, amount: 6n * 10n ** 8n }] }, deps()),
-    { status: "error", code: "DUPLICATE_FUND_TOKEN" },
-  );
 });
