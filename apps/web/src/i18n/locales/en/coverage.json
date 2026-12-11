@@ -296,7 +296,19 @@
     "wallet_result_reward_owner_unresolved": "A reward in this month has an unresolved owner, so it is not counted and the capital withdrawal mark stays open",
     "wallet_result_reward_partial": "A reward in this month has partial coverage",
     "wallet_result_rewards_unavailable": "The rewards read model is not available, so rewards are unknown, not zero",
-    "wallet_result_snapshot_unpriced": "The day's analyzed value holds a balance without a price, so it is not a full valuation"
+    "wallet_result_snapshot_unpriced": "The day's analyzed value holds a balance without a price, so it is not a full valuation",
+    "pair_not_stable_volatile": "The pair is not one USD stablecoin and one volatile asset.",
+    "basket_tokens_unexpected": "The deposit moved a token that is not in its pair, so its baskets cannot be built.",
+    "basket_unpriced": "A withdrawn stable amount has no price, so the baskets cannot be valued.",
+    "break_even_migrated_position": "The position was migrated, so its capital and baskets are not one record.",
+    "volatile_asset_is_aero": "The volatile asset is AERO, whose price also values the rewards; no rule says how to solve both.",
+    "asset_price_unavailable": "The current price of the volatile asset is not available.",
+    "position_liquidity_unavailable": "The position's live liquidity and range are not available, so its value curve cannot be solved.",
+    "earned_aero_sale_unresolved": "Some AERO this deposit claimed cannot be traced to a sale or a holding, so its rewards are not valued.",
+    "asset_break_even_open_deposit": "The asset break-even is for closed deposits only.",
+    "earned_aero_locked": "Part of the AERO this deposit claimed was locked; locked AERO is not valued at a sale here.",
+    "earned_aero_sent": "Part of the AERO this deposit claimed was sent to another address.",
+    "earned_aero_claim_shared_by_deposits": "One claim paid AERO to several deposits, so no order between them can be told."
   },
   "confidence": {
     "high": "High confidence",

@@ -296,7 +296,19 @@
     "wallet_result_reward_owner_unresolved": "Una recompensa de este mes tiene el dueño sin resolver, así que no se cuenta y la marca de retiro de capital queda abierta",
     "wallet_result_reward_partial": "Una recompensa de este mes tiene cobertura parcial",
     "wallet_result_rewards_unavailable": "El modelo de lectura de recompensas no está disponible, así que las recompensas son desconocidas, no cero",
-    "wallet_result_snapshot_unpriced": "El valor analizado del día incluye un saldo sin precio, así que no es una valuación completa"
+    "wallet_result_snapshot_unpriced": "El valor analizado del día incluye un saldo sin precio, así que no es una valuación completa",
+    "pair_not_stable_volatile": "El par no es una stablecoin en dólares más un activo volátil.",
+    "basket_tokens_unexpected": "El depósito movió un token que no es de su par, así que no se pueden armar sus canastas.",
+    "basket_unpriced": "Un monto stable retirado no tiene precio, así que no se pueden valuar las canastas.",
+    "break_even_migrated_position": "La posición se migró, así que su capital y sus canastas no son un único registro.",
+    "volatile_asset_is_aero": "El activo volátil es AERO, cuyo precio también valúa las recompensas; ninguna regla dice cómo resolver ambos.",
+    "asset_price_unavailable": "El precio actual del activo volátil no está disponible.",
+    "position_liquidity_unavailable": "La liquidez y el rango en vivo de la posición no están disponibles, así que no se puede resolver su curva de valor.",
+    "earned_aero_sale_unresolved": "Parte del AERO que reclamó este depósito no se puede rastrear a una venta o a una tenencia, así que sus recompensas no se valúan.",
+    "asset_break_even_open_deposit": "El equilibrio del activo es solo para depósitos cerrados.",
+    "earned_aero_locked": "Parte del AERO que reclamó este depósito se bloqueó; el AERO bloqueado no se valúa acá como venta.",
+    "earned_aero_sent": "Parte del AERO que reclamó este depósito se envió a otra dirección.",
+    "earned_aero_claim_shared_by_deposits": "Un reclamo pagó AERO a varios depósitos, así que no se puede saber el orden entre ellos."
   },
   "confidence": {
     "high": "Confianza alta",
