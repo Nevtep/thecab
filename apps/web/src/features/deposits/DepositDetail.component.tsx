@@ -195,7 +195,8 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
         })}
       />}
 
-      {input.embedded ? null : (
+      {/* Also embedded: the Positions detail mounts this component and shows no other copy of these panels. */}
+      {(
         <>
           {/* Asset break-even is for closed deposits (spec 018 FR-014); the capital one is for every deposit (FR-015). */}
           {deposit.status === "closed" ? <AeroBreakEvenPanel
