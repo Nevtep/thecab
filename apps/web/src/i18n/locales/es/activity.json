@@ -82,7 +82,8 @@
     "timelineSubtitle": "Eventos diarios por familia de acción",
     "actionTitle": "Distribución de acciones",
     "actionSubtitle": "Clasificación por acción interpretada",
-    "totalEvents": "eventos"
+    "totalEvents": "eventos",
+    "otherActions": "Otras acciones"
   },
   "movements": {
     "in": "Movimientos entrantes",

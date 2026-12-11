@@ -150,8 +150,8 @@ export function ActivityComponent(input: Props) {
               actionTitle: t("activity:charts.actionTitle"),
               actionSubtitle: t("activity:charts.actionSubtitle"),
               totalEvents: t("activity:charts.totalEvents"),
+              otherActions: t("activity:charts.otherActions"),
               getAction: (value) => t(`activity:actions.${value}`, { defaultValue: value }),
-              getSurface: (value) => t(`activity:surfaces.${value}`, { defaultValue: value }),
               getMovement: (value) => t(`activity:movements.${value}`, { defaultValue: value }),
               formatCount: (value) => formatCompactNumber(value, i18n.language),
               formatUsd: (value) => {
