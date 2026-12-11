@@ -4,6 +4,8 @@ import { inArray } from "drizzle-orm";
 
 import { engineV2EnrichmentNeeds } from "@/server/db/schema";
 
+import type { EngineV2Db } from "../repositories/types";
+
 export type EngineV2EnrichmentNeedInput = {
   chainId: number;
   walletAddress: string;
@@ -54,13 +56,8 @@ export function toEnrichmentNeedValues(input: EngineV2EnrichmentNeedInput): type
  */
 const REQUEUED_NEED_TYPES = new Set(["pool_definition"]);
 
-type InsertConflict = {
-  onConflictDoNothing(): Promise<unknown>;
-  onConflictDoUpdate(config: { target: unknown; set: Record<string, unknown>; setWhere: unknown }): Promise<unknown>;
-};
-
 export async function persistEnrichmentNeeds(input: {
-  db: { insert(table: unknown): { values(value: unknown): InsertConflict } };
+  db: Pick<EngineV2Db, "insert">;
   needs: EngineV2EnrichmentNeedInput[];
 }) {
   if (input.needs.length === 0) return { queuedCount: 0 };

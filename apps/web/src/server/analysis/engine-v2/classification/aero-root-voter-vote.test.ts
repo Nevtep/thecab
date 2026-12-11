@@ -28,7 +28,7 @@ const VOTED_POOL = "0xd0acf293547457fb4fe9ee32ca93e89497626816";
 const VOTED_GAUGE = "0x4a3b6a77b545584d870d4a6de446aac4610c60d5";
 const OTHER_GAUGE = "0x00000000000000000000000000000000000000ee";
 const FIXTURE = directFixture("root-voter-allocate");
-const VOTER = FIXTURE.from;
+const VOTER = FIXTURE.from as `0x${string}`;
 
 function factsFromRealRegistry(): AeroBasicFacts {
   const records = decodeRegistryLogs(realRegistryLogs());

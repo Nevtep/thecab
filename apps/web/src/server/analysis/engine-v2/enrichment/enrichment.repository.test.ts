@@ -32,7 +32,7 @@ const need = (needType: string, targetId: string): EngineV2EnrichmentNeedInput =
 
 test("a pool definition raised again requeues a need that failed or stayed unresolved", async () => {
   const { db, inserts } = recordingDb();
-  await persistEnrichmentNeeds({ db, needs: [need("pool_definition", "0xpool"), need("token_metadata", "0xtoken")] });
+  await persistEnrichmentNeeds({ db: db as never, needs: [need("pool_definition", "0xpool"), need("token_metadata", "0xtoken")] });
 
   const pools = inserts.find((insert) => insert.values.some((row) => row.needType === "pool_definition"))!;
   assert.deepEqual(pools.values.map((row) => row.needType), ["pool_definition"]);
@@ -46,13 +46,13 @@ test("a pool definition raised again requeues a need that failed or stayed unres
 
 test("other needs keep the first row: a resolved, failed or unresolved one is not queued again", async () => {
   const { db, inserts } = recordingDb();
-  await persistEnrichmentNeeds({ db, needs: [need("token_metadata", "0xtoken"), need("historical_price", "0xtoken")] });
+  await persistEnrichmentNeeds({ db: db as never, needs: [need("token_metadata", "0xtoken"), need("historical_price", "0xtoken")] });
   assert.deepEqual(inserts.map((insert) => insert.conflict), ["nothing"]);
   assert.deepEqual(inserts[0]!.values.map((row) => row.needType), ["token_metadata", "historical_price"]);
 });
 
 test("no needs, no insert", async () => {
   const { db, inserts } = recordingDb();
-  assert.deepEqual(await persistEnrichmentNeeds({ db, needs: [] }), { queuedCount: 0 });
+  assert.deepEqual(await persistEnrichmentNeeds({ db: db as never, needs: [] }), { queuedCount: 0 });
   assert.equal(inserts.length, 0);
 });

@@ -39,7 +39,7 @@ test("the real increase decodes as unstake, increase and stake again of the same
   assert.equal(decoded.status, "decoded");
   const names = flattenMetarouterOperations(decoded.status === "decoded" ? decoded.operations : []).map((operation) => operation.name);
   assert.ok(names.includes("UNSTAKE_GAUGE") && names.includes("STAKE_GAUGE"));
-  assert.ok(names.some((name) => name.startsWith("INCREASE")));
+  assert.ok(names.some((name) => name?.startsWith("INCREASE")));
 });
 
 test("the real increase adds the amounts the pool received to the staked position and keeps its emissions", () => {
