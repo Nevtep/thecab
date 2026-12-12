@@ -275,6 +275,7 @@
     "strategy_share_value_unreadable": "Todavía no se puede leer el valor actual de las shares del vault, así que una estrategia abierta no tiene pérdida impermanente.",
     "strategy_entry_basket_unresolved": "Las transacciones de depósito no muestran qué cantidades de tokens aceptó el vault.",
     "strategy_exit_basket_unresolved": "La transacción de retiro no separa los tokens devueltos de los rewards u otros movimientos.",
+    "strategy_exit_amounts_not_materialized": "Este retiro se analizó antes de guardar las cantidades que el vault retiró; analizá la wallet de nuevo para separar su AERO entre capital y emisiones.",
     "strategy_share_transfer_out": "Salieron shares de la wallet por transferencia, así que el retiro no muestra todo lo que salió.",
     "strategy_rewards_unpriced": "Un reward de esta estrategia no tiene precio, así que sus rewards en USD y su diferencia frente a mantener son desconocidos.",
     "strategy_aero_price_not_cached": "El precio actual de AERO sale solo de una lectura en vivo reciente de esta wallet; abrí la lista completa de Posiciones para cargarlo.",
