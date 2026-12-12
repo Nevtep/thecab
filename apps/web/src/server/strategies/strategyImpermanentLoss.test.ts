@@ -168,11 +168,78 @@ test("a deposit whose shares this wallet did not receive leaves the entry basket
   assert.equal(unreadable.ilUsd, -300);
 });
 
-test("an AERO pool's exit cannot tell principal AERO from emissions paid with it", () => {
+test("an AERO pool's exit without persisted Withdraw amounts cannot tell principal AERO from emissions", () => {
   const exit = withdraw([move(AERO, "in", 1000, 1000), move(USDC, "in", 3700, 3700), move(SHARE, "out", 10)]);
   const entry = deposit([move(AERO, "out", 2000), move(USDC, "out", 2000), move(SHARE, "in", 10)]);
   const result = baskets({ poolTokenAddresses: [AERO, USDC], lifecycle: [entry, exit] });
   assert.equal(result.ilUsd, null);
   assert.equal(result.exitBasket, null);
+  assert.deepEqual(result.ilReasonCodes, [STRATEGY_IL_REASONS.exitAmountsNotMaterialized]);
+});
+
+// Spec 021 D7: the wrapper's own `Withdraw.amount0/amount1` split principal from emissions in an AERO pool.
+const E18 = 10n ** 18n;
+const wrapperWithdraw = (amount0: number, amount1: number, overrides: Record<string, unknown> = {}) => ({
+  wrapperAddress: SHARE, recipientIsWallet: true,
+  amount0Raw: (BigInt(amount0) * E18).toString(), amount1Raw: (BigInt(amount1) * 10n ** 6n).toString(), amount0, amount1, ...overrides,
+});
+const aeroEntry = deposit([move(AERO, "out", 2000), move(USDC, "out", 2000), move(SHARE, "in", 10)]);
+const aeroExit = (wrapperWithdraws?: ReturnType<typeof wrapperWithdraw>[], amounts = { aero: 1100, usdc: 3700 }): StrategyBasketEvent => ({
+  ...withdraw([
+    { ...move(AERO, "in", amounts.aero, amounts.aero), amountRaw: (BigInt(amounts.aero) * E18).toString() },
+    { ...move(USDC, "in", amounts.usdc, amounts.usdc), amountRaw: (BigInt(amounts.usdc) * 10n ** 6n).toString() },
+    move(SHARE, "out", 10),
+  ]),
+  ...(wrapperWithdraws ? { wrapperWithdraws } : {}),
+});
+const aeroBaskets = (exit: StrategyBasketEvent, overrides: Partial<Parameters<typeof strategyBaskets>[0]> = {}) => baskets({
+  poolTokenAddresses: [AERO, USDC],
+  lifecycle: [aeroEntry, exit],
+  rewardTokensByTx: new Set([`0xwithdraw:${AERO}`]),
+  ...overrides,
+});
+
+test("an AERO pool's exit uses the wrapper's Withdraw amounts and leaves the emissions out", () => {
+  // The wallet received 1100 AERO: 1000 principal from the wrapper and 100 emissions (a reward the exposure owns).
+  const result = aeroBaskets(aeroExit([wrapperWithdraw(1000, 3700)]));
+  assert.deepEqual(result.exitBasket, [{ tokenAddress: AERO, amount: 1000, valueUsd: 1000 }, { tokenAddress: USDC, amount: 3700, valueUsd: 3700 }]);
+  assert.equal(result.exitValueUsd, 4700);
+  assert.equal(result.hodlValueUsd, 4000);
+  assert.equal(result.ilUsd, 700);
+  assert.deepEqual(result.ilReasonCodes, []);
+});
+
+test("an AERO pool's exit whose row has no persisted Withdraw amounts needs a new analysis, not a zero", () => {
+  const result = aeroBaskets(aeroExit());
+  assert.equal(result.ilUsd, null);
+  assert.deepEqual(result.ilReasonCodes, [STRATEGY_IL_REASONS.exitAmountsNotMaterialized]);
+});
+
+test("an AERO pool's exit with no Withdraw log from its wrapper stays unresolved", () => {
+  const result = aeroBaskets(aeroExit([wrapperWithdraw(1000, 3700, { wrapperAddress: "0x00000000000000000000000000000000000000ee" })]));
+  assert.equal(result.ilUsd, null);
   assert.deepEqual(result.ilReasonCodes, [STRATEGY_IL_REASONS.exitBasketUnresolved]);
+  assert.deepEqual(aeroBaskets(aeroExit([])).ilReasonCodes, [STRATEGY_IL_REASONS.exitBasketUnresolved]);
+});
+
+test("several Withdraw logs of the wrapper, or one paid to another recipient, stay unresolved", () => {
+  assert.deepEqual(aeroBaskets(aeroExit([wrapperWithdraw(500, 1850), wrapperWithdraw(500, 1850)])).ilReasonCodes, [STRATEGY_IL_REASONS.exitBasketUnresolved]);
+  assert.deepEqual(aeroBaskets(aeroExit([wrapperWithdraw(1000, 3700, { recipientIsWallet: false })])).ilReasonCodes, [STRATEGY_IL_REASONS.exitBasketUnresolved]);
+});
+
+test("Withdraw amounts the wallet did not receive, or that leave a non-reward token short, stay unresolved", () => {
+  // More AERO than the wallet got.
+  assert.deepEqual(aeroBaskets(aeroExit([wrapperWithdraw(1200, 3700)])).ilReasonCodes, [STRATEGY_IL_REASONS.exitBasketUnresolved]);
+  // USDC is not a reward here, so what the wallet got must be exactly what the wrapper announced.
+  assert.deepEqual(aeroBaskets(aeroExit([wrapperWithdraw(1000, 3600)])).ilReasonCodes, [STRATEGY_IL_REASONS.exitBasketUnresolved]);
+});
+
+test("Withdraw amounts without a known quantity stay unresolved", () => {
+  const result = aeroBaskets(aeroExit([wrapperWithdraw(1000, 3700, { amount0: null })]));
+  assert.deepEqual(result.ilReasonCodes, [STRATEGY_IL_REASONS.exitBasketUnresolved]);
+});
+
+test("a pool without AERO ignores the Withdraw amounts and keeps using the transfers", () => {
+  const result = baskets({ lifecycle: [ENTRY, { ...EXIT, wrapperWithdraws: [wrapperWithdraw(1, 1)] }] });
+  assert.equal(result.ilUsd, -300);
 });

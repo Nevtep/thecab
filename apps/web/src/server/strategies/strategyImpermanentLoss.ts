@@ -13,6 +13,8 @@ export const STRATEGY_IL_REASONS = {
   shareValueUnreadable: "strategy_share_value_unreadable",
   entryBasketUnresolved: "strategy_entry_basket_unresolved",
   exitBasketUnresolved: "strategy_exit_basket_unresolved",
+  /** The event was analyzed before the wrapper's `Withdraw` amounts were persisted. */
+  exitAmountsNotMaterialized: "strategy_exit_amounts_not_materialized",
   shareTransferOut: "strategy_share_transfer_out",
   valueCurveUnknown: "strategy_value_curve_unknown",
   rewardsUnpriced: "strategy_rewards_unpriced",
@@ -58,7 +60,28 @@ export type StrategyBasketMovement = {
   valueUsd: number | null;
 };
 
-export type StrategyBasketEvent = { eventType: string; txHash: string; movements: StrategyBasketMovement[] };
+/**
+ * One `Withdraw` log of a wrapper in the transaction (spec 021 D7). `amount0` belongs to the pool's token0 and
+ * `amount1` to its token1; the quantities are what the wrapper announced, apart from what else the wallet got.
+ */
+export type StrategyWrapperWithdraw = {
+  wrapperAddress: string;
+  /** The log's `recipient` is the analyzed wallet. */
+  recipientIsWallet: boolean;
+  amount0Raw: string;
+  amount1Raw: string;
+  /** In token units; null when the token's decimals are unknown. */
+  amount0: number | null;
+  amount1: number | null;
+};
+
+export type StrategyBasketEvent = {
+  eventType: string;
+  txHash: string;
+  movements: StrategyBasketMovement[];
+  /** Absent: the event was analyzed before these logs were persisted. An empty list: none was found. */
+  wrapperWithdraws?: StrategyWrapperWithdraw[];
+};
 export type StrategyBasketLeg = { tokenAddress: string; amount: number };
 export type StrategyExitLeg = StrategyBasketLeg & { valueUsd: number | null };
 
@@ -122,6 +145,72 @@ function receivedShares(event: StrategyBasketEvent, shareToken: string | null) {
       return false;
     }
   });
+}
+
+/**
+ * Exit basket of a pool whose token the exposure also earns as emissions (AERO): the wrapper's `Withdraw`
+ * amounts are the principal. Everything the wallet received beyond them must be a reward the exposure owns,
+ * so a token that is not a reward in this transaction must match exactly. Prices are the withdrawal's own.
+ */
+function exitFromWrapperWithdraw(input: {
+  exit: StrategyBasketEvent;
+  shareToken: string | null;
+  poolTokens: string[];
+  rewardTokens: Set<string>;
+}): { legs: StrategyExitLeg[]; prices: Map<string, number | null> } | { reason: string } {
+  const unresolved = { reason: STRATEGY_IL_REASONS.exitBasketUnresolved };
+  if (!input.exit.wrapperWithdraws) return { reason: STRATEGY_IL_REASONS.exitAmountsNotMaterialized };
+  if (!input.shareToken || input.poolTokens.length !== 2) return unresolved;
+  const logs = input.exit.wrapperWithdraws.filter((log) => lower(log.wrapperAddress) === input.shareToken);
+  if (logs.length !== 1 || !logs[0]!.recipientIsWallet) return unresolved;
+  const log = logs[0]!;
+  const tokens = input.poolTokens.map((token) => token.toLowerCase());
+  const poolTokens = new Set(tokens);
+  // Pool tokens that are rewards here count in full in `net`; the wrapper amounts split them below.
+  const net = netByToken({
+    movements: input.exit.movements,
+    shareToken: input.shareToken,
+    poolTokens,
+    rewardTokens: new Set([...input.rewardTokens].filter((token) => !poolTokens.has(token))),
+    sign: { in: 1, out: -1 },
+  });
+  if (!net) return unresolved;
+  const received = new Map<string, bigint>();
+  for (const movement of input.exit.movements) {
+    const token = lower(movement.tokenAddress);
+    if (!token || !poolTokens.has(token) || movement.direction !== "in" && movement.direction !== "out") continue;
+    if (!movement.amountRaw) return unresolved;
+    try {
+      received.set(token, (received.get(token) ?? 0n) + (movement.direction === "in" ? 1n : -1n) * BigInt(movement.amountRaw));
+    } catch {
+      return unresolved;
+    }
+  }
+  const announced = [
+    { token: tokens[0]!, raw: log.amount0Raw, amount: log.amount0 },
+    { token: tokens[1]!, raw: log.amount1Raw, amount: log.amount1 },
+  ];
+  const legs: StrategyExitLeg[] = [];
+  const prices = new Map<string, number | null>();
+  for (const { token, raw, amount } of announced) {
+    let rawAmount: bigint;
+    try {
+      rawAmount = BigInt(raw);
+    } catch {
+      return unresolved;
+    }
+    if (amount === null || !Number.isFinite(amount) || amount < 0) return unresolved;
+    const got = received.get(token) ?? 0n;
+    // More than the wallet received cannot be its principal; without a reward in this token, less is unexplained.
+    if (rawAmount > got) return unresolved;
+    if (rawAmount < got && !input.rewardTokens.has(token)) return unresolved;
+    const total = net.get(token);
+    const price = total && total.amount > 0 && total.valueUsd !== null ? total.valueUsd / total.amount : null;
+    prices.set(token, price);
+    const valueUsd = amount === 0 ? 0 : price === null ? null : amount * price;
+    legs.push({ tokenAddress: token, amount, valueUsd });
+  }
+  return { legs, prices };
 }
 
 function unavailable(ilReasonCodes: string[], partial: Partial<StrategyBasketsResult> = {}): StrategyBasketsResult {
@@ -192,17 +281,26 @@ export function strategyBaskets(input: {
 
   const exit = exits[0]!;
   const emissionPoolToken = poolTokens && [...input.exitRewardTokenAddresses].some((token) => poolTokens.has(token.toLowerCase()));
-  // No persisted `Withdraw.amount0/amount1` separates principal from emissions paid in the same token.
-  if (emissionPoolToken) return unavailable([STRATEGY_IL_REASONS.exitBasketUnresolved], { entryBasket });
-  const net = poolTokens ? netByToken({ movements: exit.movements, shareToken, poolTokens, rewardTokens: rewardTokens(exit.txHash), sign: { in: 1, out: -1 } }) : null;
-  const exitLegs = net ? [...net].map(([tokenAddress, leg]) => ({ tokenAddress, amount: leg.amount, valueUsd: leg.valueUsd })) : [];
-  if (!net || exitLegs.length === 0 || exitLegs.some((leg) => leg.amount < 0)) {
-    return unavailable([STRATEGY_IL_REASONS.exitBasketUnresolved], { entryBasket });
+  let exitLegs: StrategyExitLeg[];
+  let priceByToken: Map<string, number | null> | null = null;
+  if (emissionPoolToken) {
+    // Principal and emissions arrive in the same token; only the wrapper's own `Withdraw` amounts split them.
+    const split = exitFromWrapperWithdraw({ exit, shareToken, poolTokens: input.poolTokenAddresses!, rewardTokens: rewardTokens(exit.txHash) });
+    if ("reason" in split) return unavailable([split.reason], { entryBasket });
+    exitLegs = split.legs;
+    priceByToken = split.prices;
+  } else {
+    const net = poolTokens ? netByToken({ movements: exit.movements, shareToken, poolTokens, rewardTokens: rewardTokens(exit.txHash), sign: { in: 1, out: -1 } }) : null;
+    exitLegs = net ? [...net].map(([tokenAddress, leg]) => ({ tokenAddress, amount: leg.amount, valueUsd: leg.valueUsd })) : [];
+    if (!net || exitLegs.length === 0 || exitLegs.some((leg) => leg.amount < 0)) {
+      return unavailable([STRATEGY_IL_REASONS.exitBasketUnresolved], { entryBasket });
+    }
   }
   const exitBasket: StrategyExitLeg[] = exitLegs;
   const exitValueUsd = exitBasket.every((leg) => leg.valueUsd !== null) ? exitBasket.reduce((sum, leg) => sum + leg.valueUsd!, 0) : null;
   // Exit-block prices are the ones the withdrawal itself evidences.
   const priceOf = (token: string) => {
+    if (priceByToken) return priceByToken.get(token) ?? null;
     const leg = exitBasket.find((item) => item.tokenAddress === token);
     return leg && leg.amount > 0 && leg.valueUsd !== null ? leg.valueUsd / leg.amount : null;
   };
