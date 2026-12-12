@@ -588,6 +588,42 @@ test("the analysis stores the balance check, and a failed on-chain read as unava
   assert.deepEqual(failed.rows.map((row) => (row.rowJson as { status: string }).status), ["unavailable"]);
 });
 
+test("the analysis stores the daily asset quantities, and a failed read keeps the previous ones", async () => {
+  const run = async (loadAssetQuantityHistory: NonNullable<Parameters<typeof runEngineV2AccountChronological>[1]>["loadAssetQuantityHistory"]) => {
+    const persisted: Array<{ surface: string; rowKey: string; chainId: number }> = [];
+    let surfaces: readonly string[] = [];
+    await runEngineV2AccountChronological(payload, {
+      loadAccountingInput: async () => ({ events }),
+      loadMaterializationContext: async () => emptyMaterializationContext(),
+      persistAccounting: async () => undefined,
+      persistRows: async ({ rows, recomputed }) => {
+        persisted.push(...rows);
+        surfaces = recomputed?.surfaces ?? [];
+      },
+      loadAssetQuantityHistory,
+      trigger: async () => undefined,
+    });
+    return { rows: persisted.filter((row) => row.surface === "asset_quantities"), surfaces };
+  };
+  const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+
+  const stored = await run(async () => ({
+    decimalsByToken: new Map([[USDC, 6]]),
+    transactions: [{
+      occurredAt: new Date("2026-07-01T12:00:00.000Z"), fromAddress: null, receiptStatus: "1", transactionFeeNative: null,
+      movements: [{ assetType: "erc20", tokenAddress: USDC, direction: "in", amountRaw: "5000000", movementKind: "transfer" }],
+    }],
+  }));
+  assert.deepEqual(stored.rows.map((row) => row.rowKey), ["asset_quantities:summary", `asset_quantities:${USDC}`]);
+  assert.ok(stored.rows.every((row) => row.chainId === payload.chainId));
+  // A later analysis replaces the previous quantities.
+  assert.ok(stored.surfaces.includes("asset_quantities"));
+
+  const failed = await run(async () => { throw new Error("db down"); });
+  assert.deepEqual(failed.rows, []);
+  assert.ok(!failed.surfaces.includes("asset_quantities"));
+});
+
 test("after persisting the rows the analysis backfills hourly prices, and a failure does not stop it", async () => {
   const calls: Array<{ chainId: number; walletAddress: string }> = [];
   const triggered: string[] = [];

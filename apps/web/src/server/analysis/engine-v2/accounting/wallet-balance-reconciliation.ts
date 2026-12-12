@@ -27,11 +27,13 @@ export type WalletBalanceReconciliation = {
   rows: WalletBalanceComparison[];
 };
 
-async function loadHistory(input: { chainId: number; walletAddress: string }) {
+/** The wallet's stored transactions and movements, oldest block first. */
+export async function loadWalletBalanceHistory(input: { chainId: number; walletAddress: string }) {
   const db = getDb();
   const transactions = await db.select({
     id: canonicalTransactions.id,
     blockNumber: canonicalTransactions.blockNumber,
+    blockTimestamp: canonicalTransactions.blockTimestamp,
     fromAddress: canonicalTransactions.fromAddress,
     receiptStatus: canonicalTransactions.receiptStatus,
     transactionFeeNative: canonicalTransactions.transactionFeeNative,
@@ -106,7 +108,7 @@ async function readOnChainBalances(input: { chainId: number; walletAddress: stri
 /** Null when the wallet has no analysed history. */
 export async function reconcileWalletBalances(input: { chainId: number; walletAddress: string }): Promise<WalletBalanceReconciliation | null> {
   const walletAddress = input.walletAddress.toLowerCase();
-  const history = await loadHistory({ chainId: input.chainId, walletAddress });
+  const history = await loadWalletBalanceHistory({ chainId: input.chainId, walletAddress });
   if (history.lastBlock === null) return null;
   const rebuilt = rebuildWalletBalances({ walletAddress, transactions: history.transactions });
   const { onChain, unavailable } = await readOnChainBalances({
