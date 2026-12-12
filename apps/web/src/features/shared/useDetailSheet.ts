@@ -67,3 +67,6 @@ export function useDetailSheet(input: {
     position: getRowPosition(rowIds, selectedId),
   };
 }
+
+/** What a screen needs from {@link useDetailSheet}: passed to its component. */
+export type DetailSheetController = ReturnType<typeof useDetailSheet>;
