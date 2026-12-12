@@ -34,7 +34,7 @@
   "value": {
     "eyebrow": "DeFi data is visible. Meaning is harder.",
     "heading": "Wallet history was not designed to explain portfolio performance.",
-    "body": "Aero activity can span pools, gauges, manual deposits, Mellow strategies, claims, votes, swaps, withdrawals, and residual balances. Standard wallet history shows transactions. The Cab reconstructs the operational picture behind them.",
+    "body": "Aero activity can span pools, gauges, manual deposits, Mellow strategies, claims, allocations, swaps, withdrawals, and residual balances. Standard wallet history shows transactions. The Cab reconstructs the operational picture behind them.",
     "cards": {
       "poolExposure": {
         "title": "Pool exposure gets fragmented",
@@ -46,7 +46,7 @@
       },
       "rewards": {
         "title": "Rewards need attribution",
-        "body": "Claims, fees, bribes, and governance rewards only become useful when they are tied back to pools, deposits, strategies, or votes."
+        "body": "Claims, fees, bribes, and governance rewards only become useful when they are tied back to pools, deposits, strategies, or allocations."
       },
       "activity": {
         "title": "Activity needs interpretation",
@@ -139,7 +139,7 @@
   "activityIntelligence": {
     "eyebrow": "Transaction interpretation",
     "heading": "Raw transactions become explainable activity.",
-    "body": "The Cab turns wallet activity into classified ledger events: deposits, withdrawals, swaps, claims, stakes, votes, rebalances, strategy movements, liquidations, cash-ins, and cash-outs.",
+    "body": "The Cab turns wallet activity into classified ledger events: deposits, withdrawals, swaps, claims, stakes, allocations, rebalances, strategy movements, liquidations, cash-ins, and cash-outs.",
     "cards": {
       "rebalanceDetection": {
         "title": "Rebalance detection",
