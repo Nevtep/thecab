@@ -108,7 +108,7 @@ The docs give no reason why the two kinds must sit on separate screens beyond th
 
 ### Detail
 
-- **FR-015 (detail layout)** Selecting a row opens one detail panel (desktop) or full-screen view (narrow screens), as in spec 010 FR-L05 and FR-L06. It has:
+- **FR-015 (detail layout)** Selecting a row opens one detail panel (desktop) or full-screen view (narrow screens), as in spec 010 FR-L05 and FR-L06. *Amended 2026-12-11 (UX round, PR 48)*: the panel is the shared `CabDetailSheet` on every screen; on narrow screens it fills the viewport instead of redirecting to the full page, so the list stays underneath and the back button closes it. `/positions/<key>` stays as "Open full screen". It has:
   1. A shared header: label, type (FR-006), pool, status, dates, the identity reference (NFT token id for a deposit, strategy and wrapper references for a strategy), current or closed value, total return, coverage and confidence.
   2. A shared results block: the FR-002 metrics and the spec 018 blocks (FR-010 to FR-013).
   2a. For an open deposit: the position cockpit of spec 020 (FR-011 and its "UX layout": status strip, where you stand, market, options, your history here, model notes). Spec 020 owns its content; this spec only places it. Its "where you stand" tiles are the same spec 018 numbers as the results block, not a second computation.
