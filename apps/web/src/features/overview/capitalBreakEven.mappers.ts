@@ -47,6 +47,7 @@ export function mapCapitalBreakEvenToViewModel(input: {
   const reasons = (codes: string[]) => codes.map((code) => translate(`coverage:reasons.${code}`));
   const amount = (value: number | null) => (value === null ? EMPTY : formatTokenAmount(value, locale, { maximumFractionDigits: 6 }));
 
+  const withoutPendingRow = (row: CapitalBreakEvenAssetRow) => view.withoutPending?.rows.find((item) => item.assetKey === row.assetKey);
   const asset = (row: CapitalBreakEvenAssetRow): CapitalBreakEvenAssetViewModel => ({
     assetKey: row.assetKey,
     title: translate(key("asset.title"), { symbol: row.label }),
@@ -59,6 +60,14 @@ export function mapCapitalBreakEvenToViewModel(input: {
         label: translate(key("labels.breakEvenPrice"), { symbol: row.label }),
         value: row.status === "covered_at_any_price" ? translate(key("anyPrice")) : price(row.breakEvenPriceUsd),
       },
+      ...(view.withoutPending
+        ? [{
+          key: "breakEvenPriceWithoutPending",
+          label: translate(key("labels.breakEvenPriceWithoutPending"), { symbol: row.label }),
+          // No such row: without the unclaimed rewards the wallet holds none of this asset.
+          value: withoutPendingRow(row)?.status === "covered_at_any_price" ? translate(key("anyPrice")) : price(withoutPendingRow(row)?.breakEvenPriceUsd ?? null),
+        }]
+        : []),
       { key: "currentPrice", label: translate(key("labels.currentPrice"), { symbol: row.label }), value: price(row.currentPriceUsd) },
       { key: "moveNeeded", label: translate(key("labels.moveNeeded")), value: row.moveNeededPct === null ? EMPTY : formatSignedPercent(row.moveNeededPct, locale) },
       { key: "quantity", label: translate(key("labels.quantity")), value: amount(row.quantity) },
@@ -80,7 +89,13 @@ export function mapCapitalBreakEvenToViewModel(input: {
     summary: [
       { key: "netCapital", label: translate(key("labels.netCapital")), value: usd(view.netCapitalUsd) },
       { key: "walletValue", label: translate(key("labels.walletValue")), value: usd(view.walletValueUsd) },
+      ...(view.withoutPending && view.pendingUsd !== null
+        ? [{ key: "pending", label: translate(key("labels.pending")), value: usd(view.pendingUsd) }]
+        : []),
       { key: "result", label: translate(key("labels.result")), value: view.resultUsd === null ? EMPTY : formatSignedUsd(view.resultUsd, locale) },
+      ...(view.withoutPending
+        ? [{ key: "resultWithoutPending", label: translate(key("labels.resultWithoutPending")), value: view.withoutPending.resultUsd === null ? EMPTY : formatSignedUsd(view.withoutPending.resultUsd, locale) }]
+        : []),
     ],
     assets: view.rows.map(asset),
     reasons: reasons(view.coverage.reasonCodes),

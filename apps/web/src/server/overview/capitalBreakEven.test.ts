@@ -274,3 +274,47 @@ test("a wallet whose only AERO is locked still gets an AERO row that says so", (
   });
   assert.equal(row(short, "AERO").status, "unreachable");
 });
+
+test("unclaimed rewards count in the wallet value and the figure is also given without them", () => {
+  const view = buildCapitalBreakEven({
+    chainId: BASE,
+    netCapital: capital(1000),
+    composition: composition({
+      holdings: [{ token: TOK1, quantity: 2 }, { token: USDC, quantity: 500 }],
+      pending: [{ token: TOK1, quantity: 1 }, { token: USDC, quantity: 50 }],
+      prices: new Map([[TOK1, 100], [USDC, 1]]),
+    }),
+  });
+  assert.equal(view.walletValueUsd, 850);
+  assert.equal(view.pendingUsd, 150);
+  assert.equal(view.resultUsd, -150);
+  // With the pending TOK1 (3 in total) and 550 USDC the solved price is (1000 - 550) / 3.
+  assert.ok(Math.abs(view.rows[0].breakEvenPriceUsd! - 150) < 1e-6);
+  assert.equal(view.withoutPending?.walletValueUsd, 700);
+  assert.equal(view.withoutPending?.resultUsd, -300);
+  assert.ok(Math.abs(view.withoutPending!.rows[0].breakEvenPriceUsd! - 250) < 1e-6);
+});
+
+test("with nothing unclaimed the figure carries no breakdown", () => {
+  const view = buildCapitalBreakEven({
+    chainId: BASE,
+    netCapital: capital(1000),
+    composition: composition({ holdings: [{ token: TOK1, quantity: 2 }], prices: new Map([[TOK1, 100]]) }),
+  });
+  assert.equal(view.pendingUsd, 0);
+  assert.equal(view.withoutPending, null);
+});
+
+test("an asset held only as unclaimed AERO still gets its break-even row", () => {
+  const view = buildCapitalBreakEven({
+    chainId: BASE,
+    netCapital: capital(100),
+    composition: composition({
+      holdings: [{ token: USDC, quantity: 40 }],
+      pending: [{ token: NEW_AERO, quantity: 10 }],
+      prices: new Map([[USDC, 1], [NEW_AERO, 2]]),
+    }),
+  });
+  assert.ok(Math.abs(row(view, "AERO").breakEvenPriceUsd! - 6) < 1e-6);
+  assert.equal(view.withoutPending?.rows.find((item) => item.assetKey === "AERO"), undefined, "without them no AERO is held");
+});

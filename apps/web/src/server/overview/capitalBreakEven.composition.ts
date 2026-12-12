@@ -111,5 +111,20 @@ export function compositionFromOverview(input: {
     }
   }
 
-  return { holdings, fixedUsd, curves, prices, symbols, lockedAero, unsolvable: [...unsolvable], reasonCodes: [...codes].sort() };
+  // Unclaimed rewards are the wallet's own. A gauge reward shared by N positions is on each of
+  // their rows, so each row counts its 1/N share and the gauge counts once.
+  const pending: NonNullable<WalletComposition["pending"]> = [];
+  for (const row of input.rows) {
+    for (const reward of row.pendingRewards ?? []) {
+      const token = reward.tokenAddress.toLowerCase();
+      if (!symbols.has(token) && reward.tokenSymbol) symbols.set(token, reward.tokenSymbol);
+      if (!finite(reward.amount)) { codes.add(CAPITAL_REASONS.pendingUnread); continue; }
+      const quantity = reward.amount / Math.max(1, reward.sharedPositionCount);
+      if (!(quantity > 0)) continue;
+      if (!prices.has(token)) { codes.add(CAPITAL_REASONS.pendingUnpriced); continue; }
+      pending.push({ token, quantity });
+    }
+  }
+
+  return { holdings, pending, fixedUsd, curves, prices, symbols, lockedAero, unsolvable: [...unsolvable], reasonCodes: [...codes].sort() };
 }
