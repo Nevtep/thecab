@@ -508,7 +508,9 @@
       "rewardsUnits": "Rewards (units)",
       "withdrawalsUsd": "Withdrawals (USD)",
       "withdrawalsUnits": "Withdrawals (units)",
-      "mark": "Notes"
+      "mark": "Notes",
+      "startQuantity": "Quantity at the start of the range",
+      "endQuantity": "Quantity at the end of the history"
     },
     "change": {
       "up": "Up",
@@ -520,7 +522,8 @@
     },
     "asOf": "Quantities read {{date}}",
     "excludedRewards": "Excluded rewards, not counted: {{usd}}",
-    "unresolvedRewards": "Rewards with an unresolved owner, not counted: {{usd}}"
+    "unresolvedRewards": "Rewards with an unresolved owner, not counted: {{usd}}",
+    "historyAsOf": "Quantity history up to {{date}}"
   },
   "positionBreakEven": {
     "anyPrice": "Any price",

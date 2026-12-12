@@ -21,9 +21,10 @@ import {
   type EngineV2EntityLinkLike,
 } from "@/server/analysis/engine-v2/accounting";
 import {
-  BALANCE_CHECK_SURFACE, DATAVIEW_SURFACES, loadMaterializationContext, loadPoolTokensByPoolId, materializeAllDataViewRows,
+  ASSET_QUANTITIES_SURFACE, BALANCE_CHECK_SURFACE, DATAVIEW_SURFACES, materializeAssetQuantityRows, loadMaterializationContext, loadPoolTokensByPoolId, materializeAllDataViewRows,
   materializeBalanceCheckRows, persistReadModelRows,
 } from "@/server/analysis/engine-v2/materializers";
+import { loadAssetQuantityHistoryInput } from "@/server/analysis/engine-v2/accounting/asset-quantity-history.repository";
 import { reconcileWalletBalances } from "@/server/analysis/engine-v2/accounting/wallet-balance-reconciliation";
 import { walletPaidFeeRaw } from "@/server/analysis/engine-v2/accounting/wallet-balances";
 import { engineV2MaterializationPayloadSchema, engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
@@ -58,6 +59,7 @@ export type EngineV2MaterializationDeps = {
   persistAccounting?: typeof persistAccountingOutputs;
   persistRows?: typeof persistReadModelRows;
   reconcileBalances?: typeof reconcileWalletBalances;
+  loadAssetQuantityHistory?: typeof loadAssetQuantityHistoryInput;
   resolveShareContents?: typeof resolveWalletShareContents;
   trigger?: (taskId: string, payload: Record<string, unknown>, options: { idempotencyKey: string }) => Promise<unknown>;
   updateRunProgress?: typeof updateAnalysisRunProgress;
@@ -1095,22 +1097,56 @@ function deriveReadModelWindow(events: EngineV2AccountingInput["events"]) {
  * Accounting reads every stored event of the wallet, so each surface was rebuilt
  * and an empty one must be cleared. A run that loaded nothing clears nothing.
  */
-/** Every read model of the wallet, the balance check included. */
+/** Every read model of the wallet, the balance check and the stored daily asset quantities included. */
 async function materializeWalletRows(
   payload: { chainId: number; walletAddress: string },
   accounting: ReturnType<typeof runChronologicalAccounting>,
   context: Awaited<ReturnType<typeof buildMaterializationContext>>,
   deps: EngineV2MaterializationDeps,
 ) {
-  return [
-    ...materializeAllDataViewRows(accounting, context),
-    ...materializeBalanceCheckRows({
-      chainId: payload.chainId,
-      walletAddress: payload.walletAddress,
-      context,
-      reconciliation: await reconcileBalancesOrFailed(payload, deps),
-    }),
-  ];
+  const dataViewRows = materializeAllDataViewRows(accounting, context);
+  const reconciliation = await reconcileBalancesOrFailed(payload, deps);
+  const quantities = await assetQuantityRowsOrNull({ payload, dataViewRows, context, reconciliation, deps });
+  return {
+    rows: [
+      ...dataViewRows,
+      ...materializeBalanceCheckRows({ chainId: payload.chainId, walletAddress: payload.walletAddress, context, reconciliation }),
+      ...(quantities ?? []),
+    ],
+    // A failed read keeps the stored quantities: only a run that rebuilt them replaces them.
+    recomputesAssetQuantities: quantities !== null,
+  };
+}
+
+/**
+ * The stored daily asset quantities. Null when they could not be rebuilt (no stored history reader
+ * here, or a read failure): the run does not fail and the previous rows stay.
+ */
+async function assetQuantityRowsOrNull(input: {
+  payload: { chainId: number; walletAddress: string };
+  dataViewRows: ReturnType<typeof materializeAllDataViewRows>;
+  context: Awaited<ReturnType<typeof buildMaterializationContext>>;
+  reconciliation: Awaited<ReturnType<typeof reconcileBalancesOrFailed>>;
+  deps: EngineV2MaterializationDeps;
+}) {
+  const load = input.deps.loadAssetQuantityHistory ?? (input.deps.persistRows ? null : loadAssetQuantityHistoryInput);
+  if (!load) return null;
+  try {
+    return materializeAssetQuantityRows({
+      chainId: input.payload.chainId,
+      walletAddress: input.payload.walletAddress,
+      rows: input.dataViewRows,
+      history: await load(input.payload),
+      context: input.context,
+      reconciliation: input.reconciliation,
+      asOf: new Date(),
+    });
+  } catch (error) {
+    taskWarn("engine-v2-account-chronological", "asset quantity history failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
 }
 
 /** The on-chain side is a network read: a failure is stored as unavailable and never fails the run. */
@@ -1133,9 +1169,14 @@ async function reconcileBalancesOrFailed(
 function recomputedReadModels(
   payload: { chainId: number; walletAddress: string },
   accounting: { events: unknown[] },
+  recomputesAssetQuantities: boolean,
 ) {
   if (accounting.events.length === 0) return undefined;
-  return { chainId: payload.chainId, walletAddress: payload.walletAddress, surfaces: [...DATAVIEW_SURFACES, BALANCE_CHECK_SURFACE] };
+  return {
+    chainId: payload.chainId,
+    walletAddress: payload.walletAddress,
+    surfaces: [...DATAVIEW_SURFACES, BALANCE_CHECK_SURFACE, ...(recomputesAssetQuantities ? [ASSET_QUANTITIES_SURFACE] : [])],
+  };
 }
 
 async function materializeLegacySummaryTables(input: {
@@ -1260,8 +1301,8 @@ export async function runEngineV2AccountChronological(rawPayload: unknown, deps:
     accounting,
   });
   const materializationContext = await buildMaterializationContext(payload, accounting, deps);
-  const rows = await materializeWalletRows(payload, accounting, materializationContext, deps);
-  const recomputed = recomputedReadModels(payload, accounting);
+  const { rows, recomputesAssetQuantities } = await materializeWalletRows(payload, accounting, materializationContext, deps);
+  const recomputed = recomputedReadModels(payload, accounting, recomputesAssetQuantities);
   if (deps.persistRows) {
     await deps.persistRows({ db: undefined as never, rows, recomputed });
   } else {
@@ -1352,8 +1393,8 @@ export async function runEngineV2MaterializeReadModels(rawPayload: unknown, deps
         accounting,
       });
       const materializationContext = await buildMaterializationContext(payload, accounting, deps);
-      const rows = await materializeWalletRows(payload, accounting, materializationContext, deps);
-      const recomputed = recomputedReadModels(payload, accounting);
+      const { rows, recomputesAssetQuantities } = await materializeWalletRows(payload, accounting, materializationContext, deps);
+      const recomputed = recomputedReadModels(payload, accounting, recomputesAssetQuantities);
       if (deps.persistRows) {
         await deps.persistRows({ db: undefined as never, rows, recomputed });
       } else {

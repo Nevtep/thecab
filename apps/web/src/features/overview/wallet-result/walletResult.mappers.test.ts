@@ -18,9 +18,16 @@ const response = (overrides: Partial<WalletResultResponse> = {}): WalletResultRe
   ] },
   quantities: {
     asOf: "2026-12-08T12:00:00.000Z",
-    assets: [{ assetKey: "BTC", label: "BTC", quantity: 1.5, valueUsd: 135_000, assumptionCodes: ["cbbtc_as_btc_assumption"], tokens: [], change: null }],
+    assets: [{
+      assetKey: "BTC", label: "BTC", quantity: 1.5, valueUsd: 135_000, assumptionCodes: ["cbbtc_as_btc_assumption"], tokens: [], change: "down",
+      history: {
+        points: [{ day: "2026-12-07", quantity: 2 }, { day: "2026-12-08", quantity: 1.75 }], startQuantity: 2, endQuantity: 1.75,
+        coverage: { state: "partial", reasonCodes: ["asset_quantity_position_basis"] },
+      },
+    }],
     coverage: full,
-    history: { coverage: { state: "unavailable", reasonCodes: ["asset_quantity_history_not_stored"] } },
+    historyAsOfDay: "2026-12-08",
+    history: { coverage: { state: "partial", reasonCodes: ["asset_quantity_position_basis"] } },
   },
   holdings: { today: { day: "2026-12-08", valueUsd: 12_000, units: 0.125 }, points: [{ day: "2026-12-07", valueUsd: 11_000, units: null }, { day: "2026-12-08", valueUsd: 12_000, units: 0.125 }], coverage: { state: "partial", reasonCodes: ["wallet_result_reference_price_missing"] } },
   monthly: {
@@ -36,7 +43,7 @@ const response = (overrides: Partial<WalletResultResponse> = {}): WalletResultRe
     withdrawnUnits: 0.01, resultUnits: 0.015, startUsd: 10_000, endUsd: 12_000, contributedUsd: 2_000, withdrawnUsd: 1_000,
     coverage: { state: "partial", reasonCodes: ["wallet_result_contribution_unsigned"] },
   },
-  shadow: { walletValueUsd: 12_000, walletUnits: 0.125, shadowValueUsd: null, shadowUnits: null, differenceUsd: null, differenceUnits: null, coverage: { state: "unavailable", reasonCodes: ["shadow_start_quantities_not_stored"] } },
+  shadow: { walletValueUsd: 12_000, walletUnits: 0.125, shadowValueUsd: 11_000, shadowUnits: 0.1, differenceUsd: 1_000, differenceUnits: 0.025, coverage: { state: "partial", reasonCodes: ["asset_quantity_position_basis"] } },
   aeroSellPrice: { breakEvenPriceUsd: 0.84, currentAeroPriceUsd: 0.6, coverage: full },
   ...overrides,
 });
@@ -76,8 +83,14 @@ test("FR-009 card: USD figures read as money and a missing figure is a dash, nev
 
 test("FR-001 to FR-005 detail: quantities, daily series, monthly table, unit breakdown and shadow comparison", () => {
   const detail = mapWalletResultDetail({ response: response(), locale: "en-US", translate });
-  assert.deepEqual(detail.quantities.rows, [{ key: "BTC", label: "BTC", quantity: "1.5", valueUsd: "$135,000.00", change: "—", note: "overview:walletResult.assumptions.cbbtc_as_btc_assumption" }]);
-  assert.deepEqual(detail.quantities.reasons, ["coverage:reasons.asset_quantity_history_not_stored"]);
+  assert.deepEqual(detail.quantities.rows, [{
+    key: "BTC", label: "BTC", quantity: "1.5", valueUsd: "$135,000.00", change: "overview:walletResult.change.down",
+    note: "overview:walletResult.assumptions.cbbtc_as_btc_assumption", start: "2", end: "1.75",
+    series: [{ day: "2026-12-07", quantity: 2 }, { day: "2026-12-08", quantity: 1.75 }],
+    reasons: ["coverage:reasons.asset_quantity_position_basis"],
+  }]);
+  assert.deepEqual(detail.quantities.reasons, ["coverage:reasons.asset_quantity_position_basis"]);
+  assert.equal(detail.quantities.historyAsOf, `overview:walletResult.historyAsOf${JSON.stringify({ date: "2026-12-08" })}`);
   assert.deepEqual(detail.series.points, [{ day: "2026-12-07", units: null }, { day: "2026-12-08", units: 0.125 }]);
   assert.deepEqual(detail.monthly.rows[0], {
     month: "2026-11", rewardsUsd: "$500.00", rewardsUnits: "0.005 BTC", withdrawalsUsd: "$1,000.00", withdrawalsUnits: "0.01 BTC",
@@ -94,8 +107,21 @@ test("FR-001 to FR-005 detail: quantities, daily series, monthly table, unit bre
   assert.equal(item(detail.breakdown.items, "start"), "0.1 BTC");
   assert.equal(item(detail.breakdown.items, "unsignedContributed"), "0.02 BTC");
   assert.equal(item(detail.breakdown.items, "result"), "+0.015 BTC");
-  assert.equal(item(detail.shadow.items, "shadowValue"), "—");
-  assert.deepEqual(detail.shadow.reasons, ["coverage:reasons.shadow_start_quantities_not_stored"]);
+  assert.equal(item(detail.shadow.items, "shadowValue"), "0.1 BTC");
+  assert.equal(item(detail.shadow.items, "difference"), "+0.025 BTC");
+  assert.equal(item(detail.shadow.items, "differenceUsd"), "+$1,000.00");
+  assert.deepEqual(detail.shadow.reasons, ["coverage:reasons.asset_quantity_position_basis"]);
   assert.deepEqual(detail.referenceOptions, [{ key: "USD", label: "USD" }, { key: "BTC", label: "BTC" }]);
   assert.equal(detail.selectedReference, "BTC");
+});
+
+test("FR-001: an asset without stored history shows dashes and no series, never a zero", () => {
+  const base = response();
+  const detail = mapWalletResultDetail({
+    response: response({ quantities: { ...base.quantities, assets: [{ ...base.quantities.assets[0], change: null, history: null }], historyAsOfDay: null, history: { coverage: { state: "unavailable", reasonCodes: ["asset_quantity_history_missing"] } } } }),
+    locale: "en-US", translate,
+  });
+  assert.deepEqual([detail.quantities.rows[0].start, detail.quantities.rows[0].end, detail.quantities.rows[0].change, detail.quantities.rows[0].series], ["—", "—", "—", []]);
+  assert.equal(detail.quantities.historyAsOf, null);
+  assert.deepEqual(detail.quantities.reasons, ["coverage:reasons.asset_quantity_history_missing"]);
 });

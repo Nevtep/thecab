@@ -2,11 +2,13 @@
 import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
 
 import { readEngineV2SurfaceRows } from "@/server/analysis/engine-v2/materializers";
+import { ASSET_QUANTITIES_SURFACE } from "@/server/analysis/engine-v2/materializers/asset-quantity-materializer";
 import { getDb } from "@/server/db/client";
 import { engineV2CashFlows, userPreferences } from "@/server/db/schema";
 import { readOverviewPortfolioSnapshots } from "@/server/overview/overview.repository";
 import { normalizeEngineV2RewardRow } from "@/server/rewards/rewards.repository";
 
+import { parseAssetQuantityRows } from "./asset-quantity-history";
 import type { CashFlowRow, DailyValue, RewardValue } from "./wallet-result.calc";
 
 /** `user_preferences.key` of the reference asset choice, stored per wallet and chain. */
@@ -45,6 +47,8 @@ export function toDailyValues(rows: Array<{ capturedAt: Date; totalValueUsd: str
 
 export function toCashFlowRows(rows: Array<{
   flowKind: string;
+  tokenAddress?: string | null;
+  amountRaw?: string | null;
   valueUsdAtEvent: string | null;
   occurredAt: Date;
   coverageStatus: string;
@@ -52,6 +56,8 @@ export function toCashFlowRows(rows: Array<{
 }>): CashFlowRow[] {
   return rows.map((row) => ({
     flowKind: row.flowKind,
+    tokenAddress: row.tokenAddress?.toLowerCase() ?? null,
+    amountRaw: row.amountRaw ?? null,
     valueUsd: toNumber(row.valueUsdAtEvent),
     occurredAt: row.occurredAt,
     coverageStatus: row.coverageStatus,
@@ -86,6 +92,8 @@ export async function readWalletCashFlows(input: Scope & { startAt: Date; endAt:
   const rows = await getDb()
     .select({
       flowKind: engineV2CashFlows.flowKind,
+      tokenAddress: engineV2CashFlows.tokenAddress,
+      amountRaw: engineV2CashFlows.amountRaw,
       valueUsdAtEvent: engineV2CashFlows.valueUsdAtEvent,
       occurredAt: engineV2CashFlows.occurredAt,
       coverageStatus: engineV2CashFlows.coverageStatus,
@@ -106,6 +114,12 @@ export async function readWalletCashFlows(input: Scope & { startAt: Date; endAt:
 export async function readRewardValues(input: Scope): Promise<RewardValue[] | null> {
   const rows = await readEngineV2SurfaceRows<Record<string, unknown>>({ ...input, surface: "rewards" });
   return rows === null ? null : toRewardValues(rows);
+}
+
+/** The stored daily asset quantities; null when no analysis stored them (unknown, not zero). */
+export async function readAssetQuantityHistory(input: Scope) {
+  const rows = await readEngineV2SurfaceRows<Record<string, unknown>>({ ...input, surface: ASSET_QUANTITIES_SURFACE });
+  return parseAssetQuantityRows(input.chainId, rows);
 }
 
 export async function readReferenceKey(input: Scope) {

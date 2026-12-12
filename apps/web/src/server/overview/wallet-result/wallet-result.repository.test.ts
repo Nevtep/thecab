@@ -30,12 +30,12 @@ test("FR-002 and spec Definitions: only the daily historical series is read, nev
 test("cash flows keep their kind, USD value at the event, coverage and reason codes", async () => {
   const { toCashFlowRows } = await repo();
   const rows = toCashFlowRows([
-    { flowKind: "cash_in", valueUsdAtEvent: "12.5", occurredAt: new Date("2026-11-12T00:00:00Z"), coverageStatus: "unresolved", reasonCodes: ["third_party_transaction"] },
+    { flowKind: "cash_in", tokenAddress: "0xAAbb", amountRaw: "1250", valueUsdAtEvent: "12.5", occurredAt: new Date("2026-11-12T00:00:00Z"), coverageStatus: "unresolved", reasonCodes: ["third_party_transaction"] },
     { flowKind: "unresolved", valueUsdAtEvent: null, occurredAt: new Date("2026-11-12T00:00:00Z"), coverageStatus: "unresolved", reasonCodes: null },
   ]);
   assert.deepEqual(rows, [
-    { flowKind: "cash_in", valueUsd: 12.5, occurredAt: new Date("2026-11-12T00:00:00Z"), coverageStatus: "unresolved", reasonCodes: ["third_party_transaction"] },
-    { flowKind: "unresolved", valueUsd: null, occurredAt: new Date("2026-11-12T00:00:00Z"), coverageStatus: "unresolved", reasonCodes: [] },
+    { flowKind: "cash_in", tokenAddress: "0xaabb", amountRaw: "1250", valueUsd: 12.5, occurredAt: new Date("2026-11-12T00:00:00Z"), coverageStatus: "unresolved", reasonCodes: ["third_party_transaction"] },
+    { flowKind: "unresolved", tokenAddress: null, amountRaw: null, valueUsd: null, occurredAt: new Date("2026-11-12T00:00:00Z"), coverageStatus: "unresolved", reasonCodes: [] },
   ]);
 });
 
@@ -91,4 +91,17 @@ test("the stored reference asset is the chain-scoped preference of the wallet", 
   assert.equal(readStoredReferenceKey([{ key: WALLET_RESULT_REFERENCE_KEY, chainId: 10, valueJson: { assetKey: "BTC" } }], 8453), null);
   assert.equal(readStoredReferenceKey([{ key: "defaultOverviewRange", chainId: 8453, valueJson: { assetKey: "BTC" } }], 8453), null);
   assert.equal(readStoredReferenceKey([], 8453), null);
+});
+
+test("the stored asset quantities are read from their own surface of the wallet and chain, and none stored is unknown", async () => {
+  const { readAssetQuantityHistory } = await repo();
+  surfaceRows = null;
+  assert.equal(await readAssetQuantityHistory({ chainId: 8453, walletAddress: "0xabc" }), null);
+  surfaceRows = [
+    { chainId: 8453, asOfDay: "2026-07-05", reasonCodes: [] },
+    { chainId: 8453, tokenAddress: "0xAA", symbol: "X", decimals: 6, points: [{ day: "2026-07-01", quantity: 1, walletQuantity: 1, positionQuantity: 0 }], reasonCodes: [] },
+  ];
+  const history = await readAssetQuantityHistory({ chainId: 8453, walletAddress: "0xabc" });
+  assert.deepEqual(history?.tokens.map((token) => [token.tokenAddress, token.points.length]), [["0xaa", 1]]);
+  assert.equal(history?.asOfDay, "2026-07-05");
 });
