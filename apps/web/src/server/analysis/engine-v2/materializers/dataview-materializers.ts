@@ -16,7 +16,7 @@ import { formatRawTokenAmount } from "@/server/tokens/token-amounts";
 import { aeroTokenAddresses, aeroTokenVersions, BREAK_EVEN_REASONS, type AeroBreakEvenInputs } from "@/server/deposits/aeroBreakEven";
 import { buildPositionBreakEvenInputs } from "@/server/deposits/positionBreakEven";
 import { depositEarnedAeroFates, earnedAeroArrivals, EARNED_AERO_REASONS, type DepositEarnedAeroFate } from "@/server/analysis/engine-v2/accounting/earned-aero";
-import { strategyBaskets, type StrategyImpermanentLossInputs } from "@/server/strategies/strategyImpermanentLoss";
+import { strategyBaskets, type StrategyImpermanentLossInputs, type StrategyWrapperWithdraw } from "@/server/strategies/strategyImpermanentLoss";
 
 import { materializeActivityRows, type EngineV2ReadModelRowInput } from "./activity-materializer";
 import type { EngineV2MaterializationContext, EngineV2MaterializationPoolState } from "./load-materialization-context";
@@ -1688,6 +1688,32 @@ export function materializeDepositRows(
 }
 
 /**
+ * The persisted `Withdraw` logs of a strategy withdrawal. `amount0` is the pool's token0 and `amount1` its
+ * token1; a quantity is a number only when that token's decimals are known.
+ */
+function wrapperWithdrawsOf(value: unknown[], poolTokens: string[] | null, context: EngineV2MaterializationContext): StrategyWrapperWithdraw[] {
+  const quantity = (raw: string | null, token: string | undefined) => {
+    const amount = token ? formatTokenAmount(raw, getTokenMetadata(context, normalizeAddress(token))?.decimals ?? null, "erc20") : null;
+    return amount === null ? null : Number(amount);
+  };
+  return value.flatMap((item) => {
+    const log = asRecord(item);
+    const wrapperAddress = normalizeAddress(asString(log.wrapperAddress));
+    const amount0Raw = asString(log.amount0Raw);
+    const amount1Raw = asString(log.amount1Raw);
+    if (!wrapperAddress || amount0Raw === null || amount1Raw === null) return [];
+    return [{
+      wrapperAddress,
+      recipientIsWallet: log.recipientIsWallet === true,
+      amount0Raw,
+      amount1Raw,
+      amount0: quantity(amount0Raw, poolTokens?.[0]),
+      amount1: quantity(amount1Raw, poolTokens?.[1]),
+    }];
+  });
+}
+
+/**
  * What spec 021 needs from a strategy exposure's history: its entry and exit baskets from its own deposit and
  * withdrawal transactions, its IL at the withdrawal's prices, and the AERO and other income it owns through
  * `strategy_exposure_id`. Values change only after a re-analysis.
@@ -1707,10 +1733,13 @@ function strategyImpermanentLossInputs(input: {
   const poolTokens = poolState?.token0Address && poolState.token1Address ? [poolState.token0Address, poolState.token1Address] : null;
   const lifecycle = strategy.lifecycle.map((event) => {
     const source = event.eventId ? input.sourceEventsById.get(event.eventId) : undefined;
+    const evidence = asRecord(source?.evidenceJson);
     return {
       eventType: event.eventType,
       txHash: event.txHash,
-      movements: movementRecords(asRecord(source?.evidenceJson).movements).map((movement) => {
+      // Absent on a row analyzed before the wrapper's `Withdraw` amounts were persisted (spec 021 D7).
+      ...(Array.isArray(evidence.wrapperWithdraws) ? { wrapperWithdraws: wrapperWithdrawsOf(evidence.wrapperWithdraws, poolTokens, context) } : {}),
+      movements: movementRecords(evidence.movements).map((movement) => {
         const tokenAddress = normalizeAddress(asString(movement.tokenAddress));
         const assetType = asString(movement.assetType);
         const amount = formatTokenAmount(asString(movement.amountRaw), getTokenMetadata(context, tokenAddress)?.decimals ?? null, assetType);

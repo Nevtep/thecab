@@ -183,7 +183,7 @@
       "title": "Resultados",
       "rangeShare": "Participación en el rango"
     },
-    "strategyResultNote": "En una estrategia, la pérdida impermanente es el resultado completo del vault frente a mantener los tokens que depositaste, antes de los rewards reclamados. También incluye los rebalanceos internos del vault y los fees que cobra como dilución de shares, que las transacciones de tu wallet no permiten separar. Las estrategias quedan fuera de los totales de pérdida impermanente y del equilibrio de AERO de los pools y de la wallet.",
+    "strategyResultNote": "En una estrategia, la pérdida impermanente es el resultado completo del vault frente a mantener los tokens que depositaste, antes de los rewards reclamados. También incluye los rebalanceos internos del vault y los fees que cobra como dilución de shares, que las transacciones de tu wallet no permiten separar. La contabilidad de la estrategia figura como parcial porque sus eventos no traen evidencia explícita propia; la cifra se calcula solo con las cantidades de sus transacciones de depósito y retiro, que se verifican una por una. Las estrategias quedan fuera de los totales de pérdida impermanente y del equilibrio de AERO de los pools y de la wallet.",
     "assetBreakEven": "Precio de equilibrio del activo",
     "capitalBreakEven": "Precio de equilibrio del capital",
     "kindSection": {

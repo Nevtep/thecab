@@ -249,3 +249,10 @@ test("a strategy with an unpriced owned reward keeps its IL but has no differenc
   // The break-even does not use rewards in USD and stays computed.
   assert.equal(position.aeroBreakEven.breakEvenPriceUsd, 2.5);
 });
+
+test("an AERO pool strategy analyzed before the Withdraw amounts were stored shows the re-analysis reason, never zero", () => {
+  const position = closedStrategy({ ilUsd: null, ilReasonCodes: ["strategy_exit_amounts_not_materialized"], exitBasket: null, hodlValueUsd: null, exitValueUsd: null });
+  assert.deepEqual(position.impermanentLossUsd, { status: "unavailable", value: null, reasonCodes: ["strategy_exit_amounts_not_materialized"] });
+  assert.deepEqual(position.differenceVsHoldingUsd, { status: "unavailable", value: null, reasonCodes: ["strategy_exit_amounts_not_materialized"] });
+  assert.equal(position.aeroBreakEven.status, "unavailable");
+});

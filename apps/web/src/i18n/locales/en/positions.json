@@ -183,7 +183,7 @@
       "title": "Results",
       "rangeShare": "Range share"
     },
-    "strategyResultNote": "For a strategy, impermanent loss is the vault's whole result against holding the tokens you deposited, before claimed rewards. It also includes the vault's internal rebalances and the fees it takes as share dilution, which your wallet's transactions cannot separate. Strategies are left out of the impermanent-loss totals and the AERO break-even of pools and the wallet.",
+    "strategyResultNote": "For a strategy, impermanent loss is the vault's whole result against holding the tokens you deposited, before claimed rewards. It also includes the vault's internal rebalances and the fees it takes as share dilution, which your wallet's transactions cannot separate. The strategy's accounting is marked partial because its events carry no explicit evidence of their own; the figure is computed only from the quantities of its deposit and withdrawal transactions, which are checked one by one. Strategies are left out of the impermanent-loss totals and the AERO break-even of pools and the wallet.",
     "assetBreakEven": "Asset break-even price",
     "capitalBreakEven": "Capital break-even price",
     "kindSection": {
