@@ -10,6 +10,9 @@ export type FigureCoverage = { state: CoverageState; reasonCodes: string[] };
 /** One `engine_v2_cash_flows` row, as the figures need it. */
 export type CashFlowRow = {
   flowKind: string;
+  /** Token that moved and its raw amount, when the row records them. */
+  tokenAddress?: string | null;
+  amountRaw?: string | null;
   valueUsd: number | null;
   occurredAt: Date;
   coverageStatus: string;
