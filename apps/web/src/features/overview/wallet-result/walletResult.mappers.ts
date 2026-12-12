@@ -78,7 +78,16 @@ export type WalletResultDetailViewModel = {
   quantities: {
     /** When the quantities were read; an earlier read's time when balances were carried over. */
     asOf: string | null;
-    rows: Array<{ key: string; label: string; quantity: string; valueUsd: string; change: string; note: string | null }>;
+    rows: Array<{
+      key: string; label: string; quantity: string; valueUsd: string; change: string; note: string | null;
+      /** Quantity at the start and at the end of the stored daily series (FR-001). */
+      start: string; end: string;
+      /** Daily quantity of the range; empty when no history is stored for the asset. */
+      series: Array<{ day: string; quantity: number }>;
+      reasons: string[];
+    }>;
+    /** Last day the stored history stands for. */
+    historyAsOf: string | null;
     reasons: string[];
   };
   series: { points: Array<{ day: string; units: number | null }>; reasons: string[] };
@@ -111,7 +120,12 @@ export function mapWalletResultDetail(input: { response: WalletResultResponse; l
         valueUsd: usd(asset.valueUsd, locale),
         change: asset.change === null ? EMPTY : translate(key(`change.${asset.change}`)),
         note: assumption(asset.assumptionCodes),
+        start: asset.history?.startQuantity == null ? EMPTY : formatTokenAmount(asset.history.startQuantity, locale),
+        end: asset.history?.endQuantity == null ? EMPTY : formatTokenAmount(asset.history.endQuantity, locale),
+        series: asset.history?.points ?? [],
+        reasons: reasonsOf(asset.history?.coverage.reasonCodes ?? [], translate),
       })),
+      historyAsOf: response.quantities.historyAsOfDay ? translate(key("historyAsOf"), { date: response.quantities.historyAsOfDay }) : null,
       reasons: reasonsOf([...response.quantities.coverage.reasonCodes, ...response.quantities.history.coverage.reasonCodes], translate),
     },
     series: {

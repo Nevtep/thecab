@@ -65,3 +65,22 @@ test("a held asset with no stored history is unavailable with its reason", () =>
   const [unknown] = buildAssetQuantitySeries({ chainId: 8453, history, heldAssetKeys: ["token:0x00000000000000000000000000000000000000ee"], startDay: "2026-07-01", endDay: "2026-07-05" });
   assert.deepEqual([unknown.points, unknown.change, unknown.coverage], [[], null, { state: "unavailable", reasonCodes: ["asset_quantity_history_asset_missing"] }]);
 });
+
+test("rows as the materializer writes them are read back into the same series (writer and reader agree)", async () => {
+  const { materializeAssetQuantityRows } = await import("@/server/analysis/engine-v2/materializers/asset-quantity-materializer");
+  const stored = materializeAssetQuantityRows({
+    chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001", rows: [], context: { tokenMetadataByAddress: new Map() } as never, reconciliation: null,
+    asOf: new Date("2026-07-05T08:00:00Z"),
+    history: {
+      decimalsByToken: new Map([[CBBTC, 8]]),
+      transactions: [{
+        occurredAt: new Date("2026-07-01T12:00:00Z"), fromAddress: null, receiptStatus: "1", transactionFeeNative: null,
+        movements: [{ assetType: "erc20", tokenAddress: CBBTC, direction: "in", amountRaw: "250000000", movementKind: "transfer" }],
+      }],
+    },
+  });
+  const history = parseAssetQuantityRows(8453, stored.map((item) => item.rowJson))!;
+  const [btc] = buildAssetQuantitySeries({ chainId: 8453, history, heldAssetKeys: ["BTC"], startDay: "2026-07-01", endDay: "2026-07-05" });
+  assert.deepEqual(btc.points.map((item) => item.quantity), [2.5, 2.5, 2.5, 2.5, 2.5]);
+  assert.deepEqual(btc.coverage, { state: "full", reasonCodes: [] });
+});

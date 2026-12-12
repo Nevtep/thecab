@@ -96,6 +96,8 @@ export function WalletResultDetail() {
               <th scope="col">{t(key("columns.asset"))}</th>
               <th scope="col">{t(key("columns.quantity"))}</th>
               <th scope="col">{t(key("columns.valueUsd"))}</th>
+              <th scope="col">{t(key("columns.startQuantity"))}</th>
+              <th scope="col">{t(key("columns.endQuantity"))}</th>
               <th scope="col">{t(key("columns.change"))}</th>
             </tr>
           </thead>
@@ -105,12 +107,30 @@ export function WalletResultDetail() {
                 <th scope="row">{row.label}{row.note ? <CabText variant="caption" color="$secondary">{row.note}</CabText> : null}</th>
                 <td>{row.quantity}</td>
                 <td>{row.valueUsd}</td>
+                <td>{row.start}</td>
+                <td>{row.end}</td>
                 <td>{row.change}</td>
               </tr>
             ))}
           </tbody>
         </table>
-        <Reasons lines={[...(viewModel.quantities.asOf ? [viewModel.quantities.asOf] : []), ...viewModel.quantities.reasons]} />
+        {viewModel.quantities.rows.filter((row) => row.series.length > 1).map((row) => (
+          <CabStack key={row.key} gap="$2">
+            <CabText variant="caption">{row.label}</CabText>
+            <CabLineChart
+              data={row.series}
+              xKey="day"
+              series={[{ key: "quantity", label: row.label }]}
+              ariaLabel={`${t(key("sections.quantities"))}: ${row.label}`}
+            />
+            <Reasons lines={row.reasons} />
+          </CabStack>
+        ))}
+        <Reasons lines={[
+          ...(viewModel.quantities.asOf ? [viewModel.quantities.asOf] : []),
+          ...(viewModel.quantities.historyAsOf ? [viewModel.quantities.historyAsOf] : []),
+          ...viewModel.quantities.reasons,
+        ]} />
       </Section>
 
       <Section title={t(key("sections.series"))}>

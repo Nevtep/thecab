@@ -11,12 +11,22 @@ Objective: close spec 022 open question 2 (decision: yes, new engine task). Bran
 - S7 (AGENTS.md) "Prefer visible uncertainty over fabricated values"; "Request-time ... APIs must read from normalized tables or read models only".
 
 ## Tasks
-- [ ] T1 Extract the pure position-quantity history from the overview builder (shared state, one implementation) — S4 — inline
-- [ ] T2 Engine: wallet balances by day + daily asset quantity builder (pure) — S2, S6 — inline
-- [ ] T3 Materializer surface `asset_quantities` wired in the wallet recompute — S2, S3 — inline
-- [ ] T4 Read model reader + FR-001 series and change in the wallet-result service — S3, S4 — inline
-- [ ] T5 FR-005 shadow portfolio from the stored start quantities — S5 — inline
-- [ ] T6 Mapper, UI, i18n, spec 022/017 docs — S4, S5 — inline
+- [x] T1 Extract the pure position-quantity history from the overview builder (shared state, one implementation) — S4 — inline
+- [x] T2 Engine: wallet balances by day + daily asset quantity builder (pure) — S2, S6 — inline
+- [x] T3 Materializer surface `asset_quantities` wired in the wallet recompute — S2, S3 — inline
+- [x] T4 Read model reader + FR-001 series and change in the wallet-result service — S3, S4 — inline
+- [x] T5 FR-005 shadow portfolio from the stored start quantities — S5 — inline
+- [x] T6 Mapper, UI, i18n, spec 022/017 docs — S4, S5 — inline
 
 ## Log
 - L1 (2026-12-11, user, verbatim in task): the task text above.
+- L2 Design decisions (all by the specs, no heuristic added):
+  - Storage: read model surface `asset_quantities` in `engine_v2_read_model_rows` instead of a new table. Reason: it is the existing pattern for derived wallet data (`balance_check`), is atomically replaced with the other surfaces, already carries chainId, coverage and evidence, and needs no migration. A token row keeps only change days, so size stays small; the reader expands days.
+  - Source of quantity: wallet balance from the rebuild the balance check already validates against the chain (reused through `applyTransactionToBalances`), plus position principal from the same pure builder the overview uses (extracted to `position-quantities.ts`, one implementation). No price input at all, so an unpriced idle balance keeps its quantity.
+  - LP shift: not reconstructed. The position part is its last recorded event quantity and is flagged `asset_quantity_position_basis`. Reconstructing the shift between events would be a new quantity rule (FR-001 forbids it) and needs historical RPC; recorded as open question 3.
+  - Locks: excluded and flagged (`asset_quantity_lock_excluded`), because lock amounts over time are not in a read model; dropping AERO into a lock would otherwise look like a loss.
+  - Failure: a run that cannot load the history keeps the previous rows (surface not in the recompute scope), unlike balance_check which is cleared; losing a history to a transient read error is worse than a stale one, and `asOfDay` shows its age.
+  - Series end: no carry-forward past the stored day; the range past it is `partial` (`asset_quantity_history_not_current`).
+  - Shadow: same-token flows; unavailable when it would need a rule about which token to sell (open question 4).
+  - Assets listed: held now, plus assets a position held in the range, so a spam airdrop in the idle ledger never becomes an "underlying asset".
+- L3 Checks: unit suite 2046 pass (baseline 2013), tsc clean, i18n parity passed, ds:check unchanged (2 pre-existing files). Not run: browser, real wallet, a database migration (none needed), a Trigger run.
