@@ -58,6 +58,39 @@ export function walletPaidFeeRaw(
   return fee > 0n ? fee : null;
 }
 
+/**
+ * Books one transaction into running balances: the fee the wallet paid, then (when it succeeded)
+ * each of the wallet's movements. Returns the tokens it changed. Shared by the final rebuild and
+ * the per-day rebuild, so both count a transaction in one way.
+ */
+export function applyTransactionToBalances(
+  walletAddress: string,
+  balances: Map<string, bigint>,
+  tx: WalletBalanceTransaction,
+): Set<string> {
+  const changed = new Set<string>();
+  const add = (tokenAddress: string, amount: bigint) => {
+    balances.set(tokenAddress, (balances.get(tokenAddress) ?? 0n) + amount);
+    changed.add(tokenAddress);
+  };
+  const fee = walletPaidFeeRaw(walletAddress, tx);
+  if (fee !== null) add(NATIVE_TOKEN_ADDRESS, -fee);
+  // A reverted transaction moved nothing but its fee; an unconfirmed one is not booked.
+  if (tx.receiptStatus !== SUCCEEDED) return changed;
+
+  for (const movement of tx.movements) {
+    if (movement.direction !== "in" && movement.direction !== "out") continue;
+    if (movement.movementKind === "failed_internal_transfer" || !movement.amountRaw) continue;
+    const tokenAddress = movement.assetType === "native"
+      ? NATIVE_TOKEN_ADDRESS
+      : movement.assetType === "erc20" ? movement.tokenAddress?.toLowerCase() : null;
+    if (!tokenAddress) continue;
+    const amount = BigInt(movement.amountRaw);
+    add(tokenAddress, movement.direction === "in" ? amount : -amount);
+  }
+  return changed;
+}
+
 export function rebuildWalletBalances(input: {
   walletAddress: string;
   transactions: WalletBalanceTransaction[];
@@ -65,27 +98,7 @@ export function rebuildWalletBalances(input: {
   const wallet = input.walletAddress.toLowerCase();
   // Native ETH is always compared: a wallet whose history shows none may still hold some.
   const balances = new Map<string, bigint>([[NATIVE_TOKEN_ADDRESS, 0n]]);
-  const add = (tokenAddress: string, amount: bigint) =>
-    balances.set(tokenAddress, (balances.get(tokenAddress) ?? 0n) + amount);
-
-  for (const tx of input.transactions) {
-    const fee = walletPaidFeeRaw(wallet, tx);
-    if (fee !== null) add(NATIVE_TOKEN_ADDRESS, -fee);
-    // A reverted transaction moved nothing but its fee; an unconfirmed one is not booked.
-    if (tx.receiptStatus !== SUCCEEDED) continue;
-
-    for (const movement of tx.movements) {
-      if (movement.direction !== "in" && movement.direction !== "out") continue;
-      if (movement.movementKind === "failed_internal_transfer" || !movement.amountRaw) continue;
-      const tokenAddress = movement.assetType === "native"
-        ? NATIVE_TOKEN_ADDRESS
-        : movement.assetType === "erc20" ? movement.tokenAddress?.toLowerCase() : null;
-      if (!tokenAddress) continue;
-      const amount = BigInt(movement.amountRaw);
-      add(tokenAddress, movement.direction === "in" ? amount : -amount);
-    }
-  }
-
+  for (const tx of input.transactions) applyTransactionToBalances(wallet, balances, tx);
   return new Map([...balances].map(([tokenAddress, amount]) => [tokenAddress, amount.toString()]));
 }
 
