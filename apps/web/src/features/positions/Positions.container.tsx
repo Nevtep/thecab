@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
@@ -13,11 +13,11 @@ import { usePositionsListQuery, useRefreshPositionsOnAnalysisCompletion } from "
 import {
   buildPositionsListPath,
   createDefaultPositionsUrlState,
-  narrowScreenDetailHref,
   parsePositionsUrlState,
   type PositionsUrlState,
 } from "@/features/positions/positions.urlState";
 import { usePositionsViewPreferences } from "@/features/positions/positions.viewPrefs";
+import { useDetailSheet } from "@/features/shared/useDetailSheet";
 import { useAnalysisStatusQuery } from "@/queries/hooks";
 import type { PositionsSort } from "@/server/positions/positions.contract";
 import { SUPPORTED_CHAIN_ID } from "@/wallet/supportedChains";
@@ -35,10 +35,6 @@ const CHIP_RESET: Record<PositionsFilterChip["key"], (defaults: PositionsUrlStat
   coverage: (d) => ({ coverage: d.coverage }),
   search: () => ({ search: "" }),
 };
-
-function isNarrowScreen() {
-  return typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches;
-}
 
 export function PositionsContainer() {
   const router = useRouter();
@@ -88,28 +84,13 @@ export function PositionsContainer() {
 
   const listHref = buildPositionsListPath({ ...state, selected: null, notFound: false });
 
-  const onSelectRow = useCallback((positionKey: string) => {
-    const next = { ...state, selected: positionKey, notFound: false };
-    const fullScreen = isNarrowScreen() ? narrowScreenDetailHref(next) : null;
-    if (fullScreen) {
-      router.push(fullScreen);
-      return;
-    }
-    replace(next);
-  }, [replace, router, state]);
-
-  // A selection that arrives in the URL (an old link or a cross-link) opens full-screen on a narrow screen too;
-  // the list URL is replaced so Back returns to the filtered list, not to the selection.
-  useEffect(() => {
-    const fullScreen = isNarrowScreen() ? narrowScreenDetailHref(state) : null;
-    if (fullScreen) router.replace(fullScreen);
-  }, [router, state]);
-
-  const onCloseDetail = useCallback(() => {
-    const selectedRow = typeof document !== "undefined" ? (document.querySelector('tr[aria-selected="true"]') as HTMLElement | null) : null;
-    replace({ ...state, selected: null });
-    if (selectedRow) requestAnimationFrame(() => selectedRow.focus());
-  }, [replace, state]);
+  // The detail opens in a sheet over the list (full screen on a narrow one); Back closes it (spec 023).
+  const buildSelectionHref = useCallback(
+    (positionKey: string | null) => buildPositionsListPath({ ...state, selected: positionKey, notFound: false }),
+    [state],
+  );
+  const rowIds = useMemo(() => (listQuery.data?.items ?? []).map((item) => item.positionKey), [listQuery.data]);
+  const sheet = useDetailSheet({ rowIds, selectedId: state.selected, buildHref: buildSelectionHref });
 
   return (
     <ConnectedShell
@@ -149,8 +130,11 @@ export function PositionsContainer() {
         onRemoveChip={onRemoveChip}
         onClearFilters={onClearFilters}
         onSortChange={(sort: PositionsSort) => onChange({ sort })}
-        onSelectRow={onSelectRow}
-        onCloseDetail={onCloseDetail}
+        onSelectRow={sheet.open}
+        onCloseDetail={sheet.close}
+        onPreviousRow={sheet.onPrevious}
+        onNextRow={sheet.onNext}
+        sheetPosition={sheet.position}
       />
     </ConnectedShell>
   );

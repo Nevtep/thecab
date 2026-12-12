@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
   CabButton,
-  CabCard,
+  CabDetailSheet,
   CabEmptyState,
   CabErrorPanel,
   CabLoadingPanel,
@@ -14,6 +13,7 @@ import {
   DataTableEmptyState,
   DataTablePagination,
 } from "@/design-system";
+import { useDetailSheetLabels } from "@/features/shared/useDetailSheet";
 import { PositionDetailContainer } from "@/features/positions/PositionDetail.container";
 import { PositionsFiltersBar } from "@/features/positions/components/PositionsFiltersBar";
 import { PositionsKpiStrip } from "@/features/positions/components/PositionsKpiStrip";
@@ -53,24 +53,16 @@ type PositionsComponentProps = {
   onSortChange: (sort: PositionsSort) => void;
   onSelectRow: (positionKey: string) => void;
   onCloseDetail: () => void;
+  onPreviousRow?: () => void;
+  onNextRow?: () => void;
+  sheetPosition: { position: number; total: number } | null;
 };
 
 export function PositionsComponent(input: PositionsComponentProps) {
-  const { onCloseDetail } = input;
   const selected = input.state.selected;
   const { t } = useTranslation(["positions", "common", "coverage", "deposits"]);
+  const sheetLabels = useDetailSheetLabels();
   const translate = (key: string, options?: Record<string, unknown>) => t(key, options ?? {});
-
-  useEffect(() => {
-    if (!selected) return;
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      onCloseDetail();
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onCloseDetail, selected]);
 
   if (input.screenState === "loading") return <CabLoadingPanel label={t("positions:list.loading")} />;
   if (input.screenState === "locked") {
@@ -103,7 +95,7 @@ export function PositionsComponent(input: PositionsComponentProps) {
       );
 
   return (
-    <div className={[styles.workspace, selected ? styles.withDetail : ""].filter(Boolean).join(" ")}>
+    <div className={styles.workspace}>
       <div className={styles.listColumn}>
         <CabStack gap="$4">
           {/* Coverage stays per row and in the detail: no second page-level coverage banner (FR-030). */}
@@ -160,15 +152,19 @@ export function PositionsComponent(input: PositionsComponentProps) {
           />
         </CabStack>
       </div>
-      {selected ? (
-        <aside className={styles.detailColumn}>
-          <div className={styles.detailBody}>
-            <CabCard density="spacious">
-              <PositionDetailContainer positionKey={selected} onClose={onCloseDetail} backHref={input.listHref} showFullScreenLink />
-            </CabCard>
-          </div>
-        </aside>
-      ) : null}
+      <CabDetailSheet
+        open={Boolean(selected)}
+        onClose={input.onCloseDetail}
+        title={response.items.find((item) => item.positionKey === selected)?.label ?? t("positions:detail.sheetTitle")}
+        subtitle={null}
+        labels={sheetLabels}
+        onPrevious={input.onPreviousRow}
+        onNext={input.onNextRow}
+        position={input.sheetPosition}
+        rowId={selected}
+      >
+        {selected ? <PositionDetailContainer positionKey={selected} backHref={input.listHref} showFullScreenLink inSheet /> : null}
+      </CabDetailSheet>
     </div>
   );
 }

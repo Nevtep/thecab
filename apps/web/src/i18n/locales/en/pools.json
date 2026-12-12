@@ -43,9 +43,7 @@
   "actions": {
     "retry": "Retry",
     "open": "Open",
-    "closeDetail": "Close detail",
-    "expandRow": "Expand row",
-    "collapseRow": "Collapse row"
+    "closeDetail": "Close detail"
   },
   "table": {
     "averageCapital": "Average capital",

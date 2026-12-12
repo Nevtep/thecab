@@ -43,9 +43,7 @@
   "actions": {
     "retry": "Reintentar",
     "open": "Abrir",
-    "closeDetail": "Cerrar detalle",
-    "expandRow": "Expandir fila",
-    "collapseRow": "Contraer fila"
+    "closeDetail": "Cerrar detalle"
   },
   "table": {
     "averageCapital": "Capital promedio",

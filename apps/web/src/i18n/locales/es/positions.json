@@ -189,7 +189,8 @@
     "kindSection": {
       "deposit": "Detalle del depósito",
       "strategy": "Detalle de la estrategia"
-    }
+    },
+    "sheetTitle": "Detalle de la posición"
   },
   "view": {
     "title": "Columnas y densidad",
