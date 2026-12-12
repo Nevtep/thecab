@@ -189,7 +189,8 @@
     "kindSection": {
       "deposit": "Deposit detail",
       "strategy": "Strategy detail"
-    }
+    },
+    "sheetTitle": "Position detail"
   },
   "view": {
     "title": "Columns and density",

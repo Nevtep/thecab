@@ -7,30 +7,3 @@
 .listColumn {
   min-width: 0;
 }
-
-.detailColumn {
-  min-width: 0;
-  display: grid;
-  gap: 12px;
-  align-self: start;
-}
-
-.detailBody {
-  min-width: 0;
-}
-
-/*
- * Master-detail side-by-side is opt-in above 1920px. Below that, the detail
- * rail stacks under the table so each surface keeps a usable width on
- * regular and laptop displays.
- */
-@media (min-width: 1921px) {
-  .withDetail {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .withDetail .detailColumn {
-    position: sticky;
-    top: 12px;
-  }
-}

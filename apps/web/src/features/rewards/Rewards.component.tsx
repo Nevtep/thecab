@@ -2,7 +2,8 @@
 
 import { useTranslation } from "react-i18next";
 
-import { CabBox, CabErrorPanel, CabLoadingPanel, CabSectionHeader, CabStack } from "@/design-system";
+import { CabBox, CabDetailSheet, CabErrorPanel, CabLoadingPanel, CabSectionHeader, CabStack } from "@/design-system";
+import { useDetailSheetLabels, type DetailSheetController } from "@/features/shared/useDetailSheet";
 import { RewardsEventsTable } from "@/features/rewards/components/RewardsEventsTable";
 import { RewardsFiltersBar } from "@/features/rewards/components/RewardsFiltersBar";
 import { RewardsKpiStrip } from "@/features/rewards/components/RewardsKpiStrip";
@@ -29,6 +30,7 @@ type RewardsComponentProps = {
   onClearFilter: (target: string) => void;
   onClearAll: () => void;
   onOpenHref: (href: string) => void;
+  sheet: DetailSheetController;
 };
 
 function formatNumber(locale: string, value: string | number | null) {
@@ -45,6 +47,7 @@ function formatKpi(locale: string, kpi: RewardsKpi) {
 
 export function RewardsComponent(input: RewardsComponentProps) {
   const { i18n, t } = useTranslation(["rewards", "coverage", "common", "charts", "errors"]);
+  const sheetLabels = useDetailSheetLabels();
 
   if (input.screenState === "loading") {
     return <CabLoadingPanel label={t("rewards:states.loadingTitle")} />;
@@ -233,8 +236,20 @@ export function RewardsComponent(input: RewardsComponentProps) {
             }}
             loading={input.isRefreshing}
             onStateChange={input.onStateChange}
+            onSelectRow={input.sheet.open}
           />
         </CabStack>
+        <CabDetailSheet
+          open={Boolean(input.urlState.selectedRewardEventId)}
+          onClose={input.sheet.close}
+          title={t("rewards:panels.selectedReward")}
+          subtitle={input.viewModel.selectedReward?.summary.tokenSymbol ?? null}
+          labels={sheetLabels}
+          onPrevious={input.sheet.onPrevious}
+          onNext={input.sheet.onNext}
+          position={input.sheet.position}
+          rowId={input.urlState.selectedRewardEventId}
+        >
         <SelectedRewardRail
           chainId={input.viewModel.chainId}
           selectedReward={input.viewModel.selectedReward}
@@ -274,6 +289,7 @@ export function RewardsComponent(input: RewardsComponentProps) {
             formatDateTime: (value: string) => formatDateTime(value, i18n.language),
           }}
         />
+        </CabDetailSheet>
       </CabBox>
     </CabStack>
   );

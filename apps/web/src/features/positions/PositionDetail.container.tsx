@@ -21,6 +21,8 @@ type PositionDetailContainerProps = {
   backHref: string;
   /** Panel mode offers the full-screen detail (FR-024) with a way back to the list. */
   showFullScreenLink?: boolean;
+  /** Inside the detail sheet: the sheet owns the close control and the list, so the detail shows neither. */
+  inSheet?: boolean;
 };
 
 export function PositionDetailContainer(input: PositionDetailContainerProps) {
@@ -33,7 +35,7 @@ export function PositionDetailContainer(input: PositionDetailContainerProps) {
 
   // The full-screen page mounts without the list, so it follows analysis completion itself (FR-029); the panel
   // relies on the list's subscription.
-  const isPage = !input.onClose;
+  const isPage = !input.onClose && !input.inSheet;
   const analysisStatusQuery = useAnalysisStatusQuery({ walletAddress, chainId: resolvedChainId }, { enabled: isWalletReady && isPage });
   useRefreshPositionsOnAnalysisCompletion({
     chainId: resolvedChainId,
@@ -75,7 +77,7 @@ export function PositionDetailContainer(input: PositionDetailContainerProps) {
       position={position}
       locale={i18n.language}
       onRetry={() => void query.refetch()}
-      onClose={input.onClose ?? (() => router.push(input.backHref))}
+      onClose={input.inSheet ? undefined : (input.onClose ?? (() => router.push(input.backHref)))}
       closeLabel={input.onClose ? t("positions:detail.close") : t("positions:detail.back")}
       onOpenFullScreen={input.showFullScreenLink
         ? () => router.push(buildPositionDetailHref({ positionKey: input.positionKey, returnTo: input.backHref }))

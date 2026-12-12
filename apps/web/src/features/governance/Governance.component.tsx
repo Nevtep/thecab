@@ -2,7 +2,9 @@
 
 import { useTranslation } from "react-i18next";
 
-import { CabBox, CabButton, CabErrorPanel, CabIcon, CabLoadingPanel, CabSectionHeader, CabStack, CabText } from "@/design-system";
+import { CabBox, CabButton, CabDetailSheet, CabErrorPanel, CabIcon, CabLoadingPanel, CabSectionHeader, CabStack, CabText } from "@/design-system";
+import { sheetSelectionId } from "@/features/governance/governance.sheetSelection";
+import { useDetailSheetLabels, type DetailSheetController } from "@/features/shared/useDetailSheet";
 import { GovernanceEmptyState } from "@/features/governance/components/GovernanceEmptyState";
 import { observedWeekDate } from "@/features/governance/governance.labels";
 import { GovernanceEpochTimeline } from "@/features/governance/components/GovernanceEpochTimeline";
@@ -30,6 +32,7 @@ type Props = {
   onClearFilter: (target: string) => void;
   onClearAll: () => void;
   onOpenHref: (href: string) => void;
+  sheet: DetailSheetController;
 };
 
 function formatDate(value: string | null | undefined, locale: string, unavailable: string) {
@@ -37,6 +40,7 @@ function formatDate(value: string | null | undefined, locale: string, unavailabl
 }
 
 export function GovernanceComponent(input: Props) {
+  const sheetLabels = useDetailSheetLabels();
   const epochText = (value: string) => {
     const date = observedWeekDate(value);
     return date ? t("governance:timeline.observedWeek", { date }) : value;
@@ -264,13 +268,22 @@ export function GovernanceComponent(input: Props) {
                 formatUsd: (value) => formatUsdValue(value, i18n.language, unavailable),
                 formatPercent: (value) => formatPercentPoints(Number(value), i18n.language),
               }}
-              onSelectEpoch={(epochId) => input.onStateChange({
-                ...input.urlState,
-                selectedKind: "epoch",
-                selectedGovernanceId: epochId,
-              })}
+              onSelectEpoch={(epochId) => input.sheet.open(`epoch:${epochId}`)}
             />
           </div>
+
+          <GovernanceRewardBreakdown
+            breakdown={input.viewModel.rewardBreakdown}
+            labels={{
+              title: t("governance:panels.breakdown"),
+              subtitle: t("governance:breakdown.subtitle"),
+              empty: t("governance:breakdown.empty"),
+              total: t("governance:breakdown.total"),
+              getRewardType: (value) => t(`governance:rewards.${value}`, { defaultValue: value }),
+              formatUsd: (value) => formatUsdValue(value, i18n.language, unavailable),
+              formatPercent: (value) => value ? `${formatDecimalAmount(value, i18n.language, unavailable, { maximumFractionDigits: 1 })}%` : unavailable,
+            }}
+          />
 
           {input.urlState.lock ? (
             <CabStack row alignItems="center" justifyContent="space-between" gap="$3">
@@ -313,22 +326,21 @@ export function GovernanceComponent(input: Props) {
               formatUsd: (value) => formatUsdValue(value, i18n.language, unavailable),
             }}
             onStateChange={input.onStateChange}
-          />
-
-          <GovernanceRewardBreakdown
-            breakdown={input.viewModel.rewardBreakdown}
-            labels={{
-              title: t("governance:panels.breakdown"),
-              subtitle: t("governance:breakdown.subtitle"),
-              empty: t("governance:breakdown.empty"),
-              total: t("governance:breakdown.total"),
-              getRewardType: (value) => t(`governance:rewards.${value}`, { defaultValue: value }),
-              formatUsd: (value) => formatUsdValue(value, i18n.language, unavailable),
-              formatPercent: (value) => value ? `${formatDecimalAmount(value, i18n.language, unavailable, { maximumFractionDigits: 1 })}%` : unavailable,
-            }}
+            onSelectRow={(rowId) => input.sheet.open(`reward:${rowId}`)}
           />
         </CabStack>
 
+        <CabDetailSheet
+          open={sheetSelectionId(input.urlState) !== null}
+          onClose={input.sheet.close}
+          title={t("governance:detail.title")}
+          subtitle={null}
+          labels={sheetLabels}
+          onPrevious={input.sheet.onPrevious}
+          onNext={input.sheet.onNext}
+          position={input.sheet.position}
+          rowId={input.urlState.selectedGovernanceId}
+        >
         <SelectedGovernanceRail
           selectedDetail={input.viewModel.selectedDetail}
           chainId={input.viewModel.chainId}
@@ -374,6 +386,7 @@ export function GovernanceComponent(input: Props) {
           }}
           onOpenHref={input.onOpenHref}
         />
+        </CabDetailSheet>
       </CabBox>
     </CabStack>
   );

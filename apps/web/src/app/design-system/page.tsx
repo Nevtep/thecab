@@ -12,6 +12,7 @@ import {
   CabButton,
   CabCard,
   CabCoverageBadge,
+  CabDetailSheet,
   CabEmptyState,
   CabErrorPanel,
   CabInput,
@@ -66,6 +67,57 @@ const pickerHistory = Array.from({ length: 30 }, (_, index) => ({
   timestamp: `2026-11-${String(index + 1).padStart(2, "0")}`,
   price: 1800 + 60 * Math.sin(index / 4) + index * 2,
 }));
+
+const SHEET_ROWS = ["Row A", "Row B", "Row C"];
+
+function DetailSheetShowcase() {
+  const [selected, setSelected] = useState<number | null>(null);
+  const index = selected;
+  return (
+    <CabCard>
+      <CabStack gap="$3">
+        <CabText variant="label">Detail sheet</CabText>
+        <CabText variant="caption">Click a row, press Enter or Space on it. Esc, the backdrop or the close button closes the sheet; Left/Right move between rows.</CabText>
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <tbody>
+            {SHEET_ROWS.map((row, rowIndex) => (
+              <tr
+                key={row}
+                data-row-id={row}
+                tabIndex={0}
+                aria-selected={index === rowIndex || undefined}
+                style={{ cursor: "pointer", outlineOffset: -2 }}
+                onClick={() => setSelected(rowIndex)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    setSelected(rowIndex);
+                  }
+                }}
+              >
+                <td style={{ padding: 10, borderBottom: `1px solid ${cabColors.surface.border}`, color: cabColors.text.primary }}>{row}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </CabStack>
+      <CabDetailSheet
+        open={index !== null}
+        onClose={() => setSelected(null)}
+        title={index === null ? "" : SHEET_ROWS[index]}
+        subtitle={<CabText variant="caption">Showcase detail</CabText>}
+        labels={{ close: "Close detail", previous: "Previous row", next: "Next row" }}
+        onPrevious={index !== null && index > 0 ? () => setSelected(index - 1) : undefined}
+        onNext={index !== null && index < SHEET_ROWS.length - 1 ? () => setSelected(index + 1) : undefined}
+        position={index === null ? null : { position: index + 1, total: SHEET_ROWS.length }}
+        rowId={index === null ? null : SHEET_ROWS[index]}
+        footer={<CabButton tone="secondary" onPress={() => setSelected(null)}>Done</CabButton>}
+      >
+        <CabText variant="body">Detail content of {index === null ? "" : SHEET_ROWS[index]}.</CabText>
+      </CabDetailSheet>
+    </CabCard>
+  );
+}
 
 function RangePickerShowcase() {
   const [pickerRange, setPickerRange] = useState<TickRange>({ tickLower: -201_600, tickUpper: -200_850 });
@@ -326,6 +378,8 @@ export default function DesignSystemShowcasePage() {
         </div>
 
         <RangePickerShowcase />
+
+        <DetailSheetShowcase />
 
         <div
           style={{

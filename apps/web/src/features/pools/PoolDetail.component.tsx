@@ -19,6 +19,7 @@ import { cabColors } from "@/design-system/tokens";
 import { coverageStatement } from "@/features/data-coverage/coverageStatement";
 import { AeroBreakEvenPanel } from "@/features/deposits/components/AeroBreakEvenPanel";
 import { mapAeroBreakEvenToViewModel } from "@/features/deposits/aeroBreakEven.mappers";
+import { PoolCompositionSections } from "@/features/pools/components/PoolCompositionSections";
 import { PoolExposureBar } from "@/features/pools/components/PoolExposureBar";
 import { PoolHistoryChart } from "@/features/pools/components/PoolHistoryChart";
 import { PoolIdleBalances } from "@/features/pools/components/PoolIdleBalances";
@@ -36,7 +37,8 @@ type PoolDetailComponentProps = {
   viewModel: PoolDetailViewModel | null;
   errorCode: string | null;
   range: PoolDetailRange;
-  onClose: () => void;
+  /** Omitted inside the detail sheet, which owns the close control. */
+  onClose?: () => void;
   onRangeChange: (range: PoolDetailRange) => void;
   onOpenDeposits?: () => void;
   onRetry: () => void;
@@ -131,11 +133,11 @@ export function PoolDetailComponent(input: PoolDetailComponentProps) {
         <CabSectionHeader
           title={header.formattedTokenPair || header.label}
           subtitle={t("pools:sections.detail")}
-          actions={(
+          actions={input.onClose ? (
             <CabButton tone="ghost" controlSize="sm" onPress={input.onClose}>
               {t("pools:actions.closeDetail")}
             </CabButton>
-          )}
+          ) : undefined}
         />
         <CabStack gap="$2">
           <div className={styles.headerMetaRow}>
@@ -267,6 +269,7 @@ export function PoolDetailComponent(input: PoolDetailComponentProps) {
           },
         ]}
       />
+      <PoolCompositionSections composition={input.viewModel.composition} />
       <PoolIdleBalances
         title={t("pools:sections.idleBalances")}
         asOf={input.viewModel.segments.residual.formattedAsOf ? t("pools:valueAsOf", { value: input.viewModel.segments.residual.formattedAsOf }) : null}
