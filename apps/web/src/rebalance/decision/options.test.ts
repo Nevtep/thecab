@@ -142,9 +142,27 @@ test("badge: volatility above break-even when both windows exceed σ*", () => {
 test("badge: unavailable with the reason code when an input is missing or no rule matches", () => {
   const missing = statusBadge({ ...buildDecisionOptions({ ...REFERENCE, sigma: { day: null, week: 1.25 } }), inRange: false });
   assert.deepEqual(missing, { kind: "unavailable", reasonCodes: ["volatility_unavailable"] });
-  // Out of range, far, 24 h above σ* but 7 d below it: the approved rule has no row for it.
+});
+
+test("badge: 24 h volatility at or above σ* is above break-even even when the 7-day window disagrees (spec amendment, Q3)", () => {
+  // Out of range, far, 24 h above σ* and 7 d below it: the short window decides, as in the near test and the touch chance.
   const gap = buildDecisionOptions({ ...REFERENCE, price: 1300, sigma: { day: 1.25, week: 0.1 }, rewardRatePerDayUsd: 30 });
-  assert.deepEqual(statusBadge({ ...gap, inRange: false }), { kind: "unavailable", reasonCodes: ["status_rule_not_defined"] });
+  const badge = statusBadge({ ...gap, inRange: false });
+  assert.equal(badge.kind, "volatility_above_break_even");
+  assert.ok(badge.kind === "volatility_above_break_even" && badge.weekDisagrees === true);
+  // Both windows above σ*: the windows agree.
+  const both = buildDecisionOptions({ ...REFERENCE, price: 1300, sigma: { day: 0.3, week: 1.25 }, rewardRatePerDayUsd: 2 });
+  const agree = statusBadge({ ...both, inRange: false });
+  assert.ok(agree.kind === "volatility_above_break_even" && agree.weekDisagrees === false);
+  // 24 h exactly at σ* also belongs to the row ("at or above").
+  const atEdge = { ...gap, sigma: { day: gap.sigmaStar!, week: 1.25 } };
+  assert.equal(statusBadge({ ...atEdge, inRange: false }).kind, "volatility_above_break_even");
+});
+
+test("every re-range option carries the liquidity of its new position, for its capital break-even", () => {
+  const centered = buildDecisionOptions(REFERENCE).options.find((option) => option.kind === "centered");
+  assert.ok(centered && centered.kind === "centered");
+  assert.ok(centered.liquidity !== null && centered.liquidity > 0);
 });
 
 test("either missing volatility window marks the model unavailable", () => {

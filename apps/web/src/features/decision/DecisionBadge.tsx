@@ -26,9 +26,9 @@ export function DecisionBadge({ depositId }: { depositId: string }) {
   const row = badgeFor(query.data, depositId);
   const badge = row?.badge
     ? mapStatusBadge(row.badge, i18n.language, (key, options) => t(key, options ?? {}))
-    : { label: t("decision.badge.error"), tone: "neutral" as const, section: "status" as const };
+    : { label: t("decision.badge.error"), tone: "neutral" as const, section: "status" as const, note: null };
   return (
-    <Link href={buildPositionCockpitHref({ depositId, section: badge.section })} onClick={(event) => event.stopPropagation()}>
+    <Link href={buildPositionCockpitHref({ depositId, section: badge.section })} title={badge.note ?? undefined} onClick={(event) => event.stopPropagation()}>
       <CabBadge tone={badge.tone} size="sm">{badge.label}</CabBadge>
     </Link>
   );

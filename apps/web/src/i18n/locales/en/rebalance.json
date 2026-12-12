@@ -154,7 +154,11 @@
       },
       "capitalBreakEven": {
         "label": "{{symbol}} price to recover the capital",
-        "tooltip": "Spec 018 FR-015: price where position value + rewards = capital put in."
+        "tooltip": "Spec 018 FR-015: price where position value + rewards = capital put in, with the move needed from the current price."
+      },
+      "assetBreakEven": {
+        "label": "{{symbol}} price where the LP basket equals the holding basket",
+        "tooltip": "Spec 018 FR-014: price where the withdrawn basket + rewards equals the basket of what was deposited. It is defined for closed deposits; an open one shows its reason."
       },
       "pendingAero": {
         "label": "Pending AERO",
@@ -211,7 +215,7 @@
       },
       "newCapitalBreakEven": {
         "label": "New capital break-even price",
-        "tooltip": "Spec 018 FR-015 for the new range."
+        "tooltip": "Spec 018 FR-015 on the new range: the price where the new position (after the swap) + the rewards already earned = the capital put in. Capital and rewards are the deposit's; unreachable means the new range can never be worth that capital."
       },
       "rateLost": {
         "label": "Reward rate lost",
@@ -291,6 +295,18 @@
         "reasons": "Notes"
       }
     },
+    "breakEven": {
+      "capitalPct": "{{pct}} to get there",
+      "assetPct": "price {{pct}} vs break-even",
+      "capital": {
+        "covered": "capital recovered",
+        "not_covered": "capital not yet recovered"
+      },
+      "asset": {
+        "ahead": "ahead of holding",
+        "behind": "behind holding"
+      }
+    },
     "notes": {
       "title": "Model notes",
       "model": "Driftless model: the log price is a Brownian motion without drift; 365 days a year.",
@@ -300,8 +316,10 @@
       "edgeLoss": "Impermanent loss at an edge: below stable × (1 − √(pₗ/p)); above volatile × pₕ × (1 − √(p/pₕ)).",
       "coverage": "Coverage ratio: expected rewards during the stay / exit-weighted edge loss.",
       "sigmaStar": "Break-even volatility: σ* = σ · √(coverage ratio). Near means within ±10% of σ*.",
-      "rewardRate": "Measured reward rate: AERO earned (claimed and pending) × current AERO price / days open. Re-range options scale it by liquidity for the same capital.",
+      "rewardRate": "Measured reward rate: AERO earned (claimed and pending) × current AERO price / days since opening (time open, not time in range). Fees and non-AERO rewards are not included: they have no reliable per-position price. Re-range options scale the rate by liquidity for the same capital.",
+      "differenceVsHolding": "Difference vs holding here includes the pending AERO at the current price. The deposit screen (spec 018) counts only claimed rewards, so the two differ by that amount.",
       "volatility": "Realized volatility: 24 h from hourly closes, 7 d from 4-hour closes, both from prices the analysis stores. Both are always shown.",
+      "freshness": "A volatility window whose newest stored hour is more than 6 hours old counts as missing.",
       "indicators": "Technical indicators are context only (spec 020 FR-004).",
       "swap": "Every action is one Metarouter transaction, rebuilt and simulated with fresh state before you sign."
     },
@@ -314,6 +332,7 @@
       "nearRange": "Near the range · {{chance}} chance to touch within 24 h",
       "reRangeCovers": "Out of range · re-ranging covers expected IL",
       "volatilityAbove": "Volatility above break-even · AERO does not cover expected IL",
+      "weekDisagrees": "The 7-day volatility is at or below break-even; the 24 h window decides this badge.",
       "unavailable": "Unavailable · {{reason}}"
     },
     "live": {

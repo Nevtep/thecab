@@ -23,7 +23,7 @@ import { decisionActionTarget, decisionRefForDeposit, opensOnDefaultChange, useD
 
 const NS = "decision";
 const SERIES_KEYS = ["price", "rangeLower", "rangeUpper", "entry", "bbLower", "bbUpper", "ma7", "ma30", "ma99", "ema7", "ema30", "ema99"];
-const NOTE_KEYS = ["model", "expectedDays", "exit", "touch", "edgeLoss", "coverage", "sigmaStar", "rewardRate", "volatility", "indicators", "swap"];
+const NOTE_KEYS = ["model", "expectedDays", "exit", "touch", "edgeLoss", "coverage", "sigmaStar", "rewardRate", "differenceVsHolding", "volatility", "freshness", "indicators", "swap"];
 
 /**
  * Position cockpit of an open concentrated deposit (spec 020 FR-001, FR-011): open by default when the position is

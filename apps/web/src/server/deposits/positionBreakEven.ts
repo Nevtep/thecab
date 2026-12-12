@@ -398,6 +398,38 @@ export function computeOpenCapitalBreakEven(input: {
   };
 }
 
+/**
+ * Capital break-even of a new range (spec 020 FR-006): the volatile price at which the new position, on its own
+ * value curve, plus the rewards the deposit already earned equals the capital put in. It reads the deposit's own
+ * FR-015 view for the capital and the rewards, so every reason code of that figure carries over unchanged.
+ */
+export function computeNewRangeCapitalBreakEven(input: {
+  current: CapitalBreakEvenView | undefined;
+  curve: PositionCurve | null;
+  currentPriceUsd: number | null;
+  /** Why there is no curve when the caller knows (default: the position's liquidity is unavailable). */
+  curveReasonCode?: string;
+}): CapitalBreakEvenView {
+  const { current } = input;
+  if (!current) {
+    return {
+      basis: "current", volatileAddress: null, entryUsd: null, rewardsUsd: null, breakEvenPriceUsd: null, currentPriceUsd: input.currentPriceUsd,
+      moveNeededPct: null, resultUsd: null, status: "unavailable", reasonCodes: [POSITION_BREAK_EVEN_REASONS.inputsNotMaterialized],
+    };
+  }
+  const stub: PositionBreakEvenInputs = {
+    stableAddress: null, volatileAddress: current.volatileAddress, entryUsd: current.entryUsd, withdrawn: null, hodl: null,
+    reasonCodes: current.reasonCodes, assetReasonCodes: [], earnedAero: null,
+  };
+  const priceReasonCodes = input.currentPriceUsd === null ? [POSITION_BREAK_EVEN_REASONS.assetPriceUnavailable] : [];
+  const view = computeOpenCapitalBreakEven({
+    inputs: stub, rewardsUsd: current.rewardsUsd, rewardReasonCodes: current.reasonCodes,
+    currentPriceUsd: input.currentPriceUsd, priceReasonCodes, curve: input.curve,
+  });
+  const noCurve = !input.curve && input.curveReasonCode && view.reasonCodes.length === 1 && view.reasonCodes[0] === POSITION_BREAK_EVEN_REASONS.liquidityUnavailable;
+  return { ...view, ...(noCurve ? { reasonCodes: [input.curveReasonCode!] } : {}), volatileSymbol: current.volatileSymbol };
+}
+
 // Inputs from the deposit's own history ----------------------------------------------------
 
 /**

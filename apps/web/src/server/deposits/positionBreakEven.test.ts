@@ -499,3 +499,35 @@ test("inputs: the completeness of the reward prices is stored", () => {
   assert.equal(buildPositionBreakEvenInputs(history({ rewardsPriced: false })).rewardsPriced, false);
   assert.equal(buildPositionBreakEvenInputs(history({ rewardsPriced: true })).rewardsPriced, true);
 });
+
+// Capital break-even of a new range (spec 020 FR-006) ---------------------------------
+
+import { computeNewRangeCapitalBreakEven, type CapitalBreakEvenView } from "./positionBreakEven";
+
+const newRangeCurve = { liquidity: LIQUIDITY, tickLower: LOWER, tickUpper: UPPER, decimals0: DEC0, decimals1: DEC1, volatileIsToken0: true, stablePriceUsd: 1 };
+const capitalOf = (overrides: Partial<CapitalBreakEvenView> = {}): CapitalBreakEvenView => ({
+  basis: "current", volatileAddress: VOL, entryUsd: floatValue(3_000) + 400, rewardsUsd: 400, breakEvenPriceUsd: 2_900, currentPriceUsd: 2_500,
+  moveNeededPct: 0.16, resultUsd: null, status: "not_covered", reasonCodes: [], ...overrides,
+});
+
+test("new range capital break-even: the price where the new range's position plus the same rewards equals the capital put in", () => {
+  const view = computeNewRangeCapitalBreakEven({ current: capitalOf(), curve: newRangeCurve, currentPriceUsd: 2_500 });
+  assert.equal(view.status, "not_covered");
+  assert.ok(Math.abs((view.breakEvenPriceUsd ?? 0) / 3_000 - 1) < 1e-4);
+  assert.ok(Math.abs((view.moveNeededPct ?? 0) - 0.2) < 1e-3);
+});
+
+test("new range capital break-even: keeps the deposit's reason codes when its capital or rewards are unknown", () => {
+  assert.deepEqual(computeNewRangeCapitalBreakEven({ current: undefined, curve: newRangeCurve, currentPriceUsd: 1 }).reasonCodes, ["break_even_inputs_not_materialized"]);
+  const aero = computeNewRangeCapitalBreakEven({ current: capitalOf({ entryUsd: null, rewardsUsd: null, reasonCodes: ["volatile_asset_is_aero"], status: "unavailable", breakEvenPriceUsd: null }), curve: newRangeCurve, currentPriceUsd: 1 });
+  assert.equal(aero.status, "unavailable");
+  assert.deepEqual(aero.reasonCodes, ["volatile_asset_is_aero"]);
+  const unpriced = computeNewRangeCapitalBreakEven({ current: capitalOf({ rewardsUsd: null, reasonCodes: ["earned_aero_sale_unresolved"], status: "unavailable" }), curve: newRangeCurve, currentPriceUsd: 1 });
+  assert.deepEqual(unpriced.reasonCodes, ["earned_aero_sale_unresolved"]);
+  assert.deepEqual(computeNewRangeCapitalBreakEven({ current: capitalOf(), curve: null, currentPriceUsd: 1 }).reasonCodes, ["position_liquidity_unavailable"]);
+});
+
+test("new range capital break-even: capital the new range can never reach is unreachable, and covered at any price when rewards exceed it", () => {
+  assert.equal(computeNewRangeCapitalBreakEven({ current: capitalOf({ entryUsd: floatValue(100_000) * 2 }), curve: newRangeCurve, currentPriceUsd: 2_500 }).status, "unreachable");
+  assert.equal(computeNewRangeCapitalBreakEven({ current: capitalOf({ entryUsd: 300, rewardsUsd: 400 }), curve: newRangeCurve, currentPriceUsd: 2_500 }).status, "covered_at_any_price");
+});
