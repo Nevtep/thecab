@@ -11,9 +11,9 @@ Objective: persist the Mellow wrapper `Withdraw.amount0/amount1` so strategy IL 
 
 ## Tasks
 - [ ] T1 Method reads persisted Withdraw amounts (AERO pair) — S1 — inline
-- [ ] T2 Classifier persists `wrapperWithdraws` in the event evidence; materializer passes it — S1 — inline
-- [ ] T3 i18n reason + D6 note; positions mapper check — S2, S3, S4 — inline
-- [ ] T4 Spec decisions D1-D7 — S5, S6 — inline
+- [x] T2 Classifier persists `wrapperWithdraws` in the event evidence; materializer passes it — S1 — inline — RED 2 fail → GREEN (classifier + materializer); the real Mellow withdrawal in the Aerodrome fixture now decodes its Withdraw log (snapshot regenerated, 1 line)
+- [x] T3 i18n reason + D6 note; positions mapper check — S2, S3, S4 — inline — i18n parity passes
+- [x] T4 Spec decisions D1-D7 — S5, S6 — inline
 
 ## Log
 - L1 (2026-12-11) Task text above, verbatim in the Specs. Decision: no schema change, the amounts go into the event `evidenceJson` (already keyed by chainId, wallet, tx, event index), so no migration.

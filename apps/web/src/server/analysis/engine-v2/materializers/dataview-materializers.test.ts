@@ -2443,3 +2443,45 @@ test("a claim without a claim-time price makes the stored rewards incomplete for
   const rewards = (accounting.rewards as unknown as Array<Record<string, unknown>>).map((reward) => (reward.tokenAddress === HELD_USDC ? { ...reward, amountUsd: null, priceUnavailable: true } : reward));
   assert.equal(positionInputs({ ...accounting, rewards } as typeof accounting, context).rewardsPriced, false);
 });
+
+// Spec 021 D7: a pool with AERO as one of its tokens takes its exit basket from the wrapper's Withdraw amounts.
+function aeroPoolStrategy(input: { withdraws?: unknown[] | null } = {}) {
+  const base = strategyBreakEvenAccounting({ rewards: [{ tokenAddress: NEW_AERO, amountRaw: "100000000000000000000", amountUsd: "100" }] });
+  const erc20 = (tokenAddress: string, direction: "in" | "out", amountRaw: string, valueUsdAtEvent: string | null) => ({ assetType: "erc20", tokenAddress, direction, amountRaw, valueUsdAtEvent });
+  const withdraws = input.withdraws === undefined
+    ? [{ wrapperAddress: STRATEGY_SHARE, recipientIsWallet: true, logIndex: 3, amount0Raw: "1000000000000000000000", amount1Raw: "3700000000" }]
+    : input.withdraws;
+  const events = base.events.map((event) => event.eventType === "strategy_deposit"
+    ? { ...event, evidenceJson: { movements: [erc20(NEW_AERO, "out", "2000000000000000000000", "2000"), erc20(HELD_USDC, "out", "2000000000", "2000"), erc20(STRATEGY_SHARE, "in", "10", null)] } }
+    : { ...event, evidenceJson: {
+      movements: [erc20(NEW_AERO, "in", "1100000000000000000000", "1100"), erc20(HELD_USDC, "in", "3700000000", "3700"), erc20(STRATEGY_SHARE, "out", "10", null)],
+      ...(withdraws ? { wrapperWithdraws: withdraws } : {}),
+    } });
+  const context = breakEvenContext();
+  context.poolStateByPoolId.set("8453:0xpool", { poolId: "8453:0xpool", poolAddress: "0xpool", token0Address: NEW_AERO, token1Address: HELD_USDC, tickSpacing: 100, feeTierBps: null });
+  context.tokenMetadataByAddress.set(HELD_USDC, { tokenAddress: HELD_USDC, symbol: "USDC", decimals: 6 });
+  return { accounting: { ...base, events } as typeof base, context };
+}
+
+test("an AERO pool strategy row stores the exit basket from the persisted Withdraw amounts, keeping emissions as rewards", () => {
+  const { accounting, context } = aeroPoolStrategy();
+  const [row] = materializeStrategyRows(accounting, context);
+  const inputs = (row?.rowJson as { impermanentLossInputs: Record<string, unknown> }).impermanentLossInputs;
+  assert.deepEqual(inputs.exitBasket, [{ tokenAddress: NEW_AERO, amount: 1000, valueUsd: 1000 }, { tokenAddress: HELD_USDC, amount: 3700, valueUsd: 3700 }]);
+  assert.equal(inputs.ilUsd, 700);
+  assert.deepEqual(inputs.ilReasonCodes, []);
+  // The 100 AERO of emissions stay the exposure's reward.
+  assert.equal(inputs.aeroClaimed, 100);
+});
+
+test("an AERO pool strategy row analyzed before the amounts were persisted asks for a new analysis", () => {
+  const { accounting, context } = aeroPoolStrategy({ withdraws: null });
+  const [row] = materializeStrategyRows(accounting, context);
+  const inputs = (row?.rowJson as { impermanentLossInputs: Record<string, unknown> }).impermanentLossInputs;
+  assert.equal(inputs.ilUsd, null);
+  assert.deepEqual(inputs.ilReasonCodes, ["strategy_exit_amounts_not_materialized"]);
+  // An analysis that found no Withdraw log is not the same as a row that never looked.
+  const none = aeroPoolStrategy({ withdraws: [] });
+  const noneInputs = (materializeStrategyRows(none.accounting, none.context)[0]?.rowJson as { impermanentLossInputs: Record<string, unknown> }).impermanentLossInputs;
+  assert.deepEqual(noneInputs.ilReasonCodes, ["strategy_exit_basket_unresolved"]);
+});
