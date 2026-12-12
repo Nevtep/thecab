@@ -34,8 +34,11 @@ El 2026-12-11 el usuario delegó las decisiones pendientes: decidir por criterio
 | Spec 018 FR-016: una cadena, dust | Por cadena (identidad con `chainId`); activos con exposición positiva tienen fila | `AGENTS.md` exige `chainId` en toda identidad |
 | Spec 019 rango en vivo | Sigue sin lectura en vivo del reparto | Falta confirmación on-chain de la fórmula; sin ella sería una heurística |
 
+| UX de tablas | Un solo panel lateral `CabDetailSheet` (foco atrapado, Esc, flechas anterior/siguiente) en Positions, Pools, Rewards, Activity, Governance y Strategies; la fila entera se activa con clic o Enter/Espacio; el estado vive en la URL | El detalle inline obligaba a scrollear para verlo; un patrón único lo resuelve y la lista queda visible. El panel de rebalanceo (firma manual) no se tocó |
+| UX en pantallas angostas | El panel ocupa toda la pantalla en vez de redirigir a la página completa | Mantiene la lista debajo y el botón atrás lo cierra; `/positions/<key>` sigue como "abrir en pantalla completa" (enmienda a spec 019 FR-015) |
+
 ## No cubierto ni verificado
-- Pantallas nuevas en navegador con sesión real (requieren login).
+- Pantallas nuevas en navegador con sesión real (requieren login). El panel lateral solo se probó en la página pública del design system.
 - Wallet de referencia de las specs 020 y 021 y casos Mellow.
 - Reglas de rebalanceo de la fase 8 (firma manual del usuario).
 - Habilitar las 7 redes no-Base de Alchemy, mensajes de bridge, retorno histórico de pool migrado.
