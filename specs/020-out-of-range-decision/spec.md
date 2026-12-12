@@ -1,6 +1,6 @@
 # Feature Spec 020: Out-of-Range Decision Panel
 
-**Status**: Implemented on 2026-12-11 with the open decisions below. **Depends on**:
+**Status**: Implemented on 2026-12-11; the open decisions below were decided on 2026-12-11 (delegated by the product owner). **Depends on**:
 - spec 017 (live current-state reads, FR-006);
 - spec 018 (impermanent loss, net LP result, asset and capital break-even prices);
 - phase 8 (`docs/aero-migration/fases/fase-8-rebalanceo.md`: one-transaction rebalance through the Aero Metarouter).
@@ -76,6 +76,8 @@ Position 7203233 in WETH/USDC (pool `0x4a7af46b…366c`, fee 0.0343%, gauge `0x4
   - the realized volatility over 24 h and 7 days.
 
   Candles come from the price history that workers store (`AGENTS.md`). Requests only read it. The current price may be read live.
+
+  A volatility window counts as missing (`volatility_window_stale`) when the newest stored hourly price is more than 6 hours older than the request (decision 5); the same newest hour decides both windows. The chart candles stay visible.
 - **FR-004 (model)** Return probabilities and expected days in range use a driftless model with the realized volatility of FR-003. Both windows (24 h and 7 days, user decision 2026-12-10) are shown, never only the more favorable one. The model and its assumptions are named in the UI.
 
   Technical indicators are displayed as context only. They do not enter any computed recommendation, because their direction signal is a heuristic that this spec does not adopt (`AGENTS.md`, "No Invented Heuristics"). Changing that requires a user decision.
@@ -126,10 +128,12 @@ Position 7203233 in WETH/USDC (pool `0x4a7af46b…366c`, fee 0.0343%, gauge `0x4
   | **In range** | The live tick is inside the range | "In range · AERO covers IL at 81% vol" |
   | **Near the range** | Out of range, and the probability of touching it again within 24 h is ≥ 70% | "Near the range · 91% chance to touch within 24 h" |
   | **Re-range covers** | Out of range, not near, and the realized 24 h volatility is below `σ*` | "Out of range · re-ranging covers expected IL" |
-  | **Volatility above break-even** | The realized 24 h and 7-day volatilities are both above `σ*` | "Volatility above break-even · AERO does not cover expected IL" |
+  | **Volatility above break-even** | Out of range, not near, and the realized 24 h volatility is at or above `σ*`, whatever the 7-day value (amendment 2026-12-11, decision 3) | "Volatility above break-even · AERO does not cover expected IL" |
   | **Unavailable** | Any input is missing | The reason code |
 
   The badge links to the matching section of the position cockpit.
+
+  *Amendment 2026-12-11 (decisions 3 and 5, delegated by the product owner).* The approved table had no row for "out of range, not near, 24 h volatility at or above `σ*`, 7-day volatility at or below it". That case takes the "Volatility above break-even" row, because the "near" test and the touch chance already read the 24 h window, so the short window decides. It is not a new badge: the badge carries `weekDisagrees`, and the UI adds the note "The 7-day volatility is at or below break-even; the 24 h window decides this badge." Both windows above `σ*` is the same row without the note. The `status_rule_not_defined` code no longer exists.
 - **FR-010** All identities carry `chainId`. Live reads follow spec 017 FR-006. If the price, volatility or reward rate is missing, the affected numbers show `unavailable` and their buttons are disabled.
 
 ## UX layout (desktop, top to bottom)
@@ -162,16 +166,16 @@ Position 7203233 in WETH/USDC (pool `0x4a7af46b…366c`, fee 0.0343%, gauge `0x4
 
 1. Whether the default option order is by coverage ratio or by fewest swaps. *Implemented*: coverage ratio (both windows give the same order, because coverage scales with 1/σ²).
 
-Questions found during implementation (2026-12-11), each implemented as stated until decided:
+Questions found during implementation (2026-12-11). The product owner delegated all of them on 2026-12-11; each is decided by the specs, with its reason:
 
-2. **Measured reward rate (FR-006, FR-005).** The reference case gives $294 a day as $383 of AERO over 1.3 days open. *Implemented*: AERO earned by the deposit (claimed and pending, spec 018) × current AERO price / days since opening; non-AERO income is not included. Should the rate divide by the time in range instead of the time open, now that hourly prices are stored, and should fees or other rewards count?
-3. **Badge rule gap (FR-012).** Out of range, not near, 24 h volatility at or above `σ*` and 7-day volatility at or below it matches no row of the approved table. *Implemented*: "Unavailable" with `status_rule_not_defined`. Which badge applies to that case?
-4. **"Near the range" window (FR-012).** *Implemented*: the 24 h touch chance uses the 24 h volatility only, as in the example wording (91%). Should it also require, or use, the 7-day window?
-5. **Volatility freshness (FR-003).** Hourly prices are stored by the analysis worker (`backfill-hourly-prices.ts`), so the 24 h window ends at the newest stored hour and shows that time. *Implemented*: no maximum age. After how long should an old window count as missing?
-6. **Difference vs holding (FR-002).** The reference case (+$129) includes pending AERO, while the spec 018 block counts only claimed rewards. *Implemented*: impermanent loss + claimed rewards + pending AERO × current price. Should the spec 018 block include pending AERO as well?
-7. **Capital and asset break-even prices (FR-002, FR-006).** They depend on spec 018 FR-014 and FR-015, which wait for chain-scoped stablecoin legs (spec 018 open decision 6). *Implemented*: `unavailable` with `break_even_price_not_implemented`.
-8. **Exit, claim-only and the AERO swap toggle (FR-008).** The phase 8 plan builder only builds the rebalance batch. *Implemented*: "Re-range" and "Widen range" open the phase 8 panel with the option's range (one signature, rebuilt and simulated before signing); "Exit and keep tokens" and "Claim AERO" are disabled with `action_not_in_rebalance_plan`, and the AERO swap toggle is not offered. Should the plan builder add exit-only and claim-only batches?
-9. **Slippage and gas per option (FR-006).** *Implemented*: each card shows the swap amount and the pool fee; slippage and gas are quoted by the phase 8 plan with fresh state when the action opens. Is a quote per card at request time needed?
-10. **Widened distance default (FR-006).** *Implemented*: 2%, editable between 0.1% and 50%. Which default should it have?
-11. **Entry price marker (FR-003).** *Implemented*: the stored hourly pair price of the opening hour, or `entry_price_unavailable`. Should it read the pool tick at the mint instead?
-12. **Success criterion for 6338802, 6730644 and 7199926.** Not verified: their entries are older than the 17 days of hourly prices the worker stores.
+2. **Measured reward rate (FR-006, FR-005).** *Decided: keep.* The rate is AERO earned by the deposit (claimed and pending, spec 018) × current AERO price / days since opening. It divides by the time open, not the time in range, because that is what reproduces the reference case ($383 over 1.3 days is $294 a day). Fees and non-AERO rewards stay out: there is no reliable per-position price for them, and the specs forbid inventing one. The model notes say so.
+3. **Badge rule gap (FR-012).** *Decided: amend the table.* Out of range, not near, 24 h volatility at or above `σ*` with the 7-day volatility at or below it takes the "Volatility above break-even" row (see the FR-012 amendment). Reason: the "near" test and the touch chance already use the 24 h window, so the short window decides. The 7-day disagreement is a note, not a new badge.
+4. **"Near the range" window (FR-012).** *Decided: keep 24 h only.* It matches the approved example wording (91%).
+5. **Volatility freshness (FR-003).** *Decided: 6 hours.* A window whose newest stored hour is more than 6 hours old counts as missing (`volatility_window_stale`). Reason: the worker stores hourly prices, so anything older does not describe the current state. Implemented in `buildMarket`, for both windows.
+6. **Difference vs holding (FR-002).** *Decided: keep claimed + pending (reference case, +$129).* The panel's note says the spec 018 block counts only claimed rewards, so the two figures differ by the pending AERO at the current price.
+7. **Capital and asset break-even prices (FR-002, FR-006).** *Decided: use the real figures.* Spec 018 FR-014 and FR-015 are implemented (`server/deposits/positionBreakEven.ts`). The "where you stand" tiles show the deposit's capital break-even with the move needed and its status, and a new tile shows the asset break-even with its status (ahead or behind) and margin; an open deposit shows `asset_break_even_open_deposit`, because FR-014 is defined for closed deposits. Each re-range card shows the capital break-even of its new range: the price where the new position, from its post-swap amounts and range ticks, plus the rewards already earned, equals the capital put in (`computeNewRangeCapitalBreakEven`). A range that can never be worth that capital shows `break_even_unreachable`. Reason codes and statuses (`covered_at_any_price`, `not_price_dependent`, `unreachable`, `volatile_asset_is_aero`) pass through unchanged. `break_even_price_not_implemented` stays only for strategies (spec 021).
+8. **Exit, claim-only and the AERO swap toggle (FR-008).** *Decided: deferred to phase 8.* "Exit and keep tokens" and "Claim AERO" stay disabled with `action_not_in_rebalance_plan`, and the AERO swap toggle is not offered, until the phase 8 plan builder adds those batches (manual signing).
+9. **Slippage and gas per option (FR-006).** *Decided: keep.* Each card shows the swap amount and the pool fee; the phase 8 plan quotes slippage and gas with fresh state when the action opens.
+10. **Widened distance default (FR-006).** *Decided: keep 2%*, editable between 0.1% and 50%.
+11. **Entry price marker (FR-003).** *Decided: keep.* The stored hourly pair price of the opening hour, or `entry_price_unavailable`.
+12. **Success criterion for 6338802, 6730644 and 7199926.** *Not verifiable:* their entries are older than the 17 days of hourly prices the worker stores.

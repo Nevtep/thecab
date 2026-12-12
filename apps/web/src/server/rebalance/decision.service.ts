@@ -11,13 +11,14 @@ import {
   buildDecisionOptions,
   decisionSummary,
   statusBadge,
+  type ReRangeKind,
   type DecisionResult,
   type DecisionSummary,
   type StatusBadge,
 } from "@/rebalance/decision/options";
 import { tickToPrice } from "@/rebalance/tickMath";
 import { knownValueChangeUsd } from "@/server/deposits/depositReturn";
-import { breakEvenPriceFigure } from "@/server/deposits/positionBreakEven";
+import { breakEvenPriceFigure, computeNewRangeCapitalBreakEven, POSITION_BREAK_EVEN_REASONS, type CapitalBreakEvenView, type PositionCurve } from "@/server/deposits/positionBreakEven";
 import type { DepositDetailView, DepositSummaryView } from "@/server/deposits/deposits.types";
 import { getAmountsForLiquidity, isInRange } from "@/server/live/clMath";
 import type { LiveSnapshotResult } from "@/server/live/snapshot";
@@ -67,6 +68,9 @@ export type DecisionBadgeDeps = {
 export type LiveAge = LiveDecisionPosition["live"];
 
 type Measured = { value: number | null; reasonCodes: string[] };
+/** A break-even price as the deposit screen states it (spec 018 FR-014, FR-015): the price or its reason, the status and the percentage. */
+export type CapitalBreakEvenFigure = Measured & { status: string | null; movePct: number | null };
+export type AssetBreakEvenFigure = Measured & { status: string | null; marginPct: number | null };
 
 export type DecisionHistoryRow = {
   depositId: string;
@@ -101,8 +105,10 @@ export type DecisionView = {
     resultVsCapitalUsd: { withAero: Measured; withoutAero: Measured };
     differenceVsHoldingUsd: Measured;
     ilUsd: number | null;
-    capitalBreakEven: Measured;
-    assetBreakEven: Measured;
+    /** `movePct`: the move from the current price to the break-even (`p / current − 1`). */
+    capitalBreakEven: CapitalBreakEvenFigure;
+    /** `marginPct`: how far the current price is from the break-even (`current / p* − 1`; positive when above it). */
+    assetBreakEven: AssetBreakEvenFigure;
     /** The volatile asset the break-even prices above (symbol null when the deposit block does not name it). */
     breakEvenAsset: { address: string | null; symbol: string | null };
     pendingAero: { amount: number | null; usd: number | null; reasonCodes: string[] };
@@ -110,6 +116,8 @@ export type DecisionView = {
   rewardRate: { perDayUsd: number | null; daysOpen: number | null; earnedUsd: number | null; reasonCodes: string[] };
   market: Market;
   decision: DecisionResult;
+  /** Capital break-even (spec 018 FR-015) of each re-range option's new range (FR-006). */
+  newCapitalBreakEven: Partial<Record<ReRangeKind, CapitalBreakEvenFigure>>;
   summary: DecisionSummary | null;
   badge: StatusBadge;
   widenDistancePct: number;
@@ -181,11 +189,49 @@ function whereYouStand(deposit: DepositDetailView): DecisionView["whereYouStand"
     })(),
     ilUsd: il,
     // The figures the deposit screen shows (spec 018 FR-014, FR-015), read from the same deposit.
-    capitalBreakEven: breakEvenPriceFigure(deposit.capitalBreakEven),
-    assetBreakEven: breakEvenPriceFigure(deposit.assetBreakEven),
+    capitalBreakEven: { ...breakEvenPriceFigure(deposit.capitalBreakEven), status: deposit.capitalBreakEven?.status ?? null, movePct: deposit.capitalBreakEven?.moveNeededPct ?? null },
+    assetBreakEven: { ...breakEvenPriceFigure(deposit.assetBreakEven), status: deposit.assetBreakEven?.status ?? null, marginPct: deposit.assetBreakEven?.marginPct ?? null },
     breakEvenAsset: breakEvenAsset(deposit),
     pendingAero: { amount: pending, usd: pendingUsd, reasonCodes: pending === null ? blockCodes : [] },
   };
+}
+
+/**
+ * FR-006: each re-range option's own capital break-even. The capital and the rewards are the deposit's (spec 018
+ * FR-015, reason codes included); the value curve is the new position's: its range ticks and the liquidity its
+ * post-swap amounts give. Nothing is estimated when the stable price or the pair is not known.
+ */
+function newCapitalBreakEvens(input: {
+  deposit: DepositDetailView;
+  position: LiveDecisionPosition;
+  snapshot: LiveSnapshotResult;
+  decision: DecisionResult;
+}): DecisionView["newCapitalBreakEven"] {
+  const { deposit, position } = input;
+  const current: CapitalBreakEvenView | undefined = deposit.capitalBreakEven;
+  const volatile = current?.volatileAddress?.toLowerCase() ?? null;
+  const pair = [position.token0.address, position.token1.address];
+  const stable = volatile && pair.includes(volatile) ? pair.find((address) => address !== volatile) ?? null : null;
+  const stablePriceUsd = stable ? liveTokenUsd(input.snapshot, stable).usd : null;
+  const scale = 10 ** ((position.token0.decimals + position.token1.decimals) / 2);
+  const result: DecisionView["newCapitalBreakEven"] = {};
+  for (const option of input.decision.options) {
+    if (option.kind === "wait" || option.kind === "exit") continue;
+    const rawLiquidity = option.liquidity !== null && option.liquidity > 0 ? BigInt(Math.floor(option.liquidity * scale)) : null;
+    const curve: PositionCurve | null = volatile && stable && stablePriceUsd !== null && rawLiquidity !== null
+      ? {
+        liquidity: rawLiquidity, tickLower: option.range.tickLower, tickUpper: option.range.tickUpper,
+        decimals0: position.token0.decimals, decimals1: position.token1.decimals,
+        volatileIsToken0: position.token0.address === volatile, stablePriceUsd,
+      }
+      : null;
+    const view = computeNewRangeCapitalBreakEven({
+      current, curve, currentPriceUsd: current?.currentPriceUsd ?? null,
+      curveReasonCode: stable && stablePriceUsd === null ? POSITION_BREAK_EVEN_REASONS.assetPriceUnavailable : undefined,
+    });
+    result[option.kind] = { ...breakEvenPriceFigure(view), status: view.status, movePct: view.moveNeededPct };
+  }
+  return result;
 }
 
 function history(rows: DepositSummaryView[], hourly: ReturnType<typeof pairSeries>): DecisionView["history"] {
@@ -336,6 +382,7 @@ export async function readDecision(
     rewardRate: result.rate,
     market: result.market,
     decision,
+    newCapitalBreakEven: newCapitalBreakEvens({ deposit, position, snapshot, decision }),
     summary: decisionSummary(decision),
     badge: result.badge,
     widenDistancePct: input.widenDistancePct,

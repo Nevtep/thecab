@@ -68,6 +68,10 @@ function latest(points: TimedPrice[], now: Date) {
   return points.filter((point) => point.time <= now.getTime()).at(-1)?.time ?? null;
 }
 
+/** A window whose newest stored hour is older than this no longer describes the current state (spec 020, Q5). */
+export const VOLATILITY_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+const STALE: VolatilityWindow = { status: "unavailable", reasonCode: "volatility_window_stale" };
+
 export function buildMarket(input: { hourly: Pair; daily: Pair; now: Date }): Market {
   const h1Points = pairSeries(input.hourly.token0, input.hourly.token1);
   const h4Points = everyNthHour(h1Points, 4);
@@ -75,13 +79,15 @@ export function buildMarket(input: { hourly: Pair; daily: Pair; now: Date }): Ma
   const unavailable: VolatilityWindow = { status: "unavailable", reasonCode: "price_history_incomplete" };
   const endH1 = latest(h1Points, input.now);
   const endH4 = latest(h4Points, input.now);
+  // The freshness test reads the newest stored hour for both windows: the 4h subsample may end up to 3 h earlier.
+  const stale = endH1 !== null && input.now.getTime() - endH1 > VOLATILITY_MAX_AGE_MS;
   const h1 = candles(h1Points, KEEP.h1);
   const h4 = candles(h4Points, KEEP.h4);
   return {
     candles: { h1, h4, d1: candles(d1Points, KEEP.d1) },
     volatility: {
-      day: endH1 === null ? unavailable : window(realizedVolatility({ points: h1Points, sampleHours: 1, windowHours: 24, endTime: endH1 })),
-      week: endH4 === null ? unavailable : window(realizedVolatility({ points: h4Points, sampleHours: 4, windowHours: 168, endTime: endH4 })),
+      day: endH1 === null ? unavailable : stale ? STALE : window(realizedVolatility({ points: h1Points, sampleHours: 1, windowHours: 24, endTime: endH1 })),
+      week: endH4 === null ? unavailable : stale ? STALE : window(realizedVolatility({ points: h4Points, sampleHours: 4, windowHours: 168, endTime: endH4 })),
     },
     bands: { h1: h1.at(-1)?.bollinger ?? null, h4: h4.at(-1)?.bollinger ?? null },
   };

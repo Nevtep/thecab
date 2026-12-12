@@ -25,11 +25,11 @@ test("the status strip states the side, distance, time since the exit, the held 
 
 test("where you stand shows −$789 against capital, +$129 against holding, and pending AERO with its USD value", async () => {
   const tiles = mapWhereYouStand(await reference(), "en-US", t);
-  assert.deepEqual(tiles.map((tile) => tile.key), ["againstCapital", "againstHolding", "capitalBreakEven", "pendingAero"]);
+  assert.deepEqual(tiles.map((tile) => tile.key), ["againstCapital", "againstHolding", "capitalBreakEven", "assetBreakEven", "pendingAero"]);
   assert.match(tiles[0].value, /^-\$789/);
   assert.match(tiles[1].value, /^\+\$128|^\+\$129/);
   assert.match(tiles[2].value, /break_even_inputs_not_materialized/);
-  assert.match(tiles[3].value, /"amount":"1,169\.65","usd":"\$382/);
+  assert.match(tiles[4].value, /"amount":"1,169\.65","usd":"\$382/);
   assert.ok(tiles.every((tile) => tile.tooltip.includes(".tooltip")));
 });
 
@@ -89,10 +89,10 @@ test("the history marks fewer than 10 closed positions as a hint", async () => {
 });
 
 test("badges state a fact with its number and link to their section", () => {
-  assert.deepEqual(mapStatusBadge({ kind: "near_range", touch24h: 0.908 }, "en-US", t), { label: 'rebalance:decision.badge.nearRange{"chance":"90.8%"}', tone: "info", section: "status" });
+  assert.deepEqual(mapStatusBadge({ kind: "near_range", touch24h: 0.908 }, "en-US", t), { label: 'rebalance:decision.badge.nearRange{"chance":"90.8%"}', tone: "info", section: "status", note: null });
   assert.equal(mapStatusBadge({ kind: "in_range", sigmaDay: 0.81, covers: false }, "en-US", t).label, 'rebalance:decision.badge.inRangeNotCovers{"sigma":"81%"}');
   assert.equal(mapStatusBadge({ kind: "rerange_covers", sigmaDay: 0.3, sigmaStar: 0.79 }, "en-US", t).section, "options");
-  assert.equal(mapStatusBadge({ kind: "volatility_above_break_even", sigmaDay: 1, sigmaWeek: 1, sigmaStar: 0.5 }, "en-US", t).tone, "danger");
+  assert.equal(mapStatusBadge({ kind: "volatility_above_break_even", sigmaDay: 1, sigmaWeek: 1, sigmaStar: 0.5, weekDisagrees: false }, "en-US", t).tone, "danger");
   assert.match(mapStatusBadge({ kind: "unavailable", reasonCodes: ["volatility_unavailable"] }, "en-US", t).label, /volatility_unavailable/);
 });
 
@@ -127,4 +127,57 @@ test("unavailable capital and holding tiles show their translated reasons", asyn
   const tiles = mapWhereYouStand(unavailable, "en-US", t);
   assert.match(tiles[0].value, /coverage:reasons\.position_cost_incomplete/);
   assert.match(tiles[1].value, /coverage:reasons\.il_unavailable/);
+});
+
+test("the break-even tiles show the price with its move and status, or the reason code's text (spec 020 Q7)", async () => {
+  const view = await reference();
+  const stand = {
+    ...view.whereYouStand,
+    capitalBreakEven: { value: 1_495, reasonCodes: [], status: "not_covered", movePct: 0.023 },
+    assetBreakEven: { value: 1_446, reasonCodes: [], status: "ahead", marginPct: 0.011 },
+  };
+  const tiles = mapWhereYouStand({ ...view, whereYouStand: stand }, "en-US", t);
+  assert.match(tiles[2].value, /^1,495 · .*capitalPct.*"pct":"\+2\.3%".* · .*breakEven\.capital\.not_covered/);
+  assert.match(tiles[3].value, /^1,446 · .*assetPct.*"pct":"\+1\.1%".* · .*breakEven\.asset\.ahead/);
+  // A status with no price is the reason itself, never a number.
+  const reasons = {
+    ...view,
+    whereYouStand: {
+      ...stand,
+      capitalBreakEven: { value: null, reasonCodes: ["break_even_covered_at_any_price"], status: "covered_at_any_price", movePct: null },
+      assetBreakEven: { value: null, reasonCodes: ["volatile_asset_is_aero"], status: "unavailable", marginPct: null },
+    },
+  };
+  const unavailable = mapWhereYouStand(reasons, "en-US", t);
+  assert.match(unavailable[2].value, /break_even_covered_at_any_price/);
+  assert.match(unavailable[3].value, /volatile_asset_is_aero/);
+});
+
+test("each re-range card shows its new capital break-even price or why it has none (spec 020 Q7)", async () => {
+  const view = await reference();
+  const withFigures = {
+    ...view,
+    newCapitalBreakEven: {
+      widened: { value: 1_508, reasonCodes: [], status: "not_covered", movePct: 0.0316 },
+      centered: { value: null, reasonCodes: ["break_even_unreachable"], status: "unreachable", movePct: null },
+    },
+  };
+  const cards = mapOptions(withFigures, "en-US", t, { canTransact: true });
+  const row = (key: string) => cards.find((card) => card.key === key)!.rows.find((item) => item.key === "newCapitalBreakEven")!.value;
+  assert.match(row("widened"), /^1,508 · .*"pct":"\+3\.16%"/);
+  assert.match(row("centered"), /break_even_unreachable/);
+  assert.doesNotMatch(row("centered"), /not_implemented/);
+  // No figure for an option at all: the deposit's capital is not materialized.
+  assert.match(row("band_1h"), /break_even_inputs_not_materialized/);
+});
+
+test("a badge decided by the 24 h window while the 7-day one disagrees says so, without a new badge (spec 020 Q3)", async () => {
+  const disagree = mapStatusBadge({ kind: "volatility_above_break_even", sigmaDay: 1.25, sigmaWeek: 0.1, sigmaStar: 0.5, weekDisagrees: true }, "en-US", t);
+  assert.equal(disagree.label, "rebalance:decision.badge.volatilityAbove");
+  assert.equal(disagree.note, "rebalance:decision.badge.weekDisagrees");
+  assert.equal(mapStatusBadge({ kind: "volatility_above_break_even", sigmaDay: 1, sigmaWeek: 1, sigmaStar: 0.5, weekDisagrees: false }, "en-US", t).note, null);
+  const view = await reference();
+  const above = { ...view, badge: { kind: "volatility_above_break_even" as const, sigmaDay: 1.25, sigmaWeek: 0.1, sigmaStar: 0.5, weekDisagrees: true } };
+  assert.equal(mapVolatility(above, "en-US", t).weekNote, "rebalance:decision.badge.weekDisagrees");
+  assert.equal(mapVolatility(view, "en-US", t).weekNote, null);
 });

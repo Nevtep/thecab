@@ -2,7 +2,7 @@
  * View models of the position cockpit (spec 020): the server computed every number; these mappers only format,
  * label, attach the formula tooltips (FR-011) and decide which buttons are enabled (FR-008, FR-010).
  */
-import { formatNumber, formatPercent, formatSignedUsd, formatTokenAmount, formatUnit, formatUsd } from "@/i18n/formatters";
+import { formatNumber, formatPercent, formatSignedPercent, formatSignedUsd, formatTokenAmount, formatUnit, formatUsd } from "@/i18n/formatters";
 import type { ReRangeOption, StatusBadge, WaitOption } from "@/rebalance/decision/options";
 import type { DecisionView } from "@/server/rebalance/decision.service";
 
@@ -88,6 +88,13 @@ export function mapLiveAge(view: DecisionView, locale: string, t: Translate) {
 export function mapWhereYouStand(view: DecisionView, locale: string, t: Translate): FigureViewModel[] {
   const f = formatters(locale);
   const stand = view.whereYouStand;
+  /** The price with its percentage and status, or why there is none (reason codes keep their meaning, spec 018). */
+  const breakEvenText = (item: { value: number | null; reasonCodes: string[]; status: string | null }, pct: number | null, kind: "capital" | "asset") => {
+    if (item.value === null) return t(`${NS}.unavailable`, { reason: reasonTexts(t, item.reasonCodes).join(" · ") });
+    const status = item.status && item.status !== "unavailable" ? t(`${NS}.breakEven.${kind}.${item.status}`, { defaultValue: "" }) : "";
+    const move = pct === null ? "" : t(`${NS}.breakEven.${kind}Pct`, { pct: formatSignedPercent(pct, locale) });
+    return [f.price(item.value), move, status].filter((part) => part !== "").join(" · ");
+  };
   const orReasons = (value: number | null, reasonCodes: string[], text: string) => (value === null
     ? t(`${NS}.unavailable`, { reason: reasonTexts(t, reasonCodes).join(" · ") })
     : text);
@@ -105,9 +112,8 @@ export function mapWhereYouStand(view: DecisionView, locale: string, t: Translat
       stand.differenceVsHoldingUsd.reasonCodes,
       f.signed(stand.differenceVsHoldingUsd.value),
     ), { il: f.signed(stand.ilUsd) }),
-    figure(t, "capitalBreakEven", stand.capitalBreakEven.value === null
-      ? t(`${NS}.unavailable`, { reason: reasonTexts(t, stand.capitalBreakEven.reasonCodes).join(" · ") })
-      : f.price(stand.capitalBreakEven.value), { symbol: stand.breakEvenAsset.symbol ?? EMPTY }),
+    figure(t, "capitalBreakEven", breakEvenText(stand.capitalBreakEven, stand.capitalBreakEven.movePct, "capital"), { symbol: stand.breakEvenAsset.symbol ?? EMPTY }),
+    figure(t, "assetBreakEven", breakEvenText(stand.assetBreakEven, stand.assetBreakEven.marginPct, "asset"), { symbol: stand.breakEvenAsset.symbol ?? EMPTY }),
     figure(t, "pendingAero", stand.pendingAero.amount === null
       ? EMPTY
       : t(`${NS}.figures.pendingAero.value`, { amount: f.amount(stand.pendingAero.amount), usd: f.usd(stand.pendingAero.usd) })),
@@ -137,6 +143,8 @@ export function mapVolatility(view: DecisionView, locale: string, t: Translate) 
     rows: [row("day"), row("week")],
     sigmaStar: figure(t, "sigmaStar", f.pct(view.decision.sigmaStar)),
     widthNote: t(`${NS}.widthNote`),
+    // Amendment (Q3): the 24 h window decides the badge; the 7-day one disagreeing is stated, never hidden.
+    weekNote: view.badge.kind === "volatility_above_break_even" && view.badge.weekDisagrees ? t(`${NS}.badge.weekDisagrees`) : null,
   };
 }
 
@@ -159,6 +167,16 @@ export function mapChartRows(view: DecisionView, timeframe: Timeframe, locale: s
   }));
 }
 
+/** FR-006: the new range's capital break-even price with its move, or the reason codes of spec 018 FR-015. */
+function newCapitalText(option: ReRangeOption, view: DecisionView, locale: string, t: Translate) {
+  const f = formatters(locale);
+  const item = view.newCapitalBreakEven[option.kind];
+  if (!item || item.value === null) return t(`${NS}.unavailable`, { reason: reasonTexts(t, item?.reasonCodes ?? ["break_even_inputs_not_materialized"]).join(" · ") });
+  return item.movePct === null
+    ? f.price(item.value)
+    : `${f.price(item.value)} · ${t(`${NS}.breakEven.capitalPct`, { pct: formatSignedPercent(item.movePct, locale) })}`;
+}
+
 function reRangeRows(option: ReRangeOption, view: DecisionView, locale: string, t: Translate): FigureViewModel[] {
   const f = formatters(locale);
   const symbol = (token: 0 | 1) => (token === 0 ? view.tokens.token0.symbol : view.tokens.token1.symbol);
@@ -173,7 +191,7 @@ function reRangeRows(option: ReRangeOption, view: DecisionView, locale: string, 
     figure(t, "daysToCover", t(`${NS}.figures.daysToCover.value`, { below: f.days(option.daysToCover.below), above: f.days(option.daysToCover.above) })),
     figure(t, "expectedDays", t(`${NS}.windows`, { day: f.days(option.expectedDays.day), week: f.days(option.expectedDays.week) })),
     figure(t, "coverage", t(`${NS}.windows`, { day: f.ratio(option.coverage.day), week: f.ratio(option.coverage.week) })),
-    figure(t, "newCapitalBreakEven", t(`${NS}.unavailable`, { reason: reasonTexts(t, ["break_even_price_not_implemented"]).join("") })),
+    figure(t, "newCapitalBreakEven", newCapitalText(option, view, locale, t), { symbol: view.whereYouStand.breakEvenAsset.symbol ?? EMPTY }),
   ];
 }
 
@@ -281,7 +299,7 @@ export function mapHistory(view: DecisionView, locale: string, t: Translate) {
 }
 
 /** FR-012 badge: a fact with its number, never an order. */
-export function mapStatusBadge(badge: StatusBadge, locale: string, t: Translate): { label: string; tone: DecisionTone; section: DecisionSection } {
+export function mapStatusBadge(badge: StatusBadge, locale: string, t: Translate): { label: string; tone: DecisionTone; section: DecisionSection; note: string | null } {
   const pct = (value: number) => formatPercent(value, locale);
   switch (badge.kind) {
     case "in_range":
@@ -291,14 +309,15 @@ export function mapStatusBadge(badge: StatusBadge, locale: string, t: Translate)
           : t(badge.covers ? `${NS}.badge.inRangeCovers` : `${NS}.badge.inRangeNotCovers`, { sigma: pct(badge.sigmaDay) }),
         tone: "success",
         section: "market",
+        note: null,
       };
     case "near_range":
-      return { label: t(`${NS}.badge.nearRange`, { chance: pct(badge.touch24h) }), tone: "info", section: "status" };
+      return { label: t(`${NS}.badge.nearRange`, { chance: pct(badge.touch24h) }), tone: "info", section: "status", note: null };
     case "rerange_covers":
-      return { label: t(`${NS}.badge.reRangeCovers`), tone: "warning", section: "options" };
+      return { label: t(`${NS}.badge.reRangeCovers`), tone: "warning", section: "options", note: null };
     case "volatility_above_break_even":
-      return { label: t(`${NS}.badge.volatilityAbove`), tone: "danger", section: "market" };
+      return { label: t(`${NS}.badge.volatilityAbove`), tone: "danger", section: "market", note: badge.weekDisagrees ? t(`${NS}.badge.weekDisagrees`) : null };
     default:
-      return { label: t(`${NS}.badge.unavailable`, { reason: reasonTexts(t, badge.reasonCodes).join(" · ") }), tone: "neutral", section: "status" };
+      return { label: t(`${NS}.badge.unavailable`, { reason: reasonTexts(t, badge.reasonCodes).join(" · ") }), tone: "neutral", section: "status", note: null };
   }
 }

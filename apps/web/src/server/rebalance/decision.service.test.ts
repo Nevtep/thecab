@@ -29,7 +29,7 @@ test("where you stand reproduces the reference case: −$789, +$129 and 1,170 AE
   near(view.whereYouStand.differenceVsHoldingUsd.value, 129, 1);
   near(view.whereYouStand.pendingAero.usd, 383, 1);
   // The deposit screen's own capital break-even, or why it has none: the fixture was never read for it.
-  assert.deepEqual(view.whereYouStand.capitalBreakEven, { value: null, reasonCodes: ["break_even_inputs_not_materialized"] });
+  assert.deepEqual(view.whereYouStand.capitalBreakEven, { value: null, reasonCodes: ["break_even_inputs_not_materialized"], status: null, movePct: null });
   near(view.rewardRate.perDayUsd, 294, 1);
 });
 
@@ -38,8 +38,8 @@ test("where you stand shows the capital and asset break-even the deposit screen 
   const assetBreakEven = { volatileAddress: "0xv", breakEvenPriceUsd: null, currentPriceUsd: 1_900, differenceAtCurrentUsd: null, marginPct: null, direction: null, status: "unavailable", reasonCodes: ["asset_break_even_open_deposit"], components: null };
   const view = await readDecision(input, deps({ readDeposit: async () => ({ ...deposit, capitalBreakEven, assetBreakEven } as never) }));
   assert.ok(view.status === "ok");
-  assert.deepEqual(view.whereYouStand.capitalBreakEven, { value: 2_100, reasonCodes: [] });
-  assert.deepEqual(view.whereYouStand.assetBreakEven, { value: null, reasonCodes: ["asset_break_even_open_deposit"] });
+  assert.deepEqual(view.whereYouStand.capitalBreakEven, { value: 2_100, reasonCodes: [], status: "not_covered", movePct: 0.1 });
+  assert.deepEqual(view.whereYouStand.assetBreakEven, { value: null, reasonCodes: ["asset_break_even_open_deposit"], status: "unavailable", marginPct: null });
   // The price is the volatile asset's, so the response names that asset, not the pool's first token.
   assert.deepEqual(view.whereYouStand.breakEvenAsset, { address: "0xv", symbol: "VOL" });
 });
@@ -162,4 +162,81 @@ test("badges of every open concentrated deposit come from one live, deposits and
 test("a deposit of another position or chain is refused, and live read errors pass through", async () => {
   assert.deepEqual(await readDecision({ ...input, depositId: `8453:${MANAGER}:1` }, deps()), { status: "error", code: "DEPOSIT_MISMATCH" });
   assert.deepEqual(await readDecision(input, deps({ readLive: async () => snapshotWith([]) })), { status: "error", code: "POSITION_UNAVAILABLE" });
+});
+
+const capitalView = (overrides: Record<string, unknown> = {}) => ({
+  basis: "current", volatileAddress: "0x4200000000000000000000000000000000000006", volatileSymbol: "WETH", entryUsd: 36_021, rewardsUsd: 383,
+  breakEvenPriceUsd: 1_495, currentPriceUsd: 1_462.2, moveNeededPct: 0.0224, resultUsd: null, status: "not_covered", reasonCodes: [], ...overrides,
+});
+
+test("where you stand carries the status and move of the capital and asset break-even (spec 020 Q7)", async () => {
+  const assetBreakEven = { volatileAddress: "0xv", breakEvenPriceUsd: 1_446, currentPriceUsd: 1_462.2, differenceAtCurrentUsd: 10, marginPct: 0.0112, direction: "ahead_above", status: "ahead", reasonCodes: [], components: null };
+  const view = await readDecision(input, deps({ readDeposit: async () => ({ ...deposit, capitalBreakEven: capitalView(), assetBreakEven } as never) }));
+  assert.ok(view.status === "ok");
+  assert.deepEqual(view.whereYouStand.capitalBreakEven, { value: 1_495, reasonCodes: [], status: "not_covered", movePct: 0.0224 });
+  assert.deepEqual(view.whereYouStand.assetBreakEven, { value: 1_446, reasonCodes: [], status: "ahead", marginPct: 0.0112 });
+  // No deposit figure: the same shape with the reason and no status.
+  const none = await readDecision(input, deps());
+  assert.ok(none.status === "ok");
+  assert.deepEqual(none.whereYouStand.capitalBreakEven, { value: null, reasonCodes: ["break_even_inputs_not_materialized"], status: null, movePct: null });
+});
+
+test("every re-range option gets the capital break-even of its new range, from the deposit's capital and rewards (spec 020 Q7)", async () => {
+  const view = await readDecision(input, deps({ readDeposit: async () => ({ ...deposit, capitalBreakEven: capitalView() } as never) }));
+  assert.ok(view.status === "ok");
+  const figureOf = (kind: "centered" | "widened" | "band_1h" | "band_4h") => view.newCapitalBreakEven[kind];
+  // The widened range reaches the capital: its price solves value(p) + rewards = 36,021 on the new position's own curve.
+  const widened = view.decision.options.find((option) => option.kind === "widened");
+  assert.ok(widened && widened.kind === "widened");
+  const figure = figureOf("widened");
+  assert.ok(figure && typeof figure.value === "number");
+  assert.equal(figure.status, "not_covered");
+  assert.deepEqual(figure.reasonCodes, []);
+  const { lower, upper } = widened.range;
+  const [a0, a1] = [widened.exposure.amount0, widened.exposure.amount1];
+  const price = view.position.price;
+  const liquidity = Math.min(a0 / (1 / Math.sqrt(price) - 1 / Math.sqrt(upper)), a1 / (Math.sqrt(price) - Math.sqrt(lower)));
+  const p = figure.value;
+  const valueAt = liquidity * (1 / Math.sqrt(p) - 1 / Math.sqrt(upper)) * p + liquidity * (Math.sqrt(p) - Math.sqrt(lower));
+  near(valueAt, 36_021 - 383, 36_021 * 0.002);
+  assert.ok(p > price);
+  near(figure.movePct, p / 1_462.2 - 1, 0.0005);
+  // A range that can never be worth the capital put in is unreachable (status and reason), not a number.
+  for (const kind of ["centered", "band_1h", "band_4h"] as const) {
+    assert.equal(figureOf(kind)?.status, "unreachable", kind);
+    assert.deepEqual(figureOf(kind)?.reasonCodes, ["break_even_unreachable"], kind);
+    assert.equal(figureOf(kind)?.value, null, kind);
+  }
+});
+
+test("the new range's capital break-even keeps the deposit's reason codes and never invents a price (spec 020 Q7)", async () => {
+  const aero = await readDecision(input, deps({ readDeposit: async () => ({ ...deposit, capitalBreakEven: capitalView({ entryUsd: null, rewardsUsd: null, breakEvenPriceUsd: null, status: "unavailable", reasonCodes: ["volatile_asset_is_aero"] }) } as never) }));
+  assert.ok(aero.status === "ok");
+  assert.deepEqual(aero.newCapitalBreakEven.centered, { value: null, reasonCodes: ["volatile_asset_is_aero"], status: "unavailable", movePct: null });
+  const missing = await readDecision(input, deps());
+  assert.ok(missing.status === "ok");
+  assert.deepEqual(missing.newCapitalBreakEven.centered?.reasonCodes, ["break_even_inputs_not_materialized"]);
+  // Without a stable price the curve cannot be valued.
+  const noStable = await readDecision(input, deps({
+    readDeposit: async () => ({ ...deposit, capitalBreakEven: capitalView() } as never),
+    readLive: async () => {
+      const result = snapshotWith([live.position]);
+      if (result.status === "ok") result.snapshot.tokenInfo = { ...result.snapshot.tokenInfo, "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": { decimals: 6, price: null } };
+      return result;
+    },
+  }));
+  assert.ok(noStable.status === "ok");
+  assert.equal(noStable.newCapitalBreakEven.centered?.value, null);
+  assert.deepEqual(noStable.newCapitalBreakEven.centered?.reasonCodes, ["asset_price_unavailable"]);
+});
+
+test("volatility stored more than 6 hours ago is missing, so the badge is unavailable with the reason (spec 020 Q5)", async () => {
+  const later = new Date(NOW.getTime() + 7 * 3_600_000);
+  const view = await readDecision(input, deps({ now: () => later }));
+  assert.ok(view.status === "ok");
+  assert.deepEqual(view.market.volatility.day, { status: "unavailable", reasonCode: "volatility_window_stale" });
+  assert.equal(view.badge.kind, "unavailable");
+  const fresh = await readDecision(input, deps({ now: () => new Date(NOW.getTime() + 5 * 3_600_000) }));
+  assert.ok(fresh.status === "ok");
+  assert.equal(fresh.market.volatility.day.status, "ok");
 });

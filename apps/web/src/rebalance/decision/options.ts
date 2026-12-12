@@ -30,7 +30,6 @@ export const DECISION_REASONS = {
   band: "band_unavailable",
   priceOutsideBand: "price_outside_band",
   inRange: "position_in_range",
-  noRule: "status_rule_not_defined",
   breakEvenVolatility: "break_even_volatility_unavailable",
   volatilityNotPositive: "volatility_not_positive",
 } as const;
@@ -67,6 +66,8 @@ export type ReRangeOption = {
   range: PriceRange & { tickLower: number; tickUpper: number };
   swap: { sellToken: 0 | 1; amountIn: number; feeCostUsd: number | null } | null;
   exposure: Amounts;
+  /** Liquidity of the new position in whole-token units (not raw), as the pool computes it; null when it cannot be. */
+  liquidity: number | null;
   rewardRatePerDayUsd: number | null;
   ilUsd: { below: number | null; above: number | null };
   daysToCover: { below: number | null; above: number | null };
@@ -168,6 +169,7 @@ function buildReRange(kind: ReRangeKind, target: PriceRange, input: DecisionInpu
     range: { ...snapped, ...ticks },
     swap,
     exposure,
+    liquidity,
     rewardRatePerDayUsd: rate,
     ilUsd,
     daysToCover: { below: over(ilUsd.below, rate), above: over(ilUsd.above, rate) },
@@ -300,10 +302,11 @@ export type StatusBadge =
   | { kind: "in_range"; sigmaDay: number | null; covers: boolean | null }
   | { kind: "near_range"; touch24h: number }
   | { kind: "rerange_covers"; sigmaDay: number; sigmaStar: number }
-  | { kind: "volatility_above_break_even"; sigmaDay: number; sigmaWeek: number; sigmaStar: number }
+  /** `weekDisagrees`: the 7-day volatility is at or below σ*. The 24 h window decides the badge (spec amendment, Q3). */
+  | { kind: "volatility_above_break_even"; sigmaDay: number; sigmaWeek: number; sigmaStar: number; weekDisagrees: boolean }
   | { kind: "unavailable"; reasonCodes: string[] };
 
-/** FR-012, in the order of its table; a case none of its rows covers is unavailable, never guessed. */
+/** FR-012, in the order of its table (with the amendment for 24 h at or above σ* and 7 d at or below it). */
 export function statusBadge(input: DecisionResult & { inRange: boolean }): StatusBadge {
   const { sigma, sigmaStar } = input;
   if (input.inRange) {
@@ -318,8 +321,7 @@ export function statusBadge(input: DecisionResult & { inRange: boolean }): Statu
   if (touch >= NEAR_RANGE_TOUCH) return { kind: "near_range", touch24h: touch };
   if (sigmaStar === null) return { kind: "unavailable", reasonCodes: [DECISION_REASONS.breakEvenVolatility] };
   if (sigma.day < sigmaStar) return { kind: "rerange_covers", sigmaDay: sigma.day, sigmaStar };
-  if (sigma.day > sigmaStar && sigma.week > sigmaStar) {
-    return { kind: "volatility_above_break_even", sigmaDay: sigma.day, sigmaWeek: sigma.week, sigmaStar };
-  }
-  return { kind: "unavailable", reasonCodes: [DECISION_REASONS.noRule] };
+  // The approved table has no row for 24 h at or above σ* with 7 d at or below it. The short window decides (amendment, Q3):
+  // the "near" test and the touch chance already use the 24 h window. The 7-day disagreement is carried, not a new badge.
+  return { kind: "volatility_above_break_even", sigmaDay: sigma.day, sigmaWeek: sigma.week, sigmaStar, weekDisagrees: sigma.week <= sigmaStar };
 }

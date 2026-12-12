@@ -31,7 +31,7 @@ export type DecisionPanelViewModel = {
     seriesLabels: Record<string, string>;
     emptyLabel: string;
     timeframes: Array<{ key: Timeframe; label: string }>;
-    volatility: { rows: Array<FigureViewModel & { state: string | null; tone: DecisionTone; asOfLabel: string | null; reasons: string[] }>; sigmaStar: FigureViewModel; widthNote: string };
+    volatility: { rows: Array<FigureViewModel & { state: string | null; tone: DecisionTone; asOfLabel: string | null; reasons: string[] }>; sigmaStar: FigureViewModel; widthNote: string; weekNote: string | null };
     indicatorsNote: string;
   };
   summary: string | null;
@@ -148,6 +148,7 @@ export function DecisionPanelView(input: {
             ]}
           />
           <CabText variant="caption" color="$secondary">{viewModel.market.volatility.widthNote}</CabText>
+          {viewModel.market.volatility.weekNote ? <CabText variant="caption" color="$secondary">{viewModel.market.volatility.weekNote}</CabText> : null}
         </CabDataPanel>
       </section>
 

@@ -59,3 +59,19 @@ test("an exit whose next stored close is not the following hour is unavailable",
   const gap = [...points.slice(0, 3), ...points.slice(4)];
   assert.deepEqual(exitTime(gap, { lower: 100, upper: 110 }, START), { exitedAt: null, reasonCode: "price_history_incomplete" });
 });
+
+test("a window whose newest stored hour is older than 6 hours counts as missing (spec 020, Q5)", () => {
+  const hours = 24 * 8;
+  const token0 = Array.from({ length: hours + 1 }, (_, index) => usd(START + index * HOUR, index % 2 ? 101 : 100));
+  const token1 = token0.map((row) => usd(row.pricedAt.getTime(), 1));
+  const newest = START + hours * HOUR;
+  const at = (offset: number) => buildMarket({ hourly: { token0, token1 }, daily: { token0: [], token1: [] }, now: new Date(newest + offset) });
+  // Exactly 6 hours old still describes the current state.
+  assert.equal(at(6 * HOUR).volatility.day.status, "ok");
+  assert.equal(at(6 * HOUR).volatility.week.status, "ok");
+  // Older than that, both windows are missing with their own reason; the chart candles stay.
+  const stale = at(6 * HOUR + 60_000);
+  assert.deepEqual(stale.volatility.day, { status: "unavailable", reasonCode: "volatility_window_stale" });
+  assert.deepEqual(stale.volatility.week, { status: "unavailable", reasonCode: "volatility_window_stale" });
+  assert.ok(stale.candles.h1.length > 0);
+});
