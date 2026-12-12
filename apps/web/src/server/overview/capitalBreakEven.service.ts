@@ -41,5 +41,5 @@ export async function readCapitalBreakEven(
 
 /** The figure when it could not be built at all. */
 export function unavailableCapitalBreakEven(chainId: number): CapitalBreakEvenView {
-  return { chainId, netCapitalUsd: null, walletValueUsd: null, resultUsd: null, rows: [], coverage: { state: "unavailable", reasonCodes: ["capital_break_even_unavailable"] } };
+  return { chainId, netCapitalUsd: null, walletValueUsd: null, resultUsd: null, rows: [], coverage: { state: "unavailable", reasonCodes: ["capital_break_even_unavailable"] }, pendingUsd: null, withoutPending: null };
 }

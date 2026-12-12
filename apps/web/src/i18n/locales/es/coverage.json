@@ -331,7 +331,9 @@
     "capital_break_even_unavailable": "No se pudo construir el precio de equilibrio del capital",
     "cbbtc_as_btc_assumption": "Supuesto: cbBTC se cuenta como exposición a BTC.",
     "capital_live_discovery_incomplete": "La lectura en vivo omitió algunas posiciones o stakes, así que el valor de la billetera puede estar incompleto",
-    "capital_wallet_tokens_incomplete": "La lectura de tokens de la billetera está incompleta, así que pueden faltar activos libres en el valor de la billetera"
+    "capital_wallet_tokens_incomplete": "La lectura de tokens de la billetera está incompleta, así que pueden faltar activos libres en el valor de la billetera",
+    "capital_pending_rewards_unread": "No se pudieron leer algunas recompensas pendientes, así que no están en el valor de la billetera",
+    "capital_pending_rewards_unpriced": "Algunas recompensas pendientes no tienen precio, así que no están en el valor de la billetera"
   },
   "confidence": {
     "high": "Confianza alta",

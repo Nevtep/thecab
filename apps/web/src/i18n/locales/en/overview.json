@@ -601,7 +601,10 @@
     },
     "labels": {
       "netCapital": "Net capital (cash in minus cash out)",
-      "walletValue": "Wallet value today",
+      "walletValue": "Wallet value today (with unclaimed rewards)",
+      "pending": "Of which unclaimed rewards",
+      "resultWithoutPending": "Result without unclaimed rewards",
+      "breakEvenPriceWithoutPending": "{{symbol}} break-even price without unclaimed rewards",
       "result": "Wallet value minus net capital",
       "breakEvenPrice": "Price of {{symbol}} that recovers the capital",
       "currentPrice": "Current price of {{symbol}}",

@@ -331,7 +331,9 @@
     "capital_break_even_unavailable": "The capital break-even price could not be built",
     "cbbtc_as_btc_assumption": "Assumption: cbBTC is counted as BTC exposure.",
     "capital_live_discovery_incomplete": "The live read missed some positions or stakes, so the wallet value may be incomplete",
-    "capital_wallet_tokens_incomplete": "The wallet token read is incomplete, so some idle assets may be missing from the wallet value"
+    "capital_wallet_tokens_incomplete": "The wallet token read is incomplete, so some idle assets may be missing from the wallet value",
+    "capital_pending_rewards_unread": "Some unclaimed rewards could not be read, so they are not in the wallet value",
+    "capital_pending_rewards_unpriced": "Some unclaimed rewards have no price, so they are not in the wallet value"
   },
   "confidence": {
     "high": "High confidence",

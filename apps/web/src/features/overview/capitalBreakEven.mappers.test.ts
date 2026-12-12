@@ -21,6 +21,8 @@ const view = (overrides: Partial<CapitalBreakEvenView> = {}): CapitalBreakEvenVi
     status: "not_covered", reasonCodes: ["capital_locked_aero_at_current_price"], lockedAero: { quantity: 200, usd: 200 },
   }],
   coverage: { state: "full", reasonCodes: [] },
+  pendingUsd: 0,
+  withoutPending: null,
   ...overrides,
 });
 
@@ -73,4 +75,25 @@ test("an unavailable figure shows its reasons and no net capital or wallet value
 
 test("no figure at all renders nothing", () => {
   assert.equal(mapCapitalBreakEvenToViewModel({ view: null, locale: "en-US", translate }), null);
+});
+
+test("with unclaimed rewards the summary and each asset show the figure with and without them", () => {
+  const model = mapCapitalBreakEvenToViewModel({
+    view: view({
+      pendingUsd: 500,
+      withoutPending: { walletValueUsd: 8_500, resultUsd: -1_500, rows: [{ assetKey: "BTC", breakEvenPriceUsd: 85_000, moveNeededPct: 0.2, status: "not_covered" }] },
+    }),
+    locale: "en-US",
+    translate,
+  })!;
+  assert.equal(model.summary.find((item) => item.key === "pending")?.value, "$500.00");
+  assert.equal(model.summary.find((item) => item.key === "resultWithoutPending")?.value, "-$1,500.00");
+  assert.equal(value(model.assets[0], "breakEvenPriceWithoutPending"), "$85,000.0000");
+  assert.equal(value(model.assets[1], "breakEvenPriceWithoutPending"), "—", "no AERO is held without the unclaimed rewards");
+});
+
+test("with nothing unclaimed no breakdown line appears", () => {
+  const model = mapCapitalBreakEvenToViewModel({ view: view(), locale: "en-US", translate })!;
+  assert.equal(model.summary.some((item) => item.key === "pending" || item.key === "resultWithoutPending"), false);
+  assert.equal(value(model.assets[0], "breakEvenPriceWithoutPending"), undefined);
 });

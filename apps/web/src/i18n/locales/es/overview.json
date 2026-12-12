@@ -601,7 +601,10 @@
     },
     "labels": {
       "netCapital": "Capital neto (entradas menos salidas de efectivo)",
-      "walletValue": "Valor de la billetera hoy",
+      "walletValue": "Valor de la billetera hoy (con recompensas pendientes)",
+      "pending": "De lo cual, recompensas pendientes",
+      "resultWithoutPending": "Resultado sin recompensas pendientes",
+      "breakEvenPriceWithoutPending": "Precio de break-even de {{symbol}} sin recompensas pendientes",
       "result": "Valor de la billetera menos capital neto",
       "breakEvenPrice": "Precio de {{symbol}} que recupera el capital",
       "currentPrice": "Precio actual de {{symbol}}",

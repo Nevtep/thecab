@@ -143,3 +143,33 @@ test("an incomplete wallet-token read keeps the wallet value partial", () => {
   const composition = compositionFromOverview({ chainId: BASE, assets: [], rows: [], live: live("ok"), walletTokensIncomplete: true });
   assert.deepEqual(composition.reasonCodes, ["capital_wallet_tokens_incomplete"]);
 });
+
+test("unclaimed rewards join the composition; a gauge reward shared by two positions counts once", () => {
+  const reward = (kind: "emissions" | "fees", tokenAddress: string, amount: number | null, sharedPositionCount = 1) =>
+    ({ kind, scope: sharedPositionCount > 1 ? "gauge" as const : "position" as const, tokenAddress, tokenSymbol: null, amount, sharedPositionCount });
+  const composition = compositionFromOverview({
+    chainId: BASE,
+    assets: [],
+    rows: [
+      row({ family: "governance_lock", valueUsd: 0, pendingRewards: [reward("emissions", NEW_AERO, 10, 2), reward("fees", USDC, 3)] }),
+      row({ family: "governance_lock", valueUsd: 0, pendingRewards: [reward("emissions", NEW_AERO, 10, 2)] }),
+    ],
+    live: { ...live("ok"), snapshot: { ...(live("ok") as { snapshot: LiveSnapshot }).snapshot, tokenInfo: { [NEW_AERO]: { decimals: 18, price: { usd: 2, lastUpdatedAt: null } }, [USDC]: { decimals: 6, price: { usd: 1, lastUpdatedAt: null } } } } } as LiveSnapshotResult,
+  });
+  assert.deepEqual(composition.pending, [{ token: NEW_AERO, quantity: 5 }, { token: USDC, quantity: 3 }, { token: NEW_AERO, quantity: 5 }]);
+  assert.deepEqual(composition.reasonCodes, []);
+});
+
+test("an unread or unpriced pending reward keeps the wallet value partial instead of counting zero", () => {
+  const composition = compositionFromOverview({
+    chainId: BASE,
+    assets: [],
+    rows: [row({ family: "governance_lock", valueUsd: 0, pendingRewards: [
+      { kind: "fees", scope: "position", tokenAddress: TOK, tokenSymbol: null, amount: null, sharedPositionCount: 1 },
+      { kind: "fees", scope: "position", tokenAddress: "0x4444444444444444444444444444444444444444", tokenSymbol: null, amount: 2, sharedPositionCount: 1 },
+    ] })],
+    live: live("ok"),
+  });
+  assert.deepEqual(composition.pending, []);
+  assert.deepEqual(composition.reasonCodes, ["capital_pending_rewards_unpriced", "capital_pending_rewards_unread"]);
+});

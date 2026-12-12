@@ -37,6 +37,8 @@ export const CAPITAL_REASONS = {
   liveUnavailable: "capital_live_snapshot_unavailable",
   liveDiscoveryIncomplete: "capital_live_discovery_incomplete",
   walletTokensIncomplete: "capital_wallet_tokens_incomplete",
+  pendingUnread: "capital_pending_rewards_unread",
+  pendingUnpriced: "capital_pending_rewards_unpriced",
 } as const;
 
 const unique = (codes: Iterable<string>) => [...new Set(codes)].sort();
@@ -88,6 +90,11 @@ export type WalletCurve =
 export type WalletComposition = {
   /** Assets held as amounts: idle balances and positions with no price-dependent split. */
   holdings: Array<{ token: string; quantity: number }>;
+  /**
+   * Unclaimed emissions and fees: the wallet's own already, valued like held amounts. A reward
+   * shared by several positions counts once (each row carries its share).
+   */
+  pending?: Array<{ token: string; quantity: number }>;
   /** Value that does not move with any price here: locks at the current AERO price. */
   fixedUsd: number;
   curves: WalletCurve[];
@@ -110,6 +117,7 @@ function groupsOf(chainId: number, composition: WalletComposition): Group[] {
   const newAero = listProtocolContracts({ chainId, role: "aero_token" }).find((entry) => entry.protocolVersion === "aero")?.address.toLowerCase() ?? null;
   const tokens = new Set<string>([
     ...composition.holdings.map((holding) => holding.token),
+    ...(composition.pending ?? []).map((item) => item.token),
     ...composition.curves.flatMap((curve) => [curve.token0, curve.token1]),
     ...composition.unsolvable,
   ]);
@@ -143,7 +151,7 @@ function valueAtMultiple(composition: WalletComposition, group: Group | null, ra
   const r = Math.max(rawMultiple, R_MIN);
   const multiple = (token: string) => (group?.tokens.has(token) ? r : 1);
   let total = composition.fixedUsd;
-  for (const holding of composition.holdings) {
+  for (const holding of [...composition.holdings, ...(composition.pending ?? [])]) {
     total += holding.quantity * (priceOf(composition, holding.token) ?? 0) * multiple(holding.token);
   }
   for (const curve of composition.curves) {
@@ -208,14 +216,26 @@ export type CapitalBreakEvenAssetRow = {
   lockedAero: { quantity: number; usd: number } | null;
 };
 
+/** The same figure without the unclaimed rewards: what the wallet holds and has already claimed. */
+export type CapitalBreakEvenWithoutPending = {
+  walletValueUsd: number | null;
+  resultUsd: number | null;
+  rows: Array<Pick<CapitalBreakEvenAssetRow, "assetKey" | "breakEvenPriceUsd" | "moveNeededPct" | "status">>;
+};
+
 export type CapitalBreakEvenView = {
   chainId: number;
   netCapitalUsd: number | null;
+  /** Includes the unclaimed rewards (`pendingUsd`). */
   walletValueUsd: number | null;
   /** Wallet value minus net capital; null when either is unknown. */
   resultUsd: number | null;
   rows: CapitalBreakEvenAssetRow[];
   coverage: FigureCoverage;
+  /** Unclaimed emissions and fees inside `walletValueUsd`; null when the figure is unavailable. */
+  pendingUsd: number | null;
+  /** The figure without them; null when there is nothing unclaimed to separate. */
+  withoutPending: CapitalBreakEvenWithoutPending | null;
 };
 
 const close = (value: number, scale: number) => Math.abs(value) <= 1e-12 * Math.max(1, Math.abs(scale));
@@ -253,8 +273,29 @@ export function buildCapitalBreakEven(input: {
   netCapital: NetCapital;
   composition: WalletComposition;
 }): CapitalBreakEvenView {
+  const main = buildFigure(input);
+  if (!input.composition.pending?.length || main.walletValueUsd === null) return { ...main, pendingUsd: main.walletValueUsd === null ? null : 0, withoutPending: null };
+  const without = buildFigure({ ...input, composition: { ...input.composition, pending: [] } });
+  return {
+    ...main,
+    pendingUsd: main.walletValueUsd - (without.walletValueUsd ?? 0),
+    withoutPending: {
+      walletValueUsd: without.walletValueUsd,
+      resultUsd: without.resultUsd,
+      rows: without.rows.map(({ assetKey, breakEvenPriceUsd, moveNeededPct, status }) => ({ assetKey, breakEvenPriceUsd, moveNeededPct, status })),
+    },
+  };
+}
+
+type Figure = Omit<CapitalBreakEvenView, "pendingUsd" | "withoutPending">;
+
+function buildFigure(input: {
+  chainId: number;
+  netCapital: NetCapital;
+  composition: WalletComposition;
+}): Figure {
   const { chainId, netCapital, composition } = input;
-  const unavailableFigure = (reasonCodes: string[]): CapitalBreakEvenView => ({
+  const unavailableFigure = (reasonCodes: string[]): Figure => ({
     chainId, netCapitalUsd: netCapital.usd, walletValueUsd: null, resultUsd: null, rows: [], coverage: { state: "unavailable", reasonCodes: unique(reasonCodes) },
   });
   if (!usdStablecoinAddresses(chainId)) return unavailableFigure([CAPITAL_REASONS.stablecoinListUnconfigured]);
