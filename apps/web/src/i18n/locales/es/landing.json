@@ -34,7 +34,7 @@
   "value": {
     "eyebrow": "Los datos están on-chain. La lectura no siempre es clara.",
     "heading": "El historial de una wallet no está diseñado para explicar performance.",
-    "body": "La actividad en Aero puede pasar por pools, gauges, depósitos manuales, estrategias Mellow, claims, votos, swaps, retiros y balances residuales. Un historial de wallet muestra transacciones. The Cab reconstruye la imagen operativa detrás de esas transacciones.",
+    "body": "La actividad en Aero puede pasar por pools, gauges, depósitos manuales, estrategias Mellow, claims, asignaciones, swaps, retiros y balances residuales. Un historial de wallet muestra transacciones. The Cab reconstruye la imagen operativa detrás de esas transacciones.",
     "cards": {
       "poolExposure": {
         "title": "La exposición por pool se fragmenta",
@@ -46,7 +46,7 @@
       },
       "rewards": {
         "title": "Los rewards necesitan atribución",
-        "body": "Claims, fees, bribes y rewards de governance son útiles cuando pueden vincularse a pools, depósitos, estrategias o votos."
+        "body": "Claims, fees, bribes y rewards de governance son útiles cuando pueden vincularse a pools, depósitos, estrategias o asignaciones."
       },
       "activity": {
         "title": "La actividad necesita interpretación",
@@ -139,7 +139,7 @@
   "activityIntelligence": {
     "eyebrow": "Interpretación de transacciones",
     "heading": "Las transacciones crudas se convierten en actividad explicable.",
-    "body": "The Cab transforma actividad de wallet en eventos clasificados: depósitos, retiros, swaps, claims, staking, votos, rebalances, movimientos de estrategias, liquidaciones, cash-ins y cash-outs.",
+    "body": "The Cab transforma actividad de wallet en eventos clasificados: depósitos, retiros, swaps, claims, staking, asignaciones, rebalances, movimientos de estrategias, liquidaciones, cash-ins y cash-outs.",
     "cards": {
       "rebalanceDetection": {
         "title": "Detección de rebalances",
