@@ -272,6 +272,19 @@ export function GovernanceComponent(input: Props) {
             />
           </div>
 
+          <GovernanceRewardBreakdown
+            breakdown={input.viewModel.rewardBreakdown}
+            labels={{
+              title: t("governance:panels.breakdown"),
+              subtitle: t("governance:breakdown.subtitle"),
+              empty: t("governance:breakdown.empty"),
+              total: t("governance:breakdown.total"),
+              getRewardType: (value) => t(`governance:rewards.${value}`, { defaultValue: value }),
+              formatUsd: (value) => formatUsdValue(value, i18n.language, unavailable),
+              formatPercent: (value) => value ? `${formatDecimalAmount(value, i18n.language, unavailable, { maximumFractionDigits: 1 })}%` : unavailable,
+            }}
+          />
+
           {input.urlState.lock ? (
             <CabStack row alignItems="center" justifyContent="space-between" gap="$3">
               <CabText variant="caption">{t("governance:lock.rewardsOfLock", { lock: input.urlState.lock.split(":").at(-1) })}</CabText>
@@ -314,19 +327,6 @@ export function GovernanceComponent(input: Props) {
             }}
             onStateChange={input.onStateChange}
             onSelectRow={(rowId) => input.sheet.open(`reward:${rowId}`)}
-          />
-
-          <GovernanceRewardBreakdown
-            breakdown={input.viewModel.rewardBreakdown}
-            labels={{
-              title: t("governance:panels.breakdown"),
-              subtitle: t("governance:breakdown.subtitle"),
-              empty: t("governance:breakdown.empty"),
-              total: t("governance:breakdown.total"),
-              getRewardType: (value) => t(`governance:rewards.${value}`, { defaultValue: value }),
-              formatUsd: (value) => formatUsdValue(value, i18n.language, unavailable),
-              formatPercent: (value) => value ? `${formatDecimalAmount(value, i18n.language, unavailable, { maximumFractionDigits: 1 })}%` : unavailable,
-            }}
           />
         </CabStack>
 
