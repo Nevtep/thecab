@@ -2,6 +2,7 @@
   "items": {
     "overview": "Resumen",
     "pools": "Pools",
+    "positions": "Posiciones",
     "deposits": "Depósitos",
     "strategies": "Estrategias",
     "rewards": "Recompensas",
@@ -11,7 +12,7 @@
   },
   "descriptions": {
     "strategies": "Análisis de exposiciones automatizadas",
-    "governance": "veAERO, votos y rewards"
+    "governance": "sAERO, asignación y rewards"
   },
   "a11y": {
     "openMenu": "Abrir menú de navegación",

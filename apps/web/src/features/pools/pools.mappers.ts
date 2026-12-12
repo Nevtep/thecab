@@ -1,12 +1,19 @@
 import { formatDatedValue } from "@/features/deposits/deposits.mappers";
 import { getExplorerBaseUrl } from "@/chains/chains";
 import { getGovernanceHref } from "@/features/governance/governance.navigation";
-import { formatCompactNumber, formatDateTime, formatDayRange, formatNumber, formatPercent, formatUnit, formatUsd } from "@/i18n/formatters";
+import { depositRebalanceTarget } from "@/features/rebalance/rebalanceEligibility";
+import { formatCompactNumber, formatDateParts, formatDateTime, formatDayRange, formatNumber, formatPercent, formatUnit, formatUsd } from "@/i18n/formatters";
 
 import type { PoolDetailResponse, PoolsListResponse } from "@/features/pools/pools.types";
 
 export function getPoolsCoverageLabelKey(coverageStatus: string) {
   return `coverage:level.${coverageStatus}`;
+}
+
+/** The idle balance's own date: a live read time, or the last analyzed day shown in UTC. */
+function formatIdleAsOf(asOf: string | null | undefined, locale: string) {
+  if (!asOf) return null;
+  return asOf.length > 10 ? formatDateTime(asOf, locale) : formatDateParts(asOf, locale, { dateStyle: "medium", timeZone: "UTC" });
 }
 
 function formatInvestedDays(value: number | null, locale: string) {
@@ -212,6 +219,7 @@ export function mapPoolsListResponseToViewModel(response: PoolsListResponse, loc
         formattedCurrentAttributedValueUsd: formatUsd(item.currentAttributedValueUsd, locale),
         formattedValueAsOf: formatDatedValue(item, locale),
         formattedIdleValueUsd: item.currentResidualValueUsd ? formatUsd(item.currentResidualValueUsd, locale) : null,
+        formattedIdleValueAsOf: item.currentResidualValueUsd ? formatIdleAsOf(item.idleValueAsOf, locale) : null,
         formattedCapitalInvestedUsd: formatUsd(item.capitalInvestedUsd, locale),
         formattedCapitalEnteredUsd: formatUsd(item.capitalEnteredUsd, locale),
         formattedCapitalWithdrawnUsd: formatUsd(item.capitalWithdrawnUsd, locale),
@@ -294,6 +302,7 @@ export function mapPoolDetailResponseToViewModel(response: PoolDetailResponse, l
       residual: {
         ...response.segments.residual,
         formattedCurrentValueUsd: formatUsd(response.segments.residual.currentValueUsd, locale),
+        formattedAsOf: formatIdleAsOf(response.segments.residual.asOf, locale),
       },
     },
     chart: response.history.points.map((point) => ({
@@ -314,6 +323,7 @@ export function mapPoolDetailResponseToViewModel(response: PoolDetailResponse, l
         .filter((position) => position.status !== "closed")
         .map((position) => ({
         rowId: position.depositId,
+        rebalance: depositRebalanceTarget({ depositId: position.depositId, walletAddress: response.walletAddress, status: position.status }),
         idLabel: position.tokenId ? `#${position.tokenId}` : formatCompactIdentifier(position.depositId),
         idMeta: position.tokenId ? formatCompactIdentifier(position.depositId) : null,
         type: "manual" as const,
@@ -341,6 +351,7 @@ export function mapPoolDetailResponseToViewModel(response: PoolDetailResponse, l
       })),
       automatedStrategies: response.positions.automatedStrategies.map((position) => ({
         rowId: position.exposureId,
+        rebalance: null,
         idLabel: position.strategyLabel.trim().length > 0
           ? position.strategyLabel.trim()
           : formatCompactIdentifier(position.strategyId),

@@ -23,5 +23,11 @@
   "no": "No",
   "previous": "Previous",
   "next": "Next",
-  "pageIndicator": "Page {{page}} / {{totalPages}}"
+  "pageIndicator": "Page {{page}} / {{totalPages}}",
+  "detailSheet": {
+    "close": "Close detail",
+    "previous": "Previous row",
+    "next": "Next row",
+    "position": "{{position}} of {{total}}"
+  }
 }

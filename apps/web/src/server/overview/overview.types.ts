@@ -1,3 +1,4 @@
+import type { CapitalBreakEvenView } from "@/server/overview/capitalBreakEven";
 import type { AnalysisStatus } from "@/analysis/analysisStatus";
 import type {
   OverviewTrustCoverageReasonCode,
@@ -129,7 +130,7 @@ export type OverviewDistributionCompositionEntry = {
 
 export type OverviewDistribution = OverviewBlockProvenance & {
   slices: Array<{
-    dimension: "manual_deposit" | "staked_lp" | "strategy" | "idle" | "governance";
+    dimension: "manual_deposit" | "staked_lp" | "strategy" | "idle" | "governance" | "deployed";
     label: string;
     valueUsd: number;
     coverageStatus: OverviewCoverageStatus | null;
@@ -203,4 +204,6 @@ export type OverviewResponse = {
   assets: OverviewAssets;
   protocolPositions: OverviewProtocolPositionsBlock;
   activity: OverviewActivity;
+  /** Spec 018 FR-016; present on the full current-state response only. */
+  capitalBreakEven?: CapitalBreakEvenView | null;
 };

@@ -1,23 +1,30 @@
 "use client";
 
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
 import { flexRender, type Row, type RowData } from "@tanstack/react-table";
 
 import { DataTableCell, resolveDataTableAlignment } from "@/design-system/data-display/DataTableCell.component";
 
 import styles from "@/design-system/data-display/DataTable.module.css";
 
+const INTERACTIVE = "a, button, input, select, textarea, [role='button'], [role='link']";
+
+/** A click or key on a link or button inside the row belongs to that control, not to the row. */
+function startsOnInteractiveChild(event: { target: EventTarget; currentTarget: EventTarget }) {
+  const target = event.target as HTMLElement | null;
+  if (!target || target === event.currentTarget || typeof target.closest !== "function") return false;
+  return Boolean(target.closest(INTERACTIVE));
+}
+
 export function DataTableRow<TData extends RowData>({
   row,
   selectable,
   selected,
-  expanded = false,
   onSelect,
 }: {
   row: Row<TData>;
   selectable: boolean;
   selected: boolean;
-  expanded?: boolean;
   onSelect?: (rowId: string) => void;
 }) {
   function handleSelect() {
@@ -28,8 +35,13 @@ export function DataTableRow<TData extends RowData>({
     onSelect(row.id);
   }
 
+  function handleClick(event: MouseEvent<HTMLTableRowElement>) {
+    if (startsOnInteractiveChild(event)) return;
+    handleSelect();
+  }
+
   function handleKeyDown(event: KeyboardEvent<HTMLTableRowElement>) {
-    if (!selectable || !onSelect) {
+    if (!selectable || !onSelect || startsOnInteractiveChild(event)) {
       return;
     }
 
@@ -43,7 +55,6 @@ export function DataTableRow<TData extends RowData>({
     styles.bodyRow,
     selectable ? styles.bodyRowSelectable : "",
     selected ? styles.bodyRowSelected : "",
-    expanded ? styles.bodyRowExpanded : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -51,10 +62,12 @@ export function DataTableRow<TData extends RowData>({
   return (
     <tr
       className={rowClassName}
-      onClick={selectable ? handleSelect : undefined}
+      onClick={selectable ? handleClick : undefined}
       onKeyDown={selectable ? handleKeyDown : undefined}
       tabIndex={selectable ? 0 : undefined}
       aria-selected={selected || undefined}
+      aria-current={selected ? "true" : undefined}
+      data-row-id={row.id}
     >
       {row.getVisibleCells().map((cell) => (
         <DataTableCell

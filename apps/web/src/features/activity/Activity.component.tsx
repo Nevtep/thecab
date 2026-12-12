@@ -2,7 +2,8 @@
 
 import { useTranslation } from "react-i18next";
 
-import { CabBox, CabButton, CabErrorPanel, CabIcon, CabLoadingPanel, CabSectionHeader, CabStack, CabText } from "@/design-system";
+import { CabBox, CabButton, CabDetailSheet, CabErrorPanel, CabIcon, CabLoadingPanel, CabSectionHeader, CabStack, CabText } from "@/design-system";
+import { useDetailSheetLabels, type DetailSheetController } from "@/features/shared/useDetailSheet";
 import { ActivityEmptyState } from "@/features/activity/components/ActivityEmptyState";
 import { describeActivitySummary } from "@/features/activity/activity.mappers";
 import { ActivityEventsTable } from "@/features/activity/components/ActivityEventsTable";
@@ -26,6 +27,7 @@ type Props = {
   onClearFilter: (target: string) => void;
   onClearAll: () => void;
   onOpenHref: (href: string) => void;
+  sheet: DetailSheetController;
 };
 
 function formatKpiValue(locale: string, kpi: ActivityViewModel["kpis"][number]) {
@@ -38,6 +40,7 @@ function formatKpiValue(locale: string, kpi: ActivityViewModel["kpis"][number]) 
 
 export function ActivityComponent(input: Props) {
   const { i18n, t } = useTranslation(["activity", "coverage", "common", "errors"]);
+  const sheetLabels = useDetailSheetLabels();
 
   if (input.screenState === "loading") {
     return <CabLoadingPanel label={t("activity:states.loadingTitle")} />;
@@ -150,8 +153,8 @@ export function ActivityComponent(input: Props) {
               actionTitle: t("activity:charts.actionTitle"),
               actionSubtitle: t("activity:charts.actionSubtitle"),
               totalEvents: t("activity:charts.totalEvents"),
+              otherActions: t("activity:charts.otherActions"),
               getAction: (value) => t(`activity:actions.${value}`, { defaultValue: value }),
-              getSurface: (value) => t(`activity:surfaces.${value}`, { defaultValue: value }),
               getMovement: (value) => t(`activity:movements.${value}`, { defaultValue: value }),
               formatCount: (value) => formatCompactNumber(value, i18n.language),
               formatUsd: (value) => {
@@ -199,8 +202,20 @@ export function ActivityComponent(input: Props) {
             }}
             loading={input.isRefreshing}
             onStateChange={input.onStateChange}
+            onSelectRow={input.sheet.open}
           />
         </CabStack>
+        <CabDetailSheet
+          open={Boolean(input.urlState.selectedActivityId)}
+          onClose={input.sheet.close}
+          title={t("activity:panels.selectedActivity")}
+          subtitle={null}
+          labels={sheetLabels}
+          onPrevious={input.sheet.onPrevious}
+          onNext={input.sheet.onNext}
+          position={input.sheet.position}
+          rowId={input.urlState.selectedActivityId}
+        >
         <SelectedActivityRail
           selectedActivity={input.viewModel.selectedActivity}
           loading={selectedActivityIsLoading}
@@ -244,6 +259,7 @@ export function ActivityComponent(input: Props) {
           }}
           onOpenHref={input.onOpenHref}
         />
+        </CabDetailSheet>
       </CabBox>
     </CabStack>
   );

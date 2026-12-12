@@ -1,40 +1,9 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { useTranslation } from "react-i18next";
+import { toSearchParams } from "@/features/positions/legacyRoutes";
+import { legacyStrategiesListTarget } from "@/features/positions/positions.navigation";
 
-import { StrategiesContainer } from "@/features/strategies/Strategies.container";
-import { useCabWallet } from "@/wallet/useCabWallet";
-
-export default function StrategiesPage() {
-  const router = useRouter();
-  const { t } = useTranslation(["navigation"]);
-  const { status, isAuthenticated, isAuthReady } = useCabWallet();
-
-  useEffect(() => {
-    if (!isAuthReady) {
-      return;
-    }
-
-    if (status === "disconnected" || !isAuthenticated) {
-      router.replace("/");
-    }
-  }, [isAuthenticated, isAuthReady, router, status]);
-
-  if (!isAuthReady || status === "disconnected" || !isAuthenticated) {
-    return null;
-  }
-
-  return (
-    <>
-      <a href="#strategies-content" className="cab-skip-link">
-        {t("navigation:a11y.skipToContent", { defaultValue: "Skip to main content" })}
-      </a>
-      <div id="strategies-content" tabIndex={-1}>
-        <StrategiesContainer />
-      </div>
-    </>
-  );
+/** Spec 019 FR-023: the Strategies screen is now the Positions view filtered to strategies. */
+export default async function StrategiesPage(input: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  redirect(legacyStrategiesListTarget(toSearchParams(await input.searchParams)));
 }
-

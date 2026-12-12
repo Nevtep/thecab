@@ -68,6 +68,7 @@
       "position": "Posición",
       "pool": "Pool",
       "status": "Estado",
+      "statusBadge": "Estado del rango",
       "opened": "Apertura",
       "closed": "Cierre",
       "openedValue": "Valor inicial",
@@ -245,5 +246,101 @@
     "closeDetail": "Cerrar detalle del depósito",
     "clearFilter": "Limpiar filtro",
     "sortBy": "Ordenar por {{column}}"
+  },
+  "aeroBreakEven": {
+    "title": "Precio de equilibrio de AERO",
+    "basis": {
+      "realized": "Realizado",
+      "current": "Al precio actual, cambia con el mercado",
+      "mixed": "Realizado y al precio actual"
+    },
+    "status": {
+      "covered_by_other_income": "Cubierto por otros ingresos",
+      "covered": "El AERO cubre la pérdida impermanente",
+      "not_covered": "El AERO no cubre la pérdida impermanente",
+      "no_aero": "No ganó AERO para cubrirla",
+      "unavailable": "No disponible"
+    },
+    "labels": {
+      "breakEvenPrice": "Precio de equilibrio de AERO",
+      "currentAeroPrice": "Precio actual de AERO",
+      "margin": "Margen",
+      "aeroEarned": "AERO ganado",
+      "aeroClaimed": "AERO reclamado",
+      "aeroPending": "AERO pendiente",
+      "otherIncome": "Otros ingresos",
+      "rewards": "Recompensas",
+      "impermanentLoss": "Pérdida impermanente",
+      "differenceVsHolding": "Diferencia con holdear",
+      "deposits": "Depósitos incluidos"
+    },
+    "anyPrice": "Cualquier precio",
+    "lowerBound": "Al menos {{amount}} (solo lo reclamado, parcial)",
+    "depositCounts": "{{included}} incluidos, {{excluded}} excluidos",
+    "notes": {
+      "formula": "Equilibrio = (−pérdida impermanente − otros ingresos) / AERO ganado. Margen = precio actual / equilibrio − 1.",
+      "realizedReference": "En un depósito cerrado el precio de equilibrio es una referencia, no un consejo para vender o conservar AERO: la pérdida impermanente ya está realizada, y conservar el AERO es una apuesta aparte sobre su precio.",
+      "allAeroAtCurrentPrice": "Todo el AERO ganado se valúa al precio actual, incluido el AERO ya vendido, en stake o movido."
+    }
+  },
+  "positionBreakEven": {
+    "anyPrice": "Cualquier precio",
+    "depositCounts": "{{included}} incluidos, {{excluded}} fuera",
+    "labels": {
+      "currentPrice": "Precio actual de {{symbol}}",
+      "margin": "Margen",
+      "deposits": "Depósitos incluidos"
+    },
+    "asset": {
+      "volatileAsset": "el activo volátil",
+      "title": "Precio de equilibrio del activo ({{symbol}})",
+      "basis": "Canastas realizadas, comparadas al precio de hoy",
+      "status": {
+        "ahead": "El LP va por delante de holdear al precio actual",
+        "behind": "El LP va por detrás de holdear al precio actual",
+        "not_price_dependent": "No depende del precio",
+        "unreachable": "Ningún precio lo iguala",
+        "unavailable": "No disponible"
+      },
+      "labels": {
+        "breakEvenPrice": "Precio de {{symbol}} donde el LP y holdear empatan",
+        "differenceAtCurrent": "Diferencia con holdear al precio actual",
+        "direction": "El LP va por delante de holdear"
+      },
+      "direction": {
+        "ahead_above": "por encima del precio de equilibrio",
+        "ahead_below": "por debajo del precio de equilibrio"
+      },
+      "notes": {
+        "formula": "Equilibrio = (stable depositado − stable retirado − recompensas) / (volátil retirado − volátil depositado).",
+        "forward": "Una comparación de canastas hacia adelante: no cambia la pérdida impermanente, que sigue a los precios del bloque del retiro."
+      }
+    },
+    "capital": {
+      "title": "Precio de equilibrio del capital ({{symbol}})",
+      "basis": {
+        "realized": "Depósito cerrado, comparado al precio de hoy",
+        "current": "Al precio actual, cambia con el mercado"
+      },
+      "status": {
+        "covered": "El capital está recuperado al precio actual",
+        "not_covered": "El capital no está recuperado al precio actual",
+        "covered_at_any_price": "El capital está recuperado a cualquier precio",
+        "not_price_dependent": "No depende del precio",
+        "unreachable": "Ningún precio recupera el capital",
+        "unavailable": "No disponible"
+      },
+      "labels": {
+        "breakEvenPrice": "Precio de {{symbol}} que recupera el capital",
+        "moveNeeded": "Movimiento necesario desde el precio actual",
+        "entry": "Capital puesto",
+        "rewards": "Recompensas",
+        "result": "Posición más recompensas menos capital, al precio actual"
+      },
+      "notes": {
+        "formula": "El precio donde la posición más sus recompensas iguala el capital puesto. Es una referencia, no un consejo de mantener o vender.",
+        "rewards": "Recompensas: otros ingresos como se reclamaron, AERO vendido a lo que trajo su swap o retirado de la wallet al precio de la transferencia, AERO en cartera o pendiente al precio actual."
+      }
+    }
   }
 }

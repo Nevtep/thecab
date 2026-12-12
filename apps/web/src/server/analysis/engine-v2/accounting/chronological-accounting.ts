@@ -1,9 +1,10 @@
-import { accountCashAndResidualInventory } from "./cash-residual-accounting";
+import { accountCashAndResidualInventory, type EngineV2TransactionFee } from "./cash-residual-accounting";
 import { accountManualDeposits } from "./deposit-accounting";
 import { accountGovernance } from "./governance-accounting";
 import { accountPools } from "./pool-accounting";
 import { MISSING_PRICE_REASON, accountRewards, owningDeposit } from "./reward-accounting";
 import { accountStrategies } from "./strategy-accounting";
+import { earnedAeroArrivals } from "./earned-aero";
 
 export type EngineV2DomainEventLike = {
   id?: string | null;
@@ -38,6 +39,8 @@ export type EngineV2AccountingInput = {
   gaugePoolIdByGaugeAddress?: Map<string, string>;
   /** Pair of each pool, so a swap of idle balance can tell a rebalance step from a liquidation. */
   poolTokensByPoolId?: Map<string, string[]>;
+  /** Fees of the transactions the wallet sent, reverted ones included. */
+  transactionFees?: EngineV2TransactionFee[];
 };
 
 export type EngineV2AccountingOutput = {
@@ -45,8 +48,12 @@ export type EngineV2AccountingOutput = {
   cashFlows: ReturnType<typeof accountCashAndResidualInventory>["cashFlows"];
   residualInventory: ReturnType<typeof accountCashAndResidualInventory>["residualInventory"];
   residualLots: ReturnType<typeof accountCashAndResidualInventory>["residualLots"];
+  /** Open idle lots of pools and their place in the order each token is spent. */
+  idleLots?: ReturnType<typeof accountCashAndResidualInventory>["idleLots"];
   rebalances: ReturnType<typeof accountCashAndResidualInventory>["rebalances"];
   residualValueChanges?: ReturnType<typeof accountCashAndResidualInventory>["residualValueChanges"];
+  /** AERO earned by manual deposits, followed after its claim (spec 018 FR-012). */
+  earnedAero?: ReturnType<typeof accountCashAndResidualInventory>["earnedAero"];
   deposits: ReturnType<typeof accountManualDeposits>;
   strategies: ReturnType<typeof accountStrategies>;
   pools: ReturnType<typeof accountPools>;
@@ -65,7 +72,6 @@ export function sortDomainEventsChronologically(events: EngineV2DomainEventLike[
 export function runChronologicalAccounting(input: EngineV2AccountingInput): EngineV2AccountingOutput {
   const events = sortDomainEventsChronologically(input.events);
   const links = input.links ?? [];
-  const cash = accountCashAndResidualInventory({ events, links, poolTokensByPoolId: input.poolTokensByPoolId });
   const deposits = accountManualDeposits({ events, links });
   const strategies = accountStrategies({ events, links });
   const rewards = accountRewards({
@@ -74,6 +80,14 @@ export function runChronologicalAccounting(input: EngineV2AccountingInput): Engi
     deposits,
     strategies,
     gaugePoolIdByGaugeAddress: input.gaugePoolIdByGaugeAddress,
+  });
+  // Rewards come first so the books can follow the AERO deposits earned (spec 018 FR-012).
+  const cash = accountCashAndResidualInventory({
+    events,
+    links,
+    poolTokensByPoolId: input.poolTokensByPoolId,
+    transactionFees: input.transactionFees,
+    earnedArrivals: earnedAeroArrivals(rewards, events[0]?.chainId ?? 0),
   });
   const depositsById = new Map(deposits.map((deposit) => [deposit.depositId, deposit] as const));
   for (const reward of rewards) {
@@ -98,8 +112,10 @@ export function runChronologicalAccounting(input: EngineV2AccountingInput): Engi
     cashFlows: cash.cashFlows,
     residualInventory: cash.residualInventory,
     residualLots: cash.residualLots,
+    idleLots: cash.idleLots,
     rebalances: cash.rebalances,
     residualValueChanges: cash.residualValueChanges,
+    earnedAero: cash.earnedAero,
     deposits,
     strategies,
     pools,

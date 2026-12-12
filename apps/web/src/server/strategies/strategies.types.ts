@@ -1,4 +1,5 @@
 import type { MoneyValue } from "@/server/money/money-value";
+import type { StrategyImpermanentLossInputs } from "@/server/strategies/strategyImpermanentLoss";
 import type {
   StrategiesAnalysisStatus,
   StrategiesCoverageFilter,
@@ -90,6 +91,8 @@ export type StrategySummaryView = {
   coveredEndDayUtc?: string | null;
   /** When the shown current value was observed; dated on screen when it is not a current read. */
   currentValueAsOf?: string | null;
+  /** Spec 021 inputs from history; absent on rows materialized before it, until a re-analysis. */
+  impermanentLossInputs?: StrategyImpermanentLossInputs | null;
 };
 
 export type StrategyRewardView = {

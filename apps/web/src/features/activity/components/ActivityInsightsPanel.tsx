@@ -1,6 +1,7 @@
 "use client";
 
 import { CabBarChart, CabBox, CabDonutChart, CabStack, CabText, cabColors } from "@/design-system";
+import { activityActionSegments } from "@/features/activity/activity.mappers";
 import type { ActivityViewModel } from "@/features/activity/activity.types";
 
 import styles from "@/features/activity/ActivityWorkspace.module.css";
@@ -13,8 +14,8 @@ type Props = {
     actionTitle: string;
     actionSubtitle: string;
     totalEvents: string;
+    otherActions: string;
     getAction: (value: string) => string;
-    getSurface: (value: string) => string;
     getMovement: (value: string) => string;
     formatCount: (value: number) => string;
     formatUsd: (value: string) => string;
@@ -39,15 +40,11 @@ const surfaceColors = [
 
 export function ActivityInsightsPanel({ charts, labels }: Props) {
   const totalActionEvents = charts.actionBreakdown.reduce((sum, entry) => sum + entry.value, 0);
-  const donutData = charts.actionBreakdown.slice(0, 8).map((entry, index) => ({
-    id: entry.id,
-    label: labels.getAction(entry.id),
-    value: entry.value,
-    color: surfaceColors[index % surfaceColors.length],
-  }));
-  const surfaceLegend = charts.surfaceBreakdown.slice(0, 5).map((entry, index) => ({
-    ...entry,
-    color: surfaceColors[index % surfaceColors.length],
+  const segments = activityActionSegments(charts.actionBreakdown, surfaceColors.length).map((segment) => ({
+    id: segment.id,
+    label: segment.id === "other" ? labels.otherActions : labels.getAction(segment.id),
+    value: segment.value,
+    color: surfaceColors[segment.colorIndex]!,
   }));
 
   return (
@@ -69,7 +66,7 @@ export function ActivityInsightsPanel({ charts, labels }: Props) {
         title={labels.actionTitle}
         subtitle={labels.actionSubtitle}
         height={200}
-        data={donutData}
+        data={segments}
         valueFormatter={labels.formatCount}
         centerContent={
           <CabStack alignItems="center" gap="$1">
@@ -82,14 +79,14 @@ export function ActivityInsightsPanel({ charts, labels }: Props) {
           </CabStack>
         }
         footerContent={
-          surfaceLegend.length > 0 ? (
+          segments.length > 0 ? (
             <CabStack className={styles.surfaceLegend}>
-              {surfaceLegend.map((entry) => (
+              {segments.map((entry) => (
                 <CabStack key={entry.id} row alignItems="center" justifyContent="space-between" gap="$2">
                   <CabStack row alignItems="center" gap="$2" minWidth={0}>
                     <span className={styles.legendDot} style={{ backgroundColor: entry.color }} />
                     <CabText variant="caption" fontSize={11}>
-                      {labels.getSurface(entry.id)}
+                      {entry.label}
                     </CabText>
                   </CabStack>
                   <CabText variant="mono" fontSize={11} color={cabColors.text.secondary}>
@@ -98,13 +95,10 @@ export function ActivityInsightsPanel({ charts, labels }: Props) {
                 </CabStack>
               ))}
               {charts.movementBreakdown.slice(0, 3).map((entry) => (
-                <CabStack key={`movement-${entry.id}`} row alignItems="center" justifyContent="space-between" gap="$2">
-                  <CabStack row alignItems="center" gap="$2" minWidth={0}>
-                    <span className={styles.legendDot} style={{ backgroundColor: cabColors.brand.cabGold }} />
-                    <CabText variant="caption" fontSize={11}>
-                      {labels.getMovement(entry.id)}
-                    </CabText>
-                  </CabStack>
+                <CabStack key={`movement-${entry.id}`} row flexWrap="wrap" alignItems="center" justifyContent="space-between" columnGap="$2" minWidth={0}>
+                  <CabText variant="caption" fontSize={11} color={cabColors.text.secondary}>
+                    {labels.getMovement(entry.id)}
+                  </CabText>
                   <CabText variant="mono" fontSize={11} color={cabColors.text.secondary}>
                     {labels.formatCount(entry.value)} / {labels.formatUsd(entry.valueUsd)}
                   </CabText>

@@ -3,7 +3,7 @@
 import { useTranslation } from "react-i18next";
 
 import {
-  CabCard,
+  CabDetailSheet,
   CabEmptyState,
   CabErrorPanel,
   CabLoadingPanel,
@@ -11,6 +11,7 @@ import {
   CabStack,
   DataTablePagination,
 } from "@/design-system";
+import { useDetailSheetLabels } from "@/features/shared/useDetailSheet";
 import { PoolDetailComponent } from "@/features/pools/PoolDetail.component";
 import { PoolsFiltersBar } from "@/features/pools/components/PoolsFiltersBar";
 import { PoolsMetricRail } from "@/features/pools/components/PoolsMetricRail";
@@ -19,12 +20,6 @@ import { getPoolStatusColumnKey, getPoolsCoverageLabelKey } from "@/features/poo
 import type { PoolDetailRange, PoolDetailViewModel, PoolsListFilters, PoolsListViewModel, PoolsScreenState } from "@/features/pools/pools.types";
 
 import styles from "@/features/pools/PoolsWorkspace.module.css";
-
-export type PoolsExpandedBreakdown = {
-  poolId: string;
-  manualDeposits: PoolDetailViewModel["composition"]["manualDeposits"];
-  automatedStrategies: PoolDetailViewModel["composition"]["automatedStrategies"];
-};
 
 type PoolsComponentProps = {
   screenState: PoolsScreenState;
@@ -48,7 +43,6 @@ type PoolsComponentProps = {
     range: PoolDetailRange;
     onRangeChange: (range: PoolDetailRange) => void;
     onRetry: () => void;
-    onClose: () => void;
     onOpenDeposits?: () => void; // Added onOpenDeposits
   } | null;
   onRetry: () => void;
@@ -57,15 +51,15 @@ type PoolsComponentProps = {
   onPageChange: (page: number) => void;
   onPageSizeChange: (pageSize: number) => void;
   onSelectPool: (poolId: string) => void;
-  expandedPoolId: string | null;
-  onToggleExpand: (poolId: string) => void;
-  expandedComposition: PoolsExpandedBreakdown | null;
-  expandedCompositionIsLoading: boolean;
-  expandedCompositionErrorCode: string | null;
+  onCloseDetail: () => void;
+  onPreviousRow?: () => void;
+  onNextRow?: () => void;
+  sheetPosition: { position: number; total: number } | null;
 };
 
 export function PoolsComponent(input: PoolsComponentProps) {
   const { t } = useTranslation(["pools", "coverage", "common"]);
+  const sheetLabels = useDetailSheetLabels();
 
   if (input.screenState === "loading") {
     return <CabLoadingPanel label={t("pools:states.loading")} />;
@@ -103,7 +97,7 @@ export function PoolsComponent(input: PoolsComponentProps) {
   }
 
   return (
-    <div className={[styles.workspace, input.detailPanel ? styles.withDetail : ""].filter(Boolean).join(" ")}>
+    <div className={styles.workspace}>
       <div className={styles.listColumn}>
         <CabStack gap="$3">
           <CabSectionHeader title={t("pools:title")} subtitle={t("pools:subtitle")} />
@@ -143,19 +137,13 @@ export function PoolsComponent(input: PoolsComponentProps) {
           <PoolsTable
             items={input.viewModel.items}
             selectedPoolId={input.selectedPoolId}
-            expandedPoolId={input.expandedPoolId}
-            onToggleExpand={input.onToggleExpand}
-            expandedBreakdown={input.expandedComposition}
-            expandedBreakdownIsLoading={input.expandedCompositionIsLoading}
-            expandedBreakdownErrorCode={input.expandedCompositionErrorCode}
             labels={{
-              expandRow: t("pools:actions.expandRow"),
-              collapseRow: t("pools:actions.collapseRow"),
               pool: t("pools:title"),
               value: t("pools:table.value"),
               averageCapital: t("pools:table.averageCapital"),
               valueAsOf: (value) => t("pools:valueAsOf", { value }),
               idleValue: (value) => t("pools:values.idleValueAmount", { value }),
+              idleValueAsOf: (value, date) => t("pools:values.idleValueAmountAsOf", { value, date }),
               portfolioShare: t("pools:table.portfolioShare"),
               rewards: t("pools:table.rewards"),
               apr: t("pools:table.apr"),
@@ -166,29 +154,6 @@ export function PoolsComponent(input: PoolsComponentProps) {
               outOfRange: t("pools:table.outOfRange"),
               unknown: t("pools:values.unavailable"),
               estimatedMetrics: t("pools:table.estimatedMetrics"),
-              composition: {
-                manualDeposits: t("pools:composition.manualDeposits"),
-                automatedStrategies: t("pools:composition.automatedStrategies"),
-                loading: t("pools:composition.loading"),
-                unavailable: t("pools:composition.unavailable"),
-                columns: {
-                  id: t("pools:composition.columns.id"),
-                  type: t("pools:composition.columns.type"),
-                  range: t("pools:composition.columns.range"),
-                  staking: t("pools:composition.columns.staking"),
-                  underlying: t("pools:composition.columns.underlying"),
-                  apr: t("pools:composition.columns.apr"),
-                },
-                typeManual: t("pools:composition.typeManual"),
-                typeAutomated: t("pools:composition.typeAutomated"),
-                staked: t("pools:composition.staked"),
-                unstaked: t("pools:composition.unstaked"),
-                closed: t("pools:composition.closed"),
-                managedAutomatically: t("pools:composition.managedAutomatically"),
-                inRange: t("pools:composition.inRange"),
-                outOfRange: t("pools:composition.outOfRange"),
-                rangeUnknown: t("pools:composition.rangeUnknown"),
-              },
             }}
             getCoverageLabel={(coverageStatus) => t(getPoolsCoverageLabelKey(coverageStatus))}
             getStatusLabel={(pool) => t(getPoolStatusColumnKey(pool))}
@@ -213,24 +178,29 @@ export function PoolsComponent(input: PoolsComponentProps) {
           />
         </CabStack>
       </div>
-      {input.detailPanel ? (
-        <aside className={styles.detailColumn}>
-          <div className={styles.detailBody}>
-            <CabCard density="compact">
-            <PoolDetailComponent
-              screenState={input.detailPanel.screenState}
-              viewModel={input.detailPanel.viewModel}
-              errorCode={input.detailPanel.errorCode}
-              range={input.detailPanel.range}
-              onClose={input.detailPanel.onClose}
-              onRangeChange={input.detailPanel.onRangeChange}
-              onRetry={input.detailPanel.onRetry}
-              onOpenDeposits={input.detailPanel.onOpenDeposits} // Pass onOpenDeposits to PoolDetailComponent
-            />
-            </CabCard>
-          </div>
-        </aside>
-      ) : null}
+      <CabDetailSheet
+        open={Boolean(input.detailPanel)}
+        onClose={input.onCloseDetail}
+        title={input.viewModel.items.find((item) => item.poolId === input.selectedPoolId)?.label ?? t("pools:sections.detail")}
+        subtitle={null}
+        labels={sheetLabels}
+        onPrevious={input.onPreviousRow}
+        onNext={input.onNextRow}
+        position={input.sheetPosition}
+        rowId={input.selectedPoolId ?? null}
+      >
+        {input.detailPanel ? (
+          <PoolDetailComponent
+            screenState={input.detailPanel.screenState}
+            viewModel={input.detailPanel.viewModel}
+            errorCode={input.detailPanel.errorCode}
+            range={input.detailPanel.range}
+            onRangeChange={input.detailPanel.onRangeChange}
+            onRetry={input.detailPanel.onRetry}
+            onOpenDeposits={input.detailPanel.onOpenDeposits}
+          />
+        ) : null}
+      </CabDetailSheet>
     </div>
   );
 }

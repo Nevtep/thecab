@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { assertAuthenticatedWallet } from "@/server/auth/walletAuth";
 import { assertSupportedChain, SUPPORTED_CHAIN_ID } from "@/server/chains";
 import { getRecentOverviewChart, normalizeOverviewRange } from "@/server/overview/getRecentOverview";
 import { OVERVIEW_RANGES } from "@/server/overview/overview.types";
@@ -16,6 +17,7 @@ const activeWarmups = new Set<string>();
 export async function POST(request: Request) {
   try {
     const payload = warmOverviewSchema.parse(await request.json());
+    await assertAuthenticatedWallet(payload.walletAddress, "OVERVIEW_WARMUP_UNAUTHORIZED");
     assertSupportedChain(payload.chainId);
 
     const normalizedRange = normalizeOverviewRange(payload.range);
@@ -64,6 +66,7 @@ export async function POST(request: Request) {
     }
 
     const message = error instanceof Error ? error.message : "Unknown error";
+    if (message === "OVERVIEW_WARMUP_UNAUTHORIZED") return NextResponse.json({ code: "UNAUTHORIZED" }, { status: 401 });
     const code = message.startsWith("UNSUPPORTED_CHAIN") ? "UNSUPPORTED_CHAIN" : "OVERVIEW_WARMUP_FAILED";
 
     return NextResponse.json(

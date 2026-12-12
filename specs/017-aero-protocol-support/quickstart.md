@@ -42,6 +42,14 @@ pnpm accounting:reconcile <wallet>
 
 - [ ] All checks pass, or each failure is understood.
 
+Compare the wallet token balances rebuilt from the analysed history with the on-chain balances at the last analysed block (read-only; needs a fresh analysis):
+
+```bash
+pnpm accounting:balances <wallet>
+```
+
+- [ ] Every token matches, or each difference is listed with its rebuilt and on-chain amounts. The command does not explain differences.
+
 ## Live state (phase 5)
 
 Evidence for each line: a screenshot, and the transaction hash when a value comes from one.

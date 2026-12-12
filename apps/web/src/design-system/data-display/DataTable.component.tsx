@@ -9,7 +9,7 @@ import {
   type SortingState,
   useReactTable,
 } from "@tanstack/react-table";
-import { Fragment, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { DataTableEmptyState } from "@/design-system/data-display/DataTableEmptyState.component";
 import { DataTableHeader } from "@/design-system/data-display/DataTableHeader.component";
@@ -45,10 +45,14 @@ export type DataTableProps<TData extends RowData> = {
   emptyState?: ReactNode;
   toolbar?: ReactNode;
   stickyHeader?: boolean;
+  /**
+   * Row activation contract: when rows are selectable the whole row is clickable and keyboard-activatable
+   * (Enter / Space), shows a selected state, and carries `data-row-id` so a detail sheet can return focus to it.
+   */
   getRowCanSelect?: (row: TData) => boolean;
-  expandedRowIds?: string[];
-  getRowCanExpand?: (row: TData) => boolean;
-  renderExpandedRow?: (row: TData) => ReactNode;
+  /** Rows arrive already sorted (server-side sorting): headers only report the requested sort. */
+  manualSorting?: boolean;
+  density?: "comfortable" | "compact";
 };
 
 export function DataTable<TData extends RowData>({
@@ -66,14 +70,12 @@ export function DataTable<TData extends RowData>({
   toolbar,
   stickyHeader = true,
   getRowCanSelect,
-  expandedRowIds,
-  getRowCanExpand,
-  renderExpandedRow,
+  manualSorting = false,
+  density = "comfortable",
 }: DataTableProps<TData>) {
   const [internalSorting, setInternalSorting] = useState<SortingState>([]);
   const resolvedSorting = sorting ?? internalSorting;
   const handleSortingChange = onSortingChange ?? setInternalSorting;
-  const expandedRowIdSet = new Set(expandedRowIds ?? []);
 
   // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
@@ -86,10 +88,12 @@ export function DataTable<TData extends RowData>({
       sorting: resolvedSorting,
     },
     onSortingChange: handleSortingChange,
+    manualSorting,
+    // A server-sorted table always has one sort: a header click toggles its direction, never clears it.
+    enableSortingRemoval: !manualSorting,
   });
 
   const rows = table.getRowModel().rows;
-  const visibleColumnCount = table.getVisibleLeafColumns().length;
   const isEmpty = rows.length === 0;
   const resolvedLoadingState = loadingState ?? <DataTableLoadingState />;
   const resolvedEmptyState = emptyState ?? <DataTableEmptyState />;
@@ -104,32 +108,17 @@ export function DataTable<TData extends RowData>({
       ) : (
         <div className={styles.tableShell}>
           <div className={styles.scrollArea}>
-            <table className={styles.table}>
+            <table className={[styles.table, density === "compact" ? styles.compactTable : ""].filter(Boolean).join(" ")}>
               <DataTableHeader table={table} stickyHeader={stickyHeader} />
               <tbody>
                 {rows.map((row) => (
-                  <Fragment key={row.id}>
-                    <DataTableRow
-                      row={row}
-                      selected={selectedRowId === row.id}
-                      selectable={getRowCanSelect ? getRowCanSelect(row.original) : Boolean(onRowSelect)}
-                      expanded={Boolean(
-                        renderExpandedRow &&
-                        expandedRowIdSet.has(row.id) &&
-                        (getRowCanExpand ? getRowCanExpand(row.original) : true),
-                      )}
-                      onSelect={onRowSelect}
-                    />
-                    {renderExpandedRow &&
-                    expandedRowIdSet.has(row.id) &&
-                    (getRowCanExpand ? getRowCanExpand(row.original) : true) ? (
-                      <tr className={styles.expandedRow}>
-                        <td className={[styles.cell, styles.expandedRowCell].join(" ")} colSpan={visibleColumnCount}>
-                          <div className={styles.expandedRowContent}>{renderExpandedRow(row.original)}</div>
-                        </td>
-                      </tr>
-                    ) : null}
-                  </Fragment>
+                  <DataTableRow
+                    key={row.id}
+                    row={row}
+                    selected={selectedRowId === row.id}
+                    selectable={getRowCanSelect ? getRowCanSelect(row.original) : Boolean(onRowSelect)}
+                    onSelect={onRowSelect}
+                  />
                 ))}
               </tbody>
             </table>

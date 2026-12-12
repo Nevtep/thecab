@@ -42,7 +42,7 @@
 - **Riesgo**: arranque en frío de Trigger y cuota de Moralis/Alchemy si muchos usuarios entran a la vez; se acota con las colas existentes (`TRIGGER_QUEUE_*`).
 
 ## Criterios de aceptación
-- [ ] Cantidades coinciden exactamente con la verdad on-chain; USD con el error de precio explicado.
+- [x] Cantidades coinciden exactamente con la verdad on-chain; USD con el error de precio explicado. *(2026-12-11, ver "Cierre de pendientes".)*
 - [x] Posiciones stakeadas aparecen sin depender del historial.
 - [x] AERO pendiente visible y distinto de cero donde corresponde.
 - [x] Ningún valor "actual" proviene de un evento histórico (si no se puede leer, se muestra el persistido marcado).
@@ -63,7 +63,27 @@
 ## Auditoría final (2026-12-07)
 - Corregido: los gauges CL nuevos no exponen `rewardToken()`, por lo que el AERO pendiente se leía pero no se mostraba. El token es el AERO nuevo del registro: en las tx `0x53bd1521…` y `0xe6993633…` la wallet recibió exactamente el `earned(wallet)` previo.
 - Cantidades: la posición sin stake de la wallet de referencia coincide exactamente con un `decreaseLiquidity` simulado en el mismo bloque. Las dos stakeadas no admiten esa simulación (revierte) y usan el mismo cálculo.
-- Abierto: el primer criterio de aceptación; falta contrastar los precios USD contra una fuente externa y los vectores de 20 posiciones del set de verdad (F1-T1).
-- Abierto: documentar la diferencia contra el cálculo en doble precisión (F1-T1).
-- Abierto: verificación manual en navegador. La primera lectura en frío tarda unos 18 s (se mide en F5-T3).
+- ~~Abierto: el primer criterio de aceptación; falta contrastar los precios USD contra una fuente externa y los vectores de 20 posiciones del set de verdad (F1-T1).~~ Cerrado el 2026-12-11 (ver abajo).
+- ~~Abierto: documentar la diferencia contra el cálculo en doble precisión (F1-T1).~~ Cerrado el 2026-12-11 (ver abajo).
+- Abierto: verificación manual en navegador. La primera lectura en frío tarda unos 18 s (se mide en F5-T3). Sigue abierto: solo lo puede firmar el usuario.
 - Última review (8 hallazgos, corregidos): saldos de estrategias leídos al bloque del snapshot y wrappers oficiales por dirección; lecturas parciales de wrappers y votos informadas; rango independiente del precio; fecha del dato en Pools y Strategies; nota de cobertura reconstruida. Un pool con inventario residual conserva sus valores persistidos y fechados para no contar dos veces el capital (conciliarlo es F3).
+
+## Cierre de pendientes (2026-12-11)
+
+Rama `aero/fase-1-2-pendientes`; seguimiento en `odd/tasks/aero-fase-1-2-pendientes.md`.
+
+- **Cantidades exactas (F1-T1).** `src/server/analysis/engine-v2/regression/fixtures/truth-set-2026-12/cl-positions-base.json` guarda 22 posiciones CL reales de Aero en manos de gauges (ninguna wallet involucrada): `positions`, `slot0` y lo que devuelve `decreaseLiquidity` simulado con `eth_call` desde el gauge dueño en el mismo bloque. Hay posiciones dentro, debajo y encima del rango, y tokens de 6, 8 y 18 decimales. En las 22, `getAmountsForLiquidity` coincide al último dígito con el contrato (`src/server/live/clMath.truthSet.test.ts`). Esto también cubre las posiciones stakeadas que en la auditoría no se pudieron simular desde la wallet.
+- **Diferencia contra doble precisión (F1-T1).** Sobre las mismas posiciones, el cálculo anterior (`Math.pow(1.0001, tick / 2)` y `Number(liquidity)`, `computePositionAmounts` en `readAerodromeManualPositions.ts`) acierta en unidades crudas solo 5 de 28 montos no nulos. El error relativo mediano es de alrededor de 1e-10 y el peor de alrededor de 8e-8. El mismo test lo mide. Ese cálculo ya no tiene llamadas en producción: solo lo usa `decodeDepositLifecycle`, que solo importa su propio test.
+- **USD contra una fuente externa.** El 2026-12-11 a las 05:27 UTC se pidió el precio actual de Alchemy (la fuente de la app) y el de DefiLlama (`coins.llama.fi`, solo direcciones de contrato), con pocos segundos de diferencia entre ambos:
+
+  | Token | Alchemy | DefiLlama | Diferencia |
+  |---|---|---|---|
+  | AERO | 0,32680 | 0,32684 | −0,01 % |
+  | WETH | 1.451,32 | 1.448,31 | +0,21 % |
+  | USDC | 1,00206 | 0,99987 | +0,22 % |
+  | cbBTC | 46.651,08 | 46.658,09 | −0,02 % |
+
+  El USD de una posición es cantidad exacta × precio de Alchemy. Su error es el del precio: en esta muestra no superó el 0,22 %. La app no arbitra entre fuentes.
+- **F1-T6 (análisis incremental al login).** Ya estaba cumplido: `src/analysis/loginRefresh.ts` (24 h, configurable, no duplica un run activo), `LoginRefreshTrigger.tsx` y los tests de `loginRefresh.test.ts`.
+- **Sigue abierto:** la verificación manual en navegador. Solo la puede hacer el usuario.
+

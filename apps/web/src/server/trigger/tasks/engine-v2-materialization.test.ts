@@ -344,7 +344,7 @@ test("buildGaugePoolIdByGaugeAddress ignores legacy UUID pool ids from lifecycle
   );
 });
 
-const ALL_SURFACES = ["activity", "deposits", "governance", "pools", "residuals", "rewards", "strategies"];
+const ALL_SURFACES = ["activity", "balance_check", "deposits", "governance", "pools", "portfolio", "residuals", "rewards", "strategies"];
 
 async function publishedScopes(loaded: typeof events) {
   const published: Array<{ recomputed?: { chainId: number; walletAddress: string; surfaces: readonly string[] } }> = [];
@@ -405,6 +405,27 @@ test("hydrateAccountingInputWithPersistedPrices values a reward from its own tok
   assert.equal(unpriced?.valueUsd, undefined);
 });
 
+test("a movement priced only by a quote far from the transfer is marked as stale; a near quote is not", () => {
+  const occurredAt = new Date("2026-09-11T00:00:00.000Z");
+  const aero = "0x00000000000000000000000000000000000000aa";
+  const event = {
+    id: "send", chainId: 8453, walletAddress: payload.walletAddress, eventType: "cash_out_token_transfer", eventFamily: "cash",
+    occurredAt, txHash: "0xsend", sequenceIndex: 0, coverageStatus: "full", confidence: "high", reasonCodes: [], metadataJson: {},
+    evidenceJson: { movements: [{ assetType: "erc20", direction: "out", tokenAddress: aero, amountRaw: "1000000000000000000" }] },
+  };
+  const hydrate = (pricedAt: Date) => (hydrateAccountingInputWithPersistedPrices({
+    accountingInput: { events: [event], links: [] },
+    tokenMetadataRows: [{ tokenAddress: aero, decimals: 18 }] as never,
+    pricePointRows: [{ tokenAddress: aero, priceUsd: "0.4", pricedAt }] as never,
+  }).events[0]!.evidenceJson as { movements: Array<Record<string, unknown>> }).movements[0]!;
+  const near = hydrate(new Date(occurredAt.getTime() - 30 * 60 * 1000));
+  assert.equal(Number(near.valueUsdAtEvent), 0.4);
+  assert.equal(near.priceStale, undefined);
+  const old = hydrate(new Date(occurredAt.getTime() - 20 * 24 * 60 * 60 * 1000));
+  assert.equal(Number(old.valueUsdAtEvent), 0.4);
+  assert.equal(old.priceStale, true);
+});
+
 const AERO_LEGACY = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
 const AERO_NEW = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
 const USDC = "0x00000000000000000000000000000000000000bb";
@@ -459,6 +480,7 @@ test("event movements are valued with the WETH price for native ETH and with the
   const hydrated = hydrateAccountingInputWithPersistedPrices({
     accountingInput: {
       events: [{
+        chainId: 8453,
         eventType: "cash_in_native",
         occurredAt: new Date("2026-09-09T12:00:00Z"),
         metadataJson: {},
@@ -479,6 +501,25 @@ test("event movements are valued with the WETH price for native ETH and with the
 
   const movements = (hydrated.events[0]!.evidenceJson as { movements: Array<{ valueUsdAtEvent?: string }> }).movements;
   assert.deepEqual(movements.map((movement) => Number(movement.valueUsdAtEvent)), [200, 3]);
+});
+
+test("a native movement is valued with its own chain's wrapped token and stays unpriced where the chain has none", async () => {
+  const { hydrateAccountingInputWithPersistedPrices } = await import("./engine-v2-materialization.task");
+  const occurredAt = new Date("2026-09-09T12:00:00Z");
+  const native = { direction: "out", assetType: "native", tokenAddress: null, amountRaw: "1000000000000000000" };
+  const hydrated = hydrateAccountingInputWithPersistedPrices({
+    accountingInput: {
+      events: [1, 5042].map((chainId) => ({ chainId, eventType: "bridge_remote_call", occurredAt, metadataJson: {}, evidenceJson: { movements: [native] } })),
+    } as never,
+    tokenMetadataRows: [],
+    pricePointRows: [
+      // A Base WETH price must never stand for another chain's native coin.
+      { tokenAddress: "0x4200000000000000000000000000000000000006", pricedAt: occurredAt, priceUsd: "100" },
+      { tokenAddress: "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", pricedAt: occurredAt, priceUsd: "300" },
+    ],
+  });
+  const values = hydrated.events.map((event) => (event.evidenceJson as { movements: Array<{ valueUsdAtEvent?: string | null }> }).movements[0]!.valueUsdAtEvent ?? null);
+  assert.deepEqual(values.map((value) => (value === null ? null : Number(value))), [300, null]);
 });
 
 test("a strategy exit does not count its emissions as withdrawn capital", () => {
@@ -512,4 +553,98 @@ test("arrival value prices what the transferred shares held that day, and needs 
   });
 
   assert.deepEqual([...values], [["full", "100"]]);
+});
+
+test("the analysis stores the balance check, and a failed on-chain read as unavailable", async () => {
+  const persist = async (reconcileBalances: NonNullable<Parameters<typeof runEngineV2AccountChronological>[1]>["reconcileBalances"]) => {
+    const persisted: Array<{ surface: string; rowKey: string; rowJson: unknown }> = [];
+    let surfaces: readonly string[] = [];
+    await runEngineV2AccountChronological(payload, {
+      loadAccountingInput: async () => ({ events }),
+      loadMaterializationContext: async () => emptyMaterializationContext(),
+      persistAccounting: async () => undefined,
+      persistRows: async ({ rows, recomputed }) => {
+        persisted.push(...rows);
+        surfaces = recomputed?.surfaces ?? [];
+      },
+      reconcileBalances,
+      trigger: async () => undefined,
+    });
+    return { rows: persisted.filter((row) => row.surface === "balance_check"), surfaces };
+  };
+
+  const matched = await persist(async () => ({
+    block: "9",
+    transactionCount: 2,
+    rows: [{ tokenAddress: "0x00000000000000000000000000000000000000aa", rebuiltRaw: "2", onChainRaw: "2", differenceRaw: "0", status: "match" }],
+  }));
+  assert.deepEqual(matched.rows.map((row) => row.rowJson), [
+    { status: "match", block: "9", matchCount: 1, differsCount: 0, unavailableCount: 0 },
+  ]);
+  // A later analysis replaces the previous check.
+  assert.ok(matched.surfaces.includes("balance_check"));
+
+  const failed = await persist(async () => { throw new Error("rpc down"); });
+  assert.deepEqual(failed.rows.map((row) => (row.rowJson as { status: string }).status), ["unavailable"]);
+});
+
+test("the analysis stores the daily asset quantities, and a failed read keeps the previous ones", async () => {
+  const run = async (loadAssetQuantityHistory: NonNullable<Parameters<typeof runEngineV2AccountChronological>[1]>["loadAssetQuantityHistory"]) => {
+    const persisted: Array<{ surface: string; rowKey: string; chainId: number }> = [];
+    let surfaces: readonly string[] = [];
+    await runEngineV2AccountChronological(payload, {
+      loadAccountingInput: async () => ({ events }),
+      loadMaterializationContext: async () => emptyMaterializationContext(),
+      persistAccounting: async () => undefined,
+      persistRows: async ({ rows, recomputed }) => {
+        persisted.push(...rows);
+        surfaces = recomputed?.surfaces ?? [];
+      },
+      loadAssetQuantityHistory,
+      trigger: async () => undefined,
+    });
+    return { rows: persisted.filter((row) => row.surface === "asset_quantities"), surfaces };
+  };
+  const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+
+  const stored = await run(async () => ({
+    decimalsByToken: new Map([[USDC, 6]]),
+    transactions: [{
+      occurredAt: new Date("2026-07-01T12:00:00.000Z"), fromAddress: null, receiptStatus: "1", transactionFeeNative: null,
+      movements: [{ assetType: "erc20", tokenAddress: USDC, direction: "in", amountRaw: "5000000", movementKind: "transfer" }],
+    }],
+  }));
+  assert.deepEqual(stored.rows.map((row) => row.rowKey), ["asset_quantities:summary", `asset_quantities:${USDC}`]);
+  assert.ok(stored.rows.every((row) => row.chainId === payload.chainId));
+  // A later analysis replaces the previous quantities.
+  assert.ok(stored.surfaces.includes("asset_quantities"));
+
+  const failed = await run(async () => { throw new Error("db down"); });
+  assert.deepEqual(failed.rows, []);
+  assert.ok(!failed.surfaces.includes("asset_quantities"));
+});
+
+test("after persisting the rows the analysis backfills hourly prices, and a failure does not stop it", async () => {
+  const calls: Array<{ chainId: number; walletAddress: string }> = [];
+  const triggered: string[] = [];
+  const run = (backfillHourlyPrices: NonNullable<Parameters<typeof runEngineV2AccountChronological>[1]>["backfillHourlyPrices"]) =>
+    runEngineV2AccountChronological(payload, {
+      loadAccountingInput: async () => ({ events }),
+      loadMaterializationContext: async () => emptyMaterializationContext(),
+      persistAccounting: async () => undefined,
+      persistRows: async () => undefined,
+      backfillHourlyPrices,
+      trigger: async (taskId) => {
+        triggered.push(taskId);
+      },
+    });
+  await run(async (input) => {
+    calls.push(input);
+    return { storedCount: 3, failedTokenAddresses: [] };
+  });
+  await run(async () => {
+    throw new Error("provider down");
+  });
+  assert.deepEqual(calls, [{ chainId: payload.chainId, walletAddress: payload.walletAddress }]);
+  assert.deepEqual(triggered, ["engine-v2-materialize-read-models", "engine-v2-materialize-read-models"]);
 });

@@ -68,6 +68,7 @@
       "position": "Position",
       "pool": "Pool",
       "status": "Status",
+      "statusBadge": "Range status",
       "opened": "Opened",
       "closed": "Closed",
       "openedValue": "Opened value",
@@ -245,5 +246,101 @@
     "closeDetail": "Close deposit detail",
     "clearFilter": "Clear filter",
     "sortBy": "Sort by {{column}}"
+  },
+  "aeroBreakEven": {
+    "title": "AERO break-even price",
+    "basis": {
+      "realized": "Realized",
+      "current": "At current price, changes with the market",
+      "mixed": "Realized and at current price"
+    },
+    "status": {
+      "covered_by_other_income": "Covered by other income",
+      "covered": "AERO covers the impermanent loss",
+      "not_covered": "AERO does not cover the impermanent loss",
+      "no_aero": "No AERO earned to cover it",
+      "unavailable": "Unavailable"
+    },
+    "labels": {
+      "breakEvenPrice": "Break-even AERO price",
+      "currentAeroPrice": "Current AERO price",
+      "margin": "Margin",
+      "aeroEarned": "AERO earned",
+      "aeroClaimed": "AERO claimed",
+      "aeroPending": "AERO pending",
+      "otherIncome": "Other income",
+      "rewards": "Rewards",
+      "impermanentLoss": "Impermanent loss",
+      "differenceVsHolding": "Difference vs holding",
+      "deposits": "Deposits included"
+    },
+    "anyPrice": "Any price",
+    "lowerBound": "At least {{amount}} (claimed only, partial)",
+    "depositCounts": "{{included}} included, {{excluded}} left out",
+    "notes": {
+      "formula": "Break-even = (−impermanent loss − other income) / AERO earned. Margin = current price / break-even − 1.",
+      "realizedReference": "For a closed deposit the break-even price is a reference, not advice to sell or hold AERO: the impermanent loss is already realized, and keeping the AERO is a separate bet on its price.",
+      "allAeroAtCurrentPrice": "All AERO earned is valued at the current price, including AERO already sold, staked or moved."
+    }
+  },
+  "positionBreakEven": {
+    "anyPrice": "Any price",
+    "depositCounts": "{{included}} included, {{excluded}} left out",
+    "labels": {
+      "currentPrice": "Current price of {{symbol}}",
+      "margin": "Margin",
+      "deposits": "Deposits included"
+    },
+    "asset": {
+      "volatileAsset": "the volatile asset",
+      "title": "Asset break-even price ({{symbol}})",
+      "basis": "Realized baskets, compared at today's price",
+      "status": {
+        "ahead": "The LP is ahead of holding at the current price",
+        "behind": "The LP is behind holding at the current price",
+        "not_price_dependent": "Does not depend on the price",
+        "unreachable": "No price makes it even",
+        "unavailable": "Unavailable"
+      },
+      "labels": {
+        "breakEvenPrice": "Price of {{symbol}} where the LP and holding are even",
+        "differenceAtCurrent": "Difference vs holding at the current price",
+        "direction": "The LP is ahead of holding"
+      },
+      "direction": {
+        "ahead_above": "above the break-even price",
+        "ahead_below": "below the break-even price"
+      },
+      "notes": {
+        "formula": "Break-even = (stable deposited − stable withdrawn − rewards) / (volatile withdrawn − volatile deposited).",
+        "forward": "A forward-looking comparison of baskets: it does not change the impermanent loss, which stays at the prices of the withdrawal block."
+      }
+    },
+    "capital": {
+      "title": "Capital break-even price ({{symbol}})",
+      "basis": {
+        "realized": "Closed deposit, compared at today's price",
+        "current": "At current price, changes with the market"
+      },
+      "status": {
+        "covered": "The capital is recovered at the current price",
+        "not_covered": "The capital is not recovered at the current price",
+        "covered_at_any_price": "The capital is recovered at any price",
+        "not_price_dependent": "Does not depend on the price",
+        "unreachable": "No price recovers the capital",
+        "unavailable": "Unavailable"
+      },
+      "labels": {
+        "breakEvenPrice": "Price of {{symbol}} that recovers the capital",
+        "moveNeeded": "Move needed from the current price",
+        "entry": "Capital put in",
+        "rewards": "Rewards",
+        "result": "Position plus rewards minus capital, at the current price"
+      },
+      "notes": {
+        "formula": "The price where the position plus its rewards equals the capital put in. It is a reference, not advice to hold or sell.",
+        "rewards": "Rewards: other income as claimed, AERO sold at what its swap brought or withdrawn from the wallet at the price of the transfer, AERO held or pending at the current price."
+      }
+    }
   }
 }

@@ -4,12 +4,15 @@ import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import type { CabBarChartProps } from "@/design-system/charts/CabBarChart";
 import type { CabLineChartProps } from "@/design-system/charts/CabLineChart";
+import type { CabRangePickerChartProps } from "@/design-system/charts/CabRangePickerChart";
+import type { TickRange } from "@/rebalance/tickMath";
 
 import {
   CabAnalysisStatusBadge,
   CabButton,
   CabCard,
   CabCoverageBadge,
+  CabDetailSheet,
   CabEmptyState,
   CabErrorPanel,
   CabInput,
@@ -45,6 +48,112 @@ const ClientCabBarChart = dynamic<CabBarChartProps<ShowcaseChartDatum>>(
     loading: () => <CabLoadingPanel label="Preparing chart previews..." />,
   },
 );
+
+const ClientCabRangePickerChart = dynamic<CabRangePickerChartProps>(
+  () => import("@/design-system/charts/CabRangePickerChart").then((module) => module.CabRangePickerChart),
+  {
+    ssr: false,
+    loading: () => <CabLoadingPanel label="Preparing chart previews..." />,
+  },
+);
+
+// Sample WETH/USDC-like pool (18/6 decimals, spacing 50): liquidity peaks around the price.
+const pickerTick = -201_220;
+const pickerSegments = Array.from({ length: 81 }, (_, index) => {
+  const tickLower = Math.floor(pickerTick / 50) * 50 + (index - 40) * 50;
+  return { tickLower, tickUpper: tickLower + 50, liquidity: 1e15 * Math.exp(-(((index - 40) / 14) ** 2)) };
+});
+const pickerHistory = Array.from({ length: 30 }, (_, index) => ({
+  timestamp: `2026-11-${String(index + 1).padStart(2, "0")}`,
+  price: 1800 + 60 * Math.sin(index / 4) + index * 2,
+}));
+
+const SHEET_ROWS = ["Row A", "Row B", "Row C"];
+
+function DetailSheetShowcase() {
+  const [selected, setSelected] = useState<number | null>(null);
+  const index = selected;
+  return (
+    <CabCard>
+      <CabStack gap="$3">
+        <CabText variant="label">Detail sheet</CabText>
+        <CabText variant="caption">Click a row, press Enter or Space on it. Esc, the backdrop or the close button closes the sheet; Left/Right move between rows.</CabText>
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <tbody>
+            {SHEET_ROWS.map((row, rowIndex) => (
+              <tr
+                key={row}
+                data-row-id={row}
+                tabIndex={0}
+                aria-selected={index === rowIndex || undefined}
+                style={{ cursor: "pointer", outlineOffset: -2 }}
+                onClick={() => setSelected(rowIndex)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    setSelected(rowIndex);
+                  }
+                }}
+              >
+                <td style={{ padding: 10, borderBottom: `1px solid ${cabColors.surface.border}`, color: cabColors.text.primary }}>{row}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </CabStack>
+      <CabDetailSheet
+        open={index !== null}
+        onClose={() => setSelected(null)}
+        title={index === null ? "" : SHEET_ROWS[index]}
+        subtitle={<CabText variant="caption">Showcase detail</CabText>}
+        labels={{ close: "Close detail", previous: "Previous row", next: "Next row" }}
+        onPrevious={index !== null && index > 0 ? () => setSelected(index - 1) : undefined}
+        onNext={index !== null && index < SHEET_ROWS.length - 1 ? () => setSelected(index + 1) : undefined}
+        position={index === null ? null : { position: index + 1, total: SHEET_ROWS.length }}
+        rowId={index === null ? null : SHEET_ROWS[index]}
+        footer={<CabButton tone="secondary" onPress={() => setSelected(null)}>Done</CabButton>}
+      >
+        <CabText variant="body">Detail content of {index === null ? "" : SHEET_ROWS[index]}.</CabText>
+      </CabDetailSheet>
+    </CabCard>
+  );
+}
+
+function RangePickerShowcase() {
+  const [pickerRange, setPickerRange] = useState<TickRange>({ tickLower: -201_600, tickUpper: -200_850 });
+  const [inverted, setInverted] = useState(false);
+  return (
+    <ClientCabRangePickerChart
+      liquidity={pickerSegments}
+      priceHistory={pickerHistory}
+      tick={pickerTick}
+      tickSpacing={50}
+      decimals0={18}
+      decimals1={6}
+      range={pickerRange}
+      currentRange={{ tickLower: -201_600, tickUpper: -200_850 }}
+      onRangeChange={setPickerRange}
+      inverted={inverted}
+      onInvertedChange={setInverted}
+      dailyMove={0.025}
+      labels={{
+        title: "Range Picker",
+        quote: { direct: "USDC per WETH", inverted: "WETH per USDC" },
+        min: "Min price",
+        max: "Max price",
+        currentPrice: "Current price",
+        invert: "Invert",
+        decrease: "Decrease",
+        increase: "Increase",
+        liquidity: "Liquidity",
+        priceHistory: "Price history",
+        liquidityUnavailable: "Liquidity unavailable",
+        priceHistoryUnavailable: "No price history",
+        shortcuts: { current_width: "Same width", one_tick: "±1 tick", daily_move: "± daily move", full: "Full range" },
+      }}
+    />
+  );
+}
 
 type ColorGroup = {
   group: string;
@@ -267,6 +376,10 @@ export default function DesignSystemShowcasePage() {
             series={[{ key: "rewards", label: "Rewards" }]}
           />
         </div>
+
+        <RangePickerShowcase />
+
+        <DetailSheetShowcase />
 
         <div
           style={{

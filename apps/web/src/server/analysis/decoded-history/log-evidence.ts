@@ -1,4 +1,4 @@
-import { ERC20_APPROVAL_TOPIC, ERC20_TRANSFER_TOPIC } from "./constants";
+import { ERC20_APPROVAL_TOPIC, ERC20_TRANSFER_TOPIC, UNWRAP_TOPIC, WRAP_TOPIC } from "./constants";
 import { normalizeAddress, topicAddress } from "./address";
 import type {
   MoralisDecodedLog,
@@ -53,6 +53,37 @@ export function approvalLogs(tx: MoralisDecodedTransaction): TokenApprovalEviden
 
 export function hasInternalError(tx: MoralisDecodedTransaction) {
   return (tx.internal_transactions ?? []).some((internal) => internal.error);
+}
+
+/** Native value that reached the wallet through a call that did not revert. */
+export function hasInboundNativeTransfer(tx: MoralisDecodedTransaction, walletAddress: string) {
+  return (tx.internal_transactions ?? []).some((internal) =>
+    !internal.error && normalizeAddress(internal.to) === walletAddress && positiveAmount(internal.value));
+}
+
+function positiveAmount(value: string | null | undefined) {
+  try {
+    return BigInt(value || "0") > 0n;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A wrap or unwrap of the chain's native coin made for the wallet. It emits no
+ * `Transfer`: the wrapped token is minted to, or burned from, the account named
+ * in the event, whatever the calldata was (an empty-calldata send wraps too).
+ */
+export function walletWrapLog(log: MoralisDecodedLog, walletAddress: string, wrappedNativeAddress: string | null) {
+  if (!wrappedNativeAddress || log.address?.toLowerCase() !== wrappedNativeAddress.toLowerCase()) return null;
+  const topic = log.topic0?.toLowerCase();
+  if (topic !== WRAP_TOPIC && topic !== UNWRAP_TOPIC) return null;
+  if (!log.topic1 || topicAddress(log.topic1).toLowerCase() !== walletAddress.toLowerCase() || !log.data) return null;
+  return {
+    direction: topic === WRAP_TOPIC ? "in" as const : "out" as const,
+    movementKind: topic === WRAP_TOPIC ? "wrap" : "unwrap",
+    amountRaw: BigInt(log.data).toString(),
+  };
 }
 
 export function hasSwapLog(tx: MoralisDecodedTransaction) {

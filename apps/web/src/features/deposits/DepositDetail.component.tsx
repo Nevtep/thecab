@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -19,6 +20,9 @@ import { CoverageStatement } from "@/features/data-coverage/CoverageStatement.co
 import { DepositCoveredRangeNote } from "@/features/deposits/components/DepositCoveredRangeNote";
 import { DepositDetailHeader } from "@/features/deposits/components/DepositDetailHeader";
 import { DepositLifecycleTimeline } from "@/features/deposits/components/DepositLifecycleTimeline";
+import { AeroBreakEvenPanel } from "@/features/deposits/components/AeroBreakEvenPanel";
+import { mapAeroBreakEvenToViewModel } from "@/features/deposits/aeroBreakEven.mappers";
+import { mapAssetBreakEvenToViewModel, mapCapitalBreakEvenToViewModel } from "@/features/deposits/positionBreakEven.mappers";
 import { DepositPerformanceDecomposition } from "@/features/deposits/components/DepositPerformanceDecomposition";
 import { DepositRangeIndicator } from "@/features/deposits/components/DepositRangeIndicator";
 import { DepositStrategiesCrossLink } from "@/features/deposits/components/DepositStrategiesCrossLink";
@@ -35,6 +39,15 @@ type DepositDetailComponentProps = {
   locale: string;
   onRetry: () => void;
   onClose?: () => void;
+  /** The position cockpit of an open concentrated deposit (spec 020 FR-011), rendered by the container. */
+  cockpit?: (deposit: DepositDetailResponse["deposit"]) => ReactNode;
+  /**
+   * Inside the Positions detail (spec 019 FR-015): the shared header and results block already show the header,
+   * the headline figures and the spec 018 blocks, so only the deposit-specific sections render here.
+   */
+  embedded?: boolean;
+  /** The range share (spec 019 FR-008a), shown with the range indicator. */
+  rangeShare?: ReactNode;
 };
 
 function explorerUrl(chainId: number, tokenId: string | null) {
@@ -44,7 +57,7 @@ function explorerUrl(chainId: number, tokenId: string | null) {
 }
 
 export function DepositDetailComponent(input: DepositDetailComponentProps) {
-  const { t } = useTranslation(["deposits", "rewards"]);
+  const { t } = useTranslation(["deposits", "rewards", "coverage"]);
   const label = (key: string, fallback: string) => t(key, { defaultValue: fallback }) ?? fallback;
 
   if (input.screenState === "loading") {
@@ -81,7 +94,7 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
 
   return (
     <CabStack gap="$4">
-      <DepositDetailHeader
+      {input.embedded ? null : <DepositDetailHeader
         title={viewModel.header.title}
         subtitle={viewModel.header.subtitle}
         statusLabel={viewModel.header.statusLabel}
@@ -92,7 +105,7 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
         viewRewardsLabel={t("navigation:items.rewards")}
         closeLabel={viewModel.actions.closeLabel}
         onClose={input.onClose}
-      />
+      />}
 
       <CoverageStatement
         state={deposit.coverageStatus}
@@ -100,7 +113,9 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
         reasons={deposit.coverageReasonCodes.map((code) => t(`coverage:reasons.${code}`, { defaultValue: code }))}
       />
 
-      <CabStack row gap="$3" flexWrap="wrap">
+      {input.cockpit?.(deposit) ?? null}
+
+      {input.embedded ? null : <CabStack row gap="$3" flexWrap="wrap">
         <CabImpactMetricCard
           label={viewModel.kpis.currentValueLabel}
           value={viewModel.kpis.currentValueValue}
@@ -117,7 +132,7 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
           accentColor={cabColors.brandExtended.signalTealRaw}
           size="compact"
         />
-      </CabStack>
+      </CabStack>}
 
       <CabCard density="spacious">
         <CabStack gap="$2">
@@ -152,6 +167,7 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
           stateTone={viewModel.range.stateTone}
         />
       ) : null}
+      {input.rangeShare ?? null}
 
       <DepositValueChart
         chart={viewModel.valueChart}
@@ -169,6 +185,38 @@ export function DepositDetailComponent(input: DepositDetailComponentProps) {
       />
 
       <DepositPerformanceDecomposition viewModel={viewModel.decomposition} />
+
+      {input.embedded ? null : <AeroBreakEvenPanel
+        viewModel={mapAeroBreakEvenToViewModel({
+          block: deposit.aeroBreakEven,
+          ns: "deposits",
+          locale: input.locale,
+          translate: (key, options) => t(key, options ?? {}),
+        })}
+      />}
+
+      {/* Also embedded: the Positions detail mounts this component and shows no other copy of these panels. */}
+      {(
+        <>
+          {/* Asset break-even is for closed deposits (spec 018 FR-014); the capital one is for every deposit (FR-015). */}
+          {deposit.status === "closed" ? <AeroBreakEvenPanel
+            viewModel={mapAssetBreakEvenToViewModel({
+              block: deposit.assetBreakEven,
+              ns: "deposits",
+              locale: input.locale,
+              translate: (key, options) => t(key, options ?? {}),
+            })}
+          /> : null}
+          <AeroBreakEvenPanel
+            viewModel={mapCapitalBreakEvenToViewModel({
+              block: deposit.capitalBreakEven,
+              ns: "deposits",
+              locale: input.locale,
+              translate: (key, options) => t(key, options ?? {}),
+            })}
+          />
+        </>
+      )}
 
       {viewModel.strategyCrossLink ? (
         <DepositStrategiesCrossLink

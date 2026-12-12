@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { runChronologicalAccounting } from "@/server/analysis/engine-v2/accounting";
 
-import { latestVotedPools, materializeDepositRows, materializePoolRows, materializeResidualRows, materializeStrategyRows } from "./dataview-materializers";
+import { latestVotedPools, materializeDepositRows, materializePoolRows, materializePortfolioRows, materializeResidualRows, materializeStrategyRows } from "./dataview-materializers";
 import { materializeAllDataViewRows } from "./index";
 import {
   collectMaterializationPoolIds,
@@ -2063,4 +2063,425 @@ test("a pool's capital includes every liquidity increase of its deposits", () =>
   const [row] = materializePoolRows(accounting, buildContext());
 
   assert.equal((row?.rowJson as { capitalEnteredUsd?: number }).capitalEnteredUsd, 150);
+});
+
+test("materializeResidualRows names a native ETH balance with the chain's coin", () => {
+  const accounting = {
+    events: [{ chainId: 8453, walletAddress: "0x0000000000000000000000000000000000000001" }],
+    residualInventory: [{
+      tokenAddress: "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      amountRaw: "1500000000000000000",
+      poolId: null,
+      sourceWithdrawalId: null,
+      sourceEventId: null,
+      consumedByEventIds: [],
+      valueUsdAtEvent: null,
+      coverageStatus: "partial",
+      reasonCodes: ["unclassified_movement"],
+    }],
+  } as unknown as Parameters<typeof materializeResidualRows>[0];
+
+  const [row] = materializeResidualRows(accounting, buildContext());
+  const json = row!.rowJson as { tokenSymbol: string; tokenDecimals: number; openAmountDecimal: string };
+
+  assert.equal(json.tokenSymbol, "ETH");
+  assert.equal(json.tokenDecimals, 18);
+  assert.equal(json.openAmountDecimal, "1.5");
+});
+
+const NEW_AERO = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
+const LEGACY_AERO = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
+
+function breakEvenAccounting(input: { withdrawals?: number; rewards?: Array<Record<string, unknown>>; coverageStatus?: string } = {}) {
+  const depositId = "8453:0x00000000000000000000000000000000000000aa:7";
+  const event = (id: string, eventType: string, day: number, movements: unknown[]) => ({
+    id, chainId: 8453, walletAddress, eventType, eventFamily: "deposit", occurredAt: new Date(Date.UTC(2026, 0, day)),
+    txHash: `0x${id}`, sequenceIndex: day, coverageStatus: "full", confidence: "high", reasonCodes: [], metadataJson: {},
+    evidenceJson: { movements },
+  });
+  const erc20 = (tokenAddress: string, direction: "in" | "out", amountRaw: string, valueUsdAtEvent: string) => ({ assetType: "erc20", tokenAddress, direction, amountRaw, valueUsdAtEvent });
+  const withdrawals = input.withdrawals ?? 1;
+  const exits = Array.from({ length: withdrawals }, (_, index) => event(`exit${index}`, "manual_position_withdraw", 10 + index, [
+    erc20(HELD_WETH, "in", String(500000000000000000n / BigInt(withdrawals)), String(1500 / withdrawals)),
+    erc20(HELD_USDC, "in", String(2500000000 / withdrawals), String(2500 / withdrawals)),
+  ]));
+  const events = [
+    event("open", "manual_position_created", 1, [erc20(HELD_WETH, "out", "1000000000000000000", "2000"), erc20(HELD_USDC, "out", "2000000000", "2000")]),
+    ...exits,
+  ];
+  const reward = (overrides: Record<string, unknown>) => ({
+    rewardId: `reward-${String(overrides.tokenAddress)}`, rewardType: "reward_claim", tokenAddress: NEW_AERO, amountRaw: "1000000000000000000000", amountUsd: "600",
+    ownerStatus: "manual_deposit", linkedEntityId: depositId, poolId: "8453:0xpool", affectsTotals: true, poolContribution: "contributes",
+    coverageStatus: "full", confidence: "high", reasonCodes: [], txHash: "0xreward", occurredAt: new Date(Date.UTC(2026, 0, 5)), ...overrides,
+  });
+  return {
+    events,
+    deposits: [{
+      depositId, tokenId: "7", poolId: "8453:0xpool", status: "closed",
+      openedAt: new Date(Date.UTC(2026, 0, 1)), closedAt: new Date(Date.UTC(2026, 0, 10 + withdrawals - 1)),
+      openedValueUsd: "4000", currentOrCloseValueUsd: "4000", capitalInUsd: "4000", capitalOutUsd: "4000", rewardsUsd: "800",
+      lifecycle: events.map((item) => ({ eventId: item.id, eventType: item.eventType, occurredAt: item.occurredAt, txHash: item.txHash, valueUsd: "4000", reasonCodes: [] })),
+      coverageStatus: input.coverageStatus ?? "full", confidence: "high", reasonCodes: [],
+    }],
+    rewards: input.rewards?.map(reward) ?? [
+      reward({}),
+      reward({ rewardType: "fee_claim", tokenAddress: HELD_USDC, amountRaw: "200000000", amountUsd: "200" }),
+      // Strategy-owned and unresolved rewards are never the deposit's.
+      reward({ ownerStatus: "strategy", linkedEntityId: "strategy-1", amountRaw: "5000000000000000000000" }),
+      reward({ ownerStatus: "unresolved", linkedEntityId: null, affectsTotals: false }),
+    ],
+    strategies: [], pools: [], residualInventory: [],
+  } as unknown as Parameters<typeof materializeDepositRows>[0];
+}
+
+function breakEvenContext() {
+  const context = buildContext();
+  for (const address of [NEW_AERO, LEGACY_AERO]) context.tokenMetadataByAddress.set(address, { tokenAddress: address, symbol: "AERO", decimals: 18 });
+  return context;
+}
+
+test("a closed deposit row stores its IL at exit prices, its claimed AERO and its other income", () => {
+  const [row] = materializeDepositRows(breakEvenAccounting(), breakEvenContext());
+  const inputs = (row?.rowJson as { aeroBreakEvenInputs: Record<string, unknown> }).aeroBreakEvenInputs;
+  // Withdrawn 4000 against holding 1 WETH at 3000 plus 2000 USDC.
+  assert.deepEqual(inputs, { ilUsd: -1000, ilReasonCodes: [], aeroClaimed: 1000, otherIncomeUsd: 200, reasonCodes: [] });
+});
+
+test("legacy AERO claims are the same token as AERO and are summed with it", () => {
+  const [row] = materializeDepositRows(breakEvenAccounting({ rewards: [
+    { tokenAddress: LEGACY_AERO, amountRaw: "2939580000000000000000", amountUsd: "1000" },
+    { tokenAddress: NEW_AERO, amountRaw: "500000000000000000", amountUsd: "1" },
+  ] }), breakEvenContext());
+  const inputs = (row?.rowJson as { aeroBreakEvenInputs: { aeroClaimed: number | null; otherIncomeUsd: number; reasonCodes: string[] } }).aeroBreakEvenInputs;
+  assert.equal(inputs.aeroClaimed, 2940.08);
+  assert.deepEqual(inputs.reasonCodes, []);
+  // Legacy AERO is AERO, never other income.
+  assert.equal(inputs.otherIncomeUsd, 0);
+});
+
+test("a closed deposit with several exits has no IL for the break-even", () => {
+  const [row] = materializeDepositRows(breakEvenAccounting({ withdrawals: 2 }), breakEvenContext());
+  const inputs = (row?.rowJson as { aeroBreakEvenInputs: { ilUsd: number | null; ilReasonCodes: string[] } }).aeroBreakEvenInputs;
+  assert.equal(inputs.ilUsd, null);
+  assert.deepEqual(inputs.ilReasonCodes, ["il_unavailable_multiple_exits"]);
+});
+
+test("a deposit without full coverage has no IL for the break-even", () => {
+  const [row] = materializeDepositRows(breakEvenAccounting({ coverageStatus: "partial" }), breakEvenContext());
+  const inputs = (row?.rowJson as { aeroBreakEvenInputs: { ilUsd: number | null; ilReasonCodes: string[] } }).aeroBreakEvenInputs;
+  assert.equal(inputs.ilUsd, null);
+  assert.deepEqual(inputs.ilReasonCodes, ["il_unavailable_coverage"]);
+});
+
+test("an AERO claim without a quantity, or other income without a price, is not guessed", () => {
+  const [row] = materializeDepositRows(breakEvenAccounting({ rewards: [
+    { tokenAddress: NEW_AERO, amountRaw: null },
+    { rewardType: "fee_claim", tokenAddress: HELD_USDC, amountRaw: "1", amountUsd: null, priceUnavailable: true },
+  ] }), breakEvenContext());
+  const inputs = (row?.rowJson as { aeroBreakEvenInputs: Record<string, unknown> }).aeroBreakEvenInputs;
+  assert.equal(inputs.aeroClaimed, null);
+  assert.equal(inputs.otherIncomeUsd, null);
+  assert.deepEqual(inputs.reasonCodes, ["aero_quantity_unavailable", "other_income_unpriced"]);
+});
+
+test("AERO without known decimals has no quantity", () => {
+  const [row] = materializeDepositRows(breakEvenAccounting(), buildContext());
+  const inputs = (row?.rowJson as { aeroBreakEvenInputs: Record<string, unknown> }).aeroBreakEvenInputs;
+  assert.equal(inputs.aeroClaimed, null);
+  assert.deepEqual(inputs.reasonCodes, ["aero_quantity_unavailable"]);
+});
+
+test("the portfolio row says what happened to the AERO the deposits earned", () => {
+  const accounting = {
+    ...breakEvenAccounting(),
+    earnedAero: {
+      claimedRaw: "1000000000000000000000",
+      heldRaw: "450000000000000000000",
+      heldByTokenRaw: { [NEW_AERO]: "400000000000000000000", [LEGACY_AERO]: "50000000000000000000" },
+      lockedClaims: [{ claimEventId: "c1", tokenAddress: NEW_AERO, amountRaw: "100000000000000000000" }],
+      lockUnresolvedClaims: [{ claimEventId: "c2", tokenAddress: NEW_AERO, amountRaw: "30000000000000000000" }],
+      outflows: [
+        { eventId: "l2", txHash: "0xl2", occurredAt: new Date(0), purpose: "lock", tokenAddress: NEW_AERO, amountRaw: "70000000000000000000", proceedsUsd: null },
+        { eventId: "w", txHash: "0xw", occurredAt: new Date(0), purpose: "unlock", tokenAddress: NEW_AERO, amountRaw: "70000000000000000000", proceedsUsd: null },
+        { eventId: "s", txHash: "0xs", occurredAt: new Date(0), purpose: "swap", tokenAddress: NEW_AERO, amountRaw: "300000000000000000000", proceedsUsd: "240" },
+        { eventId: "s2", txHash: "0xs2", occurredAt: new Date(0), purpose: "swap", tokenAddress: NEW_AERO, amountRaw: "100000000000000000000", proceedsUsd: null },
+        { eventId: "l", txHash: "0xl", occurredAt: new Date(0), purpose: "lock", tokenAddress: NEW_AERO, amountRaw: "100000000000000000000", proceedsUsd: null },
+        { eventId: "c", txHash: "0xc", occurredAt: new Date(0), purpose: "cash_out", tokenAddress: LEGACY_AERO, amountRaw: "50000000000000000000", proceedsUsd: "15" },
+        { eventId: "c2", txHash: "0xc2", occurredAt: new Date(0), purpose: "cash_out", tokenAddress: NEW_AERO, amountRaw: "20000000000000000000", proceedsUsd: null },
+        { eventId: "u", txHash: "0xu", occurredAt: new Date(0), purpose: "deployment", tokenAddress: NEW_AERO, amountRaw: "50000000000000000000", proceedsUsd: null },
+      ],
+      reasonCodes: ["earned_aero_swap_proceeds_unknown", "earned_aero_outflow_unclassified"],
+    },
+  } as unknown as Parameters<typeof materializePortfolioRows>[0];
+  const [row] = materializePortfolioRows(accounting);
+  assert.equal(row?.surface, "portfolio");
+  assert.equal(row?.rowKey, "earned_aero");
+  assert.deepEqual(row?.rowJson, {
+    claimedAero: 1000,
+    heldAero: 450,
+    soldAero: 300,
+    soldProceedsUsd: 240,
+    unpricedSoldAero: 100,
+    lockedAero: 100,
+    lockUnresolvedAero: 30,
+    withdrawnAero: 50,
+    withdrawnProceedsUsd: 15,
+    unpricedWithdrawnAero: 20,
+    bridgedAero: 0,
+    unclassifiedAero: 50,
+    reasonCodes: ["earned_aero_swap_proceeds_unknown", "earned_aero_outflow_unclassified"],
+  });
+});
+
+test("a wallet whose books did not follow earned AERO has no portfolio row", () => {
+  assert.deepEqual(materializePortfolioRows(breakEvenAccounting()), []);
+});
+
+const STRATEGY_SHARE = "0x00000000000000000000000000000000000000dd";
+
+/** A Mellow exposure: 1 WETH and 2000 USDC in, 0.5 WETH and 3200 USDC out with WETH at 3000, AERO paid on exit. */
+function strategyBreakEvenAccounting(input: { open?: boolean; rewards?: Array<Record<string, unknown>> } = {}) {
+  const exposureId = "exposure-1";
+  const erc20 = (tokenAddress: string, direction: "in" | "out", amountRaw: string, valueUsdAtEvent: string | null) => ({ assetType: "erc20", tokenAddress, direction, amountRaw, valueUsdAtEvent });
+  const event = (id: string, eventType: string, day: number, movements: unknown[]) => ({
+    id, chainId: 8453, walletAddress, eventType, eventFamily: "strategy", occurredAt: new Date(Date.UTC(2026, 0, day)),
+    txHash: `0x${id}`, sequenceIndex: day, coverageStatus: "partial", confidence: "high", reasonCodes: ["missing_explicit_evidence"],
+    metadataJson: { strategyExposureId: exposureId, wrapperAddress: STRATEGY_SHARE }, evidenceJson: { movements },
+  });
+  const events = [
+    event("sdeposit", "strategy_deposit", 1, [
+      erc20(HELD_WETH, "out", "1000000000000000000", "2000"), erc20(HELD_USDC, "out", "2000000000", "2000"), erc20(STRATEGY_SHARE, "in", "10", null),
+    ]),
+    ...(input.open ? [] : [event("swithdraw", "strategy_withdraw", 10, [
+      erc20(HELD_WETH, "in", "500000000000000000", "1500"), erc20(HELD_USDC, "in", "3200000000", "3200"),
+      erc20(NEW_AERO, "in", "50000000000000000000", "40"), erc20(STRATEGY_SHARE, "out", "10", null),
+    ])]),
+  ];
+  const reward = (overrides: Record<string, unknown>) => ({
+    rewardId: `reward-${String(overrides.rewardId ?? overrides.tokenAddress)}`, rewardType: "reward_claim", tokenAddress: NEW_AERO, amountRaw: "50000000000000000000", amountUsd: "40",
+    ownerStatus: "strategy", linkedEntityId: exposureId, poolId: "8453:0xpool", affectsTotals: true, poolContribution: "contributes",
+    coverageStatus: "full", confidence: "high", reasonCodes: [], txHash: "0xswithdraw", occurredAt: new Date(Date.UTC(2026, 0, 10)), ...overrides,
+  });
+  return {
+    events,
+    deposits: [],
+    strategies: [{
+      strategyExposureId: exposureId, strategyId: "strategy-1", wrapperAddress: STRATEGY_SHARE, poolId: "8453:0xpool",
+      currentSharesRaw: input.open ? "10" : "0", sharesReceivedRaw: "10", sharesRedeemedRaw: input.open ? "0" : "10",
+      depositedValueUsd: "4000", withdrawnValueUsd: input.open ? "0" : "4700",
+      lifecycle: events.map((item) => ({ eventId: item.id, eventType: item.eventType, txHash: item.txHash, occurredAt: item.occurredAt, valueUsd: null })),
+      coverageStatus: "partial", confidence: "high", reasonCodes: ["missing_explicit_evidence"],
+    }],
+    rewards: input.rewards?.map(reward) ?? [
+      reward({}),
+      reward({ rewardId: "fee", rewardType: "fee_claim", tokenAddress: HELD_USDC, amountRaw: "10000000", amountUsd: "10", txHash: "0xclaim" }),
+      // A deposit's AERO is never the strategy's.
+      reward({ rewardId: "deposit-aero", ownerStatus: "manual_deposit", linkedEntityId: "8453:0xpm:1", amountRaw: "7000000000000000000000" }),
+    ],
+    pools: [], residualInventory: [],
+  } as unknown as Parameters<typeof materializeStrategyRows>[0];
+}
+
+function strategyInputs(accounting: Parameters<typeof materializeStrategyRows>[0]) {
+  const [row] = materializeStrategyRows(accounting, breakEvenContext());
+  return (row?.rowJson as { impermanentLossInputs: Record<string, unknown> }).impermanentLossInputs;
+}
+
+test("a closed strategy row stores its baskets, its IL at exit prices and the AERO its exposure owns", () => {
+  assert.deepEqual(strategyInputs(strategyBreakEvenAccounting()), {
+    entryBasket: [{ tokenAddress: HELD_WETH, amount: 1 }, { tokenAddress: HELD_USDC, amount: 2000 }],
+    exitBasket: [{ tokenAddress: HELD_WETH, amount: 0.5, valueUsd: 1500 }, { tokenAddress: HELD_USDC, amount: 3200, valueUsd: 3200 }],
+    hodlValueUsd: 5000,
+    exitValueUsd: 4700,
+    ilUsd: -300,
+    ilReasonCodes: [],
+    aeroClaimed: 50,
+    otherIncomeUsd: 10,
+    reasonCodes: [],
+    rewardsUsd: 50,
+    coverageStatus: "partial",
+  });
+});
+
+test("an open strategy row stores its entry basket and no IL while its share value cannot be read", () => {
+  const inputs = strategyInputs(strategyBreakEvenAccounting({ open: true }));
+  assert.equal(inputs.ilUsd, null);
+  assert.deepEqual(inputs.ilReasonCodes, ["strategy_share_value_unreadable"]);
+  assert.deepEqual(inputs.entryBasket, [{ tokenAddress: HELD_WETH, amount: 1 }, { tokenAddress: HELD_USDC, amount: 2000 }]);
+});
+
+test("legacy AERO earned by a strategy is summed with AERO too", () => {
+  const inputs = strategyInputs(strategyBreakEvenAccounting({ rewards: [{ tokenAddress: LEGACY_AERO, txHash: "0xclaim" }] }));
+  assert.notEqual(inputs.aeroClaimed, null);
+  assert.deepEqual(inputs.reasonCodes, []);
+});
+
+test("a strategy row says its rewards are not all valued when an owned AERO claim has no price", () => {
+  const inputs = strategyInputs(strategyBreakEvenAccounting({ rewards: [{ amountUsd: null, priceUnavailable: true }] }));
+  assert.equal(inputs.rewardsUsd, null);
+  // The AERO quantity is still known.
+  assert.equal(inputs.aeroClaimed, 50);
+});
+
+// Spec 018 FR-014, FR-015: asset and capital break-even inputs ----------------------------------
+
+const BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const BASE_VOLATILE = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
+
+/** The break-even deposit fixture on real Base tokens: USDC and a volatile asset. */
+function stableVolatileFixture(input: { withdrawals?: number; earned?: boolean } = {}) {
+  const swap = (value: unknown): unknown => JSON.parse(JSON.stringify(value, (_key, item) => (item === HELD_USDC ? BASE_USDC : item === HELD_WETH ? BASE_VOLATILE : item)));
+  const base = breakEvenAccounting({ withdrawals: input.withdrawals });
+  const accounting = { ...base, events: swap(base.events), deposits: base.deposits.map((deposit) => ({ ...deposit, lifecycle: deposit.lifecycle })) } as typeof base;
+  const rewards = base.rewards.map((reward) => ({ ...reward, sourceDomainEventId: reward.tokenAddress === NEW_AERO ? "claim1" : null }));
+  const context = breakEvenContext();
+  context.poolStateByPoolId.set("8453:0xpool", { poolId: "8453:0xpool", poolAddress: "0xpool", token0Address: BASE_USDC, token1Address: BASE_VOLATILE, tickSpacing: 100, feeTierBps: null });
+  context.tokenMetadataByAddress.set(BASE_USDC, { tokenAddress: BASE_USDC, symbol: "USDC", decimals: 6 });
+  context.tokenMetadataByAddress.set(BASE_VOLATILE, { tokenAddress: BASE_VOLATILE, symbol: "VOL", decimals: 18 });
+  const earnedAero = input.earned ? {
+    claimedRaw: "1000000000000000000000", heldRaw: "400000000000000000000", heldByTokenRaw: {}, reasonCodes: [],
+    heldClaims: [{ claimEventId: "claim1", tokenAddress: NEW_AERO, amountRaw: "400000000000000000000" }],
+    outflows: [{ eventId: "s", txHash: "0xs", occurredAt: new Date(0), purpose: "swap", tokenAddress: NEW_AERO, amountRaw: "600000000000000000000", proceedsUsd: "480", claimEventId: "claim1" }],
+  } : undefined;
+  return { accounting: { ...accounting, rewards, ...(earnedAero ? { earnedAero } : {}) } as Parameters<typeof materializeDepositRows>[0], context };
+}
+
+const positionInputs = (accounting: Parameters<typeof materializeDepositRows>[0], context: EngineV2MaterializationContext) =>
+  (materializeDepositRows(accounting, context)[0]?.rowJson as { positionBreakEvenInputs: Record<string, unknown> }).positionBreakEvenInputs;
+
+test("a closed USDC and volatile deposit row stores its capital, baskets and the fate of its AERO", () => {
+  const { accounting, context } = stableVolatileFixture({ earned: true });
+  assert.deepEqual(positionInputs(accounting, context), {
+    stableAddress: BASE_USDC,
+    volatileAddress: BASE_VOLATILE,
+    entryUsd: 4000,
+    // 0.5 volatile and 2500 USDC came out; 1 volatile and 2000 USDC went in.
+    withdrawn: { stableUsd: 2500, volatile: 0.5 },
+    hodl: { stableUsd: 2000, volatile: 1 },
+    rewardsPriced: true,
+    reasonCodes: [],
+    assetReasonCodes: [],
+    earnedAero: { soldAero: 600, soldProceedsUsd: 480, heldAero: 400, lockedAero: 0, unresolvedAero: 0, reasonCodes: [] },
+  });
+});
+
+test("AERO a deposit claimed and locked is stored as the deposit's own, and adds up with the portfolio row", () => {
+  const { accounting, context } = stableVolatileFixture({ earned: true });
+  const locked = {
+    ...accounting,
+    earnedAero: {
+      ...accounting.earnedAero!,
+      heldClaims: [],
+      lockedClaims: [{ claimEventId: "claim1", tokenAddress: NEW_AERO, amountRaw: "400000000000000000000" }],
+      lockUnresolvedClaims: [],
+    },
+  };
+  assert.deepEqual(positionInputs(locked, context).earnedAero, {
+    soldAero: 600, soldProceedsUsd: 480, heldAero: 0, lockedAero: 400, unresolvedAero: 0, reasonCodes: [],
+  });
+  // One source for both screens: what the deposits lock is what the portfolio row reports as locked.
+  const [portfolio] = materializePortfolioRows(locked as unknown as Parameters<typeof materializePortfolioRows>[0]);
+  assert.equal((portfolio?.rowJson as { lockedAero: number }).lockedAero, 400);
+});
+
+test("AERO a deposit claimed and withdrawn from the wallet counts as sold for the deposit and for the portfolio alike", () => {
+  const { accounting, context } = stableVolatileFixture({ earned: true });
+  const withdrawn = {
+    ...accounting,
+    earnedAero: {
+      ...accounting.earnedAero!,
+      outflows: [
+        { eventId: "s", txHash: "0xs", occurredAt: new Date(0), purpose: "swap", tokenAddress: NEW_AERO, amountRaw: "500000000000000000000", proceedsUsd: "400", claimEventId: "claim1" },
+        { eventId: "w", txHash: "0xw", occurredAt: new Date(0), purpose: "cash_out", tokenAddress: NEW_AERO, amountRaw: "100000000000000000000", proceedsUsd: "30", claimEventId: "claim1" },
+      ] as NonNullable<typeof accounting.earnedAero>["outflows"],
+    },
+  };
+  // The deposit sold 600 AERO (500 by a swap, 100 withdrawn) for 430 USD in all.
+  assert.deepEqual(positionInputs(withdrawn, context).earnedAero, {
+    soldAero: 600, soldProceedsUsd: 430, heldAero: 400, lockedAero: 0, unresolvedAero: 0, reasonCodes: [],
+  });
+  // The portfolio row reports the same AERO and USD, split by what happened to it.
+  const [portfolio] = materializePortfolioRows(withdrawn as unknown as Parameters<typeof materializePortfolioRows>[0]);
+  const row = portfolio?.rowJson as Record<string, number>;
+  assert.equal(row.soldAero + row.withdrawnAero, 600);
+  assert.equal(row.soldProceedsUsd + row.withdrawnProceedsUsd, 430);
+  assert.equal(row.unpricedWithdrawnAero, 0);
+});
+
+test("without a book of the earned AERO, a deposit that claimed AERO has no fate for it", () => {
+  const { accounting, context } = stableVolatileFixture();
+  assert.equal(positionInputs(accounting, context).earnedAero, null);
+});
+
+test("a deposit whose claimed AERO the books never saw arrive has it unresolved", () => {
+  const { accounting, context } = stableVolatileFixture({ earned: true });
+  const untracked = { ...accounting, earnedAero: { ...accounting.earnedAero!, heldClaims: [] } };
+  assert.deepEqual(positionInputs(untracked, context).earnedAero, {
+    soldAero: 600, soldProceedsUsd: 480, heldAero: 0, lockedAero: 0, unresolvedAero: 400, reasonCodes: ["earned_aero_arrival_untracked"],
+  });
+});
+
+test("several exits keep the capital break-even but not the asset one", () => {
+  const { accounting, context } = stableVolatileFixture({ withdrawals: 2 });
+  const inputs = positionInputs(accounting, context) as { withdrawn: unknown; hodl: unknown; reasonCodes: string[]; assetReasonCodes: string[] };
+  assert.deepEqual(inputs.withdrawn, { stableUsd: 2500, volatile: 0.5 });
+  assert.equal(inputs.hodl, null);
+  assert.deepEqual(inputs.reasonCodes, []);
+  assert.deepEqual(inputs.assetReasonCodes, ["il_unavailable_multiple_exits"]);
+});
+
+test("a pair without a USD stablecoin leg stores no baskets", () => {
+  const { accounting, context } = stableVolatileFixture();
+  const plain = buildContext();
+  for (const [address, metadata] of context.tokenMetadataByAddress) plain.tokenMetadataByAddress.set(address, metadata);
+  assert.deepEqual((positionInputs(accounting, plain) as { reasonCodes: string[] }).reasonCodes, ["pair_not_stable_volatile"]);
+});
+
+test("a claim without a claim-time price makes the stored rewards incomplete for the asset break-even", () => {
+  const { accounting, context } = stableVolatileFixture();
+  assert.equal(positionInputs(accounting, context).rewardsPriced, true);
+  const rewards = (accounting.rewards as unknown as Array<Record<string, unknown>>).map((reward) => (reward.tokenAddress === HELD_USDC ? { ...reward, amountUsd: null, priceUnavailable: true } : reward));
+  assert.equal(positionInputs({ ...accounting, rewards } as typeof accounting, context).rewardsPriced, false);
+});
+
+// Spec 021 D7: a pool with AERO as one of its tokens takes its exit basket from the wrapper's Withdraw amounts.
+function aeroPoolStrategy(input: { withdraws?: unknown[] | null } = {}) {
+  const base = strategyBreakEvenAccounting({ rewards: [{ tokenAddress: NEW_AERO, amountRaw: "100000000000000000000", amountUsd: "100" }] });
+  const erc20 = (tokenAddress: string, direction: "in" | "out", amountRaw: string, valueUsdAtEvent: string | null) => ({ assetType: "erc20", tokenAddress, direction, amountRaw, valueUsdAtEvent });
+  const withdraws = input.withdraws === undefined
+    ? [{ wrapperAddress: STRATEGY_SHARE, recipientIsWallet: true, logIndex: 3, amount0Raw: "1000000000000000000000", amount1Raw: "3700000000" }]
+    : input.withdraws;
+  const events = base.events.map((event) => event.eventType === "strategy_deposit"
+    ? { ...event, evidenceJson: { movements: [erc20(NEW_AERO, "out", "2000000000000000000000", "2000"), erc20(HELD_USDC, "out", "2000000000", "2000"), erc20(STRATEGY_SHARE, "in", "10", null)] } }
+    : { ...event, evidenceJson: {
+      movements: [erc20(NEW_AERO, "in", "1100000000000000000000", "1100"), erc20(HELD_USDC, "in", "3700000000", "3700"), erc20(STRATEGY_SHARE, "out", "10", null)],
+      ...(withdraws ? { wrapperWithdraws: withdraws } : {}),
+    } });
+  const context = breakEvenContext();
+  context.poolStateByPoolId.set("8453:0xpool", { poolId: "8453:0xpool", poolAddress: "0xpool", token0Address: NEW_AERO, token1Address: HELD_USDC, tickSpacing: 100, feeTierBps: null });
+  context.tokenMetadataByAddress.set(HELD_USDC, { tokenAddress: HELD_USDC, symbol: "USDC", decimals: 6 });
+  return { accounting: { ...base, events } as typeof base, context };
+}
+
+test("an AERO pool strategy row stores the exit basket from the persisted Withdraw amounts, keeping emissions as rewards", () => {
+  const { accounting, context } = aeroPoolStrategy();
+  const [row] = materializeStrategyRows(accounting, context);
+  const inputs = (row?.rowJson as { impermanentLossInputs: Record<string, unknown> }).impermanentLossInputs;
+  assert.deepEqual(inputs.exitBasket, [{ tokenAddress: NEW_AERO, amount: 1000, valueUsd: 1000 }, { tokenAddress: HELD_USDC, amount: 3700, valueUsd: 3700 }]);
+  assert.equal(inputs.ilUsd, 700);
+  assert.deepEqual(inputs.ilReasonCodes, []);
+  // The 100 AERO of emissions stay the exposure's reward.
+  assert.equal(inputs.aeroClaimed, 100);
+});
+
+test("an AERO pool strategy row analyzed before the amounts were persisted asks for a new analysis", () => {
+  const { accounting, context } = aeroPoolStrategy({ withdraws: null });
+  const [row] = materializeStrategyRows(accounting, context);
+  const inputs = (row?.rowJson as { impermanentLossInputs: Record<string, unknown> }).impermanentLossInputs;
+  assert.equal(inputs.ilUsd, null);
+  assert.deepEqual(inputs.ilReasonCodes, ["strategy_exit_amounts_not_materialized"]);
+  // An analysis that found no Withdraw log is not the same as a row that never looked.
+  const none = aeroPoolStrategy({ withdraws: [] });
+  const noneInputs = (materializeStrategyRows(none.accounting, none.context)[0]?.rowJson as { impermanentLossInputs: Record<string, unknown> }).impermanentLossInputs;
+  assert.deepEqual(noneInputs.ilReasonCodes, ["strategy_exit_basket_unresolved"]);
 });

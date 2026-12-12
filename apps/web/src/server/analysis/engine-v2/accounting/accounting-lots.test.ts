@@ -368,3 +368,57 @@ test("an unattributed spend still leaves the queue", () => {
 
   assert.deepEqual(openByPool(result), []);
 });
+
+test("a bridge of the wallet moves its funds between chains without booking capital in or out", () => {
+  const token = "0x00000000000000000000000000000000000000aa";
+  const result = accountCashAndResidualInventory({
+    events: [
+      event({ id: "in-1", eventType: "cash_in_token_transfer", evidenceJson: { movements: [{ direction: "in", tokenAddress: token, amountRaw: "100" }] } }),
+      event({ id: "bridge-out", eventType: "bridge_transfer_out", eventFamily: "transfer", sequenceIndex: 1, evidenceJson: { movements: [
+        { direction: "out", tokenAddress: token, amountRaw: "100" },
+        { direction: "out", tokenAddress: null, assetType: "native", amountRaw: "3" },
+      ] } }),
+      event({ id: "bridge-in", eventType: "bridge_transfer_in", eventFamily: "transfer", sequenceIndex: 2, evidenceJson: { movements: [
+        { direction: "in", tokenAddress: token, amountRaw: "95" },
+      ] } }),
+    ],
+  });
+  assert.deepEqual(result.cashFlows.map((flow) => [flow.flowKind, flow.tokenAddress, flow.amountRaw]), [
+    ["cash_in", token, "100"],
+    ["bridge_out", token, "100"],
+    ["bridge_out", "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "3"],
+    ["bridge_in", token, "95"],
+  ]);
+  assert.equal(result.residualInventory[0]?.amountRaw, "95");
+});
+
+test("the native fee of the wallet's own cross-chain call leaves like a bridge, never as capital out", () => {
+  const result = accountCashAndResidualInventory({
+    events: [
+      event({ id: "in-1", eventType: "cash_in_native_internal", evidenceJson: { movements: [{ direction: "in", tokenAddress: null, assetType: "native", amountRaw: "10" }] } }),
+      event({ id: "call", eventType: "bridge_remote_call", eventFamily: "transfer", sequenceIndex: 1, evidenceJson: { movements: [
+        { direction: "out", tokenAddress: null, assetType: "native", amountRaw: "4" },
+      ] } }),
+    ],
+  });
+  assert.deepEqual(result.cashFlows.map((flow) => [flow.flowKind, flow.amountRaw]), [
+    ["cash_in", "10"],
+    ["bridge_out", "4"],
+  ]);
+});
+
+test("each idle lot says how much of its token arrived before it and how much the wallet holds by the books", () => {
+  const result = accountCashAndResidualInventory({
+    poolTokensByPoolId: pairs,
+    events: [
+      step("cashin", 0, "cash_in", [move("in", PAIR_A, "30")]),
+      step("withdraw", 1, "manual_position_withdraw", [move("in", PAIR_A, "100")], POOL),
+      step("other", 2, "manual_position_withdraw", [move("in", PAIR_A, "100")], OTHER_POOL),
+    ],
+  });
+
+  assert.deepEqual(result.idleLots.map((lot) => [lot.poolId, lot.tokenAddress, lot.amountRaw, lot.aheadRaw, lot.walletBookedRaw, lot.valueUsd]), [
+    [POOL, PAIR_A, "100", "30", "230", "100"],
+    [OTHER_POOL, PAIR_A, "100", "130", "230", "100"],
+  ]);
+});

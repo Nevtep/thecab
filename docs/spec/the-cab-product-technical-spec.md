@@ -4980,6 +4980,8 @@ A pool-level chart may include strategy exposure in total attributed exposure, b
 
 ## 12.4 Deposits
 
+> **Spec 019 (2026-12-10):** the Deposits and Strategies screens are now one `Positions` screen (`/positions`), with a `Type` field per row. `/deposits` and `/strategies` URLs redirect there with their meaning kept. The deposit rules in this section still apply to every `Deposit` row and to its detail.
+
 ### Purpose
 
 Deposits shows the lifecycle of individual manual/user-owned Aerodrome deposits and direct exposure instances.
@@ -5152,6 +5154,8 @@ If useful, Deposits may show a cross-link to automated strategy exposure, but th
 
 
 ## 12.5 Strategies
+
+> **Spec 019 (2026-12-10):** strategies are listed in the `Positions` screen as `Strategy` rows, one per strategy exposure. The strategy rules in this section still apply to every `Strategy` row and to its detail.
 
 ### Purpose
 
@@ -5402,7 +5406,7 @@ This means:
 
 ### Acceptance criteria
 
-- Strategies is a first-class menu section.
+- Strategies are a first-class type in the `Positions` menu section (spec 019).
 - Mellow exposure is not collapsed into manual Deposits.
 - Each strategy links to its underlying pool where known.
 - Each relevant pool links back to associated automated strategies.
@@ -6072,8 +6076,8 @@ The implementation is acceptable when:
 - Wallet connection uses WalletConnect + wagmi.
 - MVP supports Base mainnet only.
 - Connected users immediately see Overview without waiting for full historical analysis.
-- Connected menu uses `Overview`, `Pools`, `Deposits`, `Strategies`, `Rewards`, `Governance`, `Activity`, and `Settings`.
-- Strategies is a first-class section for automated strategy lifecycle/accounting.
+- Connected menu uses `Overview`, `Pools`, `Positions`, `Rewards`, `Governance`, `Activity`, and `Settings` (spec 019 merged `Deposits` and `Strategies` into `Positions`).
+- Strategy rows in `Positions` carry automated strategy lifecycle/accounting (spec 019).
 - Mellow strategy exposure is shown in Pools as Automated Strategy exposure, not as manual Deposits.
 - Strategy Detail displays user exposure, share balance, rewards, lifecycle timeline, internal strategy activity, and coverage limitations.
 - Mellow internal rebalances are classified as strategy-level activity, not manual rebalances.

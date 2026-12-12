@@ -2,7 +2,7 @@
 
 import { hasReadableAnalysis, readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { useQueryClient } from "@tanstack/react-query";
-import { startTransition, useEffect, useMemo, useRef } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 
@@ -16,6 +16,7 @@ import {
   serializeActivityUrlState,
 } from "@/features/activity/activity.urlState";
 import { getOverviewNavigationItems } from "@/features/overview/overview.mappers";
+import { useDetailSheet } from "@/features/shared/useDetailSheet";
 import { useActivityQuery, useAnalysisStatusQuery } from "@/queries/hooks";
 import { queryKeys } from "@/queries/keys";
 import { SUPPORTED_CHAIN_ID } from "@/wallet/supportedChains";
@@ -113,6 +114,14 @@ export function ActivityContainer() {
     router.replace(query ? `/activity?${query}` : "/activity", { scroll: false });
   }
 
+  // The event's detail opens in a sheet over the table; Back closes it (spec 023).
+  const buildSelectionHref = useCallback((activityId: string | null) => {
+    const query = serializeActivityUrlState({ ...urlState, selectedActivityId: activityId });
+    return query ? `/activity?${query}` : "/activity";
+  }, [urlState]);
+  const rowIds = useMemo(() => (viewModel?.events.rows ?? []).map((row) => row.activityId), [viewModel]);
+  const sheet = useDetailSheet({ rowIds, selectedId: urlState.selectedActivityId, buildHref: buildSelectionHref });
+
   return (
     <ConnectedShell
       sidebar={
@@ -145,6 +154,7 @@ export function ActivityContainer() {
         onClearFilter={(target) => startTransition(() => updateUrl(resetActivityFilter(urlState, target)))}
         onClearAll={() => startTransition(() => updateUrl(createDefaultActivityUrlState()))}
         onOpenHref={(href) => router.push(href)}
+        sheet={sheet}
       />
     </ConnectedShell>
   );

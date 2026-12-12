@@ -1,0 +1,343 @@
+{
+  "open": "Rebalance",
+  "title": "Rebalance position #{{tokenId}}",
+  "close": "Close",
+  "loading": "Reading the position…",
+  "chain": "Position on {{chain}}",
+  "wrongNetwork": "Your wallet is on another network. Switch to {{chain}} to sign.",
+  "switchNetwork": "Switch to {{chain}}",
+  "manualSigning": "The Cab builds and simulates the transaction; you sign it in your own wallet.",
+  "picker": {
+    "title": "New range",
+    "quote": "{{quote}} per {{base}}",
+    "min": "Min price",
+    "max": "Max price",
+    "currentPrice": "Current price",
+    "invert": "Invert",
+    "decrease": "Decrease",
+    "increase": "Increase",
+    "liquidity": "Liquidity",
+    "priceHistory": "Pool price, last 90 days",
+    "liquidityUnavailable": "The pool liquidity could not be read.",
+    "priceHistoryUnavailable": "No stored price history for this pair.",
+    "shortcuts": {
+      "current_width": "Same width",
+      "one_tick": "±1 tick",
+      "daily_move": "± typical daily move",
+      "full": "Full range"
+    }
+  },
+  "funds": {
+    "toggle": "Add free balances",
+    "available": "Available: {{amount}} {{symbol}}",
+    "amount": "{{symbol}} to add",
+    "invalid": "Enter an amount with at most {{decimals}} decimals.",
+    "exceeds": "More than the free balance."
+  },
+  "settings": {
+    "slippage": "Slippage (%)",
+    "maxImpact": "Max price impact (%)",
+    "stakeAsNow": "The new position is staked in the gauge only if this one is."
+  },
+  "preview": {
+    "build": "Preview",
+    "building": "Building the plan…",
+    "currentRange": "Current range",
+    "newRange": "New range",
+    "exit": "Leaves the position into the batch (fees included)",
+    "fees": "Fees paid to your wallet",
+    "feesToWallet": "The gauge pays the position's fees straight to your wallet when it releases it.",
+    "emissions": "Pending AERO (paid to your wallet, estimate)",
+    "emissionsToRouter": "Pending AERO (paid to the Metarouter, estimate)",
+    "emissionsNotMeasured": "Your gauge approval (approvedForClaim) sends the AERO to the Metarouter. How much of it reaches your wallet is not measured.",
+    "swap": "Swap",
+    "swapNone": "No swap needed.",
+    "swapDetail": "{{amountIn}} {{tokenIn}} → {{quotedOut}} {{tokenOut}} (minimum {{minOut}})",
+    "impact": "Price impact: {{impact}}%",
+    "newPosition": "New position",
+    "staked": "Staked in the gauge",
+    "unstaked": "Not staked",
+    "leftovers": "Back to your wallet (estimate)",
+    "permissions": "Permissions to sign first",
+    "noPermissions": "No permission needed.",
+    "simulation": "Simulation",
+    "simulationOk": "The permissions and the transaction succeed as built, on the block the plan was read at.",
+    "simulationFailed": "Fails: {{reason}}"
+  },
+  "permission": {
+    "approve_gauge": "Let the Metarouter withdraw your staked positions from this gauge.",
+    "approve_position": "Let the Metarouter take position #{{tokenId}}.",
+    "approve_token": "Let the Metarouter spend exactly {{amount}} {{symbol}}."
+  },
+  "blockers": {
+    "PENALTY_ACTIVE": "The gauge penalises withdrawing for {{blocks}} more blocks. Try again later.",
+    "IMPACT_TOO_HIGH": "The swap impact is above the limit you chose.",
+    "PRICE_MOVED": "The price moved more than the slippage since the preview. Review the new plan.",
+    "NO_PRICE_PROTECTION": "With this range and slippage some minimum rounds to zero, so a price move would not be caught. Lower the slippage or widen the range.",
+    "SIMULATION_FAILED": "The simulation failed, so it cannot be signed."
+  },
+  "sign": {
+    "permission": "Sign permission",
+    "execute": "Sign rebalance",
+    "rebuilding": "Rebuilding the plan with the current state…",
+    "waiting": "Waiting for confirmation…",
+    "done": "Rebalance confirmed.",
+    "viewTx": "View transaction",
+    "after": "The history classifies it in the next analysis.",
+    "unconfirmed": "The transaction was sent, but its confirmation could not be read. Check it in the explorer before trying again; it may still confirm."
+  },
+  "errors": {
+    "UNSUPPORTED_CHAIN": "Rebalancing is not available on this chain yet.",
+    "POSITION_UNAVAILABLE": "The position could not be read.",
+    "NOT_OWNER": "This wallet does not hold this position.",
+    "POOL_UNAVAILABLE": "The pool could not be read.",
+    "GAUGE_UNVERIFIED": "The position's gauge does not match its pool; nothing is built.",
+    "GAUGE_UNREADABLE": "The gauge could not be read; nothing is built.",
+    "PENALTY_UNREADABLE": "The gauge penalty could not be read; nothing is built.",
+    "INVALID_RANGE": "The range is not valid for this pool.",
+    "EMPTY_POSITION": "The position has no liquidity.",
+    "FUND_TOKEN_NOT_IN_POOL": "Only the pool's two tokens can be added.",
+    "INSUFFICIENT_BALANCE": "The amount to add is above the free balance.",
+    "DUPLICATE_FUND_TOKEN": "The same token can only be added once.",
+    "NO_ACTIVE_LIQUIDITY": "The pool has no other liquidity to swap against.",
+    "EXIT_SIMULATION_FAILED": "Withdrawing the position could not be simulated, so its fees are unknown; nothing is built.",
+    "QUOTE_FAILED": "The swap could not be quoted.",
+    "ROUND_TRIP_FAILED": "The transaction did not decode back to the plan; it is not signed.",
+    "GUARD_REFUSED": "The transaction targets a contract or command outside the allowed list; it is not signed.",
+    "VALIDATION_FAILED": "The request is not valid.",
+    "UNAUTHORIZED": "Sign in with this wallet first.",
+    "REBALANCE_PLAN_FAILED": "The plan could not be built.",
+    "REBALANCE_CONTEXT_FAILED": "The position could not be loaded.",
+    "USER_REJECTED": "The signature was rejected in the wallet.",
+    "TX_REVERTED": "The transaction reverted on chain.",
+    "WRONG_WALLET": "Connect the wallet that holds this position to sign.",
+    "UNKNOWN": "Something went wrong. Check your wallet's activity before trying again."
+  },
+  "decision": {
+    "open": "Show the decision panel",
+    "title": "Position cockpit: what waiting and re-ranging cost",
+    "disclaimer": "Scenarios from on-chain state and a stated model (driftless price, realized volatility). Not financial advice; the decision stays with you.",
+    "loading": "Reading the position and the stored prices…",
+    "error": {
+      "title": "The decision panel could not be loaded",
+      "description": "Please retry.",
+      "retry": "Retry"
+    },
+    "unavailable": "Unavailable: {{reason}}",
+    "perDay": "{{amount}} / day",
+    "perHour": "{{amount}} / hour",
+    "windows": "{{day}} (24 h vol) · {{week}} (7 d vol)",
+    "side": {
+      "below": "below",
+      "above": "above"
+    },
+    "state": {
+      "below": "below σ*",
+      "near": "near σ*",
+      "above": "above σ*"
+    },
+    "strip": {
+      "inRange": "In range",
+      "outOfRange": "Out of range, {{side}}, by {{distance}} · {{since}} · {{held}}",
+      "since": "{{elapsed}} ago",
+      "sinceUnknown": "exit time unknown",
+      "lost": "AERO not earned since the exit: {{amount}}"
+    },
+    "figures": {
+      "againstCapital": {
+        "label": "Against capital",
+        "tooltip": "Position value + withdrawn − capital put in + other income + AERO earned × current AERO price. Without AERO: {{withoutAero}}."
+      },
+      "againstHolding": {
+        "label": "Difference vs holding",
+        "tooltip": "Claimed rewards + pending AERO × current price + impermanent loss ({{il}}). Spec 018 net LP result."
+      },
+      "capitalBreakEven": {
+        "label": "{{symbol}} price to recover the capital",
+        "tooltip": "Spec 018 FR-015: price where position value + rewards = capital put in, with the move needed from the current price."
+      },
+      "assetBreakEven": {
+        "label": "{{symbol}} price where the LP basket equals the holding basket",
+        "tooltip": "Spec 018 FR-014: price where the withdrawn basket + rewards equals the basket of what was deposited. It is defined for closed deposits; an open one shows its reason."
+      },
+      "pendingAero": {
+        "label": "Pending AERO",
+        "value": "{{amount}} ({{usd}})",
+        "tooltip": "Pending AERO read live from the gauge, valued at the live AERO price."
+      },
+      "volatilityDay": {
+        "label": "Realized volatility, 24 h",
+        "tooltip": "Root mean square of 24 hourly log returns of stored prices, annualized × √(24·365). Zero mean, as the model assumes."
+      },
+      "volatilityWeek": {
+        "label": "Realized volatility, 7 d",
+        "tooltip": "Root mean square of 42 four-hour log returns of stored prices, annualized × √(6·365)."
+      },
+      "sigmaStar": {
+        "label": "Break-even volatility σ*",
+        "tooltip": "σ* = σ · √(coverage ratio) of the centered re-range: the volatility at which the reward rate exactly covers the expected impermanent loss."
+      },
+      "range": {
+        "label": "Range",
+        "tooltip": "Edges snapped to the pool's tick spacing."
+      },
+      "swap": {
+        "label": "Swap and cost",
+        "value": "Sell {{amount}} {{symbol}} · pool fee {{fee}}; slippage and gas quoted before signing",
+        "none": "No swap needed",
+        "tooltip": "Amount that matches the new range's composition at the current price; cost = amount × pool fee. The phase 8 plan quotes slippage and gas with fresh state before signing."
+      },
+      "exposure": {
+        "label": "Token exposure",
+        "tooltip": "Token amounts after the swap at the current price."
+      },
+      "rewardRate": {
+        "label": "Expected reward rate",
+        "tooltip": "Measured rate × new liquidity / current liquidity, for the same capital. Measured rate = AERO earned × current price / days open."
+      },
+      "ilEdges": {
+        "label": "Impermanent loss at the edges",
+        "value": "below {{below}} · above {{above}}",
+        "tooltip": "Below: stable × (1 − √(pₗ/p)). Above: volatile × pₕ × (1 − √(p/pₕ))."
+      },
+      "daysToCover": {
+        "label": "Days to cover each edge",
+        "value": "below {{below}} · above {{above}}",
+        "tooltip": "Edge impermanent loss / expected reward rate per day."
+      },
+      "expectedDays": {
+        "label": "Expected days in range",
+        "tooltip": "E[T] = d₁·d₂ / σ², with log distances to the edges and daily variance from realized volatility."
+      },
+      "coverage": {
+        "label": "Coverage ratio",
+        "tooltip": "Expected rewards during E[T] / expected impermanent loss at exit (edge losses weighted by exit probabilities). 1 = break-even with holding."
+      },
+      "newCapitalBreakEven": {
+        "label": "New capital break-even price",
+        "tooltip": "Spec 018 FR-015 on the new range: the price where the new position (after the swap) + the rewards already earned = the capital put in. Capital and rewards are the deposit's; unreachable means the new range can never be worth that capital."
+      },
+      "rateLost": {
+        "label": "Reward rate lost",
+        "tooltip": "Measured reward rate / 24 while the price is out of range."
+      },
+      "touch6": {
+        "label": "Chance to touch the range in 6 h",
+        "tooltip": "2·Φ(−d / (σ·√t)), driftless model, d = log distance to the nearest edge."
+      },
+      "touch24": {
+        "label": "Chance to touch the range in 24 h",
+        "tooltip": "2·Φ(−d / (σ·√t)), driftless model, d = log distance to the nearest edge."
+      },
+      "touch72": {
+        "label": "Chance to touch the range in 72 h",
+        "tooltip": "2·Φ(−d / (σ·√t)), driftless model, d = log distance to the nearest edge."
+      }
+    },
+    "widthNote": "Range width scales rewards and impermanent loss together: it changes how often you have to act, not the expected economics.",
+    "market": {
+      "title": "Market",
+      "empty": "No stored prices for this timeframe yet; they are stored when the wallet is analyzed.",
+      "indicatorsNote": "Bollinger and moving averages are context only; they do not enter any number, ranking or badge.",
+      "timeframes": {
+        "d1": "1D",
+        "h4": "4h",
+        "h1": "1h"
+      },
+      "series": {
+        "price": "Price",
+        "rangeLower": "Range low",
+        "rangeUpper": "Range high",
+        "entry": "Entry (zero impermanent loss)",
+        "bbLower": "Bollinger low",
+        "bbUpper": "Bollinger high",
+        "ma7": "MA 7",
+        "ma30": "MA 30",
+        "ma99": "MA 99",
+        "ema7": "EMA 7",
+        "ema30": "EMA 30",
+        "ema99": "EMA 99"
+      },
+      "asOf": "as of {{time}}"
+    },
+    "summary": "Best by coverage: {{option}}. At {{sigmaDay}} volatility it covers {{coverageDay}} of the expected impermanent loss; at {{sigmaWeek}}, {{coverageWeek}}. Waiting costs about {{waitCost}} an hour of AERO, and the price is {{distance}} from the range.",
+    "options": {
+      "title": "Options",
+      "widenLabel": "Widen past the price by (%)",
+      "signature": "1 signature",
+      "aeroSwapNote": "Swapping the claimed AERO into the new position is not offered yet; AERO stays a separate decision.",
+      "wait": "Wait",
+      "centered": "Re-range centered",
+      "widened": "Widen toward the exit side ({{distance}})",
+      "band_1h": "Re-range on the 1h band",
+      "band_4h": "Re-range on the 4h band",
+      "exit": "Exit and keep tokens"
+    },
+    "actions": {
+      "reRange": "Re-range",
+      "widen": "Widen range",
+      "exit": "Exit and keep tokens",
+      "claim": "Claim AERO",
+      "wait": "Wait",
+      "noTransaction": "No transaction."
+    },
+    "history": {
+      "title": "Your history here",
+      "hint": "{{count}} closed positions in this pool: a hint, not a rule.",
+      "rule": "{{count}} closed positions in this pool.",
+      "headers": {
+        "position": "Position",
+        "width": "Width",
+        "duration": "Duration",
+        "volatility": "24 h volatility at entry",
+        "coverage": "Coverage achieved",
+        "netLp": "Difference vs holding",
+        "reasons": "Notes"
+      }
+    },
+    "breakEven": {
+      "capitalPct": "{{pct}} to get there",
+      "assetPct": "price {{pct}} vs break-even",
+      "capital": {
+        "covered": "capital recovered",
+        "not_covered": "capital not yet recovered"
+      },
+      "asset": {
+        "ahead": "ahead of holding",
+        "behind": "behind holding"
+      }
+    },
+    "notes": {
+      "title": "Model notes",
+      "model": "Driftless model: the log price is a Brownian motion without drift; 365 days a year.",
+      "expectedDays": "Expected days in range: E[T] = d₁·d₂ / σ², d₁ and d₂ the log distances to the edges.",
+      "exit": "Exit below with probability d₂ / (d₁ + d₂), above with d₁ / (d₁ + d₂).",
+      "touch": "Touch within t: 2·Φ(−d / (σ·√t)).",
+      "edgeLoss": "Impermanent loss at an edge: below stable × (1 − √(pₗ/p)); above volatile × pₕ × (1 − √(p/pₕ)).",
+      "coverage": "Coverage ratio: expected rewards during the stay / exit-weighted edge loss.",
+      "sigmaStar": "Break-even volatility: σ* = σ · √(coverage ratio). Near means within ±10% of σ*.",
+      "rewardRate": "Measured reward rate: AERO earned (claimed and pending) × current AERO price / days since opening (time open, not time in range). Fees and non-AERO rewards are not included: they have no reliable per-position price. Re-range options scale the rate by liquidity for the same capital.",
+      "differenceVsHolding": "Difference vs holding here includes the pending AERO at the current price. The deposit screen (spec 018) counts only claimed rewards, so the two differ by that amount.",
+      "volatility": "Realized volatility: 24 h from hourly closes, 7 d from 4-hour closes, both from prices the analysis stores. Both are always shown.",
+      "freshness": "A volatility window whose newest stored hour is more than 6 hours old counts as missing.",
+      "indicators": "Technical indicators are context only (spec 020 FR-004).",
+      "swap": "Every action is one Metarouter transaction, rebuilt and simulated with fresh state before you sign."
+    },
+    "badge": {
+      "loading": "Reading…",
+      "error": "Status unavailable",
+      "inRange": "In range",
+      "inRangeCovers": "In range · AERO covers IL at {{sigma}} vol",
+      "inRangeNotCovers": "In range · AERO does not cover IL at {{sigma}} vol",
+      "nearRange": "Near the range · {{chance}} chance to touch within 24 h",
+      "reRangeCovers": "Out of range · re-ranging covers expected IL",
+      "volatilityAbove": "Volatility above break-even · AERO does not cover expected IL",
+      "weekDisagrees": "The 7-day volatility is at or below break-even; the 24 h window decides this badge.",
+      "unavailable": "Unavailable · {{reason}}"
+    },
+    "live": {
+      "fresh": "Live position state at block {{block}}, {{age}} old.",
+      "lastGood": "Live read failed: showing the last good position state at block {{block}}, {{age}} old."
+    }
+  }
+}

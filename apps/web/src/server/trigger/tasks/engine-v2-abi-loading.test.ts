@@ -89,7 +89,7 @@ test("bundled Aero ABIs are the verified artifacts with version and block eviden
     assert.equal(entry.validToBlock, null);
     assert.equal(entry.firstObservedBlock, item.firstObservedBlock);
     assert.equal(entry.evidence, item.evidence);
-    assert.equal(getBundledAbi(1, item.address), null);
+    assert.equal(getBundledAbi(999_999, item.address), null);
   }
   assert.equal(getBundledAbi(8453, SAERO)?.expectedKind, "governance-lock");
   assert.equal(getBundledAbi(8453, "0x14018f5afaeca44bb49d5036267d836723b57c91"), null);
@@ -198,7 +198,7 @@ test("bundled entries come after stored rows so the legacy VotingEscrow stays th
   const keys = [...withBundledAbis(8453, stored).keys()];
   assert.ok(keys.indexOf(LEGACY_ESCROW as Address) < keys.indexOf(SAERO as Address));
   assert.equal(withBundledAbis(8453, stored).get(SAERO as Address)?.abi.length, 137);
-  assert.deepEqual([...withBundledAbis(1, stored).keys()], [...stored.keys()]);
+  assert.deepEqual([...withBundledAbis(999_999, stored).keys()], [...stored.keys()]);
 });
 
 test("adding the bundled Aero ABIs does not change Aerodrome classification", async () => {

@@ -19,7 +19,12 @@
     "idleValue": "Idle value",
     "change": "Change",
     "estimatedRealizedRewards": "Estimated realized rewards",
-    "realizedRewardKinds": { "emissions": "Emissions", "tradingFees": "Trading fees", "governance": "Governance", "unidentified": "Unidentified" },
+    "realizedRewardKinds": {
+      "emissions": "Emissions",
+      "tradingFees": "Trading fees",
+      "governance": "Governance",
+      "unidentified": "Unidentified"
+    },
     "manualDeposits": "Manual deposits",
     "automatedStrategies": "Automated strategies",
     "residualAttributed": "Residual attributed",
@@ -59,7 +64,7 @@
       "rebalance": "Rebalance",
       "moveToIdle": "Move to idle",
       "redeploy": "Redeploy",
-      "lock": "Lock",
+      "lock": "Stake",
       "vote": "Vote",
       "swap": "Swap"
     },
@@ -147,13 +152,14 @@
       "idle": "Idle assets",
       "manualDeposits": "Manual deposits",
       "automatedStrategies": "Automated strategies",
-      "governanceLocks": "Governance locks",
-      "stakedLp": "Staked LP"
+      "governanceLocks": "Governance stakes",
+      "stakedLp": "Staked LP",
+      "deployedPositions": "Deployed positions"
     },
     "composition": {
       "idleDetailedBelow": "Idle assets remain detailed in the Assets section below.",
       "chartTitle": "Token mix in {{segment}}",
-      "chartSubtitleEstimated": "The donut uses current estimated USD weight and the rows show total locked token amounts.",
+      "chartSubtitleEstimated": "The donut uses current estimated USD weight and the rows show total staked token amounts.",
       "chartSubtitleAmounts": "The donut and rows show aggregated token amounts for this segment.",
       "tokenAmount": "{{symbol}} {{amount}}",
       "tokenAmountUnavailable": "{{symbol}} amount unavailable"
@@ -247,7 +253,7 @@
   },
   "lockedAero": {
     "title": "Staked AERO",
-    "subtitle": "Your locks and Relay stakes",
+    "subtitle": "Your stakes and Autopilot positions",
     "amount": "Amount",
     "terms": "Term",
     "delegated": "Delegated",
@@ -260,7 +266,7 @@
       "sharedEmissions": "Pending emissions shared by {{count}} positions: {{amount}} {{symbol}}"
     },
     "emptyTitle": "No protocol positions detected",
-    "emptyDescription": "Manual deposits, strategy exposure, and governance locks will appear here when recent provider evidence supports them.",
+    "emptyDescription": "Manual deposits, strategy exposure, and governance stakes will appear here when recent provider evidence supports them.",
     "reconstructionNotice": "Recent protocol reconstruction is capped to the latest 30 days. It improves current-state visibility, not full one-year history.",
     "shareLevelNotice": "Share-level positions are shown when the wallet clearly has strategy exposure but current position decomposition is incomplete.",
     "metadataUnavailable": "Position metadata is incomplete",
@@ -270,7 +276,7 @@
     "poolGroupLabel": "{{pool}} · {{feeTier}}",
     "positionValue": "{{value}} · {{status}}",
     "tokenId": "Token ID {{value}}",
-    "lockEndAt": "Lock ends {{value}}",
+    "lockEndAt": "Stake expires {{value}}",
     "lastRefreshedAt": "Last refresh {{value}}",
     "valueUpdatedAt": "Value updated {{value}}",
     "poolGroupCount_one": "1 position in this group",
@@ -310,7 +316,7 @@
     },
     "positionStatus": {
       "active": "Active",
-      "locked": "Locked",
+      "locked": "Staked",
       "staked": "Staked",
       "unknown": "Unknown"
     },
@@ -323,7 +329,7 @@
     "families": {
       "manual_deposit": "Manual deposit",
       "strategy_exposure": "Strategy exposure",
-      "governance_lock": "Governance lock",
+      "governance_lock": "Governance stake",
       "staked_lp": "Staked LP"
     },
     "summary": {
@@ -333,8 +339,8 @@
       "manualDepositCount_other": "{{count}} manual deposits",
       "strategyExposureCount_one": "1 strategy exposure",
       "strategyExposureCount_other": "{{count}} strategy exposures",
-      "governanceLockCount_one": "1 governance lock",
-      "governanceLockCount_other": "{{count}} governance locks"
+      "governanceLockCount_one": "1 governance stake",
+      "governanceLockCount_other": "{{count}} governance stakes"
     }
   },
   "actions": {
@@ -373,6 +379,251 @@
       "PROVIDER_REQUEST_FAILED": "Providers rejected the recent Overview request.",
       "UNSUPPORTED_CHAIN": "This chain is not supported for Overview yet.",
       "OVERVIEW_FAILED": "Overview could not be rendered right now."
+    }
+  },
+  "balanceCheck": {
+    "title": "Balance check",
+    "description": "Balances rebuilt from the analysed history compared with the chain at block {{block}}: {{matchCount}} match, {{differsCount}} differ, {{unavailableCount}} could not be read. A difference is not explained.",
+    "failedDescription": "The on-chain balances could not be read during the last analysis.",
+    "unconfirmedDescription": "{{count}} analysed transactions have no confirmed receipt status: their movements were not counted, so the check is not conclusive.",
+    "unavailableAmount": "Unavailable",
+    "rawUnits": "{{amount}} (raw units, token decimals unknown)",
+    "onChainUnavailable": "Not read",
+    "missingFeeDescription": "{{count}} transactions sent by the wallet have no fee data: the rebuilt ETH balance misses those fees, so it is not compared.",
+    "rebuiltIncomplete": "Rebuild incomplete",
+    "status": {
+      "match": "Matches the chain",
+      "differs": "Differences",
+      "unavailable": "Not checked"
+    },
+    "columns": {
+      "asset": "Asset",
+      "rebuilt": "Rebuilt",
+      "onChain": "On-chain",
+      "difference": "Difference"
+    }
+  },
+  "walletChains": {
+    "title": "Positions and stakes by chain",
+    "subtitle": "Every chain Aero supports, read live",
+    "total": "Wallet total",
+    "chainStatus": {
+      "live": "Live",
+      "stale": "Last known values ({{age}})",
+      "unavailable": "Not available"
+    },
+    "kind": {
+      "concentrated": "Concentrated position",
+      "basic": "Pool shares",
+      "lock": "Staked AERO"
+    },
+    "custody": {
+      "wallet": "In wallet",
+      "gauge": "Staked"
+    },
+    "tokenId": "#{{value}}",
+    "empty": "No positions or stakes on this chain",
+    "incomplete": "Some positions or stakes on this chain may be missing",
+    "partialTotal": "Excludes chains that are not available or not priced"
+  },
+  "aeroBreakEven": {
+    "title": "AERO price needed to offset impermanent loss",
+    "status": {
+      "covered_by_other_income": "Covered by other income",
+      "covered": "AERO covers the impermanent loss",
+      "not_covered": "AERO does not cover the impermanent loss",
+      "no_aero": "No AERO left to sell",
+      "unavailable": "Unavailable"
+    },
+    "partial": "Partial: {{included}} deposits included, {{excluded}} left out",
+    "alreadyOffset": "Already offset",
+    "soldFor": "{{amount}} for {{usd}}",
+    "labels": {
+      "breakEvenPrice": "Break-even price of the AERO held",
+      "currentAeroPrice": "Current AERO price",
+      "margin": "Margin",
+      "remainingToCover": "Impermanent loss left to offset",
+      "uncovered": "Uncovered, with no AERO left",
+      "aeroEarned": "AERO earned",
+      "heldAero": "AERO held",
+      "pendingAero": "AERO pending",
+      "soldAero": "AERO sold",
+      "unpricedSoldAero": "AERO sold without a known price",
+      "lockedAero": "AERO staked (still earned, same break-even)",
+      "lockUnresolvedAero": "AERO in a stake that cannot be traced",
+      "withdrawnAero": "AERO withdrawn from the wallet (counted as sold at the price of the transfer)",
+      "unpricedWithdrawnAero": "AERO withdrawn with no stored price at the transfer",
+      "bridgedAero": "AERO bridged to another chain",
+      "unclassifiedAero": "AERO moved in a way not classified",
+      "averageBreakEvenPrice": "Average break-even, all AERO earned at the current price",
+      "rewards": "Rewards",
+      "impermanentLoss": "Impermanent loss",
+      "differenceVsHolding": "Difference vs holding"
+    },
+    "notes": {
+      "formula": "Break-even = (impermanent loss − other income − what sold AERO brought) / AERO held, staked and pending. A stake does not change the break-even of the AERO in it. AERO withdrawn from the wallet counts as sold at the AERO price of the transfer, whatever it was for.",
+      "notAdvice": "A reference, not advice to sell or hold AERO."
+    }
+  },
+  "walletResult": {
+    "title": "Wallet result in your own assets",
+    "referenceAsset": "In {{asset}}",
+    "openDetail": "See the detail by asset and month",
+    "back": "Back to Overview",
+    "loading": "Loading the wallet result",
+    "loadError": "The wallet result could not be loaded",
+    "capitalWithdrawal": "Capital withdrawal",
+    "labels": {
+      "today": "Wallet today (last analyzed day)",
+      "strategyResult": "Strategy result in the range",
+      "aeroSellPrice": "AERO price needed to offset impermanent loss",
+      "currentAeroPrice": "Current AERO price",
+      "start": "Units at the start",
+      "end": "Units at the end",
+      "contributed": "Units contributed",
+      "unsignedContributed": "Of which from transactions the wallet did not sign",
+      "withdrawn": "Units withdrawn",
+      "walletValue": "Wallet value",
+      "shadowValue": "Same tokens held without providing liquidity",
+      "difference": "Value added by the strategy",
+      "walletValueUsd": "Wallet value in USD",
+      "shadowValueUsd": "Held tokens value in USD",
+      "differenceUsd": "Value added in USD"
+    },
+    "sections": {
+      "reference": "Reference asset",
+      "quantities": "Quantity per underlying asset",
+      "series": "Daily wallet value in the reference asset",
+      "monthly": "Rewards against withdrawals, by month",
+      "breakdown": "Strategy result in units",
+      "shadow": "Strategy against holding the same tokens"
+    },
+    "columns": {
+      "asset": "Asset",
+      "quantity": "Quantity today",
+      "valueUsd": "Value today",
+      "change": "Change in the range",
+      "month": "Month",
+      "rewardsUsd": "Rewards (USD)",
+      "rewardsUnits": "Rewards (units)",
+      "withdrawalsUsd": "Withdrawals (USD)",
+      "withdrawalsUnits": "Withdrawals (units)",
+      "mark": "Notes",
+      "startQuantity": "Quantity at the start of the range",
+      "endQuantity": "Quantity at the end of the history"
+    },
+    "change": {
+      "up": "Up",
+      "down": "Down",
+      "flat": "Flat"
+    },
+    "assumptions": {
+      "cbbtc_as_btc_assumption": "Assumption: cbBTC is counted as BTC exposure."
+    },
+    "asOf": "Quantities read {{date}}",
+    "excludedRewards": "Excluded rewards, not counted: {{usd}}",
+    "unresolvedRewards": "Rewards with an unresolved owner, not counted: {{usd}}",
+    "historyAsOf": "Quantity history up to {{date}}"
+  },
+  "positionBreakEven": {
+    "anyPrice": "Any price",
+    "depositCounts": "{{included}} included, {{excluded}} left out",
+    "labels": {
+      "currentPrice": "Current price of {{symbol}}",
+      "margin": "Margin",
+      "deposits": "Deposits included"
+    },
+    "asset": {
+      "volatileAsset": "the volatile asset",
+      "title": "Asset break-even price ({{symbol}})",
+      "basis": "Realized baskets, compared at today's price",
+      "status": {
+        "ahead": "The LP is ahead of holding at the current price",
+        "behind": "The LP is behind holding at the current price",
+        "not_price_dependent": "Does not depend on the price",
+        "unreachable": "No price makes it even",
+        "unavailable": "Unavailable"
+      },
+      "labels": {
+        "breakEvenPrice": "Price of {{symbol}} where the LP and holding are even",
+        "differenceAtCurrent": "Difference vs holding at the current price",
+        "direction": "The LP is ahead of holding"
+      },
+      "direction": {
+        "ahead_above": "above the break-even price",
+        "ahead_below": "below the break-even price"
+      },
+      "notes": {
+        "formula": "Break-even = (stable deposited − stable withdrawn − rewards) / (volatile withdrawn − volatile deposited).",
+        "forward": "A forward-looking comparison of baskets: it does not change the impermanent loss, which stays at the prices of the withdrawal block."
+      }
+    },
+    "capital": {
+      "title": "Capital break-even price ({{symbol}})",
+      "basis": {
+        "realized": "Closed deposit, compared at today's price",
+        "current": "At current price, changes with the market"
+      },
+      "status": {
+        "covered": "The capital is recovered at the current price",
+        "not_covered": "The capital is not recovered at the current price",
+        "covered_at_any_price": "The capital is recovered at any price",
+        "not_price_dependent": "Does not depend on the price",
+        "unreachable": "No price recovers the capital",
+        "unavailable": "Unavailable"
+      },
+      "labels": {
+        "breakEvenPrice": "Price of {{symbol}} that recovers the capital",
+        "moveNeeded": "Move needed from the current price",
+        "entry": "Capital put in",
+        "rewards": "Rewards",
+        "result": "Position plus rewards minus capital, at the current price"
+      },
+      "notes": {
+        "formula": "The price where the position plus its rewards equals the capital put in. It is a reference, not advice to hold or sell.",
+        "rewards": "Rewards: other income as claimed, AERO sold at what its swap brought or withdrawn from the wallet at the price of the transfer, AERO held or pending at the current price."
+      }
+    }
+  },
+  "capitalBreakEven": {
+    "title": "Price needed to recover the capital you put in",
+    "partial": "Partial: the net capital or part of the wallet value is not fully covered",
+    "anyPrice": "Any price",
+    "lockedFor": "{{amount}} for {{usd}}",
+    "coverage": {
+      "full": "Fully covered",
+      "partial": "Partial",
+      "unavailable": "Unavailable"
+    },
+    "status": {
+      "covered": "The wallet is worth more than the capital at the current price",
+      "not_covered": "The wallet is worth less than the capital at the current price",
+      "covered_at_any_price": "The capital is recovered at any price",
+      "unreachable": "No price recovers the capital",
+      "unavailable": "Unavailable"
+    },
+    "labels": {
+      "netCapital": "Net capital (cash in minus cash out)",
+      "walletValue": "Wallet value today (with unclaimed rewards)",
+      "pending": "Of which unclaimed rewards",
+      "resultWithoutPending": "Result without unclaimed rewards",
+      "breakEvenPriceWithoutPending": "{{symbol}} break-even price without unclaimed rewards",
+      "result": "Wallet value minus net capital",
+      "breakEvenPrice": "Price of {{symbol}} that recovers the capital",
+      "currentPrice": "Current price of {{symbol}}",
+      "moveNeeded": "Move needed from the current price",
+      "quantity": "Quantity held, idle and in positions",
+      "valueInWallet": "Value in the wallet today",
+      "lockedAero": "AERO staked, counted at the current price"
+    },
+    "asset": {
+      "title": "Capital break-even price ({{symbol}})",
+      "basis": "Every other asset stays at its current price",
+      "note": "Solved for this asset alone: when several assets move together there is no single break-even price."
+    },
+    "notes": {
+      "formula": "Net capital is what entered the wallet minus what left it, in USD at the event prices. The wallet value is its idle assets, open positions and stakes; pending rewards are not counted. Open liquidity positions follow their own value curve.",
+      "notAdvice": "A reference, not advice to buy, hold or sell."
     }
   }
 }

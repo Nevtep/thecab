@@ -1,6 +1,6 @@
 # Feature Spec 022: Wallet Result In Underlying Assets
 
-**Status**: Draft. **Depends on**: spec 016 (engine v2 cash flows and read models), spec 017 (FR-012 underlying asset quantity accounting), spec 018 (AERO break-even, FR-011 portfolio break-even), Aero migration phase 6 (F6-T5 bridges).
+**Status**: Implemented (2026-12-11; see "Implementation notes"). The stored daily quantity history closed open question 2 the same day; its limits are listed under "Quantity history (engine task)". **Depends on**: spec 016 (engine v2 cash flows and read models), spec 017 (FR-012 underlying asset quantity accounting), spec 018 (AERO break-even, FR-011 portfolio break-even), Aero migration phase 6 (F6-T5 bridges).
 
 ## Goal
 
@@ -93,3 +93,40 @@ The reference wallet's figures stay out of this repository at the user's request
 - Changing the reference asset changes FR-002 to FR-005 only. FR-001 quantities stay the same.
 - With the bridge still misclassified, the affected periods show the FR-007 flag instead of a confident figure.
 - FR-006 shows the same price as spec 018 FR-011 for the same wallet.
+
+## Implementation notes (2026-12-11)
+
+- API: `GET /api/wallet/overview/wallet-result?walletAddress=&chainId=&range=` and `POST /api/wallet/overview/wallet-result/reference-asset` (session wallet only). Server code in `apps/web/src/server/overview/wallet-result/`; UI in `apps/web/src/features/overview/wallet-result/` and `/overview/wallet-result`.
+- The reference asset choice is stored in `user_preferences` with key `walletResultReferenceAsset`, per wallet and chain, with one `insert ... on conflict` on `user_preferences_scope_key_uidx`. No migration. The stored reference prices are read from the UTC day start of the range.
+- Explicit mappings come from the chain configuration only: the native coin and the chain's wrapped token as ETH when the native coin is ETH, and the configured `cbBTC` as BTC, labeled `cbbtc_as_btc_assumption`. Every other token, stablecoins included, is shown as itself.
+- FR-001 today's quantities come from the shared live read (open positions, basic pools, idle wallet balances and locks). The shared reader also loads decimals and the current price of idle-only tokens (and of the native coin's price token). Balances carried from an earlier read date the quantities with the oldest read and are flagged `wallet_result_live_stale`; the detail screen shows the read time. Pending fees and emissions are not held yet and are left out. Legacy AERO and new AERO are shown as separate tokens, because no explicit quantity mapping merges them.
+- FR-001 daily series and range change: served from the stored quantity history (next section). Without stored rows they are `unavailable` (`asset_quantity_history_missing`), and today's quantities stay visible.
+- FR-002 "today" is the last day of the daily historical series, so it is never mixed with the live series.
+- FR-003 compares withdrawals and rewards in USD. Rewards keep the rewards read model's owner and coverage: excluded rewards are shown apart and not counted, rewards with an unresolved or unavailable owner are not counted and flag the month (`wallet_result_reward_owner_unresolved`), and partial rewards flag it (`wallet_result_reward_partial`). When an unpriced or unresolved amount could change the answer, the mark is not asserted. An unpublished rewards surface is unknown, not zero (`wallet_result_rewards_unavailable`). The calendar runs from the start of the requested range (for full history, the earliest snapshot or activity) through today.
+- A daily snapshot whose metadata keeps a balance with `valueUsd: null` (`underlyingTokenBalances` or `idleTokens`) is not a full valuation: its units are unavailable (`wallet_result_snapshot_unpriced`). Follow-up outside this spec: the daily snapshot writer stores an unpriced idle balance as `valueUsd: 0` (`computeSnapshots.ts`, idle tokens) and a day without deployed prices falls back to the current deployed value, so that evidence is lost before it reaches this screen; fixing it is an engine change that needs a re-analysis.
+- FR-004 boundary (assumption): a daily snapshot is taken as the value at the end of its UTC day, so a flow on the start day is already inside the start value and a flow on the end day is counted.
+- FR-005: computed from the stored start quantities (next section). Without them it is `unavailable` (`shadow_start_quantities_missing`). It is never estimated.
+- FR-006 shows `averageBreakEvenPriceUsd` of the spec 018 portfolio view (FR-011), next to its current AERO price.
+- FR-007 flags: `wallet_result_contribution_unsigned` (a `cash_in` with `third_party_transaction`, still counted in "units contributed" and shown apart), `wallet_result_unresolved_cash_flow`, `wallet_result_bridge_pending` (a bridge leg whose coverage is not `full`), `wallet_result_reference_price_missing`, `wallet_result_flow_value_missing` and `wallet_result_reward_value_missing`. The 2026-11-12 round trip shows up through the first two, with no transaction-specific rule.
+
+## Quantity history (engine task, 2026-12-11)
+
+Decision of the product owner's delegate: open question 2 is a new engine task, and it is done. Reasons are in the PR and in `odd/tasks/aero-s022-quantity-history.md`.
+
+- **Storage.** A new read model surface `asset_quantities` in `engine_v2_read_model_rows` (no migration), rebuilt by every analysis together with the other surfaces of the wallet (`engine-v2-account-chronological`), like `balance_check`. One `asset_quantities:summary` row and one `asset_quantities:<tokenAddress>` row per token, each with `chainId`, a coverage state and reason codes. A token row keeps its quantity only on the days it changes; a day without a point holds the previous quantity. A run that cannot read the history keeps the previous rows.
+- **Quantity of a token on a day** (end of the UTC day) = the wallet balance rebuilt from the observed movements (the rebuild the balance check compares with the chain, fees included) + the principal held inside open positions (`position-quantities.ts`, shared with the overview history builder). No price is read: a quantity is known when its value is not, and an unpriced idle balance is never turned into a value of 0.
+- **Known limits, flagged and never netted away or estimated.**
+  - `asset_quantity_position_basis`: inside an open pool or strategy the quantity is the one of the position's last recorded event. How the pool shifted the pair since is not stored (it needs a historical on-chain read, which is not a request path and was not approved). Today's live quantities do show the shift.
+  - `asset_quantity_lock_excluded`: AERO locked in a governance lock leaves the wallet balance and is not counted.
+  - `asset_quantity_native_fee_missing`, `asset_quantity_unconfirmed_receipts`, `asset_quantity_wallet_differs_from_chain`, `asset_quantity_decimals_unknown`: as named. A token with unknown decimals is listed in the summary and left out.
+  - Strategy share tokens and basic pool LP tokens stand for a position, not for an asset: they are not rows.
+- **FR-001 series and change.** Tokens are grouped by the same explicit mapping as today's quantities. Assets listed: the ones held now and the ones a position held on a day of the range. The series stops at the last stored day (`asset_quantity_history_not_current` when the range goes past it); the change compares the first and the last day of the series (flat only for rounding noise).
+- **FR-005 shadow portfolio.** Start quantities are the stored quantities at the end of the first day of the daily series (the same boundary as FR-004). Each `cash_in` after that day adds the token and amount its cash flow row records; each `cash_out` removes them. Value = quantities at the last day's stored prices (the native coin at its price token). Wallet value is the last day of the daily historical series. `unavailable` with a reason when: no start quantities, a flow with no token or amount (`shadow_flow_token_missing`), a withdrawal of a token the shadow does not hold (`shadow_withdrawal_exceeds_holdings`), a held token with no stored price (`shadow_token_price_missing`), or an unpriced wallet day. Flags of the quantities and of the cash flows make it `partial`.
+- **Assumption to confirm.** "Withdrawals sell its tokens" is read as: the shadow gives up the token the wallet paid out, in that quantity. The spec does not say which token the shadow would sell when it did not hold the paid token; choosing one would be a heuristic, so that case stays `unavailable`.
+
+## Open questions
+
+1. **Stablecoin list per chain** (spec 018 open decision 6). *Decided*: on Base, USDC, USDT and DAI are USD stablecoins, so the default reference asset is the volatile asset with the largest value. Chains without a list keep USD with `stablecoin_list_unconfigured`.
+2. **Per-asset quantity history.** *Decided and done (2026-12-11)*: a new engine task stores a daily quantity per asset (section "Quantity history"). It needs one analysis run per wallet to publish; until then the figures stay `unavailable` with `asset_quantity_history_missing`.
+3. **Quantity inside open pools between events.** The history keeps the quantity of the last recorded event. Showing the shift day by day needs historical on-chain position reads in a worker. Is that wanted?
+4. **Which token the shadow sells** when a withdrawal is paid in a token it did not hold (see the assumption above).

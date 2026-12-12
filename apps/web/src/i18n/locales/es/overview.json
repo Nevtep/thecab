@@ -64,7 +64,7 @@
       "rebalance": "Rebalanceo",
       "moveToIdle": "Pasa a libre",
       "redeploy": "Redepósito",
-      "lock": "Bloqueo",
+      "lock": "Stake",
       "vote": "Voto",
       "swap": "Swap"
     },
@@ -152,13 +152,14 @@
       "idle": "Activos idle",
       "manualDeposits": "Depósitos manuales",
       "automatedStrategies": "Estrategias automatizadas",
-      "governanceLocks": "Bloqueos de gobernanza",
-      "stakedLp": "LP en staking"
+      "governanceLocks": "Stakes de gobernanza",
+      "stakedLp": "LP en staking",
+      "deployedPositions": "Posiciones desplegadas"
     },
     "composition": {
       "idleDetailedBelow": "Los activos idle siguen detallados en la sección de Activos de abajo.",
       "chartTitle": "Mix de tokens en {{segment}}",
-      "chartSubtitleEstimated": "La dona usa el peso estimado en USD actual y las filas muestran los totales bloqueados por token.",
+      "chartSubtitleEstimated": "La dona usa el peso estimado en USD actual y las filas muestran los totales en stake por token.",
       "chartSubtitleAmounts": "La dona y las filas muestran los montos agregados por token para este segmento.",
       "tokenAmount": "{{symbol}} {{amount}}",
       "tokenAmountUnavailable": "{{symbol}} cantidad no disponible"
@@ -252,7 +253,7 @@
   },
   "lockedAero": {
     "title": "AERO en staking",
-    "subtitle": "Tus bloqueos y participaciones en Relay",
+    "subtitle": "Tus stakes y participaciones en Autopilot",
     "amount": "Cantidad",
     "terms": "Plazo",
     "delegated": "Delegado",
@@ -265,7 +266,7 @@
       "sharedEmissions": "Emisiones pendientes compartidas por {{count}} posiciones: {{amount}} {{symbol}}"
     },
     "emptyTitle": "No se detectaron posiciones de protocolo",
-    "emptyDescription": "Los depósitos manuales, la exposición a estrategias y los bloqueos de gobernanza aparecerán aquí cuando la evidencia reciente de proveedores los respalde.",
+    "emptyDescription": "Los depósitos manuales, la exposición a estrategias y los stakes de gobernanza aparecerán aquí cuando la evidencia reciente de proveedores los respalde.",
     "reconstructionNotice": "La reconstrucción reciente de protocolo está limitada a los últimos 30 días. Mejora la visibilidad del estado actual, no un historial completo de un año.",
     "shareLevelNotice": "Las posiciones a nivel de participación se muestran cuando la wallet claramente tiene exposición a una estrategia pero la descomposición actual de la posición es incompleta.",
     "metadataUnavailable": "Los metadatos de la posición están incompletos",
@@ -275,7 +276,7 @@
     "poolGroupLabel": "{{pool}} · {{feeTier}}",
     "positionValue": "{{value}} · {{status}}",
     "tokenId": "Token ID {{value}}",
-    "lockEndAt": "El bloqueo termina {{value}}",
+    "lockEndAt": "El stake vence {{value}}",
     "lastRefreshedAt": "Ultima actualización {{value}}",
     "valueUpdatedAt": "Valor actualizado {{value}}",
     "poolGroupCount_one": "1 posición en este grupo",
@@ -315,7 +316,7 @@
     },
     "positionStatus": {
       "active": "Activa",
-      "locked": "Bloqueada",
+      "locked": "En stake",
       "staked": "En staking",
       "unknown": "Desconocida"
     },
@@ -328,7 +329,7 @@
     "families": {
       "manual_deposit": "Depósito manual",
       "strategy_exposure": "Exposición a estrategia",
-      "governance_lock": "Bloqueo de gobernanza",
+      "governance_lock": "Stake de gobernanza",
       "staked_lp": "LP en staking"
     },
     "summary": {
@@ -338,8 +339,8 @@
       "manualDepositCount_other": "{{count}} depósitos manuales",
       "strategyExposureCount_one": "1 exposición a estrategia",
       "strategyExposureCount_other": "{{count}} exposiciones a estrategia",
-      "governanceLockCount_one": "1 bloqueo de gobernanza",
-      "governanceLockCount_other": "{{count}} bloqueos de gobernanza"
+      "governanceLockCount_one": "1 stake de gobernanza",
+      "governanceLockCount_other": "{{count}} stakes de gobernanza"
     }
   },
   "actions": {
@@ -378,6 +379,251 @@
       "PROVIDER_REQUEST_FAILED": "Los proveedores rechazaron la solicitud del resumen reciente.",
       "UNSUPPORTED_CHAIN": "Esta cadena todavía no es compatible con Resumen.",
       "OVERVIEW_FAILED": "No se pudo renderizar el resumen en este momento."
+    }
+  },
+  "balanceCheck": {
+    "title": "Control de saldos",
+    "description": "Saldos reconstruidos con el historial analizado, comparados con la cadena en el bloque {{block}}: {{matchCount}} coinciden, {{differsCount}} difieren y {{unavailableCount}} no se pudieron leer. Las diferencias no se explican.",
+    "failedDescription": "No se pudieron leer los saldos on-chain durante el último análisis.",
+    "unconfirmedDescription": "{{count}} transacciones analizadas no tienen el estado del recibo confirmado: sus movimientos no se contaron y el control no es concluyente.",
+    "unavailableAmount": "No disponible",
+    "rawUnits": "{{amount}} (unidades mínimas, decimales del token desconocidos)",
+    "onChainUnavailable": "Sin leer",
+    "missingFeeDescription": "{{count}} transacciones enviadas por la wallet no tienen el dato de la comisión: al ETH reconstruido le faltan esas comisiones, así que no se compara.",
+    "rebuiltIncomplete": "Reconstrucción incompleta",
+    "status": {
+      "match": "Coincide con la cadena",
+      "differs": "Hay diferencias",
+      "unavailable": "Sin verificar"
+    },
+    "columns": {
+      "asset": "Activo",
+      "rebuilt": "Reconstruido",
+      "onChain": "On-chain",
+      "difference": "Diferencia"
+    }
+  },
+  "walletChains": {
+    "title": "Posiciones y stakes por cadena",
+    "subtitle": "Cada cadena que soporta Aero, leída en vivo",
+    "total": "Total de la wallet",
+    "chainStatus": {
+      "live": "En vivo",
+      "stale": "Últimos valores conocidos ({{age}})",
+      "unavailable": "No disponible"
+    },
+    "kind": {
+      "concentrated": "Posición concentrada",
+      "basic": "Participaciones del pool",
+      "lock": "AERO en stake"
+    },
+    "custody": {
+      "wallet": "En la wallet",
+      "gauge": "En stake"
+    },
+    "tokenId": "#{{value}}",
+    "empty": "Sin posiciones ni stakes en esta cadena",
+    "incomplete": "Puede faltar alguna posición o stake de esta cadena",
+    "partialTotal": "Excluye las cadenas no disponibles o sin precio"
+  },
+  "aeroBreakEven": {
+    "title": "¿A cuánto tendría que vender mi AERO para compensar la pérdida impermanente?",
+    "status": {
+      "covered_by_other_income": "Cubierto por otros ingresos",
+      "covered": "El AERO cubre la pérdida impermanente",
+      "not_covered": "El AERO no cubre la pérdida impermanente",
+      "no_aero": "No queda AERO para vender",
+      "unavailable": "No disponible"
+    },
+    "partial": "Parcial: {{included}} depósitos incluidos, {{excluded}} excluidos",
+    "alreadyOffset": "Ya compensada",
+    "soldFor": "{{amount}} por {{usd}}",
+    "labels": {
+      "breakEvenPrice": "Precio de equilibrio del AERO que conservás",
+      "currentAeroPrice": "Precio actual de AERO",
+      "margin": "Margen",
+      "remainingToCover": "Pérdida impermanente por compensar",
+      "uncovered": "Sin cubrir, sin AERO restante",
+      "aeroEarned": "AERO ganado",
+      "heldAero": "AERO conservado",
+      "pendingAero": "AERO pendiente",
+      "soldAero": "AERO vendido",
+      "unpricedSoldAero": "AERO vendido sin precio conocido",
+      "lockedAero": "AERO en stake (sigue ganado, mismo equilibrio)",
+      "lockUnresolvedAero": "AERO en un stake que no se puede rastrear",
+      "withdrawnAero": "AERO retirado de la wallet (contado como vendido al precio de la transferencia)",
+      "unpricedWithdrawnAero": "AERO retirado sin precio guardado en la transferencia",
+      "bridgedAero": "AERO puenteado a otra red",
+      "unclassifiedAero": "AERO movido de forma no clasificada",
+      "averageBreakEvenPrice": "Equilibrio promedio, todo el AERO ganado al precio actual",
+      "rewards": "Recompensas",
+      "impermanentLoss": "Pérdida impermanente",
+      "differenceVsHolding": "Diferencia con holdear"
+    },
+    "notes": {
+      "formula": "Equilibrio = (pérdida impermanente − otros ingresos − lo que trajo el AERO vendido) / AERO conservado, en stake y pendiente. Un stake no cambia el equilibrio del AERO que contiene. El AERO retirado de la wallet cuenta como vendido al precio de AERO de la transferencia, sin importar para qué fue.",
+      "notAdvice": "Una referencia, no un consejo para vender o conservar AERO."
+    }
+  },
+  "walletResult": {
+    "title": "Resultado de la wallet en tus propios activos",
+    "referenceAsset": "En {{asset}}",
+    "openDetail": "Ver el detalle por activo y por mes",
+    "back": "Volver al resumen",
+    "loading": "Cargando el resultado de la wallet",
+    "loadError": "No se pudo cargar el resultado de la wallet",
+    "capitalWithdrawal": "Retiro de capital",
+    "labels": {
+      "today": "Wallet hoy (último día analizado)",
+      "strategyResult": "Resultado de la estrategia en el período",
+      "aeroSellPrice": "¿A cuánto tendría que vender mi AERO para compensar la impermanencia?",
+      "currentAeroPrice": "Precio actual de AERO",
+      "start": "Unidades al inicio",
+      "end": "Unidades al final",
+      "contributed": "Unidades aportadas",
+      "unsignedContributed": "De las cuales, de transacciones que la wallet no firmó",
+      "withdrawn": "Unidades retiradas",
+      "walletValue": "Valor de la wallet",
+      "shadowValue": "Los mismos tokens sin proveer liquidez",
+      "difference": "Valor que sumó la estrategia",
+      "walletValueUsd": "Valor de la wallet en USD",
+      "shadowValueUsd": "Valor de los tokens sin proveer liquidez en USD",
+      "differenceUsd": "Valor sumado en USD"
+    },
+    "sections": {
+      "reference": "Activo de referencia",
+      "quantities": "Cantidad por activo subyacente",
+      "series": "Valor diario de la wallet en el activo de referencia",
+      "monthly": "Recompensas contra retiros, por mes",
+      "breakdown": "Resultado de la estrategia en unidades",
+      "shadow": "Estrategia contra mantener los mismos tokens"
+    },
+    "columns": {
+      "asset": "Activo",
+      "quantity": "Cantidad hoy",
+      "valueUsd": "Valor hoy",
+      "change": "Cambio en el período",
+      "month": "Mes",
+      "rewardsUsd": "Recompensas (USD)",
+      "rewardsUnits": "Recompensas (unidades)",
+      "withdrawalsUsd": "Retiros (USD)",
+      "withdrawalsUnits": "Retiros (unidades)",
+      "mark": "Notas",
+      "startQuantity": "Cantidad al inicio del período",
+      "endQuantity": "Cantidad al fin del historial"
+    },
+    "change": {
+      "up": "Subió",
+      "down": "Bajó",
+      "flat": "Igual"
+    },
+    "assumptions": {
+      "cbbtc_as_btc_assumption": "Supuesto: el cbBTC se cuenta como exposición a BTC."
+    },
+    "asOf": "Cantidades leídas el {{date}}",
+    "excludedRewards": "Recompensas excluidas, no contadas: {{usd}}",
+    "unresolvedRewards": "Recompensas con dueño sin resolver, no contadas: {{usd}}",
+    "historyAsOf": "Historial de cantidades hasta {{date}}"
+  },
+  "positionBreakEven": {
+    "anyPrice": "Cualquier precio",
+    "depositCounts": "{{included}} incluidos, {{excluded}} fuera",
+    "labels": {
+      "currentPrice": "Precio actual de {{symbol}}",
+      "margin": "Margen",
+      "deposits": "Depósitos incluidos"
+    },
+    "asset": {
+      "volatileAsset": "el activo volátil",
+      "title": "Precio de equilibrio del activo ({{symbol}})",
+      "basis": "Canastas realizadas, comparadas al precio de hoy",
+      "status": {
+        "ahead": "El LP va por delante de holdear al precio actual",
+        "behind": "El LP va por detrás de holdear al precio actual",
+        "not_price_dependent": "No depende del precio",
+        "unreachable": "Ningún precio lo iguala",
+        "unavailable": "No disponible"
+      },
+      "labels": {
+        "breakEvenPrice": "Precio de {{symbol}} donde el LP y holdear empatan",
+        "differenceAtCurrent": "Diferencia con holdear al precio actual",
+        "direction": "El LP va por delante de holdear"
+      },
+      "direction": {
+        "ahead_above": "por encima del precio de equilibrio",
+        "ahead_below": "por debajo del precio de equilibrio"
+      },
+      "notes": {
+        "formula": "Equilibrio = (stable depositado − stable retirado − recompensas) / (volátil retirado − volátil depositado).",
+        "forward": "Una comparación de canastas hacia adelante: no cambia la pérdida impermanente, que sigue a los precios del bloque del retiro."
+      }
+    },
+    "capital": {
+      "title": "Precio de equilibrio del capital ({{symbol}})",
+      "basis": {
+        "realized": "Depósito cerrado, comparado al precio de hoy",
+        "current": "Al precio actual, cambia con el mercado"
+      },
+      "status": {
+        "covered": "El capital está recuperado al precio actual",
+        "not_covered": "El capital no está recuperado al precio actual",
+        "covered_at_any_price": "El capital está recuperado a cualquier precio",
+        "not_price_dependent": "No depende del precio",
+        "unreachable": "Ningún precio recupera el capital",
+        "unavailable": "No disponible"
+      },
+      "labels": {
+        "breakEvenPrice": "Precio de {{symbol}} que recupera el capital",
+        "moveNeeded": "Movimiento necesario desde el precio actual",
+        "entry": "Capital puesto",
+        "rewards": "Recompensas",
+        "result": "Posición más recompensas menos capital, al precio actual"
+      },
+      "notes": {
+        "formula": "El precio donde la posición más sus recompensas iguala el capital puesto. Es una referencia, no un consejo de mantener o vender.",
+        "rewards": "Recompensas: otros ingresos como se reclamaron, AERO vendido a lo que trajo su swap o retirado de la wallet al precio de la transferencia, AERO en cartera o pendiente al precio actual."
+      }
+    }
+  },
+  "capitalBreakEven": {
+    "title": "Precio necesario para recuperar el capital que pusiste",
+    "partial": "Parcial: el capital neto o parte del valor de la billetera no está totalmente cubierto",
+    "anyPrice": "Cualquier precio",
+    "lockedFor": "{{amount}} por {{usd}}",
+    "coverage": {
+      "full": "Totalmente cubierto",
+      "partial": "Parcial",
+      "unavailable": "No disponible"
+    },
+    "status": {
+      "covered": "La billetera vale más que el capital al precio actual",
+      "not_covered": "La billetera vale menos que el capital al precio actual",
+      "covered_at_any_price": "El capital se recupera a cualquier precio",
+      "unreachable": "Ningún precio recupera el capital",
+      "unavailable": "No disponible"
+    },
+    "labels": {
+      "netCapital": "Capital neto (entradas menos salidas de efectivo)",
+      "walletValue": "Valor de la billetera hoy (con recompensas pendientes)",
+      "pending": "De lo cual, recompensas pendientes",
+      "resultWithoutPending": "Resultado sin recompensas pendientes",
+      "breakEvenPriceWithoutPending": "Precio de break-even de {{symbol}} sin recompensas pendientes",
+      "result": "Valor de la billetera menos capital neto",
+      "breakEvenPrice": "Precio de {{symbol}} que recupera el capital",
+      "currentPrice": "Precio actual de {{symbol}}",
+      "moveNeeded": "Movimiento necesario desde el precio actual",
+      "quantity": "Cantidad en billetera, libre y en posiciones",
+      "valueInWallet": "Valor en la billetera hoy",
+      "lockedAero": "AERO en stake, contado al precio actual"
+    },
+    "asset": {
+      "title": "Precio de equilibrio del capital ({{symbol}})",
+      "basis": "Todos los demás activos quedan a su precio actual",
+      "note": "Se resuelve para este activo solo: cuando varios activos se mueven juntos no existe un único precio de equilibrio."
+    },
+    "notes": {
+      "formula": "El capital neto es lo que entró a la billetera menos lo que salió, en USD a los precios de cada evento. El valor de la billetera son sus activos libres, posiciones abiertas y stakes; las recompensas pendientes no se cuentan. Las posiciones de liquidez abiertas siguen su propia curva de valor.",
+      "notAdvice": "Una referencia, no un consejo para comprar, mantener ni vender."
     }
   }
 }

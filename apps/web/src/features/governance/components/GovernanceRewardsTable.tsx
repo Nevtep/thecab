@@ -16,6 +16,7 @@ import {
   DataTableValueCell,
 } from "@/design-system";
 import { CoverageCell } from "@/features/data-coverage/CoverageCell.component";
+import { governanceRewardContextText } from "@/features/governance/governance.labels";
 import type { GovernanceUrlState, GovernanceViewModel } from "@/features/governance/governance.types";
 
 import styles from "@/features/governance/GovernanceWorkspace.module.css";
@@ -54,6 +55,7 @@ type Props = {
     formatUsd: (value: string | null) => string;
   };
   onStateChange: (state: GovernanceUrlState) => void;
+  onSelectRow: (rowId: string) => void;
 };
 
 function toneForCoverage(coverage: string) {
@@ -70,7 +72,7 @@ function toneForConfidence(confidence: string) {
   return "neutral" as const;
 }
 
-export function GovernanceRewardsTable({ viewModel, state, labels, loading = false, onStateChange }: Props) {
+export function GovernanceRewardsTable({ viewModel, state, labels, loading = false, onStateChange, onSelectRow }: Props) {
   const columns = useMemo<Array<ColumnDef<RewardRow, unknown>>>(() => [
     {
       id: "claimedAt",
@@ -78,7 +80,7 @@ export function GovernanceRewardsTable({ viewModel, state, labels, loading = fal
       cell: ({ row }) => (
         <DataTableValueCell
           primary={labels.formatDateTime(row.original.claimedAt)}
-          secondary={row.original.context.label}
+          secondary={governanceRewardContextText(row.original.context, labels.getEpochLabel)}
           align="left"
         />
       ),
@@ -123,7 +125,7 @@ export function GovernanceRewardsTable({ viewModel, state, labels, loading = fal
       cell: ({ row }) => (
         <DataTableStackedCell
           title={row.original.epochId ? labels.getEpochLabel(row.original.epochId) : labels.unavailable}
-          subtitle={row.original.pool?.label ?? labels.pool}
+          subtitle={row.original.pool?.label ?? `${labels.pool}: ${labels.unavailable}`}
         />
       ),
     },
@@ -161,7 +163,7 @@ export function GovernanceRewardsTable({ viewModel, state, labels, loading = fal
         data={viewModel.rewards.rows}
         rowKey={(row) => row.governanceRewardId}
         selectedRowId={selectedId}
-        onRowSelect={(rowId) => onStateChange({ ...state, selectedKind: "reward", selectedGovernanceId: rowId })}
+        onRowSelect={onSelectRow}
         loading={loading}
         emptyState={<DataTableEmptyState title={labels.emptyTitle} description={labels.emptyDescription} />}
         toolbar={

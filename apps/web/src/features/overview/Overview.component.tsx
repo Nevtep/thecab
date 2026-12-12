@@ -43,7 +43,15 @@ import {
   mapOverviewAnalysisStatusToBadgeStatus,
 } from "@/features/overview/overview.mappers";
 import { CapitalAllocationSection } from "@/features/overview/CapitalAllocationSection";
+import { OverviewBalanceCheck } from "@/features/overview/OverviewBalanceCheck";
+import { CapitalBreakEven } from "@/features/overview/CapitalBreakEven";
+import { PortfolioAeroBreakEven } from "@/features/overview/PortfolioAeroBreakEven";
+import type { PortfolioAeroBreakEvenView } from "@/server/deposits/aeroBreakEven";
+import { WalletResultCard } from "@/features/overview/wallet-result/WalletResultCard";
+import type { WalletResultResponse } from "@/server/overview/wallet-result/wallet-result.service";
+import type { BalanceCheckResponse } from "@/server/overview/balanceCheck";
 import { LockedAeroSection } from "@/features/overview/LockedAeroSection";
+import { WalletChainsSection } from "@/features/overview/wallet-chains/WalletChainsSection";
 import { ProtocolPositionsSection } from "@/features/overview/ProtocolPositionsSection";
 import { portfolioEvolutionSeriesMeta } from "@/features/overview/portfolio-evolution/portfolioEvolution.meta";
 import { buildPortfolioEvolutionModel } from "@/features/overview/portfolio-evolution/portfolioEvolution.utils";
@@ -51,10 +59,14 @@ import { PortfolioEvolutionSection } from "@/features/overview/portfolio-evoluti
 import type { OverviewRange, OverviewViewModel } from "@/features/overview/overview.types";
 import { SUPPORTED_CHAIN_ID } from "@/wallet/supportedChains";
 
+import type { WalletChainHoldings } from "@/server/live/multichain";
+
 import styles from "./Overview.module.css";
 
 type OverviewComponentProps = {
   walletAddress: string | null;
+  /** Live positions and locks of every supported chain (F6-T4). */
+  walletChains?: WalletChainHoldings;
   chainId: number | null;
   walletStatus: "connected" | "connecting" | "reconnecting" | "disconnected";
   isConnected: boolean;
@@ -65,6 +77,11 @@ type OverviewComponentProps = {
   chartViewModel: OverviewViewModel | null;
   activityViewModel: OverviewViewModel["activity"] | null;
   protocolPositionsViewModel: OverviewViewModel | null;
+  balanceCheck: BalanceCheckResponse | null;
+  /** Wallet-wide AERO break-even (spec 018 FR-011); null without manual deposits. */
+  aeroBreakEven?: PortfolioAeroBreakEvenView | null;
+  /** Wallet result in underlying assets (spec 022 FR-009); links to its detail screen. */
+  walletResult?: WalletResultResponse | null;
   visibleAssetRows: OverviewViewModel["assets"]["rows"];
   hiddenAssetRows: OverviewViewModel["assets"]["rows"];
   showHiddenAssets: boolean;
@@ -250,6 +267,7 @@ function buildProtocolCoverageMessage(
 
 export function OverviewComponent({
   walletAddress,
+  walletChains,
   chainId,
   walletStatus,
   isConnected,
@@ -260,6 +278,9 @@ export function OverviewComponent({
   chartViewModel,
   activityViewModel,
   protocolPositionsViewModel,
+  balanceCheck,
+  aeroBreakEven = null,
+  walletResult = null,
   visibleAssetRows,
   hiddenAssetRows,
   showHiddenAssets,
@@ -714,6 +735,10 @@ export function OverviewComponent({
                   range={range}
                 />
               )}
+              <WalletResultCard response={walletResult} />
+              <PortfolioAeroBreakEven view={aeroBreakEven} />
+              <CapitalBreakEven view={overviewViewModel?.capitalBreakEven} />
+              <OverviewBalanceCheck check={balanceCheck} />
             </div>
 
             <div className={`${styles.primaryPanel} ${styles.protocolPanel}`}>
@@ -741,6 +766,8 @@ export function OverviewComponent({
                   <LockedAeroSection protocolPositions={resolvedProtocolPositionsViewModel.protocolPositions} />
                 </>
               )}
+              {/* Every chain is read on its own: a failure of the selected chain's slice must not hide them. */}
+              <WalletChainsSection holdings={walletChains} />
             </div>
           </div>
 

@@ -13,7 +13,7 @@
 
 .dataView {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(360px, 0.34fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   align-items: start;
 }
@@ -36,10 +36,6 @@
 
 .rail {
   overflow-wrap: anywhere;
-  position: sticky;
-  top: 12px;
-  max-height: calc(100vh - 96px);
-  overflow: auto;
 }
 
 .panelGrid {
