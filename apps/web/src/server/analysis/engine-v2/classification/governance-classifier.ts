@@ -34,6 +34,12 @@ function flattenAddresses(value: unknown): string[] {
   return address ? [address] : [];
 }
 
+/** DelegateChanged field names in each escrow's verified ABI. */
+const DELEGATE_CHANGED_FIELDS: Partial<Record<string, { from: string; to: string }>> = {
+  aero: { from: "_fromDelegate", to: "_toDelegate" },
+  aerodrome: { from: "fromDelegate", to: "toDelegate" },
+};
+
 /** Params of the escrow's only log with that name; null when there are none or several. */
 function soleEscrowLog(tx: MoralisDecodedTransaction, escrow: string, label: string) {
   const logs = (tx.logs ?? []).filter((log) => normalizeAddress(log.address) === normalizeAddress(escrow) && log.decoded_event?.label === label);
@@ -73,10 +79,55 @@ function votedPools(tx: MoralisDecodedTransaction, voter: string, tokenId: strin
   }));
 }
 
+/**
+ * One Aero lock's gauge allocation, as the root Voter's `GaugesAllocated` logs
+ * name it: each gauge with its chain and allocated amount. A gauge is named by
+ * the pool the `FactoryRegistry` registered it for (the stored catalog), only on
+ * the chain the catalog belongs to; any other gauge stays without a pool.
+ */
+function allocatedGauges(input: {
+  tx: MoralisDecodedTransaction;
+  voter: string;
+  tokenId: string | null;
+  chainId: number;
+  gauges: ReadonlyMap<string, string>;
+}) {
+  if (!input.tokenId) return null;
+  const logs = (input.tx.logs ?? []).filter((log) => log.decoded_event?.label === "GaugesAllocated"
+    && normalizeAddress(log.address) === normalizeAddress(input.voter));
+  const allocations = logs.flatMap((log) => {
+    const params = new Map((log.decoded_event!.params ?? []).map((param) => [param.name ?? "", param.value]));
+    if (String(params.get("_tokenId")) !== input.tokenId) return [];
+    const chainId = String(params.get("_chainId"));
+    const raw = params.get("_gauges");
+    const items = (typeof raw === "string" ? JSON.parse(raw) : raw) as Array<{ gauge?: unknown; allocated?: unknown }>;
+    return items.flatMap((item) => {
+      const gaugeAddress = normalizeAddress(item.gauge);
+      const allocatedRaw = asString(item.allocated);
+      return gaugeAddress && allocatedRaw ? [{ chainId, gaugeAddress, allocatedRaw }] : [];
+    });
+  });
+  if (logs.length === 0) return null;
+  const total = allocations.reduce((sum, item) => sum + BigInt(item.allocatedRaw), 0n);
+  const named = allocations.map((item) => ({
+    ...item,
+    poolAddress: item.chainId === String(input.chainId) ? input.gauges.get(item.gaugeAddress) ?? null : null,
+  }));
+  return {
+    votedGauges: allocations,
+    votedPools: named.flatMap((item) => item.poolAddress ? [{
+      poolAddress: item.poolAddress,
+      weightPercent: total > 0n ? String(Number((BigInt(item.allocatedRaw) * 1_000_000n) / total) / 10_000) : null,
+    }] : []),
+    complete: named.every((item) => item.poolAddress !== null),
+  };
+}
+
 function governanceClassificationFromCall(input: {
   call: EngineV2DecodedCall;
   tx: MoralisDecodedTransaction;
   walletAddress: string;
+  gauges: ReadonlyMap<string, string>;
 }): EngineV2Classification | null {
   const functionName = input.call.functionName;
   const entry = input.call.entry;
@@ -117,6 +168,31 @@ function governanceClassificationFromCall(input: {
         lockTokenId: tokenId,
         votingEscrowAddress,
         ...(pools.length > 0 ? { votedPools: pools } : {}),
+      },
+    };
+  }
+
+  if (target?.role === "root_voter" && (functionName === "allocate" || functionName === "allocateGauges")) {
+    // Aero has no per-pool `vote`: the root Voter allocates the lock's voting
+    // power to gauges and its `GaugesAllocated` log is the ballot.
+    const ballot = allocatedGauges({
+      tx: input.tx, voter: input.call.targetAddress, tokenId, chainId: entry.chainId, gauges: input.gauges,
+    });
+    const reasonCodes = !tokenId ? ["missing_lock_origin"]
+      : !ballot ? ["missing_explicit_evidence"]
+        : ballot.complete ? [] : ["vote_gauge_pool_unresolved"];
+    return {
+      eventType: "governance_vote",
+      eventFamily: "governance",
+      coverageStatus: reasonCodes.length === 0 ? "full" : "partial",
+      confidence: "high",
+      reasonCodes,
+      evidence,
+      metadataJson: {
+        tokenId,
+        lockTokenId: tokenId,
+        votingEscrowAddress,
+        ...(ballot ? { votedPools: ballot.votedPools, votedGauges: ballot.votedGauges } : {}),
       },
     };
   }
@@ -215,13 +291,18 @@ function governanceClassificationFromCall(input: {
   }
 
   if (input.call.entry?.expectedKind === "governance-lock") {
-    if (functionName === "createLock" || functionName === "increaseAmount") {
+    // sAERO names its calls `createStake`, `increaseStakeAmount` and
+    // `increaseStakingPeriod`; they create, fund and extend a lock like the
+    // legacy escrow's `createLock`, `increaseAmount` and `increaseUnlockTime`.
+    const creates = functionName === "createLock" || functionName === "createStake";
+    const increases = functionName === "increaseAmount" || functionName === "increaseStakeAmount";
+    if (creates || increases) {
       // The escrow's own `Deposit` log says which lock got how much.
       const deposit = soleEscrowLog(input.tx, input.call.entry.address, "Deposit");
-      const lockTokenId = deposit?.get("tokenId") ?? (functionName === "increaseAmount" ? tokenId : null);
+      const lockTokenId = deposit?.get("tokenId") ?? (increases ? tokenId : null);
       const lockAmountRaw = deposit?.get("value") ?? null;
       return {
-        eventType: functionName === "createLock" ? "governance_lock_created" : "governance_lock_increase",
+        eventType: creates ? "governance_lock_created" : "governance_lock_increase",
         eventFamily: "governance",
         coverageStatus: lockTokenId && lockAmountRaw ? "full" : "partial",
         confidence: "high",
@@ -250,7 +331,32 @@ function governanceClassificationFromCall(input: {
         },
       };
     }
-    if (functionName === "increaseUnlockTime") {
+    if (functionName === "delegate") {
+      // `delegate(delegator, delegatee)`: the escrow's DelegateChanged log
+      // confirms which lock now receives this lock's voting power. Each
+      // escrow's verified ABI names those fields differently.
+      const fields = DELEGATE_CHANGED_FIELDS[lookupProtocolContract(entry.chainId, input.call.entry.address)?.protocolVersion ?? ""];
+      const changed = soleEscrowLog(input.tx, input.call.entry.address, "DelegateChanged");
+      const delegateTokenId = fields ? changed?.get(fields.to) ?? null : null;
+      const previousDelegateTokenId = fields ? changed?.get(fields.from) ?? null : null;
+      const proven = Boolean(tokenId && delegateTokenId);
+      return {
+        eventType: "governance_lock_delegate",
+        eventFamily: "governance",
+        coverageStatus: proven ? "full" : "partial",
+        confidence: "high",
+        reasonCodes: proven ? [] : ["missing_explicit_evidence"],
+        evidence,
+        metadataJson: {
+          tokenId,
+          lockTokenId: tokenId,
+          delegateTokenId,
+          previousDelegateTokenId,
+          votingEscrowAddress: input.call.entry.address,
+        },
+      };
+    }
+    if (functionName === "increaseUnlockTime" || functionName === "increaseStakingPeriod") {
       return {
         eventType: "governance_lock_extend",
         eventFamily: "governance",
@@ -289,6 +395,8 @@ export function classifyGovernanceTransaction(input: {
   tx: MoralisDecodedTransaction;
   walletAddress: Address;
   registry: Map<Address, AbiRegistryEntry>;
+  /** Aero catalog gauges and the pool each one was registered for. */
+  gauges?: ReadonlyMap<string, string>;
 }): EngineV2Classification | null {
   const baseClassification = classifyBaseTransaction(input);
   if (baseClassification.eventType === "failed_transaction" || baseClassification.coverageStatus === "excluded") {
@@ -300,7 +408,9 @@ export function classifyGovernanceTransaction(input: {
     registry: input.registry,
   });
   const nativeClassification = decodedCalls
-    .map((call) => governanceClassificationFromCall({ call, tx: input.tx, walletAddress: input.walletAddress }))
+    .map((call) => governanceClassificationFromCall({
+      call, tx: input.tx, walletAddress: input.walletAddress, gauges: input.gauges ?? new Map(),
+    }))
     .find((classification): classification is EngineV2Classification => Boolean(classification));
   if (nativeClassification) {
     return nativeClassification;

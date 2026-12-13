@@ -14,7 +14,7 @@ function sources(dir: string): string[] {
   });
 }
 
-/** Reason codes written literally in a reason list or declared as a `*_REASON` constant. */
+/** Reason codes written literally in a reason list, spread into one conditionally, or declared as a `*_REASON` constant. */
 function emittedReasonCodes() {
   const codes = new Set<string>();
   for (const source of sources(SERVER)) {
@@ -22,6 +22,10 @@ function emittedReasonCodes() {
       for (const code of match[1]!.matchAll(/"([a-zA-Z][a-zA-Z0-9_]{5,})"/g)) codes.add(code[1]!);
     }
     for (const match of source.matchAll(/_REASON(?:_CODE)?\s*=\s*"([a-zA-Z0-9_]+)"/g)) codes.add(match[1]!);
+    // A conditional spread into a reason list: `...(cond ? ["code"] : [])`.
+    for (const match of source.matchAll(/\.\.\.\([^?\n]*\?\s*\[([^\]\n]*)\]\s*:\s*\[\]\)/g)) {
+      for (const code of match[1]!.matchAll(/"([a-z][a-z0-9_]{5,})"/g)) codes.add(code[1]!);
+    }
   }
   return [...codes].sort();
 }

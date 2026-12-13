@@ -113,7 +113,7 @@ export function reconstructRecentPositionState(input: {
       family === "strategy_exposure"
         ? signals.find((signal) => signal.toLowerCase().includes("mellow")) ?? "Mellow strategy exposure"
         : null;
-    const governanceLabel = family === "governance_lock" ? "veAERO lock" : null;
+    const governanceLabel = family === "governance_lock" ? "Staked AERO" : null;
     const label = buildProtocolLabel({
       family,
       protocol,

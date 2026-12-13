@@ -73,6 +73,8 @@ export type GovernanceLockPanel = {
   managedTokenId: string | null;
   /** Its voting power is exercised by a Relay, so the wallet has none to show. */
   delegated?: boolean;
+  /** Aero sAERO stake: the lock `delegates(tokenId)` names, read live; null when unreadable. */
+  delegateTokenId?: string | null;
   permanent?: boolean;
   lockedAeroAmount: string | null;
   lockedAeroValueUsd: string | null;
@@ -122,6 +124,8 @@ export type GovernanceEpochSummary = {
   confidence: GovernanceConfidence;
   /** What each lock did in this epoch; absent in analyses stored before it existed. */
   byLock?: Record<string, GovernanceEpochLockSlice>;
+  /** Set when the voted pools are the current ballot read live; `storedCard` says the analysis had the week too. */
+  liveBallot?: { asOf: string; storedCard: boolean };
 };
 
 export type GovernanceEpochLockSlice = Pick<

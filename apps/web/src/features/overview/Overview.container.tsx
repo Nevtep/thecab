@@ -14,6 +14,8 @@ import {
   useAnalysisStatusQuery,
   useOverviewActivityQuery,
   useOverviewChartQuery,
+  useOverviewAeroBreakEvenQuery,
+  useOverviewBalanceCheckQuery,
   useOverviewProtocolPositionsQuery,
   useOverviewQuery,
   useOverviewShellQuery,
@@ -21,6 +23,8 @@ import {
   useStartAnalysisMutation,
   useWarmOverviewMutation,
 } from "@/queries/hooks";
+import { useWalletResultQuery } from "@/features/overview/wallet-result/walletResult.queries";
+import { useWalletChainsQuery } from "@/features/overview/wallet-chains/walletChains.queries";
 import { queryKeys } from "@/queries/keys";
 import { SUPPORTED_CHAIN_ID } from "@/wallet/supportedChains";
 import { useCabWallet } from "@/wallet/useCabWallet";
@@ -105,6 +109,7 @@ export function OverviewContainer() {
       enabled: enableTertiarySlices,
     },
   );
+  const walletChainsQuery = useWalletChainsQuery(enableTertiarySlices ? walletAddress ?? null : null);
   const protocolPositionsQuery = useOverviewProtocolPositionsQuery(
     {
       walletAddress: walletAddress ?? "",
@@ -114,6 +119,18 @@ export function OverviewContainer() {
     {
       enabled: enableTertiarySlices,
     },
+  );
+  const balanceCheckQuery = useOverviewBalanceCheckQuery(
+    { walletAddress: walletAddress ?? "", chainId: resolvedChainId },
+    { enabled: enableTertiarySlices },
+  );
+  const aeroBreakEvenQuery = useOverviewAeroBreakEvenQuery(
+    { walletAddress: walletAddress ?? "", chainId: resolvedChainId },
+    { enabled: enableTertiarySlices },
+  );
+  const walletResultQuery = useWalletResultQuery(
+    { walletAddress: walletAddress ?? "", chainId: resolvedChainId, range: screenState.range },
+    { enabled: enableTertiarySlices },
   );
   const analysisStatusQuery = useAnalysisStatusQuery(
     {
@@ -266,6 +283,9 @@ export function OverviewContainer() {
     void chartQuery.refetch();
     void activityQuery.refetch();
     void protocolPositionsQuery.refetch();
+    void aeroBreakEvenQuery.refetch();
+    void walletResultQuery.refetch();
+    void walletChainsQuery.refetch();
     void analysisStatusQuery.refetch();
   }
 
@@ -302,6 +322,7 @@ export function OverviewContainer() {
     <OverviewComponent
       chainId={resolvedChainId}
       walletAddress={walletAddress}
+      walletChains={walletChainsQuery.data}
       walletStatus={status}
       isConnected={isConnected && isAuthenticated}
       isSupportedChain={isSupportedChain}
@@ -311,6 +332,9 @@ export function OverviewContainer() {
       chartViewModel={chartViewModel}
       activityViewModel={activityViewModel}
       protocolPositionsViewModel={protocolPositionsViewModel}
+      balanceCheck={balanceCheckQuery.data ?? null}
+      aeroBreakEven={aeroBreakEvenQuery.data ?? null}
+      walletResult={walletResultQuery.data ?? null}
       visibleAssetRows={visibleRows}
       hiddenAssetRows={hiddenRows}
       showHiddenAssets={showHiddenAssets}

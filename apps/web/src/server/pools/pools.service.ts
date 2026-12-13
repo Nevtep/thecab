@@ -1,12 +1,17 @@
 import { toMoneyValue } from "@/server/money/money-value";
 import { displayedPoolValueUsd, summarizePools } from "@/server/pools/poolsSummary";
+import { applyLiveIdleBalances } from "@/server/live/idle";
 import { applyLivePoolValues } from "@/server/live/overlay";
 import { getLiveSnapshot } from "@/server/live/snapshot";
+import { pendingContext } from "@/server/live/pending";
+import { applyLiveDepositValues } from "@/server/live/overlay";
+import { poolAeroBreakEven } from "@/server/deposits/aeroBreakEven";
+import { findDepositSummaries } from "@/server/deposits/deposits.repository";
 import { readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { readAnalysisStatusContext } from "@/server/analysis/analysis-run.repository";
 import { projectAnalysisStatus } from "@/server/analysis/status-projection";
 import { listPoolSummaries, readPoolHistory, readPoolPositions, readPoolSummarySeries, readPoolTimeline } from "@/server/pools/pools.repository";
-import type { PoolDetailRequest, PoolDetailResponse, PoolPositions, PoolsListRequest, PoolsListResponse } from "@/server/pools/pools.types";
+import type { PoolDetailRequest, PoolDetailResponse, PoolPositions, PoolResidualToken, PoolsListRequest, PoolsListResponse } from "@/server/pools/pools.types";
 
 function compareNullableNumber(left: number | null, right: number | null) {
   if (left === right) {
@@ -65,7 +70,12 @@ async function listCurrentPoolSummaries(input: { walletAddress: string; chainId:
     listPoolSummaries(input),
     getLiveSnapshot(input).catch(() => null),
   ]);
-  return applyLivePoolValues(rows, liveSnapshot);
+  // Idle lots only serve the live spending order; they are not part of the response.
+  return applyLiveIdleBalances(applyLivePoolValues(rows, liveSnapshot), liveSnapshot).map((row) => {
+    const shown = { ...row };
+    delete shown.idleLots;
+    return shown;
+  });
 }
 
 export async function getPoolsList(input: PoolsListRequest): Promise<PoolsListResponse> {
@@ -166,6 +176,34 @@ export async function getPoolsList(input: PoolsListRequest): Promise<PoolsListRe
   };
 }
 
+/** The idle part of a pool, dated by its own read: live balance, last good one, or last analyzed day. */
+export function residualSegment(summary: {
+  currentResidualValueUsd: number;
+  coverageStatus: PoolDetailResponse["segments"]["residual"]["coverageStatus"];
+  residualTokens?: Array<Omit<PoolResidualToken, "money">>;
+  idleValueAsOf?: string | null;
+}): PoolDetailResponse["segments"]["residual"] {
+  return {
+    currentValueUsd: summary.currentResidualValueUsd,
+    coverageStatus: summary.coverageStatus,
+    asOf: summary.idleValueAsOf ?? null,
+    tokens: (summary.residualTokens ?? []).map((token) => ({ ...token, money: toMoneyValue({ amount: token.amountFormatted, usd: token.valueUsd }) })),
+  };
+}
+
+/**
+ * AERO break-even of a pool over its manual deposits (spec 018 FR-007): the deposits read model
+ * plus the same live read every screen uses. Nothing is written back.
+ */
+async function readPoolAeroBreakEven(input: { walletAddress: string; chainId: number; poolId: string }) {
+  const [rows, liveSnapshot] = await Promise.all([
+    findDepositSummaries({ walletAddress: input.walletAddress, chainId: input.chainId }),
+    getLiveSnapshot({ chainId: input.chainId, walletAddress: input.walletAddress }).catch(() => null),
+  ]);
+  const { metadata } = await pendingContext(liveSnapshot, input.chainId);
+  return poolAeroBreakEven(applyLiveDepositValues(rows, liveSnapshot), input.poolId, { result: liveSnapshot, chainId: input.chainId, metadata });
+}
+
 export async function getPoolDetail(input: PoolDetailRequest): Promise<PoolDetailResponse> {
   const access = await assertPoolsAccessible({
     walletAddress: input.walletAddress,
@@ -181,7 +219,7 @@ export async function getPoolDetail(input: PoolDetailRequest): Promise<PoolDetai
     throw new Error("POOLS_REQUEST_FAILED:POOL_NOT_FOUND");
   }
 
-  const [historyRows, timelineRows, positions] = await Promise.all([
+  const [historyRows, timelineRows, positions, aeroBreakEven] = await Promise.all([
     readPoolHistory({
       walletAddress: input.walletAddress,
       chainId: input.chainId,
@@ -199,6 +237,7 @@ export async function getPoolDetail(input: PoolDetailRequest): Promise<PoolDetai
       poolId: input.poolId,
       fallbackTokenSymbols: summary.tokenSymbols,
     }),
+    readPoolAeroBreakEven({ walletAddress: input.walletAddress, chainId: input.chainId, poolId: input.poolId }),
   ]);
   const timelineOffset = input.timelineCursor ? Number.parseInt(input.timelineCursor, 10) : 0;
   const timelineItems = timelineRows.slice(timelineOffset, timelineOffset + input.timelineLimit);
@@ -247,15 +286,12 @@ export async function getPoolDetail(input: PoolDetailRequest): Promise<PoolDetai
       strategyLabels: summary.strategyLabels,
       metricsEstimated: summary.metricsEstimated,
       currentValueAsOf: summary.currentValueAsOf,
+      aeroBreakEven,
     },
     segments: {
       manual: { currentValueUsd: summary.currentManualValueUsd, coverageStatus: summary.coverageStatus },
       strategy: { currentValueUsd: summary.currentStrategyValueUsd, coverageStatus: summary.coverageStatus },
-      residual: {
-        currentValueUsd: summary.currentResidualValueUsd,
-        coverageStatus: summary.coverageStatus,
-        tokens: (summary.residualTokens ?? []).map((token) => ({ ...token, money: toMoneyValue({ amount: token.amountFormatted, usd: token.valueUsd }) })),
-      },
+      residual: residualSegment(summary),
     },
     currentComposition: [
       {

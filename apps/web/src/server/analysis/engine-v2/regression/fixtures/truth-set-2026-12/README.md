@@ -4,6 +4,7 @@ Captured with `tsx src/server/scripts/truth-set-onchain.ts <wallet> <out>` (read
 
 - `onchain-aero-0xb4cdced6.json`: Aero wallet, block 67034614. Free balances (ETH, AERO new/legacy, USDC, WETH, cbBTC), NFT holdings in the 4 NPM/VotingEscrow contracts, and 15 representative txs (one per selector) with receipt-derived ERC-20 net deltas and NFT moves for the wallet.
 - `onchain-aerodrome-0x0ecd939b.json`: old wallet, same method: everything moved out (all balances and NFTs zero except dust ETH).
+- `cl-positions-base.json` (2026-12-11): 22 Aero CL positions held by gauges (no wallet involved), each with `positions`, `slot0` and the amounts `decreaseLiquidity` returns when simulated from the owner gauge at the recorded block. Tested in `src/server/live/clMath.truthSet.test.ts`.
 
 ## Known limits (not hand-waved)
 - NFTs staked in gauges are held by the gauge, so `balanceOf` hides them; `slot0`/`earned`/gauge stakes need the gauge ABIs (unverified, F2-T0). New VotingEscrow lock detail is not read (ABI unverified).

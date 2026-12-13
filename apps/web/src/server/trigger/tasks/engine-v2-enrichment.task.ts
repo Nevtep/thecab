@@ -2,6 +2,7 @@ import { task, tasks } from "@trigger.dev/sdk/v3";
 import { decodeFunctionResult, encodeFunctionData, parseAbi } from "viem";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
+import { nativePriceToken } from "@/chains/chains";
 import { updateAnalysisRunProgress } from "@/server/analysis/analysis-run.repository";
 import {
   distributorPoolLinkFromGaugeCreated,
@@ -42,7 +43,6 @@ export type EngineV2EnrichmentDeps = {
   trigger?: (taskId: string, payload: Record<string, unknown>, options: { idempotencyKey: string }) => Promise<unknown>;
 };
 
-const BASE_WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
 const AERODROME_POOL_ABI = parseAbi([
   "function token0() view returns (address)",
   "function token1() view returns (address)",
@@ -206,17 +206,18 @@ export function planNeedsFromDomainEventRows(rows: Array<typeof engineV2DomainEv
     const metadata = asRecord(event.metadataJson);
     const evidence = asRecord(event.evidenceJson);
     const movements = movementRecords(evidence.movements);
-    if (movements.some((movement) => movement.assetType === "native")) {
-      // Native ETH is priced as WETH.
+    // The native coin is priced as its own chain's wrapped token; without one it stays unpriced.
+    const nativeToken = nativePriceToken(event.chainId);
+    if (nativeToken && movements.some((movement) => movement.assetType === "native")) {
       appendNeed(needs, {
         chainId: event.chainId,
         walletAddress: event.walletAddress,
         sourceDomainEventId: event.id,
         needType: "historical_price",
         targetType: "token",
-        targetId: `${BASE_WETH_ADDRESS}:${event.txHash}`,
+        targetId: `${nativeToken}:${event.txHash}`,
         reasonCodes: ["missing_historical_price"],
-        requestJson: { tokenAddress: BASE_WETH_ADDRESS, txHash: event.txHash, occurredAt: event.occurredAt.toISOString() },
+        requestJson: { tokenAddress: nativeToken, txHash: event.txHash, occurredAt: event.occurredAt.toISOString() },
       });
     }
     for (const tokenAddress of new Set([

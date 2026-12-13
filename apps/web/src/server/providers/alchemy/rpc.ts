@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import { SUPPORTED_CHAIN_ID } from "@/server/chains";
+import { assertSupportedChain, SUPPORTED_CHAIN_ID } from "@/server/chains";
 import { getRedisClient } from "@/server/cache/redis";
 import { getEnv } from "@/server/env";
 import {
@@ -115,13 +115,24 @@ function resolveRpcCacheTtlMs(method: string, params: unknown[]) {
   return ALCHEMY_RPC_CACHE_TTL_MS;
 }
 
-async function alchemyRpcUncached<T>(method: string, params: unknown[]): Promise<T> {
-  const env = getEnv();
+/**
+ * The JSON-RPC endpoint of a chain. A chain with its own URL variable (Base) keeps it; every other
+ * supported chain uses Alchemy's URL for its network (`https://<network>.g.alchemy.com/v2/<key>`),
+ * so a read for one chain is never answered by another.
+ */
+export function alchemyRpcUrl(chainId: number, env: { ALCHEMY_BASE_RPC_URL: string; ALCHEMY_API_KEY: string }) {
+  const chain = assertSupportedChain(chainId);
+  if (chain.rpcUrlEnvVar === "ALCHEMY_BASE_RPC_URL") return env.ALCHEMY_BASE_RPC_URL;
+  return `https://${chain.alchemyNetwork}.g.alchemy.com/v2/${env.ALCHEMY_API_KEY}`;
+}
+
+async function alchemyRpcUncached<T>(method: string, params: unknown[], chainId: number): Promise<T> {
+  const url = alchemyRpcUrl(chainId, getEnv());
   return withProviderRetry({
     provider: "alchemy",
     endpoint: `/rpc/${method}`,
     run: async () => {
-      const response = await fetch(env.ALCHEMY_BASE_RPC_URL, {
+      const response = await fetch(url, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method, params } satisfies JsonRpcPayload),
@@ -144,7 +155,7 @@ export async function alchemyRpc<T>(
 ): Promise<T> {
   const chainId = options?.chainId ?? SUPPORTED_CHAIN_ID;
   if (options?.cacheTtlMs === 0) {
-    return alchemyRpcUncached<T>(method, params);
+    return alchemyRpcUncached<T>(method, params, chainId);
   }
   const cacheKey = buildRpcCacheKey(method, params, chainId);
   const cacheTtlMs = resolveRpcCacheTtlMs(method, params);
@@ -204,7 +215,7 @@ export async function alchemyRpc<T>(
     }
   }
 
-  const env = getEnv();
+  const url = alchemyRpcUrl(chainId, getEnv());
   const requestPromise = (async () => {
     const payload: JsonRpcPayload = {
       jsonrpc: "2.0",
@@ -217,7 +228,7 @@ export async function alchemyRpc<T>(
       provider: "alchemy",
       endpoint: `/rpc/${method}`,
       run: async () => {
-        const response = await fetch(env.ALCHEMY_BASE_RPC_URL, {
+        const response = await fetch(url, {
           method: "POST",
           headers: {
             "content-type": "application/json",

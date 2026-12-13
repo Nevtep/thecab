@@ -37,6 +37,13 @@ export function withLegacyAeroHistory<T extends { tokenAddress: string; pricedAt
     .sort((left, right) => left.tokenAddress.localeCompare(right.tokenAddress) || left.pricedAt.getTime() - right.pricedAt.getTime());
 }
 
+/**
+ * Hourly prices only feed the out-of-range decision panel (spec 020); accounting
+ * keeps valuing with the resolutions it had before, so they must be asked for by name.
+ */
+const ACCOUNTING_RESOLUTIONS: PriceResolution[] = ["historical", "daily", "spot"];
+const isAccounting = (row: { resolution: string | null }) => row.resolution !== "hourly";
+
 const normalize = (addresses: string[]) => [...new Set(addresses.map((address) => address.toLowerCase()))];
 
 /** Resolved prices of these tokens, oldest first. `storedOnly` skips the AERO stand-in. */
@@ -51,6 +58,7 @@ export async function readPrices(input: {
   if (input.tokenAddresses.length === 0) return [];
   const requested = normalize(input.tokenAddresses);
   const standIn = !input.storedOnly && requested.includes(NEW_AERO_ADDRESS);
+  const resolutions = input.resolutions ?? ACCOUNTING_RESOLUTIONS;
 
   const rows = await getDb()
     .select({
@@ -72,13 +80,14 @@ export async function readPrices(input: {
       // The first own AERO price may lie before the requested start.
       input.startAt && !standIn ? gte(engineV2PricePoints.pricedAt, input.startAt) : undefined,
       input.endAt ? lte(engineV2PricePoints.pricedAt, input.endAt) : undefined,
-      input.resolutions ? inArray(engineV2PricePoints.resolution, input.resolutions) : undefined,
+      inArray(engineV2PricePoints.resolution, resolutions),
     ))
     // Resolution breaks ties between prices of the same instant.
     .orderBy(asc(engineV2PricePoints.tokenAddress), asc(engineV2PricePoints.pricedAt), asc(engineV2PricePoints.resolution));
 
-  if (!standIn) return rows as StoredPrice[];
-  return withLegacyAeroHistory(rows as StoredPrice[], requested)
+  const kept = (rows as StoredPrice[]).filter((row) => resolutions.includes(row.resolution as PriceResolution));
+  if (!standIn) return kept;
+  return withLegacyAeroHistory(kept, requested)
     .filter((row) => !input.startAt || row.pricedAt >= input.startAt);
 }
 
@@ -111,6 +120,7 @@ export async function readPricedTokenAddresses(chainId: number, tokenAddresses: 
       eq(engineV2PricePoints.chainId, chainId),
       inArray(engineV2PricePoints.tokenAddress, normalize(tokenAddresses)),
       isNotNull(engineV2PricePoints.priceUsd),
+      inArray(engineV2PricePoints.resolution, ACCOUNTING_RESOLUTIONS),
     ));
 
   return new Set(rows.map((row) => row.tokenAddress.toLowerCase()));
@@ -162,7 +172,7 @@ export async function findStoredPriceNear(input: { chainId: number; tokenAddress
       gte(engineV2PricePoints.pricedAt, new Date(input.at.getTime() - input.maxDistanceMs)),
       lte(engineV2PricePoints.pricedAt, new Date(input.at.getTime() + input.maxDistanceMs)),
     ));
-  const timed = rows.flatMap((row) => (row.pricedAt ? [{ ...row, pricedAt: row.pricedAt }] : []));
+  const timed = rows.flatMap((row) => (row.pricedAt && isAccounting(row) ? [{ ...row, pricedAt: row.pricedAt }] : []));
   const resolved = timed.filter((row) => row.status === "resolved" && row.priceUsd !== null);
   // Only a miss recorded for an exact time stands for it; daily gaps do not.
   const misses = timed.filter((row) => row.resolution === "historical");

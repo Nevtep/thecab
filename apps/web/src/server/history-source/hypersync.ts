@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { getSupportedChain } from "@/chains/chains";
+
 import { decodedTransactionsFromPagePayload } from "@/server/analysis/decoded-history";
 import type { MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
 
@@ -19,9 +21,8 @@ import type {
 export const HYPERSYNC_SOURCE_ID = "hypersync";
 export const HISTORY_PAGE_LIMIT = 100;
 
-const HYPERSYNC_HOSTS: Record<number, string> = {
-  8453: "https://base.hypersync.xyz",
-};
+/** The HyperSync endpoint of a supported chain (chain configuration, F6-T1); none for any other chain. */
+const hyperSyncHost = (chainId: number) => getSupportedChain(chainId)?.hypersyncUrl;
 const MAX_REQUESTS_PER_PAGE = 8;
 const MAX_ATTEMPTS = 5;
 const HASH_LOOKUP_BATCH = 100;
@@ -330,7 +331,7 @@ export function createHyperSyncHistorySource(options: HyperSyncHistorySourceOpti
     id: HYPERSYNC_SOURCE_ID,
 
     describeEndpoint(request) {
-      return `${HYPERSYNC_HOSTS[request.chainId] ?? "hypersync"}/query#wallet=${request.walletAddress.toLowerCase()}`;
+      return `${hyperSyncHost(request.chainId) ?? "hypersync"}/query#wallet=${request.walletAddress.toLowerCase()}`;
     },
 
     hashRequest(request) {
@@ -347,7 +348,7 @@ export function createHyperSyncHistorySource(options: HyperSyncHistorySourceOpti
     },
 
     async fetchPage(request: HistorySourceRequest): Promise<HistorySourcePage> {
-      const host = HYPERSYNC_HOSTS[request.chainId];
+      const host = hyperSyncHost(request.chainId);
       if (!host) throw new HistorySourceError(`HyperSync has no endpoint configured for chain ${request.chainId}`);
 
       const startBlock = BigInt(request.cursor ?? request.fromBlock ?? "0");
@@ -432,7 +433,7 @@ export function createHyperSyncHistorySource(options: HyperSyncHistorySourceOpti
     parsePage: parseStoredHistoryPage,
 
     async findContractLogs(request: ContractLogRequest): Promise<ContractLogResult> {
-      const host = HYPERSYNC_HOSTS[request.chainId];
+      const host = hyperSyncHost(request.chainId);
       if (!host) throw new HistorySourceError(`HyperSync has no endpoint configured for chain ${request.chainId}`);
       const logs: ContractLog[] = [];
       let cursorBlock = request.fromBlock;
@@ -456,7 +457,7 @@ export function createHyperSyncHistorySource(options: HyperSyncHistorySourceOpti
     },
 
     async findNftTransfers(request: NftTransferRequest): Promise<NftTransfer[]> {
-      const host = HYPERSYNC_HOSTS[request.chainId];
+      const host = hyperSyncHost(request.chainId);
       if (!host) throw new HistorySourceError(`HyperSync has no endpoint configured for chain ${request.chainId}`);
       const tokenIdTopic = `0x${BigInt(request.tokenId).toString(16).padStart(64, "0")}`;
       const transfers: NftTransfer[] = [];

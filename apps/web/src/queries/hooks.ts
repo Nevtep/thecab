@@ -23,6 +23,8 @@ import type { SettingsResponse, SettingsUpdateRequest } from "@/features/setting
 import {
   getOverviewActivityQueryOptions,
   getOverviewChartQueryOptions,
+  getOverviewAeroBreakEvenQueryOptions,
+  getOverviewBalanceCheckQueryOptions,
   getOverviewProtocolPositionsQueryOptions,
   getOverviewQueryOptions,
   getOverviewShellQueryOptions,
@@ -90,6 +92,20 @@ export function useOverviewChartQuery(input: OverviewQueryInput, options?: { ena
 export function useOverviewProtocolPositionsQuery(input: OverviewQueryInput, options?: { enabled?: boolean }) {
   return useQuery({
     ...getOverviewProtocolPositionsQueryOptions(input),
+    enabled: (options?.enabled ?? true) && Boolean(input.walletAddress),
+  });
+}
+
+export function useOverviewBalanceCheckQuery(input: { walletAddress: string; chainId: number }, options?: { enabled?: boolean }) {
+  return useQuery({
+    ...getOverviewBalanceCheckQueryOptions(input),
+    enabled: (options?.enabled ?? true) && Boolean(input.walletAddress),
+  });
+}
+
+export function useOverviewAeroBreakEvenQuery(input: { walletAddress: string; chainId: number }, options?: { enabled?: boolean }) {
+  return useQuery({
+    ...getOverviewAeroBreakEvenQueryOptions(input),
     enabled: (options?.enabled ?? true) && Boolean(input.walletAddress),
   });
 }

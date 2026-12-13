@@ -2,7 +2,9 @@ import { task, tasks } from "@trigger.dev/sdk/v3";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { decodeFunctionResult, encodeFunctionData, parseAbi } from "viem";
 
+import { nativePriceToken } from "@/chains/chains";
 import { strategyExitEmissions } from "@/server/analysis/engine-v2/accounting/reward-accounting";
+import { backfillWalletHourlyPrices } from "@/server/analysis/backfill-hourly-prices";
 import { backfillWalletDailyPrices } from "@/server/analysis/backfill-wallet-daily-prices";
 import { resolveTransferredPoolShareContents, resolveTransferredShareContents, shareContentsKey } from "@/server/analysis/resolve-transferred-share-contents";
 import { finalizeAnalysisRun, updateAnalysisRunProgress, type AnalysisRunCoverage } from "@/server/analysis/analysis-run.repository";
@@ -19,8 +21,12 @@ import {
   type EngineV2EntityLinkLike,
 } from "@/server/analysis/engine-v2/accounting";
 import {
-  DATAVIEW_SURFACES, loadMaterializationContext, loadPoolTokensByPoolId, materializeAllDataViewRows, persistReadModelRows,
+  ASSET_QUANTITIES_SURFACE, BALANCE_CHECK_SURFACE, DATAVIEW_SURFACES, materializeAssetQuantityRows, loadMaterializationContext, loadPoolTokensByPoolId, materializeAllDataViewRows,
+  materializeBalanceCheckRows, persistReadModelRows,
 } from "@/server/analysis/engine-v2/materializers";
+import { loadAssetQuantityHistoryInput } from "@/server/analysis/engine-v2/accounting/asset-quantity-history.repository";
+import { reconcileWalletBalances } from "@/server/analysis/engine-v2/accounting/wallet-balance-reconciliation";
+import { walletPaidFeeRaw } from "@/server/analysis/engine-v2/accounting/wallet-balances";
 import { engineV2MaterializationPayloadSchema, engineV2WalletPayloadSchema } from "@/server/analysis/engine-v2/payloads";
 import { materializePoolReadModels } from "@/server/analysis/pool-read-models";
 import { alchemyRpc, getCurrentTokenPricesByAddress } from "@/server/providers/alchemy";
@@ -43,6 +49,7 @@ import { taskInfo, taskWarn } from "@/server/trigger/tasks/task-logging";
 
 export type EngineV2MaterializationDeps = {
   backfillPrices?: typeof backfillWalletDailyPrices;
+  backfillHourlyPrices?: typeof backfillWalletHourlyPrices;
   loadAccountingInput?: (input: { chainId: number; walletAddress: string }) => Promise<EngineV2AccountingInput>;
   loadMaterializationContext?: typeof loadMaterializationContext;
   loadMaterializedRowStats?: typeof loadMaterializedRowStatsFromDb;
@@ -51,6 +58,8 @@ export type EngineV2MaterializationDeps = {
   materializePools?: typeof materializePoolReadModels;
   persistAccounting?: typeof persistAccountingOutputs;
   persistRows?: typeof persistReadModelRows;
+  reconcileBalances?: typeof reconcileWalletBalances;
+  loadAssetQuantityHistory?: typeof loadAssetQuantityHistoryInput;
   resolveShareContents?: typeof resolveWalletShareContents;
   trigger?: (taskId: string, payload: Record<string, unknown>, options: { idempotencyKey: string }) => Promise<unknown>;
   updateRunProgress?: typeof updateAnalysisRunProgress;
@@ -72,7 +81,6 @@ const HISTORICAL_PRICE_MATCH_WINDOW_MS = 60 * 60 * 1000;
 const LEGACY_AERO_ADDRESS = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
 const NEW_AERO_ADDRESS = "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee";
 // Native ETH movements are valued with the WETH price.
-const BASE_WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
 /** Deposit and strategy events that move principal; custody moves (stake, approval) do not. */
 const CAPITAL_EVENT_PATTERN = /deposit|withdraw|increase|decrease|created/;
 const CUSTODY_EVENT_PATTERN = /stake|gauge|approval/;
@@ -641,7 +649,18 @@ function priceAtEvent(input: {
   return input.migratedAt && input.occurredAt >= input.migratedAt ? priceOf(LEGACY_AERO_ADDRESS) : null;
 }
 
+/**
+ * Whether a movement was valued only by a quote farther from the transfer than the match window
+ * (the carried-forward fallback). Such a value is kept for display but is not evidence of proceeds.
+ */
+function movementPriceIsStale(input: Parameters<typeof priceAtEvent>[0]) {
+  const point = priceAtEvent(input);
+  return Boolean(point) && "pricedAt" in point! && Math.abs(point!.pricedAt.getTime() - input.occurredAt.getTime()) > HISTORICAL_PRICE_MATCH_WINDOW_MS;
+}
+
 function movementUsdValue(input: {
+  /** Chain of the movement: its native coin is priced as that chain's wrapped token. */
+  chainId: number | undefined;
   movement: Record<string, unknown>;
   occurredAt: Date;
   migratedAt: Date | null;
@@ -652,7 +671,8 @@ function movementUsdValue(input: {
   const assetType = asString(input.movement.assetType);
   const native = assetType === "native";
   if ((direction !== "in" && direction !== "out") || (assetType !== "erc20" && !native)) return null;
-  const tokenAddress = native ? BASE_WETH_ADDRESS : normalizeAddress(input.movement.tokenAddress);
+  // A native coin without a verified price token of its own chain stays unpriced.
+  const tokenAddress = native ? (input.chainId === undefined ? null : nativePriceToken(input.chainId)) : normalizeAddress(input.movement.tokenAddress);
   const amountRaw = asString(input.movement.amountRaw);
   const decimals = native ? 18 : tokenAddress ? input.tokenDecimalsByAddress.get(tokenAddress) ?? null : null;
   const pricePoint = tokenAddress ? priceAtEvent({ ...input, tokenAddress }) : null;
@@ -692,6 +712,7 @@ export function shareArrivalValuesUsd(input: {
     const occurredAt = input.arrivedAtByKey.get(key);
     if (!occurredAt || quantities.length === 0) return [];
     const values = quantities.map((quantity) => quantity.amountRaw === "0" ? "0" : movementUsdValue({
+      chainId: undefined,
       movement: { direction: "in", assetType: "erc20", ...quantity },
       occurredAt,
       migratedAt: null,
@@ -750,13 +771,19 @@ export function hydrateAccountingInputWithPersistedPrices(input: {
       const hydratedMovements = movementRecords(evidence.movements).map((movement) => {
         if (asString(movement.valueUsdAtEvent)) return movement;
         const valueUsdAtEvent = movementUsdValue({
+          chainId: event.chainId,
           movement,
           occurredAt: event.occurredAt,
           migratedAt,
           tokenDecimalsByAddress,
           pricePointsByToken,
         });
-        return valueUsdAtEvent ? { ...movement, valueUsdAtEvent } : movement;
+        if (!valueUsdAtEvent) return movement;
+        const tokenAddress = movement.assetType === "native"
+          ? (event.chainId === undefined ? null : nativePriceToken(event.chainId))
+          : normalizeAddress(movement.tokenAddress);
+        const stale = tokenAddress ? movementPriceIsStale({ tokenAddress, occurredAt: event.occurredAt, migratedAt, pricePointsByToken }) : false;
+        return stale ? { ...movement, valueUsdAtEvent, priceStale: true } : { ...movement, valueUsdAtEvent };
       });
 
       // Emissions paid on a strategy exit are a reward, not withdrawn capital.
@@ -798,6 +825,7 @@ export function hydrateAccountingInputWithPersistedPrices(input: {
         nextMetadata.rewardItems = movementRecords(metadata.rewardItems).map((item) => {
           if (asString(item.valueUsdAtEvent)) return item;
           const valueUsdAtEvent = movementUsdValue({
+            chainId: event.chainId,
             movement: { ...item, direction: "in", assetType: "erc20" },
             occurredAt: event.occurredAt,
             migratedAt,
@@ -890,6 +918,22 @@ async function loadAccountingInputFromDb(input: { chainId: number; walletAddress
     })),
   };
 
+  // Gas the wallet paid, reverted transactions included: it comes out of free ETH.
+  const feeRows = await db.select({
+    txHash: canonicalTransactions.txHash,
+    blockTimestamp: canonicalTransactions.blockTimestamp,
+    fromAddress: canonicalTransactions.fromAddress,
+    transactionFeeNative: canonicalTransactions.transactionFeeNative,
+  }).from(canonicalTransactions).where(and(
+    eq(canonicalTransactions.chainId, input.chainId),
+    eq(canonicalTransactions.walletAddress, input.walletAddress.toLowerCase()),
+    eq(canonicalTransactions.fromAddress, input.walletAddress.toLowerCase()),
+  ));
+  accountingInput.transactionFees = feeRows.flatMap((row) => {
+    const fee = walletPaidFeeRaw(input.walletAddress, row);
+    return fee === null ? [] : [{ txHash: row.txHash, occurredAt: row.blockTimestamp, feeRaw: fee.toString() }];
+  });
+
   const rewardClaimGaugeAddresses = Array.from(new Set(
     accountingInput.events
       .filter((event) => event.eventType === "manual_gauge_reward_claim")
@@ -967,7 +1011,7 @@ async function loadAccountingInputFromDb(input: { chainId: number; walletAddress
       return [
         normalizeAddress(metadata.tokenAddress),
         ...movementRecords(evidence.movements).map((movement) => (
-          movement.assetType === "native" ? BASE_WETH_ADDRESS : normalizeAddress(movement.tokenAddress)
+          movement.assetType === "native" ? nativePriceToken(input.chainId) : normalizeAddress(movement.tokenAddress)
         )),
         ...movementRecords(metadata.rewardItems).map((item) => normalizeAddress(item.tokenAddress)),
       ].filter((value): value is string => Boolean(value));
@@ -1053,12 +1097,86 @@ function deriveReadModelWindow(events: EngineV2AccountingInput["events"]) {
  * Accounting reads every stored event of the wallet, so each surface was rebuilt
  * and an empty one must be cleared. A run that loaded nothing clears nothing.
  */
+/** Every read model of the wallet, the balance check and the stored daily asset quantities included. */
+async function materializeWalletRows(
+  payload: { chainId: number; walletAddress: string },
+  accounting: ReturnType<typeof runChronologicalAccounting>,
+  context: Awaited<ReturnType<typeof buildMaterializationContext>>,
+  deps: EngineV2MaterializationDeps,
+) {
+  const dataViewRows = materializeAllDataViewRows(accounting, context);
+  const reconciliation = await reconcileBalancesOrFailed(payload, deps);
+  const quantities = await assetQuantityRowsOrNull({ payload, dataViewRows, context, reconciliation, deps });
+  return {
+    rows: [
+      ...dataViewRows,
+      ...materializeBalanceCheckRows({ chainId: payload.chainId, walletAddress: payload.walletAddress, context, reconciliation }),
+      ...(quantities ?? []),
+    ],
+    // A failed read keeps the stored quantities: only a run that rebuilt them replaces them.
+    recomputesAssetQuantities: quantities !== null,
+  };
+}
+
+/**
+ * The stored daily asset quantities. Null when they could not be rebuilt (no stored history reader
+ * here, or a read failure): the run does not fail and the previous rows stay.
+ */
+async function assetQuantityRowsOrNull(input: {
+  payload: { chainId: number; walletAddress: string };
+  dataViewRows: ReturnType<typeof materializeAllDataViewRows>;
+  context: Awaited<ReturnType<typeof buildMaterializationContext>>;
+  reconciliation: Awaited<ReturnType<typeof reconcileBalancesOrFailed>>;
+  deps: EngineV2MaterializationDeps;
+}) {
+  const load = input.deps.loadAssetQuantityHistory ?? (input.deps.persistRows ? null : loadAssetQuantityHistoryInput);
+  if (!load) return null;
+  try {
+    return materializeAssetQuantityRows({
+      chainId: input.payload.chainId,
+      walletAddress: input.payload.walletAddress,
+      rows: input.dataViewRows,
+      history: await load(input.payload),
+      context: input.context,
+      reconciliation: input.reconciliation,
+      asOf: new Date(),
+    });
+  } catch (error) {
+    taskWarn("engine-v2-account-chronological", "asset quantity history failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
+/** The on-chain side is a network read: a failure is stored as unavailable and never fails the run. */
+async function reconcileBalancesOrFailed(
+  payload: { chainId: number; walletAddress: string },
+  deps: EngineV2MaterializationDeps,
+) {
+  const reconcile = deps.reconcileBalances ?? (deps.persistRows ? null : reconcileWalletBalances);
+  if (!reconcile) return null;
+  try {
+    return await reconcile({ chainId: payload.chainId, walletAddress: payload.walletAddress });
+  } catch (error) {
+    taskWarn("engine-v2-account-chronological", "balance reconciliation failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return "failed" as const;
+  }
+}
+
 function recomputedReadModels(
   payload: { chainId: number; walletAddress: string },
   accounting: { events: unknown[] },
+  recomputesAssetQuantities: boolean,
 ) {
   if (accounting.events.length === 0) return undefined;
-  return { chainId: payload.chainId, walletAddress: payload.walletAddress, surfaces: DATAVIEW_SURFACES };
+  return {
+    chainId: payload.chainId,
+    walletAddress: payload.walletAddress,
+    surfaces: [...DATAVIEW_SURFACES, BALANCE_CHECK_SURFACE, ...(recomputesAssetQuantities ? [ASSET_QUANTITIES_SURFACE] : [])],
+  };
 }
 
 async function materializeLegacySummaryTables(input: {
@@ -1183,8 +1301,8 @@ export async function runEngineV2AccountChronological(rawPayload: unknown, deps:
     accounting,
   });
   const materializationContext = await buildMaterializationContext(payload, accounting, deps);
-  const rows = materializeAllDataViewRows(accounting, materializationContext);
-  const recomputed = recomputedReadModels(payload, accounting);
+  const { rows, recomputesAssetQuantities } = await materializeWalletRows(payload, accounting, materializationContext, deps);
+  const recomputed = recomputedReadModels(payload, accounting, recomputesAssetQuantities);
   if (deps.persistRows) {
     await deps.persistRows({ db: undefined as never, rows, recomputed });
   } else {
@@ -1202,6 +1320,21 @@ export async function runEngineV2AccountChronological(rawPayload: unknown, deps:
     }
   } catch (error) {
     taskWarn("engine-v2-account-chronological", "daily price backfill failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  // Candles and realized volatility of the out-of-range panel (spec 020 FR-003); same failure rule.
+  const backfillHourly = deps.backfillHourlyPrices ?? (deps.persistRows ? null : backfillWalletHourlyPrices);
+  try {
+    const hourly = await backfillHourly?.({ chainId: payload.chainId, walletAddress: payload.walletAddress });
+    if (hourly) {
+      taskInfo("engine-v2-account-chronological", "backfilled hourly prices", {
+        storedCount: hourly.storedCount,
+        failedTokenCount: hourly.failedTokenAddresses.length,
+      });
+    }
+  } catch (error) {
+    taskWarn("engine-v2-account-chronological", "hourly price backfill failed", {
       error: error instanceof Error ? error.message : String(error),
     });
   }
@@ -1260,8 +1393,8 @@ export async function runEngineV2MaterializeReadModels(rawPayload: unknown, deps
         accounting,
       });
       const materializationContext = await buildMaterializationContext(payload, accounting, deps);
-      const rows = materializeAllDataViewRows(accounting, materializationContext);
-      const recomputed = recomputedReadModels(payload, accounting);
+      const { rows, recomputesAssetQuantities } = await materializeWalletRows(payload, accounting, materializationContext, deps);
+      const recomputed = recomputedReadModels(payload, accounting, recomputesAssetQuantities);
       if (deps.persistRows) {
         await deps.persistRows({ db: undefined as never, rows, recomputed });
       } else {

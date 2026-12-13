@@ -26,6 +26,10 @@ export type LivePosition = {
   tickUpper: number;
   liquidity: string;
   currentTick: number | null;
+  /** Pool `slot0` square-root price at this block; absent in fallbacks persisted before it was read. */
+  sqrtPriceX96?: string | null;
+  /** Pool `fee()` in pips at this block; absent in fallbacks persisted before it was read. */
+  feePips?: number | null;
   amount0: string | null;
   amount1: string | null;
   inRange: boolean | null;
@@ -206,11 +210,19 @@ export async function readLivePositions(input: {
     const poolByKey = new Map(poolKeys.map((k, i) => [k, value<Address>(poolResults[i])]));
     const pools = [...new Set([...poolByKey.values()].filter((p): p is Address => Boolean(p)))];
 
-    const poolState = new Map<Address, { sqrt: bigint; tick: number }>();
-    const stateResults = await mc({ chainId, block, calls: pools.map((pool) => ({ target: pool, abi: clPoolAbi, functionName: "slot0" })) });
+    const poolState = new Map<Address, { sqrt: bigint; tick: number; fee: number | null }>();
+    const stateResults = await mc({
+      chainId,
+      block,
+      calls: pools.flatMap((pool) => [
+        { target: pool, abi: clPoolAbi, functionName: "slot0" },
+        { target: pool, abi: clPoolAbi, functionName: "fee" },
+      ]),
+    });
     pools.forEach((pool, i) => {
-      const slot0 = value<readonly [bigint, number]>(stateResults[i]);
-      if (slot0) poolState.set(pool, { sqrt: slot0[0], tick: Number(slot0[1]) });
+      const slot0 = value<readonly [bigint, number]>(stateResults[2 * i]);
+      const fee = value<number | bigint>(stateResults[2 * i + 1]);
+      if (slot0) poolState.set(pool, { sqrt: slot0[0], tick: Number(slot0[1]), fee: fee === null ? null : Number(fee) });
     });
 
     // 4. Per-position earned (staked emissions); it needs the gauge and token ID, not the pool.
@@ -282,6 +294,7 @@ export async function readLivePositions(input: {
         custody: p.gauge ? "gauge" : "wallet", gauge: p.gauge, pool, token0, token1,
         tickSpacing: Number(tickSpacing), tickLower: Number(tickLower), tickUpper: Number(tickUpper),
         liquidity: liquidity.toString(), currentTick: state?.tick ?? null,
+        sqrtPriceX96: state ? state.sqrt.toString() : null, feePips: state?.fee ?? null,
         amount0: amounts ? amounts.amount0.toString() : null, amount1: amounts ? amounts.amount1.toString() : null,
         inRange: state ? isInRange(state.tick, Number(tickLower), Number(tickUpper)) : null,
         closed: liquidity === 0n, pendingFees,

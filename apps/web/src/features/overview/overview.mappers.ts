@@ -14,8 +14,7 @@ export type OverviewNavigationItem = {
   key:
     | "overview"
     | "pools"
-    | "deposits"
-    | "strategies"
+    | "positions"
     | "rewards"
     | "governance"
     | "activity"
@@ -249,18 +248,11 @@ export function getOverviewNavigationItems(
     },
     poolsState,
     {
-      key: "deposits",
+      // Spec 019 FR-001, FR-025: one item for manual deposits and strategy exposures.
+      key: "positions",
       iconName: "deposits",
-      labelKey: "navigation:items.deposits",
-      href: analysisReady ? "/deposits" : undefined,
-      stateKey: analysisReady ? "active" : "requiresAnalysis",
-      disabled: !analysisReady,
-    },
-    {
-      key: "strategies",
-      iconName: "strategies",
-      labelKey: "navigation:items.strategies",
-      href: analysisReady ? "/strategies" : undefined,
+      labelKey: "navigation:items.positions",
+      href: analysisReady ? "/positions" : undefined,
       stateKey: analysisReady ? "active" : "requiresAnalysis",
       disabled: !analysisReady,
     },

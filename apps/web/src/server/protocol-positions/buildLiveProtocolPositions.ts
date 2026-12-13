@@ -26,7 +26,7 @@ function liveFailureReasons(codes: string[]): ProtocolPositionCoverageReasonCode
   return reasons;
 }
 
-const DISCOVERY_FAILURE = /^(wallet_enumeration|staked_enumeration|lock_enumeration|relay_enumeration|strategy_enumeration|basic_position|gauge_discovery|enumeration_limit|position_read_failed)/;
+export const DISCOVERY_FAILURE = /^(wallet_enumeration|staked_enumeration|lock_enumeration|relay_enumeration|strategy_enumeration|basic_position|gauge_discovery|enumeration_limit|position_read_failed)/;
 
 export type LiveTokenMetadata = { symbol: string | null; decimals: number | null };
 

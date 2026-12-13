@@ -295,7 +295,7 @@ test("V2 pool fees are what the pool's Claim log says its fee vault paid the wal
 
 test("a known command without supported accounting stays unresolved", () => {
   const events = classify(buildTx({
-    data: executeData([{ byte: 0x12 }]),
+    data: executeData([{ byte: 0x14 }]),
     logs: [erc20(TOKEN_A, WALLET, THIRD_PARTY, 100n)],
   }));
 

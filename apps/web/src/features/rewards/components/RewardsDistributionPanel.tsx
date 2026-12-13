@@ -1,7 +1,10 @@
 "use client";
 
+import { useTranslation } from "react-i18next";
+
 import { CabDonutChart, CabText, cabColors } from "@/design-system";
 import type { RewardsDistribution } from "@/features/rewards/rewards.types";
+import { formatShare } from "@/features/rewards/rewardsKpi";
 
 import styles from "@/features/rewards/RewardsWorkspace.module.css";
 
@@ -36,6 +39,7 @@ function matchesActiveFilter(item: RewardsDistribution["items"][number], activeF
 }
 
 export function RewardsDistributionPanel({ distribution, title, valueLabel, getLabel, formatUsd, activeFilter, onOpenFilter }: Props) {
+  const { i18n } = useTranslation();
   const activeItemId = distribution.items.find((item) => matchesActiveFilter(item, activeFilter))?.id ?? null;
   const visibleItems = activeItemId
     ? distribution.items.filter((item) => item.id === activeItemId)
@@ -90,7 +94,7 @@ export function RewardsDistributionPanel({ distribution, title, valueLabel, getL
                 <span className={styles.legendSwatch} style={{ background: colors[index % colors.length] }} aria-hidden="true" />
                 <span className={styles.legendLabel}>{item.labelKey ? getLabel(item.labelKey) : item.label}</span>
                 <span className={styles.legendValue}>{formatUsd(Number(item.valueUsd))}</span>
-                <span className={styles.legendShare}>{item.sharePct}%</span>
+                <span className={styles.legendShare}>{formatShare(item.sharePct, i18n.language)}</span>
               </button>
             );
           })}

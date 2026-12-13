@@ -52,6 +52,7 @@ Request-time DataView APIs remain DB-only for **history and accounting**. The on
 - If the RPC fails, fall back to the last persisted value and show its age; never fabricate a value.
 - Explorers and **historical** prices stay out of request paths: workers store price history and requests only read it. **Current** prices may be fetched during a request (amendment 2026-12-07), with a short cache, and are stored through `server/prices/price-store.ts`.
 - Moralis is being removed entirely (history now comes from the `HistorySource` abstraction, backed by HyperSync); no new code may depend on it.
+- **Wallet token balances** (amendment 2026-12-11, user decision "Ampliar lecturas en vivo"): the wallet's current balance of the tokens the analysis left idle may also be read live, through the same shared current-state reader, at the snapshot block and with the same per-chain, address and block cache. It never writes accounting. Each pool's idle balance is spent first in, first out down to that balance for display only, never persisted. If the RPC fails, the last good balances are used with their age; with none, the idle balance stays as analyzed, dated with the last analyzed day.
 
 ## Ambiguous Data Handling
 

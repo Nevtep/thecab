@@ -1,10 +1,14 @@
 import { platformName } from "@/server/protocols/platform";
-import { formatTokenAmount } from "@/i18n/formatters";
+import { formatPercentPoints, formatTokenAmount } from "@/i18n/formatters";
 import type { RewardsKpi, RewardsOverTimeBucket } from "@/features/rewards/rewards.types";
 
-/** The reward APR card has no series: each daily bucket annualizes one day and reads as a return spike. */
+/**
+ * The reward APR card has no series: each daily bucket annualizes one day and reads as a return spike.
+ * A card whose note lists a breakdown has none either: the note wraps and the sparkline would cover it.
+ */
 export function buildKpiSeries(kpi: RewardsKpi, buckets: RewardsOverTimeBucket[]) {
   if (kpi.id === "estimatedRewardReturn") return [];
+  if (kpi.breakdown && kpi.breakdown.length > 0) return [];
   return buckets.map((bucket) => {
     if (kpi.id === "rewardEvents") return bucket.rewardEventCount;
     if (kpi.id === "resolvedRewardsValue") return Number(bucket.resolvedValueUsd);
@@ -13,9 +17,17 @@ export function buildKpiSeries(kpi: RewardsKpi, buckets: RewardsOverTimeBucket[]
   });
 }
 
-export function formatKpiContextValue(labelKey: string, value: string | number | null | undefined) {
+export function formatKpiContextValue(labelKey: string, value: string | number | null | undefined, locale: string) {
   if (value === undefined || value === null) return "";
-  return labelKey === "rewards:kpis.ofTotal" ? ` ${value}%` : ` ${value}`;
+  if (labelKey !== "rewards:kpis.ofTotal") return ` ${value}`;
+  return ` ${formatShare(value, locale)}`;
+}
+
+/** A share the server sends as a decimal string ("80.6"), shown with the locale's separator ("80,6%"). */
+export function formatShare(value: string | number | null | undefined, locale: string) {
+  if (value === undefined || value === null) return "";
+  const share = Number(value);
+  return Number.isFinite(share) ? formatPercentPoints(share, locale) : `${value}%`;
 }
 
 /** Smallest amount the six displayed decimals can show. */

@@ -19,7 +19,7 @@ mock.module("@/server/db/client", {
           };
         },
       }),
-      select: () => ({ from: () => ({ where: async () => nearby }) }),
+      select: () => ({ from: () => ({ where: () => Object.assign(Promise.resolve(nearby), { orderBy: async () => nearby }) }) }),
     }),
   },
 });
@@ -69,4 +69,17 @@ test("the new AERO takes the legacy AERO price until it has one of its own", asy
     [next, 22, "0.81"],
     [next, 23, "0.78"],
   ]);
+});
+
+test("accounting reads never value with the decision panel's hourly prices", async () => {
+  const { readPrices, findStoredPriceNear } = await import("./price-store");
+  const row = (minutes: number, resolution: string, priceUsd: string) =>
+    ({ id: `${resolution}-${minutes}`, tokenAddress: "0xaa", resolution, pricedAt: new Date(at.getTime() + minutes * 60_000), status: "resolved", priceUsd });
+
+  nearby = [row(-720, "daily", "1"), row(1, "hourly", "9")];
+  const input = { chainId: 8453, tokenAddresses: ["0xaa"] };
+  assert.deepEqual((await readPrices(input)).map((price) => price.id), ["daily--720"]);
+  assert.equal((await findStoredPriceNear({ chainId: 8453, tokenAddress: "0xaa", at, maxDistanceMs: 86_400_000 }))?.id, "daily--720");
+  // The decision panel asks for them by name.
+  assert.deepEqual((await readPrices({ ...input, resolutions: ["hourly"] })).map((price) => price.id), ["hourly-1"]);
 });

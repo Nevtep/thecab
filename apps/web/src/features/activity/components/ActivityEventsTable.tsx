@@ -54,6 +54,7 @@ type Props = {
     getReason: (value: string) => string;
   };
   loading?: boolean;
+  onSelectRow: (activityId: string) => void;
   onStateChange: (state: ActivityUrlState) => void;
 };
 
@@ -93,7 +94,7 @@ function columnIdToSortKey(id: string): ActivityUrlState["sort"]["key"] {
   return "occurredAt";
 }
 
-export function ActivityEventsTable({ viewModel, state, labels, loading = false, onStateChange }: Props) {
+export function ActivityEventsTable({ viewModel, state, labels, loading = false, onStateChange, onSelectRow }: Props) {
   const pagination = viewModel.events.pagination;
   const from = pagination.totalRows === 0 ? 0 : (pagination.page - 1) * pagination.pageSize + 1;
   const to = Math.min(pagination.totalRows, pagination.page * pagination.pageSize);
@@ -222,8 +223,8 @@ export function ActivityEventsTable({ viewModel, state, labels, loading = false,
         columns={columns}
         data={viewModel.events.rows}
         rowKey={(row) => row.activityId}
-        selectedRowId={state.selectedActivityId ?? viewModel.selectedActivity?.activityId ?? null}
-        onRowSelect={(activityId) => onStateChange({ ...state, selectedActivityId: activityId })}
+        selectedRowId={state.selectedActivityId}
+        onRowSelect={onSelectRow}
         sorting={sorting}
         onSortingChange={handleSortingChange}
         stickyHeader

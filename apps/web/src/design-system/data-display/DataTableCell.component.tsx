@@ -96,14 +96,17 @@ export function DataTableValueCell({
   primary,
   secondary,
   align = "right",
+  tone = "neutral",
 }: {
   primary: ReactNode;
   secondary?: ReactNode;
   align?: DataTableCellAlignment;
+  tone?: "neutral" | "positive" | "negative";
 }) {
+  const color = tone === "positive" ? cabColors.semantic.success : tone === "negative" ? cabColors.semantic.danger : cabColors.text.primary;
   return (
     <div className={[styles.stackedCell, stackAlignmentClassName(align)].join(" ")}>
-      <CabText variant="data" color={cabColors.text.primary} fontSize={13}>
+      <CabText variant="data" color={color} fontSize={13}>
         {primary}
       </CabText>
       {secondary ? (

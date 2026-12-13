@@ -1,0 +1,57 @@
+{
+  "chainId": 8453,
+  "address": "0x7b2a2c12dc5ea2a31455952a05031c3e4bb28f3e",
+  "source": "Envio HyperSync base.hypersync.xyz logs of the FactoryRegistry filtered by topic",
+  "logs": [
+    {
+      "address": "0x7b2a2c12dc5ea2a31455952a05031c3e4bb28f3e",
+      "blockNumber": 52884700,
+      "transactionHash": "0x8ef2879877eb6829fa5df4d5e6fcf56dffb3becf127ffb28127284d5ae55edde",
+      "logIndex": 296,
+      "topics": [
+        "0xc2772959c7d8d2b8db9eb70d179850c99c875ab14cc6768dcfbc8c1d1a5793b6",
+        "0x000000000000000000000000f634058dc94e6bf8e828e27621320c423bc8b18e",
+        "0x0000000000000000000000008e6a9fcd1d638cc760ffba397605fe3355de76d2"
+      ],
+      "data": "0x"
+    },
+    {
+      "address": "0x7b2a2c12dc5ea2a31455952a05031c3e4bb28f3e",
+      "blockNumber": 52885484,
+      "transactionHash": "0x0480f47027396b107ab025c866a7d3c25c60417a893c0ea423a4245d694c547e",
+      "logIndex": 185,
+      "topics": [
+        "0xc2772959c7d8d2b8db9eb70d179850c99c875ab14cc6768dcfbc8c1d1a5793b6",
+        "0x000000000000000000000000d0acf293547457fb4fe9ee32ca93e89497626816",
+        "0x0000000000000000000000009cb220581b91b0c83223012fe69688b92ad07a76"
+      ],
+      "data": "0x"
+    },
+    {
+      "address": "0x7b2a2c12dc5ea2a31455952a05031c3e4bb28f3e",
+      "blockNumber": 52913476,
+      "transactionHash": "0xb3bc8d5daae66e2ae91e17beb9b9a5b5c11390bff6b9cc13f75a6070e2d46f0c",
+      "logIndex": 524,
+      "topics": [
+        "0x9f4bdd638532826142120abc3ff22f64c31f99e11adb912d32ce419d075132fd",
+        "0x000000000000000000000000d424ba8ca9d4e278753de76651a0095451e65cd1",
+        "0x0000000000000000000000009fbcf2df0dc553ce40ef63963bff465b76792b7e",
+        "0x000000000000000000000000f634058dc94e6bf8e828e27621320c423bc8b18e"
+      ],
+      "data": "0x00000000000000000000000009ad4a8e715a25aa8ac91f6840005a8affcda139"
+    },
+    {
+      "address": "0x7b2a2c12dc5ea2a31455952a05031c3e4bb28f3e",
+      "blockNumber": 52913493,
+      "transactionHash": "0x5cafba419f32e758b0c85774880eee2cc7198934997ca3c646f735519f649c8e",
+      "logIndex": 1044,
+      "topics": [
+        "0x9f4bdd638532826142120abc3ff22f64c31f99e11adb912d32ce419d075132fd",
+        "0x0000000000000000000000004a3b6a77b545584d870d4a6de446aac4610c60d5",
+        "0x000000000000000000000000f437f62053acb121665b8fdbfea8f214fb8e589d",
+        "0x000000000000000000000000d0acf293547457fb4fe9ee32ca93e89497626816"
+      ],
+      "data": "0x000000000000000000000000db23a1d51be45df0940e1402bae1c340175932ea"
+    }
+  ]
+}

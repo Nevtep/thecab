@@ -56,6 +56,8 @@ export function getDistributionSliceLabel(slice: DistributionSlice, translate: T
       return translate("distribution.slices.governanceLocks");
     case "staked_lp":
       return translate("distribution.slices.stakedLp");
+    case "deployed":
+      return translate("distribution.slices.deployedPositions");
   }
 }
 
@@ -71,6 +73,8 @@ export function getDistributionSliceColor(dimension: DistributionSlice["dimensio
       return cabColors.dataViz.amber;
     case "staked_lp":
       return cabColors.dataViz.violet;
+    case "deployed":
+      return cabColors.dataViz.mint;
   }
 }
 
@@ -256,7 +260,7 @@ export function buildCapitalAllocationSliceSummaries(slices: DistributionSlice[]
 }
 
 export function getDefaultSelectedDistributionKey(slices: DistributionSlice[]) {
-  const preferredOrder = ["staked_lp", "strategy", "manual_deposit", "governance", "idle"] as const;
+  const preferredOrder = ["staked_lp", "strategy", "manual_deposit", "deployed", "governance", "idle"] as const;
 
   for (const dimension of preferredOrder) {
     const matchingSlice = slices.find((slice) => slice.dimension === dimension);

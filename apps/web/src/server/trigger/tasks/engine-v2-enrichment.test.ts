@@ -315,3 +315,17 @@ test("planNeedsFromDomainEventRows asks the WETH price for a native ETH movement
     ["0x4200000000000000000000000000000000000006:0xnative"],
   );
 });
+
+test("a native movement asks the price of its own chain's wrapped token, and none where the chain has no verified one", () => {
+  const row = (chainId: number) => ({
+    id: `native-${chainId}`, chainId, walletAddress, txHash: `0x${chainId}`, sequenceIndex: 0,
+    occurredAt: new Date("2026-01-01T00:00:00.000Z"), eventType: "bridge_remote_call", eventFamily: "transfer",
+    coverageStatus: "full", confidence: "high", reasonCodes: [], metadataJson: {},
+    evidenceJson: { movements: [{ direction: "out", assetType: "native", tokenAddress: null, amountRaw: "1" }] },
+  });
+  const needs = planNeedsFromDomainEventRows([row(1), row(5042)] as never);
+  assert.deepEqual(
+    needs.filter((need) => need.needType === "historical_price").map((need) => [need.chainId, need.targetId]),
+    [[1, "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2:0x1"]],
+  );
+});

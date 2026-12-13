@@ -379,3 +379,18 @@ test("fetchPage retries network errors and reports the host and cause when they 
   });
   assert.equal(attempts, 5);
 });
+
+test("each supported chain reads its own HyperSync host; an unsupported chain has none", async () => {
+  const urls: string[] = [];
+  const source = createHyperSyncHistorySource({
+    token: "secret-token",
+    sleep: async () => {},
+    fetchImpl: (async (url: string) => {
+      urls.push(String(url));
+      return jsonResponse({ data: [], next_block: 10, archive_height: 5 });
+    }) as typeof fetch,
+  });
+  await source.fetchPage({ chainId: 1, walletAddress: WALLET });
+  assert.ok(urls.length > 0 && urls.every((url) => url.startsWith("https://eth.hypersync.xyz/")), urls.join(","));
+  await assert.rejects(() => source.fetchPage({ chainId: 999_999, walletAddress: WALLET }), HistorySourceError);
+});

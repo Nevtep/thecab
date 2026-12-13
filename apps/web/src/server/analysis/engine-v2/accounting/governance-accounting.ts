@@ -1,6 +1,6 @@
 import { lookupProtocolContract } from "@/server/protocols/registry";
 import type { EngineV2DomainEventLike, EngineV2EntityLinkLike } from "./chronological-accounting";
-import { matchLockByEscrow, votingEscrowFromLockKey } from "./governance-lock-identity";
+import { governanceLockIdentity, matchLockByEscrow } from "./governance-lock-identity";
 import {
   MIGRATION_SOURCE_HISTORY_MISSING_REASON, migratedFromEntityId, ownLinks, weakerConfidence, weakerCoverage,
 } from "./migration-links";
@@ -127,11 +127,6 @@ function governanceEpochContext(event: EngineV2DomainEventLike) {
   };
 }
 
-function linkForEvent(links: EngineV2EntityLinkLike[], event: EngineV2DomainEventLike, entityType: string) {
-  if (!event.id) return null;
-  return links.find((link) => link.domainEventId === event.id && link.entityType === entityType) ?? null;
-}
-
 function isGovernanceEvent(event: EngineV2DomainEventLike) {
   return event.eventFamily === "governance" || event.eventType.startsWith("governance_") || event.eventType.includes("lock") || event.eventType.includes("vote");
 }
@@ -175,11 +170,7 @@ export function accountGovernance(input: { events: EngineV2DomainEventLike[]; li
     if (!transferred && !isGovernanceEvent(event)) continue;
     const metadata: Record<string, unknown> = { ...asRecord(event.metadataJson), ...transferred };
     const evidence = asRecord(event.evidenceJson);
-    const lockLink = linkForEvent(links, event, "governance_lock");
-    const tokenId = asString(metadata.lockTokenId) ?? asString(metadata.tokenId) ?? asString(evidence.lockTokenId);
-    const votingEscrowAddress = asString(metadata.votingEscrowAddress) ?? asString(evidence.votingEscrowAddress)
-      ?? votingEscrowFromLockKey(lockLink?.entityId);
-    const lockKey = lockLink?.entityId ?? (votingEscrowAddress && tokenId ? `${event.chainId}:${votingEscrowAddress.toLowerCase()}:${tokenId}` : null);
+    const { lockKey, tokenId, votingEscrowAddress } = governanceLockIdentity(links, event, metadata);
     const managedTokenId = asString(metadata.managedTokenId);
 
     if (lockKey && tokenId) {

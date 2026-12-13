@@ -2,7 +2,7 @@
 
 import { hasReadableAnalysis, readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { useQueryClient } from "@tanstack/react-query";
-import { startTransition, useEffect, useMemo, useRef } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 
@@ -15,6 +15,8 @@ import {
   resetGovernanceFilter,
   serializeGovernanceUrlState,
 } from "@/features/governance/governance.urlState";
+import { sheetSelectionId, withSheetSelection } from "@/features/governance/governance.sheetSelection";
+import { useDetailSheet } from "@/features/shared/useDetailSheet";
 import { getOverviewNavigationItems } from "@/features/overview/overview.mappers";
 import { useAnalysisStatusQuery, useGovernanceQuery } from "@/queries/hooks";
 import { queryKeys } from "@/queries/keys";
@@ -86,6 +88,20 @@ export function GovernanceContainer() {
     router.replace(query ? `/governance?${query}` : "/governance", { scroll: false });
   }
 
+  // A reward or epoch opens in a sheet over the page; Back closes it (spec 023). The sheet id is "<kind>:<id>".
+  const selectedSheetId = sheetSelectionId(urlState);
+  const buildSelectionHref = useCallback((sheetId: string | null) => {
+    const query = serializeGovernanceUrlState(withSheetSelection(urlState, sheetId));
+    return query ? `/governance?${query}` : "/governance";
+  }, [urlState]);
+  const rowIds = useMemo(() => {
+    if (!viewModel) return [];
+    return urlState.selectedKind === "epoch"
+      ? viewModel.epochTimeline.epochs.map((epoch) => `epoch:${epoch.epochId}`)
+      : viewModel.rewards.rows.map((row) => `reward:${row.governanceRewardId}`);
+  }, [urlState.selectedKind, viewModel]);
+  const sheet = useDetailSheet({ rowIds, selectedId: selectedSheetId, buildHref: buildSelectionHref });
+
   return (
     <ConnectedShell
       sidebar={
@@ -118,6 +134,7 @@ export function GovernanceContainer() {
         onClearFilter={(target) => startTransition(() => updateUrl(resetGovernanceFilter(urlState, target)))}
         onClearAll={() => startTransition(() => updateUrl(createDefaultGovernanceUrlState()))}
         onOpenHref={(href) => router.push(href)}
+        sheet={sheet}
       />
     </ConnectedShell>
   );

@@ -223,3 +223,16 @@ test("after two migrations the newest ballot prevails, whatever order the week w
   }
 });
 
+
+test("a delegated lock keeps its delegation step through the read model", () => {
+  const panel = normalizeEngineV2LockPanel({
+    kind: "lock",
+    lockPanel: {
+      lockExposureId: "lock-1",
+      lockId: "1",
+      status: "active",
+      lifecycle: [{ eventId: "e1", eventType: "lock_delegated", occurredAt: "2026-01-01T00:00:00.000Z" }],
+    },
+  });
+  assert.deepEqual(panel?.lifecycle.map((item) => item.eventType), ["lock_delegated"]);
+});

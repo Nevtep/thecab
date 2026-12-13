@@ -2,7 +2,7 @@
 
 import { hasReadableAnalysis, readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { useQueryClient } from "@tanstack/react-query";
-import { startTransition, useEffect, useMemo, useRef } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 
@@ -16,6 +16,7 @@ import {
   parseRewardsUrlState,
   serializeRewardsUrlState,
 } from "@/features/rewards/rewards.urlState";
+import { useDetailSheet } from "@/features/shared/useDetailSheet";
 import { useAnalysisStatusQuery, useRewardsQuery } from "@/queries/hooks";
 import { queryKeys } from "@/queries/keys";
 import { SUPPORTED_CHAIN_ID } from "@/wallet/supportedChains";
@@ -115,6 +116,14 @@ export function RewardsContainer() {
     router.replace(query ? `/rewards?${query}` : "/rewards", { scroll: false });
   }
 
+  // The reward's detail opens in a sheet over the table; Back closes it (spec 023).
+  const buildSelectionHref = useCallback((rewardEventId: string | null) => {
+    const query = serializeRewardsUrlState({ ...urlState, selectedRewardEventId: rewardEventId });
+    return query ? `/rewards?${query}` : "/rewards";
+  }, [urlState]);
+  const rowIds = useMemo(() => (viewModel?.events.rows ?? []).map((row) => row.rewardEventId), [viewModel]);
+  const sheet = useDetailSheet({ rowIds, selectedId: urlState.selectedRewardEventId, buildHref: buildSelectionHref });
+
   return (
     <ConnectedShell
       sidebar={
@@ -147,6 +156,7 @@ export function RewardsContainer() {
         onClearFilter={(target) => startTransition(() => updateUrl(resetRewardsFilter(urlState, target)))}
         onClearAll={() => startTransition(() => updateUrl(createDefaultRewardsUrlState()))}
         onOpenHref={(href) => router.push(href)}
+        sheet={sheet}
       />
     </ConnectedShell>
   );

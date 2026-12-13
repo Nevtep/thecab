@@ -24,7 +24,7 @@ export function RewardsOverTimePanel({ viewModel, labels }: Props) {
     cumulativeRewardValueUsd: Number(bucket.cumulativeClaimedValueUsd),
     rewardEventCount: bucket.rewardEventCount,
   }));
-  const subtitle = `${labels.coverage}: ${viewModel.overTime.coveragePercent}%`;
+  const subtitle = `${labels.coverage}: ${labels.formatPercent(Number(viewModel.overTime.coveragePercent))}`;
   const notice = viewModel.overTime.coverageState === "full" ? undefined : labels.partial;
 
   return (

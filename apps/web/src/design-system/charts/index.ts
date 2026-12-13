@@ -9,3 +9,4 @@ export * from "@/design-system/charts/CabPoolValueChart";
 export * from "@/design-system/charts/CabPortfolioEvolutionChart";
 export * from "@/design-system/charts/CabRebalanceTimelineChart";
 export * from "@/design-system/charts/CabRewardsTimelineChart";
+export * from "@/design-system/charts/CabRangePickerChart";

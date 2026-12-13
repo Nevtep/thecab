@@ -49,6 +49,8 @@ export type ProtocolContractEntry = {
   evidence: string;
 };
 
+import { listSupportedChains } from "@/chains/chains";
+
 const BASE_CHAIN_ID = 8453;
 
 function entry(
@@ -286,7 +288,30 @@ export const PROTOCOL_CONTRACT_REGISTRY: readonly ProtocolContractEntry[] = [
     firstObservedBlock: 53034356,
     evidence: "tx 0x26420338 claimEmissions mint and burn",
   }),
+  ...leafChainEntries(),
 ];
+
+/**
+ * The Aero contracts of each leaf chain, from the chain configuration (F6-T1: official
+ * deployment lists, verified on-chain; docs/aero-migration/fases/fase-6-multichain.md).
+ * Base is the root chain and its contracts are listed above with their own evidence.
+ */
+function leafChainEntries(): ProtocolContractEntry[] {
+  return listSupportedChains().filter((chain) => chain.aero.role === "leaf").flatMap((chain) => {
+    const evidence = "F6-T1 (fase-6-multichain.md): app.aero.xyz/docs/security, cross-checked on-chain 2026-12-11";
+    const leaf = (address: string, role: ProtocolContractRole, label: string, firstObservedBlock: number | null = null): ProtocolContractEntry => ({
+      chainId: chain.chainId, address: address.toLowerCase(), role, protocolVersion: "aero", label: `${label} (${chain.name})`,
+      sourceVerified: false, firstObservedBlock, evidence,
+    });
+    return [
+      leaf(chain.aero.leafVoter, "leaf_voter", "LeafVoter"),
+      leaf(chain.aero.factoryRegistry, "factory_registry", "FactoryRegistry", chain.aero.factoryRegistryFirstBlock),
+      ...chain.aero.positionManagers.map((address) => leaf(address, "position_manager", "NonfungiblePositionManager")),
+      leaf(chain.aero.metarouter, "metarouter", "Metarouter"),
+      leaf(chain.aero.receiptToken, "emissions_receipt_token", "xAERO (emissions receipt token)"),
+    ];
+  });
+}
 
 const BY_ADDRESS = new Map(
   PROTOCOL_CONTRACT_REGISTRY.map((item) => [`${item.chainId}:${item.address}`, item] as const),

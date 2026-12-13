@@ -58,6 +58,7 @@ type Props = {
     getContributionStatus: (status: string) => string;
   };
   loading?: boolean;
+  onSelectRow: (rewardEventId: string) => void;
   onStateChange: (state: RewardsUrlState) => void;
 };
 
@@ -91,7 +92,7 @@ function columnIdToSortKey(id: string): RewardsUrlState["sort"]["key"] {
   return "occurredAt";
 }
 
-export function RewardsEventsTable({ viewModel, state, labels, loading = false, onStateChange }: Props) {
+export function RewardsEventsTable({ viewModel, state, labels, loading = false, onStateChange, onSelectRow }: Props) {
   const pagination = viewModel.events.pagination;
   const from = pagination.totalRows === 0 ? 0 : (pagination.page - 1) * pagination.pageSize + 1;
   const to = Math.min(pagination.totalRows, pagination.page * pagination.pageSize);
@@ -257,8 +258,8 @@ export function RewardsEventsTable({ viewModel, state, labels, loading = false, 
         columns={columns}
         data={viewModel.events.rows}
         rowKey={(row) => row.rewardEventId}
-        selectedRowId={state.selectedRewardEventId ?? viewModel.selectedReward?.rewardEventId ?? null}
-        onRowSelect={(rewardEventId) => onStateChange({ ...state, selectedRewardEventId: rewardEventId })}
+        selectedRowId={state.selectedRewardEventId}
+        onRowSelect={onSelectRow}
         sorting={sorting}
         onSortingChange={handleSortingChange}
         stickyHeader

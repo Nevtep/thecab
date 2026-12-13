@@ -104,3 +104,27 @@ test("receiving two locks in one transfer starts both histories", () => {
   assert.deepEqual(result.locks.map((lock) => lock.tokenId), ["4", "9"]);
   assert.equal(result.events.length, 2);
 });
+
+test("moving a stake to an Autopilot Relay is not a withdrawal", () => {
+  // Shape of the real join 0xf29a981d…: sAERO #10137 deposited into a MaxiRelay for its shares.
+  const meta = (extra: Record<string, unknown>) => ({ votingEscrowAddress: VE_AERO, lockTokenId: "10137", ...extra });
+  const result = accountGovernance({
+    events: [
+      govEvent({ id: "created", eventType: "governance_lock_created", metadataJson: meta({ lockAmountRaw: "12742" }) }),
+      govEvent({
+        id: "join",
+        eventType: "governance_relay_join",
+        sequenceIndex: 1,
+        metadataJson: meta({ relayAddress: "0xafa7ca53e0a63d94218728842ed286308435dd86", relaySourceTokenId: "10137", relayAmountRaw: "12742" }),
+      }),
+    ],
+  });
+
+  const lock = result.locks.find((item) => item.tokenId === "10137");
+  assert.notEqual(lock?.status, "withdrawn");
+  // The join moves no AERO out of the wallet: it carries no quantity change of its own.
+  assert.deepEqual(result.events.map((event) => [event.eventType, event.amountRaw]), [
+    ["governance_lock_created", "12742"],
+    ["governance_relay_join", null],
+  ]);
+});

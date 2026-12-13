@@ -1,0 +1,46 @@
+.root {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.total {
+  display: grid;
+  gap: 4px;
+  justify-items: end;
+}
+
+.chain {
+  display: grid;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(184, 199, 230, 0.08);
+}
+
+.chainHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.chainTitle {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.item {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-left: 12px;
+}

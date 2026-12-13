@@ -67,6 +67,11 @@
   padding: 10px 12px;
 }
 
+.compactTable .cellContent {
+  min-height: 36px;
+  padding: 6px 10px;
+}
+
 .headerContent {
   min-height: 42px;
   padding: 0;
@@ -150,31 +155,20 @@
   background: rgba(26, 37, 56, 0.96);
 }
 
+.bodyRowSelectable:focus-visible .bodyCell:first-child {
+  box-shadow: inset 3px 0 0 rgba(0, 224, 225, 0.9);
+}
+
 .bodyRowSelected .bodyCell {
   background: rgba(0, 224, 225, 0.07);
 }
 
 .bodyRowSelected .bodyCell:first-child {
-  box-shadow: inset 1px 0 0 rgba(46, 197, 201, 0.92);
-}
-
-.bodyRowExpanded .bodyCell {
-  border-bottom-color: rgba(0, 224, 225, 0.12);
+  box-shadow: inset 3px 0 0 rgba(46, 197, 201, 0.92);
 }
 
 .bodyRow:last-child .bodyCell {
   border-bottom: 0;
-}
-
-.expandedRowCell {
-  padding: 0;
-  background: rgba(14, 22, 34, 0.94);
-  border-bottom: 1px solid rgba(184, 199, 230, 0.12);
-}
-
-.expandedRowContent {
-  padding: 14px 16px 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.03);
 }
 
 .toolbar {

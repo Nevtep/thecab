@@ -1,11 +1,12 @@
 import { decodeFunctionData } from "viem";
 
+import { getSupportedChain } from "@/chains/chains";
 import { lookupProtocolContract } from "@/server/protocols/registry";
 
 import { normalizeAddress, normalizeTxHash, shortHash } from "./address";
 import { registryKind } from "./abi-registry";
 import { CORE_BASE_TOKENS } from "./constants";
-import { approvalLogs, hasInternalError, hasSwapLog, transferLogs } from "./log-evidence";
+import { approvalLogs, hasInboundNativeTransfer, hasInternalError, hasSwapLog, transferLogs, walletWrapLog } from "./log-evidence";
 import type {
   AbiRegistryEntry,
   Address,
@@ -101,7 +102,14 @@ export function classifyDecodedTransaction(input: {
     };
   }
 
-  if (initiatedByWallet && decoded.selector === "0x" && BigInt(tx.value ?? "0") > 0n) {
+  // A plain ETH send is a cash-out only when nothing came back: a wrap credited to
+  // the wallet (WETH's fallback) or any token or ETH it received means an exchange.
+  const wrappedNative = input.chainId === undefined ? null : getSupportedChain(input.chainId)?.wrappedNativeAddress ?? null;
+  const receivedSomething = inboundTransfers.length > 0
+    || hasInboundNativeTransfer(tx, walletAddress)
+    || (tx.logs ?? []).some((log) => walletWrapLog(log, walletAddress, wrappedNative));
+
+  if (initiatedByWallet && decoded.selector === "0x" && BigInt(tx.value ?? "0") > 0n && !receivedSomething) {
     return {
       classification: "cash_out_native",
       confidence: "high",
@@ -152,7 +160,9 @@ export function classifyDecodedTransaction(input: {
   const aeroProtocolCall = target?.protocolVersion === "aero"
     && target.role !== "aero_token" && target.role !== "emissions_receipt_token";
 
-  if (initiatedByWallet && outboundTransfers.length > 0 && inboundTransfers.length === 0 && !aeroProtocolCall) {
+  // Native ETH that came back means something was received: not a cash-out (F7-T3).
+  if (initiatedByWallet && outboundTransfers.length > 0 && inboundTransfers.length === 0 && !aeroProtocolCall
+    && !hasInboundNativeTransfer(tx, walletAddress)) {
     return {
       classification: "cash_out_token_transfer",
       confidence: "medium",

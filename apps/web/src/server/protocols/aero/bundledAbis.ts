@@ -7,6 +7,7 @@
 import { inferContractKind } from "@/server/analysis/decoded-history/abi-registry";
 import { normalizeAddress } from "@/server/analysis/decoded-history/address";
 import type { AbiRegistryEntry, Address, ContractAbiRecord, ContractKind } from "@/server/analysis/decoded-history/types";
+import { listSupportedChains } from "@/chains/chains";
 import { listProtocolContracts, type ProtocolVersion } from "@/server/protocols/registry";
 
 import manifest from "./abis/aero-abi-registry.json";
@@ -21,6 +22,7 @@ import splitter from "./abis/0x9beb95cced809c0667bbb6577ee4066ac5cc1156.json";
 import maxiRelay from "./abis/0x3909f8b833a8beba57cef8c6e713e885b6c359ce.json";
 import protocolRelay from "./abis/0xd5e7843396308aeb6c6d790200923a18aeeb1fa0.json";
 import volatilePool from "./abis/0x0526cf035c1156b5c598b0d3c2445e38af2e8bde.json";
+import rootVoter from "./abis/0x49d7d4f17ec56ef8fa04e464af5d1a4942cc31e6.json";
 
 export type BundledAbiEntry = AbiRegistryEntry & {
   protocolVersion: ProtocolVersion;
@@ -34,7 +36,7 @@ export type BundledAbiEntry = AbiRegistryEntry & {
 
 const ARTIFACTS = [
   aeroToken, xAeroToken, votingEscrow, positionManager, metarouter, aerodromeMigration, lpMigrator, splitter,
-  maxiRelay, protocolRelay, volatilePool,
+  maxiRelay, protocolRelay, volatilePool, rootVoter,
 ] as unknown as Array<ContractAbiRecord & { abi: readonly unknown[] }>;
 
 /** Manifest kinds that are also engine contract kinds; the rest are plain observed contracts. */
@@ -78,6 +80,34 @@ for (const clone of listProtocolContracts({ chainId: manifest.chainId, role: "re
     label: clone.label,
     evidence: clone.evidence,
   });
+}
+
+/**
+ * Leaf chains run the same deployment as Base at the same addresses (F6-T1): the Metarouter,
+ * the position managers and xAERO have code of the same length on every chain, differing only
+ * in short runs that hold chain-specific immutable addresses (read 2026-12-11). Each takes the
+ * Base ABI of its role.
+ */
+const BASE_ROLE_ABIS = {
+  metarouter: BUNDLED.get(`${manifest.chainId}:0x0fef9e88a7b76bcdbf451780c6774fe32965ee98`)!,
+  position_manager: BUNDLED.get(`${manifest.chainId}:0x4857db576ee0e45f10525ec59527bfd10beec60b`)!,
+  emissions_receipt_token: BUNDLED.get(`${manifest.chainId}:0x6cdda0e730744dc6ff67654b35350adad05ecee7`)!,
+} as const;
+for (const chain of listSupportedChains().filter((item) => item.aero.role === "leaf")) {
+  for (const contract of listProtocolContracts({ chainId: chain.chainId })) {
+    const source = BASE_ROLE_ABIS[contract.role as keyof typeof BASE_ROLE_ABIS];
+    if (!source) continue;
+    BUNDLED.set(`${chain.chainId}:${contract.address}`, {
+      ...source,
+      chainId: chain.chainId,
+      address: contract.address as Address,
+      label: contract.label,
+      firstObservedBlock: null,
+      validFromBlock: null,
+      validToBlock: null,
+      evidence: `${contract.evidence}; ABI of the Base deployment (${source.address})`,
+    });
+  }
 }
 
 export function getBundledAbi(chainId: number, address: string): BundledAbiEntry | null {

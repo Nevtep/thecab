@@ -1,5 +1,7 @@
 import { base } from "wagmi/chains";
-import { createConfig, http } from "wagmi";
+import { createConfig, http, type Transport } from "wagmi";
+
+import { walletChains } from "@/wallet/wagmiChains";
 import { injected, walletConnect } from "wagmi/connectors";
 
 const walletConnectProjectId = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID;
@@ -25,9 +27,10 @@ const connectors = [
 
 export const wagmiConfig = createConfig({
 	ssr: true,
-	chains: [base],
+	// Generated from the chain list (fase 8): a chain the rebalance can sign on is a chain the wallet can switch to.
+	chains: walletChains,
 	connectors,
-	transports: {
-		[base.id]: http(process.env.NEXT_PUBLIC_BASE_RPC_URL ?? "https://mainnet.base.org"),
-	},
+	transports: Object.fromEntries(
+		walletChains.map((chain) => [chain.id, chain.id === base.id ? http(process.env.NEXT_PUBLIC_BASE_RPC_URL ?? "https://mainnet.base.org") : http()]),
+	) as Record<number, Transport>,
 });

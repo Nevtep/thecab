@@ -1,4 +1,13 @@
-import { topicAddress, ZERO_ADDRESS, type MoralisDecodedLog, type MoralisDecodedTransaction } from "@/server/analysis/decoded-history";
+import { eq } from "drizzle-orm";
+
+import {
+  topicAddress,
+  walletWrapLog,
+  ZERO_ADDRESS,
+  type MoralisDecodedLog,
+  type MoralisDecodedTransaction,
+} from "@/server/analysis/decoded-history";
+import { getSupportedChain } from "@/chains/chains";
 import { canonicalAssetMovements } from "@/server/db/schema";
 
 import type { EngineV2Db } from "../repositories/types";
@@ -23,7 +32,12 @@ function movementDirection(from: string | null | undefined, to: string | null | 
 export function extractCanonicalMovements(input: {
   walletAddress: string;
   transaction: MoralisDecodedTransaction;
+  /** Needed to recognise wraps and unwraps of the chain's native coin. */
+  chainId?: number;
 }) {
+  const wrappedNativeAddress = input.chainId === undefined
+    ? null
+    : getSupportedChain(input.chainId)?.wrappedNativeAddress?.toLowerCase() ?? null;
   const walletAddress = input.walletAddress.toLowerCase();
   const movements: Array<Omit<
     typeof canonicalAssetMovements.$inferInsert,
@@ -48,6 +62,22 @@ export function extractCanonicalMovements(input: {
   }
 
   for (const log of tx.logs ?? []) {
+    const wrap = walletWrapLog(log, walletAddress, wrappedNativeAddress);
+    if (wrap) {
+      movements.push({
+        assetType: "erc20",
+        txHash: tx.hash.toLowerCase(),
+        movementIndex: movements.length,
+        tokenAddress: wrappedNativeAddress,
+        fromAddress: wrap.direction === "in" ? null : walletAddress,
+        toAddress: wrap.direction === "in" ? walletAddress : null,
+        amountRaw: wrap.amountRaw,
+        direction: wrap.direction,
+        movementKind: wrap.movementKind,
+        evidenceJson: { logIndex: log.log_index ?? null, topic0: log.topic0 ?? null },
+      });
+      continue;
+    }
     if (log.decoded_event?.label !== "Transfer") continue;
     const from = (getDecodedParam(log, "from") ?? topicAddress(log.topic1)).toLowerCase();
     const to = (getDecodedParam(log, "to") ?? topicAddress(log.topic2)).toLowerCase();
@@ -96,23 +126,28 @@ export async function persistCanonicalMovements(input: {
   transaction: MoralisDecodedTransaction;
 }) {
   const movements = extractCanonicalMovements({
+    chainId: input.chainId,
     walletAddress: input.walletAddress,
     transaction: input.transaction,
   });
 
-  if (movements.length === 0) {
-    return { movementCount: 0 };
-  }
-
-  await input.db
-    .insert(canonicalAssetMovements)
-    .values(movements.map((movement) => ({
-      ...movement,
-      canonicalTransactionId: input.canonicalTransactionId,
-      chainId: input.chainId,
-      walletAddress: input.walletAddress.toLowerCase(),
-    })))
-    .onConflictDoNothing();
+  // Indexes follow extraction order, so a movement the extraction learned to see
+  // shifts the ones after it: the transaction's set is replaced as a whole.
+  await input.db.transaction(async (tx) => {
+    await tx
+      .delete(canonicalAssetMovements)
+      .where(eq(canonicalAssetMovements.canonicalTransactionId, input.canonicalTransactionId));
+    if (movements.length === 0) return;
+    await tx
+      .insert(canonicalAssetMovements)
+      .values(movements.map((movement) => ({
+        ...movement,
+        canonicalTransactionId: input.canonicalTransactionId,
+        chainId: input.chainId,
+        walletAddress: input.walletAddress.toLowerCase(),
+      })))
+      .onConflictDoNothing();
+  });
 
   return { movementCount: movements.length };
 }

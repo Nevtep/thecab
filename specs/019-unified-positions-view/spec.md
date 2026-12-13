@@ -108,7 +108,7 @@ The docs give no reason why the two kinds must sit on separate screens beyond th
 
 ### Detail
 
-- **FR-015 (detail layout)** Selecting a row opens one detail panel (desktop) or full-screen view (narrow screens), as in spec 010 FR-L05 and FR-L06. It has:
+- **FR-015 (detail layout)** Selecting a row opens one detail panel (desktop) or full-screen view (narrow screens), as in spec 010 FR-L05 and FR-L06. *Amended 2026-12-11 (UX round, PR 48)*: the panel is the shared `CabDetailSheet` on every screen; on narrow screens it fills the viewport instead of redirecting to the full page, so the list stays underneath and the back button closes it. `/positions/<key>` stays as "Open full screen". It has:
   1. A shared header: label, type (FR-006), pool, status, dates, the identity reference (NFT token id for a deposit, strategy and wrapper references for a strategy), current or closed value, total return, coverage and confidence.
   2. A shared results block: the FR-002 metrics and the spec 018 blocks (FR-010 to FR-013).
   2a. For an open deposit: the position cockpit of spec 020 (FR-011 and its "UX layout": status strip, where you stand, market, options, your history here, model notes). Spec 020 owns its content; this spec only places it. Its "where you stand" tiles are the same spec 018 numbers as the results block, not a second computation.
@@ -205,3 +205,18 @@ The docs give no reason why the two kinds must sit on separate screens beyond th
 ## Open decisions
 
 None. The range share formula (FR-008a) waits for an on-chain check, not for a product decision.
+
+## Implementation notes (2026-12-11)
+
+- **Range share (FR-008a)**: no on-chain check of the formula was run, so no live active-liquidity read was added. An open in-range concentrated deposit, and any open deposit whose pool kind is unknown, shows the range share as `unavailable` with `range_share_formula_unverified`. An open out-of-range concentrated deposit shows 0% with "out of range, earns nothing now", because a position out of range has no active liquidity. Closed deposits, basic pools and strategies show `not_applicable`.
+- **Strategy dates (FR-002)**: the strategy read model has no opened or closed field. `openedAt` is the earliest persisted lifecycle event of type `strategy_deposit`, `share_receive`, `baseline_transfer_in` or `stake`; `closedAt` (closed exposures only) is the latest `strategy_withdraw`, `share_redeem` or `close` event. With none of them the date is empty.
+- **Deposit total return**: `totalReturnUsd` is empty when the deposit's value change is not evidenced (the same rule the deposit detail uses), so the return-sign filter leaves those rows out instead of guessing a sign.
+- **Status badge (FR-008b)**: spec 020 computes badges for open concentrated-liquidity deposits only; open basic-pool deposits show `not_applicable`.
+- **Asset and capital break-even (FR-012, FR-013)**: spec 018 FR-014 and FR-015 are implemented (`server/deposits/positionBreakEven.ts`), so deposits show the real figures or their own reason codes; only strategies still show `break_even_price_not_implemented` (spec 021).
+- **Old URLs (FR-023)**: an old `/deposits` URL without a status filter opens the new default (`open`); an old deposit id without its chain prefix, or an old strategy id with no exposure match, opens the list with a "position not found" note (`notFound=1`, not data-defining) and selects nothing. The old list APIs `/api/deposits` and `/api/strategies` stay, because the kind-specific detail sections still use the detail APIs.
+- **Deposit-to-strategy cross-link (FR-026)**: engine v2 does not set the deposit's strategy cross-link, so the link shows only for legacy rows that carry it.
+
+### Questions for the user
+
+1. "Should the range share read the pool's active liquidity live (one cached multicall per pool), once someone confirms on chain that position liquidity over pool active liquidity at the current tick matches the range's payout share?"
+

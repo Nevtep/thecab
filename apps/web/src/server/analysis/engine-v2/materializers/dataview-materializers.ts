@@ -1,4 +1,7 @@
 import { addDecimal, sumDecimals } from "@/server/analysis/engine-v2/accounting/money";
+import { getSupportedChain, NATIVE_TOKEN_ADDRESS } from "@/chains/chains";
+import type { WalletBalanceReconciliation } from "@/server/analysis/engine-v2/accounting/wallet-balance-reconciliation";
+import type { WalletBalanceComparison } from "@/server/analysis/engine-v2/accounting/wallet-balances";
 import { poolProtocolFamily } from "@/server/protocols/aero/poolProtocol";
 import { CURRENT_VALUE_UNKNOWN_REASON } from "../accounting/deposit-accounting";
 import { formatUnits } from "viem";
@@ -10,6 +13,10 @@ import { matchLockByEscrow, votingEscrowFromLockKey } from "@/server/analysis/en
 import { deriveGovernanceLockKind, resolvePrimaryGovernanceLockPanel, selectPrimaryGovernanceLockId } from "@/server/governance/governance-locks";
 import type { GovernanceLockPanel } from "@/server/governance/governance.types";
 import { formatRawTokenAmount } from "@/server/tokens/token-amounts";
+import { aeroTokenAddresses, aeroTokenVersions, BREAK_EVEN_REASONS, type AeroBreakEvenInputs } from "@/server/deposits/aeroBreakEven";
+import { buildPositionBreakEvenInputs } from "@/server/deposits/positionBreakEven";
+import { depositEarnedAeroFates, earnedAeroArrivals, EARNED_AERO_REASONS, type DepositEarnedAeroFate } from "@/server/analysis/engine-v2/accounting/earned-aero";
+import { strategyBaskets, type StrategyImpermanentLossInputs, type StrategyWrapperWithdraw } from "@/server/strategies/strategyImpermanentLoss";
 
 import { materializeActivityRows, type EngineV2ReadModelRowInput } from "./activity-materializer";
 import type { EngineV2MaterializationContext, EngineV2MaterializationPoolState } from "./load-materialization-context";
@@ -58,7 +65,8 @@ function confidenceDots(value: string) {
 }
 
 function externalTxUrl(chainId: number, txHash: string | null) {
-  return txHash ? `https://basescan.org/tx/${txHash}` : null;
+  const explorer = getSupportedChain(chainId)?.explorerBaseUrl;
+  return txHash && explorer ? `${explorer}/tx/${txHash}` : null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -150,8 +158,16 @@ function getPoolState(context: EngineV2MaterializationContext, poolId: string | 
   return context.poolStateByPoolId.get(poolId) ?? null;
 }
 
-function getTokenMetadata(context: EngineV2MaterializationContext, tokenAddress: string | null | undefined) {
+function getTokenMetadata(
+  context: EngineV2MaterializationContext,
+  tokenAddress: string | null | undefined,
+  chainId?: number,
+) {
   const normalized = normalizeAddress(tokenAddress);
+  if (normalized === NATIVE_TOKEN_ADDRESS) {
+    const chain = chainId === undefined ? undefined : getSupportedChain(chainId);
+    return { tokenAddress: normalized, symbol: chain?.nativeSymbol ?? null, decimals: 18 };
+  }
   return normalized ? context.tokenMetadataByAddress.get(normalized) ?? null : null;
 }
 
@@ -1273,6 +1289,7 @@ function normalizeGovernanceEventType(value: string) {
   if (value === "nft_received_by_transfer") return "lock_received";
   if (value === "nft_sent_by_transfer") return "lock_sent";
   if (value === "governance_lock_merge") return "lock_merged";
+  if (value === "governance_lock_delegate") return "lock_delegated";
   if (value === "governance_managed_exit") return "relay_exited";
   if (value === "governance_relay_reward_claim") return "governance_reward";
   if (value.includes("reset")) return "vote_reset";
@@ -1351,6 +1368,117 @@ function depositRowLifecycle(accounting: EngineV2AccountingOutput, deposit: Engi
   return [...inherited, ...deposit.lifecycle].sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime());
 }
 
+/**
+ * What the AERO break-even of a deposit needs from history (spec 018): its IL where the engine
+ * computes it (a closed deposit with a single exit, at exit prices), the AERO it claimed (legacy
+ * and new, 1:1) and its other income. An open deposit's IL is read live at request time.
+ */
+function depositBreakEvenInputs(input: {
+  accounting: EngineV2AccountingOutput;
+  deposit: EngineV2AccountingOutput["deposits"][number];
+  context: EngineV2MaterializationContext;
+  chainId: number;
+  evidenced: boolean;
+  singleExit: boolean;
+  exitLifecycle: DepositReturnLifecycle;
+  ilUsd: number | null;
+  coverageReasonCodes: string[];
+}): AeroBreakEvenInputs {
+  const { deposit } = input;
+  const ilReasonCodes = deposit.status !== "closed" || input.ilUsd !== null ? []
+    : deposit.migratedToDepositId ? [BREAK_EVEN_REASONS.ilMigrated]
+    : !input.evidenced ? [BREAK_EVEN_REASONS.ilCoverage, ...input.coverageReasonCodes]
+    : !input.singleExit ? [BREAK_EVEN_REASONS.ilMultipleExits]
+    : input.exitLifecycle.some((event) => event.eventType === "transfer_in") ? [BREAK_EVEN_REASONS.ilTransferIn]
+    : [BREAK_EVEN_REASONS.ilHoldUnpriced];
+  // Rewards travel with the position: a migration source has none of its own.
+  const chainIds = deposit.migratedToDepositId ? new Set<string>() : new Set(depositMigrationChain(input.accounting, deposit).map((item) => item.depositId));
+  const owned = input.accounting.rewards.filter((reward) => reward.ownerStatus === "manual_deposit"
+    && reward.affectsTotals && reward.linkedEntityId !== null && chainIds.has(reward.linkedEntityId));
+  return {
+    ilUsd: input.ilUsd,
+    ilReasonCodes,
+    ...ownedRewardBreakEvenInputs({ owned, context: input.context, chainId: input.chainId }),
+  };
+}
+
+/**
+ * AERO earned and other income of one owner's rewards (spec 018): AERO in 18-decimal units, legacy AERO
+ * unresolved until `LiquidMigrated` (spec 017 FR-009), other income in USD at claim time.
+ */
+function ownedRewardBreakEvenInputs(input: {
+  owned: EngineV2AccountingOutput["rewards"];
+  context: EngineV2MaterializationContext;
+  chainId: number;
+}): Pick<AeroBreakEvenInputs, "aeroClaimed" | "otherIncomeUsd" | "reasonCodes"> {
+  const { owned } = input;
+  const aero = aeroTokenAddresses(input.chainId);
+  const isAero = (reward: (typeof owned)[number]) => Boolean(reward.tokenAddress && aero.has(reward.tokenAddress.toLowerCase()));
+  const reasonCodes: string[] = [];
+
+  // AERO quantity in 18-decimal units; a claim of unknown token or amount leaves it unknown.
+  let aeroClaimed: number | null = null;
+  if (aero.size === 0) reasonCodes.push(BREAK_EVEN_REASONS.aeroTokenNotListed);
+  else {
+    let total = 0n;
+    let known = owned.every((reward) => reward.tokenAddress !== null);
+    for (const reward of owned.filter(isAero)) {
+      const decimals = getTokenMetadata(input.context, reward.tokenAddress)?.decimals ?? null;
+      if (!reward.amountRaw || decimals === null || decimals > 18) { known = false; continue; }
+      try {
+        total += BigInt(reward.amountRaw) * 10n ** BigInt(18 - decimals);
+      } catch {
+        known = false;
+      }
+    }
+    // Legacy and new AERO are one token: the conversion keeps the quantity 1:1 (spec 018 decision 4).
+    if (known) aeroClaimed = Number(formatUnits(total, 18));
+    else reasonCodes.push(BREAK_EVEN_REASONS.aeroQuantity);
+  }
+
+  const others = owned.filter((reward) => reward.tokenAddress !== null && !isAero(reward));
+  const otherPriced = others.every((reward) => !reward.priceUnavailable && reward.amountUsd !== null);
+  if (!otherPriced) reasonCodes.push(BREAK_EVEN_REASONS.otherIncomeUnpriced);
+
+  return {
+    aeroClaimed,
+    otherIncomeUsd: otherPriced ? Number(sumDecimals(others.map((reward) => reward.amountUsd))) : null,
+    reasonCodes,
+  };
+}
+
+/**
+ * What happened to the AERO each deposit claimed, by deposit row (spec 018 FR-015): every sale is
+ * assigned to the deposits whose claims it consumed, in the order the books consume them. Null when
+ * the books did not follow earned AERO.
+ */
+function depositEarnedAeroFatesOf(accounting: EngineV2AccountingOutput, chainId: number) {
+  if (!accounting.earnedAero) return null;
+  const aero = aeroTokenAddresses(chainId);
+  const arrivals = earnedAeroArrivals(accounting.rewards, chainId);
+  const rowOf = new Map<string, string>();
+  for (const deposit of accounting.deposits) {
+    if (deposit.migratedToDepositId) continue;
+    for (const member of depositMigrationChain(accounting, deposit)) rowOf.set(member.depositId, deposit.depositId);
+  }
+  const claimOwners = new Map<string, string[]>();
+  for (const reward of accounting.rewards) {
+    const row = reward.linkedEntityId ? rowOf.get(reward.linkedEntityId) : undefined;
+    if (reward.ownerStatus !== "manual_deposit" || !reward.affectsTotals || !reward.sourceDomainEventId || !row
+      || !arrivals.has(reward.sourceDomainEventId) || !reward.tokenAddress || !aero.has(reward.tokenAddress.toLowerCase())) continue;
+    const owners = claimOwners.get(reward.sourceDomainEventId) ?? [];
+    if (!owners.includes(row)) owners.push(row);
+    claimOwners.set(reward.sourceDomainEventId, owners);
+  }
+  return depositEarnedAeroFates({
+    earned: accounting.earnedAero,
+    claimOwners,
+    arrivals: new Map([...arrivals].map(([eventId, tokens]) => [eventId, [...tokens.values()].reduce((total, amount) => total + amount, 0n)])),
+  });
+}
+
+const NO_EARNED_AERO: DepositEarnedAeroFate = { soldAero: 0, soldProceedsUsd: 0, heldAero: 0, lockedAero: 0, unresolvedAero: 0, reasonCodes: [] };
+
 export function materializeDepositRows(
   accounting: EngineV2AccountingOutput,
   context: EngineV2MaterializationContext = defaultMaterializationContext(),
@@ -1360,6 +1488,8 @@ export function materializeDepositRows(
       .filter((event): event is typeof event & { id: string } => typeof event.id === "string" && event.id.length > 0)
       .map((event) => [event.id, event]),
   );
+
+  const earnedFates = depositEarnedAeroFatesOf(accounting, accounting.events[0]?.chainId ?? 0);
 
   return accounting.deposits.map((deposit) => row({
     chainId: accounting.events[0]?.chainId ?? 0,
@@ -1431,6 +1561,42 @@ export function materializeDepositRows(
           decomposition.rebalanceEffectUsd = capitalWithdrawnUsd - exitHoldUsd;
           decomposition.realizedPnlUsd = 0;
         }
+        const aeroBreakEvenInputs = depositBreakEvenInputs({
+          accounting,
+          deposit,
+          context,
+          chainId: accounting.events[0]?.chainId ?? 0,
+          evidenced,
+          singleExit,
+          exitLifecycle,
+          ilUsd: exitHoldUsd === null ? null : decomposition.rebalanceEffectUsd,
+          coverageReasonCodes: costIncomplete ? [...new Set([...deposit.reasonCodes, "position_cost_incomplete"])] : deposit.reasonCodes,
+        });
+        // A migration source keeps none of the rewards, so it has no AERO to follow.
+        const claimedAero = aeroBreakEvenInputs.aeroClaimed;
+        const earnedAero = deposit.migratedToDepositId || claimedAero === null ? null
+          : earnedFates?.get(deposit.depositId)
+            ?? (claimedAero === 0 ? NO_EARNED_AERO
+              : earnedFates ? { ...NO_EARNED_AERO, unresolvedAero: claimedAero, reasonCodes: [EARNED_AERO_REASONS.arrivalUntracked] } : null);
+        const positionBreakEvenInputs = buildPositionBreakEvenInputs({
+          chainId: accounting.events[0]?.chainId ?? 0,
+          token0Address: poolState?.token0Address ?? null,
+          token1Address: poolState?.token1Address ?? null,
+          status: deposit.status === "closed" ? "closed" : "open",
+          evidenced,
+          migrated: Boolean(deposit.migratedFromDepositId || deposit.migratedToDepositId),
+          ilReasonCodes: aeroBreakEvenInputs.ilReasonCodes,
+          coverageReasonCodes: costIncomplete ? [...new Set([...deposit.reasonCodes, "position_cost_incomplete"])] : deposit.reasonCodes,
+          lifecycle: exitLifecycle,
+          capitalEnteredUsd: capitalEnteredUsd,
+          exitHoldAvailable: exitHoldUsd !== null,
+          earnedAero,
+          // Rewards travel with the newest deposit of a chain; every counted claim needs its claim-time value.
+          rewardsPriced: deposit.migratedToDepositId ? true : accounting.rewards
+            .filter((reward) => reward.ownerStatus === "manual_deposit" && reward.affectsTotals && reward.linkedEntityId !== null
+              && depositMigrationChain(accounting, deposit).some((item) => item.depositId === reward.linkedEntityId))
+            .every((reward) => !reward.priceUnavailable && reward.amountUsd !== null),
+        });
         const totalReturnUsd = decomposition.totalReturnUsd;
         // Return is what the deposit paid; its value change is shown apart.
         const totalReturnPct = evidenced ? resolvedRewardsUsd / capitalEnteredUsd : null;
@@ -1483,6 +1649,8 @@ export function materializeDepositRows(
       token0Address: poolState?.token0Address ?? null,
       token1Address: poolState?.token1Address ?? null,
       decomposition,
+      aeroBreakEvenInputs,
+      positionBreakEvenInputs,
       lifecycle: lifecycle.map((event, index) => ({
         id: event.eventId ?? `${deposit.depositId}:${index}`,
         sequenceIndex: index,
@@ -1517,6 +1685,96 @@ export function materializeDepositRows(
       poolAddress: poolAddressFromPoolId(deposit.poolId),
     },
   }));
+}
+
+/**
+ * The persisted `Withdraw` logs of a strategy withdrawal. `amount0` is the pool's token0 and `amount1` its
+ * token1; a quantity is a number only when that token's decimals are known.
+ */
+function wrapperWithdrawsOf(value: unknown[], poolTokens: string[] | null, context: EngineV2MaterializationContext): StrategyWrapperWithdraw[] {
+  const quantity = (raw: string | null, token: string | undefined) => {
+    const amount = token ? formatTokenAmount(raw, getTokenMetadata(context, normalizeAddress(token))?.decimals ?? null, "erc20") : null;
+    return amount === null ? null : Number(amount);
+  };
+  return value.flatMap((item) => {
+    const log = asRecord(item);
+    const wrapperAddress = normalizeAddress(asString(log.wrapperAddress));
+    const amount0Raw = asString(log.amount0Raw);
+    const amount1Raw = asString(log.amount1Raw);
+    if (!wrapperAddress || amount0Raw === null || amount1Raw === null) return [];
+    return [{
+      wrapperAddress,
+      recipientIsWallet: log.recipientIsWallet === true,
+      amount0Raw,
+      amount1Raw,
+      amount0: quantity(amount0Raw, poolTokens?.[0]),
+      amount1: quantity(amount1Raw, poolTokens?.[1]),
+    }];
+  });
+}
+
+/**
+ * What spec 021 needs from a strategy exposure's history: its entry and exit baskets from its own deposit and
+ * withdrawal transactions, its IL at the withdrawal's prices, and the AERO and other income it owns through
+ * `strategy_exposure_id`. Values change only after a re-analysis.
+ */
+function strategyImpermanentLossInputs(input: {
+  strategy: EngineV2AccountingOutput["strategies"][number];
+  owned: EngineV2AccountingOutput["rewards"];
+  sourceEventsById: Map<string, EngineV2AccountingOutput["events"][number]>;
+  context: EngineV2MaterializationContext;
+  chainId: number;
+  protocol: string;
+  open: boolean;
+  coverageReasonCodes: string[];
+}): StrategyImpermanentLossInputs {
+  const { strategy, context } = input;
+  const poolState = getPoolState(context, strategy.poolId);
+  const poolTokens = poolState?.token0Address && poolState.token1Address ? [poolState.token0Address, poolState.token1Address] : null;
+  const lifecycle = strategy.lifecycle.map((event) => {
+    const source = event.eventId ? input.sourceEventsById.get(event.eventId) : undefined;
+    const evidence = asRecord(source?.evidenceJson);
+    return {
+      eventType: event.eventType,
+      txHash: event.txHash,
+      // Absent on a row analyzed before the wrapper's `Withdraw` amounts were persisted (spec 021 D7).
+      ...(Array.isArray(evidence.wrapperWithdraws) ? { wrapperWithdraws: wrapperWithdrawsOf(evidence.wrapperWithdraws, poolTokens, context) } : {}),
+      movements: movementRecords(evidence.movements).map((movement) => {
+        const tokenAddress = normalizeAddress(asString(movement.tokenAddress));
+        const assetType = asString(movement.assetType);
+        const amount = formatTokenAmount(asString(movement.amountRaw), getTokenMetadata(context, tokenAddress)?.decimals ?? null, assetType);
+        return {
+          tokenAddress,
+          direction: asString(movement.direction),
+          assetType,
+          amount: amount === null ? null : Number(amount),
+          amountRaw: asString(movement.amountRaw),
+          valueUsd: toNullableNumber(asString(movement.valueUsdAtEvent)),
+        };
+      }),
+    };
+  });
+  const baskets = strategyBaskets({
+    protocol: input.protocol,
+    open: input.open,
+    coverageStatus: strategy.coverageStatus,
+    coverageReasonCodes: input.coverageReasonCodes,
+    shareTokenAddress: strategy.wrapperAddress,
+    poolTokenAddresses: poolTokens,
+    lifecycle,
+    rewardTokensByTx: new Set(input.owned.flatMap((reward) => reward.tokenAddress
+      ? [`${reward.txHash.toLowerCase()}:${reward.tokenAddress.toLowerCase()}`]
+      : [])),
+    exitRewardTokenAddresses: aeroTokenAddresses(input.chainId),
+  });
+  const counted = input.owned.filter((reward) => reward.affectsTotals);
+  const rewardsPriced = counted.every((reward) => !reward.priceUnavailable && reward.amountUsd !== null);
+  return {
+    ...baskets,
+    ...ownedRewardBreakEvenInputs({ owned: counted, context, chainId: input.chainId }),
+    rewardsUsd: rewardsPriced ? Number(sumDecimals(counted.map((reward) => reward.amountUsd))) : null,
+    coverageStatus: strategy.coverageStatus,
+  };
 }
 
 export function materializeStrategyRows(
@@ -1608,6 +1866,16 @@ export function materializeStrategyRows(
           };
         });
         const strategyLabel = strategyDisplayLabel({ strategy, context, poolLabel });
+        const impermanentLossInputs = strategyImpermanentLossInputs({
+          strategy,
+          owned: strategyRewards,
+          sourceEventsById,
+          context,
+          chainId: accounting.events[0]?.chainId ?? 0,
+          protocol: "mellow",
+          open: strategyIsActive,
+          coverageReasonCodes: reasonCodes,
+        });
 
         return {
       id: strategy.strategyExposureId,
@@ -1636,6 +1904,7 @@ export function materializeStrategyRows(
       coverageStatus: coverageStatus(strategy.coverageStatus),
       confidence: confidence(strategy.confidence),
       coverageReasonCodes: reasonCodes,
+      impermanentLossInputs,
       wrapperAddress: strategy.wrapperAddress,
       stakingRewardsAddress: null,
       externalStrategyPositionReference: null,
@@ -1892,6 +2161,11 @@ export function materializePoolRows(
       currentStrategyValueUsd,
       currentResidualValueUsd,
       residualTokens: poolResidualTokens(currentResiduals, context),
+      // Its place in the order each token is spent, so a live balance can spend it for display.
+      idleLots: (accounting.idleLots ?? []).filter((lot) => lot.poolId === pool.poolId).map((lot) => {
+        const metadata = getTokenMetadata(context, lot.tokenAddress);
+        return { ...lot, symbol: metadata?.symbol ?? null, decimals: metadata?.decimals ?? null };
+      }),
       history: { points: historyPoints },
       timeline: { items: timelineItems },
       positions: {
@@ -2514,7 +2788,7 @@ export function materializeResidualRows(
     confidence: residual.poolId && residual.sourceWithdrawalId ? "high" : "low",
     rowJson: {
       ...(function buildResidualRow() {
-        const tokenMetadata = getTokenMetadata(context, residual.tokenAddress);
+        const tokenMetadata = getTokenMetadata(context, residual.tokenAddress, chainId);
         const tokenDecimals = tokenMetadata?.decimals ?? null;
         const amountFormatted = formatTokenAmount(residual.amountRaw, tokenDecimals, "erc20");
         return {
@@ -2552,10 +2826,132 @@ export function materializeResidualRows(
   }));
 }
 
+/** Surface of the comparison between rebuilt and on-chain wallet balances (F7-T3). */
+export const BALANCE_CHECK_SURFACE = "balance_check";
+
+/**
+ * The comparison as read models: one summary row and one row per token whose
+ * balances do not match. "failed" means the on-chain side could not be read.
+ */
+export function materializeBalanceCheckRows(input: {
+  chainId: number;
+  walletAddress: string;
+  context: EngineV2MaterializationContext;
+  reconciliation: WalletBalanceReconciliation | null | "failed";
+}): EngineV2ReadModelRowInput[] {
+  if (input.reconciliation === null) return [];
+  const base = { chainId: input.chainId, walletAddress: input.walletAddress, surface: BALANCE_CHECK_SURFACE, evidenceJson: {} };
+  const comparisons = input.reconciliation === "failed" ? [] : input.reconciliation.rows;
+  const count = (status: WalletBalanceComparison["status"]) => comparisons.filter((item) => item.status === status).length;
+  const unconfirmed = input.reconciliation === "failed" ? 0 : input.reconciliation.unconfirmedReceiptCount ?? 0;
+  const missingFees = input.reconciliation === "failed" ? 0 : input.reconciliation.missingFeeCount ?? 0;
+  const summary = {
+    // With unconfirmed receipts no result is conclusive; the token rows are still listed.
+    status: input.reconciliation === "failed" || unconfirmed > 0 || count("rebuilt_incomplete") > 0
+      ? "unavailable"
+      : count("differs") > 0 ? "differs" : count("on_chain_unavailable") > 0 ? "unavailable" : "match",
+    block: input.reconciliation === "failed" ? null : input.reconciliation.block,
+    matchCount: count("match"),
+    differsCount: count("differs"),
+    unavailableCount: count("on_chain_unavailable"),
+    ...(unconfirmed > 0 ? { unconfirmedReceiptCount: unconfirmed } : {}),
+    ...(count("rebuilt_incomplete") > 0 ? { incompleteCount: count("rebuilt_incomplete") } : {}),
+    ...(missingFees > 0 ? { missingFeeCount: missingFees } : {}),
+  };
+  const decimal = (amountRaw: string | null, decimals: number | null) =>
+    amountRaw === null || decimals === null ? null : formatUnits(BigInt(amountRaw), decimals);
+
+  return [
+    row({
+      ...base,
+      rowKey: `${BALANCE_CHECK_SURFACE}:summary`,
+      sourceDomainEventId: null,
+      coverageStatus: summary.status === "match" ? "full" : "partial",
+      confidence: "high",
+      rowJson: summary,
+    }),
+    ...comparisons.filter((item) => item.status !== "match").map((item) => {
+      const metadata = getTokenMetadata(input.context, item.tokenAddress, input.chainId);
+      const decimals = metadata?.decimals ?? null;
+      return row({
+        ...base,
+        rowKey: `${BALANCE_CHECK_SURFACE}:${item.tokenAddress}`,
+        sourceDomainEventId: null,
+        coverageStatus: "partial",
+        confidence: "high",
+        rowJson: {
+          tokenAddress: item.tokenAddress,
+          tokenSymbol: metadata?.symbol ?? shortId(item.tokenAddress, "Token"),
+          status: item.status,
+          rebuiltRaw: item.rebuiltRaw,
+          onChainRaw: item.onChainRaw,
+          differenceRaw: item.differenceRaw,
+          rebuiltDecimal: decimal(item.rebuiltRaw, decimals),
+          onChainDecimal: decimal(item.onChainRaw, decimals),
+          differenceDecimal: decimal(item.differenceRaw, decimals),
+        },
+      });
+    }),
+  ];
+}
+
 /** Every surface `materializeAllDataViewRows` rebuilds. */
 export const DATAVIEW_SURFACES = [
-  "activity", "deposits", "strategies", "pools", "residuals", "rewards", "governance",
+  "activity", "deposits", "strategies", "pools", "residuals", "rewards", "governance", "portfolio",
 ] as const;
+
+/** Legacy and new AERO both have 18 decimals; `LiquidMigrated` converts them 1:1 in raw units. */
+const AERO_DECIMALS = 18;
+
+/**
+ * Wallet-wide figures. `earned_aero`: what happened to the AERO manual deposits earned after
+ * its claim (spec 018 FR-012), in AERO, with the USD a swap received for it or its value at the
+ * transfer when it was withdrawn from the wallet.
+ */
+export function materializePortfolioRows(accounting: EngineV2AccountingOutput): EngineV2ReadModelRowInput[] {
+  const earned = accounting.earnedAero;
+  // Absent only when the books did not follow earned AERO; zero earned is still a row.
+  if (!earned || accounting.events.length === 0) return [];
+  const aero = (raw: bigint) => Number(formatUnits(raw, AERO_DECIMALS));
+  const total = (purpose: string, priced?: boolean) => earned.outflows
+    .filter((flow) => flow.purpose === purpose && (priced === undefined || (flow.proceedsUsd !== null) === priced))
+    .reduce((sum, flow) => sum + BigInt(flow.amountRaw), 0n);
+  const priced = earned.outflows.filter((flow) => flow.purpose === "swap" && flow.proceedsUsd !== null);
+  const withdrawn = earned.outflows.filter((flow) => flow.purpose === "cash_out" && flow.proceedsUsd !== null);
+  const chainId = accounting.events[0]?.chainId ?? 0;
+  const { newAero, legacyAero } = aeroTokenVersions(chainId);
+  const heldOf = (token: string | null) => BigInt((token ? earned.heldByTokenRaw?.[token] : undefined) ?? "0");
+  // Legacy and new AERO are one token: held legacy AERO counts as held AERO (spec 018 decision 4).
+  const reasonCodes = [...earned.reasonCodes];
+  const sumRaw = (claims: Array<{ amountRaw: string }> | undefined) => (claims ?? []).reduce((sum, claim) => sum + BigInt(claim.amountRaw), 0n);
+  return [row({
+    chainId,
+    walletAddress: accounting.events[0]?.walletAddress ?? "",
+    surface: "portfolio",
+    rowKey: "earned_aero",
+    sourceDomainEventId: null,
+    coverageStatus: reasonCodes.length === 0 ? "full" : "partial",
+    confidence: "high",
+    rowJson: {
+      claimedAero: aero(BigInt(earned.claimedRaw)),
+      heldAero: aero(heldOf(newAero) + heldOf(legacyAero)),
+      soldAero: aero(total("swap", true)),
+      soldProceedsUsd: Number(sumDecimals(priced.map((flow) => flow.proceedsUsd))),
+      unpricedSoldAero: aero(total("swap", false)),
+      // A lock is a holding state: its earned AERO is still owned, and still has the claim that paid it.
+      lockedAero: aero(sumRaw(earned.lockedClaims)),
+      lockUnresolvedAero: aero(sumRaw(earned.lockUnresolvedClaims)),
+      // A plain transfer out is a withdrawal of AERO from the wallet, sold at the price of the transfer time.
+      withdrawnAero: aero(total("cash_out", true)),
+      withdrawnProceedsUsd: Number(sumDecimals(withdrawn.map((flow) => flow.proceedsUsd))),
+      unpricedWithdrawnAero: aero(total("cash_out", false)),
+      bridgedAero: aero(total("bridge_out")),
+      unclassifiedAero: aero(total("deployment") + total("unclassified") + total("other")),
+      reasonCodes,
+    },
+    evidenceJson: { outflowEventIds: earned.outflows.map((flow) => flow.eventId) },
+  })];
+}
 
 export function materializeAllDataViewRows(
   accounting: EngineV2AccountingOutput,
@@ -2569,5 +2965,6 @@ export function materializeAllDataViewRows(
     ...materializeResidualRows(accounting, context),
     ...materializeRewardRows(accounting, context),
     ...materializeGovernanceRows(accounting, context),
+    ...materializePortfolioRows(accounting),
   ];
 }

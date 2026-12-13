@@ -26,6 +26,7 @@
     "analysis:queue-audit": "tsx src/server/scripts/analysis-provider-queue-audit.ts",
     "analysis:rebuild-pools": "tsx src/server/scripts/rebuild-pool-read-models.ts",
     "accounting:reconcile": "tsx src/server/scripts/reconcile-accounting.ts",
+    "accounting:balances": "tsx src/server/scripts/reconcile-wallet-balances.ts",
     "analysis:rebuild-governance": "tsx src/server/scripts/rebuild-governance-read-models.ts",
     "analysis:governance-regression": "tsx src/server/scripts/analysis-governance-regression.ts",
     "analysis:rewards-regression": "tsx src/server/scripts/analysis-rewards-regression.ts",

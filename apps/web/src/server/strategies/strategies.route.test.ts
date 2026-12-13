@@ -60,7 +60,7 @@ test("normalizeStrategyDetailParams validates chain and strategy identity", () =
     /INVALID_REQUEST/,
   );
   assert.throws(
-    () => normalizeStrategyDetailParams(new URLSearchParams("chainId=1"), "8453:0xcd975e6a5f55137755487f0918b8ca74acce7925"),
+    () => normalizeStrategyDetailParams(new URLSearchParams("chainId=999999"), "8453:0xcd975e6a5f55137755487f0918b8ca74acce7925"),
     /UNSUPPORTED_CHAIN/,
   );
 });

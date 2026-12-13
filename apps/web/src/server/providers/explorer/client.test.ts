@@ -76,12 +76,23 @@ test("fetchExplorerTransactionReceipt rejects malformed responses and unsupporte
 
   await assert.rejects(
     fetchExplorerTransactionReceipt({
-      chainId: 1,
+      chainId: 999_999,
       txHash,
       apiKey: "test-key",
       fetcher: async () => jsonResponse({ result: {} }),
     }),
     /UNSUPPORTED_CHAIN/,
+  );
+
+  // A supported chain other than Base has no explorer API here: never answered by Basescan.
+  await assert.rejects(
+    fetchExplorerTransactionReceipt({
+      chainId: 1,
+      txHash,
+      apiKey: "test-key",
+      fetcher: async () => jsonResponse({ result: {} }),
+    }),
+    (error) => error instanceof ExplorerClientError && error.code === "chain_mismatch",
   );
 });
 

@@ -240,7 +240,12 @@ function getSqrtRatioAtTick(tick: number) {
   return Math.pow(1.0001, tick / 2);
 }
 
-function computePositionAmounts(input: {
+/**
+ * Double-precision amounts (`Math.pow(1.0001, tick / 2)`, `Number(liquidity)`).
+ * Exported only so live/clMath.truthSet.test.ts can measure how far it is from the
+ * exact Q64.96 math against on-chain results; live reads use live/clMath.ts.
+ */
+export function computePositionAmounts(input: {
   liquidity: bigint;
   sqrtPriceX96: bigint;
   currentTick: number;

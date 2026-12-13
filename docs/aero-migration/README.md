@@ -23,4 +23,5 @@ Los bugs de UI por pantalla (POOL-*, DEP-*, STRAT-*, REW-*, GOV-*, ACT-*, OVR-*)
 ## Anexos
 - [05 · Chequeo de acceso (devops)](05-devops-y-acceso.md)
 - [06 · Decisiones pendientes](06-decisiones-pendientes.md)
+- [07 · Decisiones delegadas y guía de prueba](07-decisiones-delegadas.md)
 - [07 · Spike: fuente de historial sin Moralis](07-spike-fuente-de-historial.md)

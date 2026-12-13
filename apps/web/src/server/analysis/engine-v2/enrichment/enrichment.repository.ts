@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 
+import { inArray } from "drizzle-orm";
+
 import { engineV2EnrichmentNeeds } from "@/server/db/schema";
+
+import type { EngineV2Db } from "../repositories/types";
 
 export type EngineV2EnrichmentNeedInput = {
   chainId: number;
@@ -45,14 +49,30 @@ export function toEnrichmentNeedValues(input: EngineV2EnrichmentNeedInput): type
   };
 }
 
+/**
+ * Needs whose answer can change after a failure or an unresolved attempt: a pool
+ * created after the last Aero catalog sync, or a sync that failed. Raised again
+ * by a later event, such a need goes back to the queue; a resolved one stays.
+ */
+const REQUEUED_NEED_TYPES = new Set(["pool_definition"]);
+
 export async function persistEnrichmentNeeds(input: {
-  db: { insert(table: unknown): { values(value: unknown): { onConflictDoNothing(): Promise<unknown> } } };
+  db: Pick<EngineV2Db, "insert">;
   needs: EngineV2EnrichmentNeedInput[];
 }) {
   if (input.needs.length === 0) return { queuedCount: 0 };
-  await input.db.insert(engineV2EnrichmentNeeds)
-    .values(input.needs.map(toEnrichmentNeedValues))
-    .onConflictDoNothing();
+  const requeued = input.needs.filter((need) => REQUEUED_NEED_TYPES.has(need.needType));
+  const kept = input.needs.filter((need) => !REQUEUED_NEED_TYPES.has(need.needType));
+  if (kept.length > 0) {
+    await input.db.insert(engineV2EnrichmentNeeds).values(kept.map(toEnrichmentNeedValues)).onConflictDoNothing();
+  }
+  if (requeued.length > 0) {
+    await input.db.insert(engineV2EnrichmentNeeds).values(requeued.map(toEnrichmentNeedValues)).onConflictDoUpdate({
+      target: [engineV2EnrichmentNeeds.chainId, engineV2EnrichmentNeeds.needType, engineV2EnrichmentNeeds.naturalKey],
+      set: { status: "queued", updatedAt: new Date() },
+      setWhere: inArray(engineV2EnrichmentNeeds.status, ["failed", "unresolved"]),
+    });
+  }
 
   return { queuedCount: input.needs.length };
 }

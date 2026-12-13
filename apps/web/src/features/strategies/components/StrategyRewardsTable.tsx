@@ -129,6 +129,9 @@ export function StrategyRewardsTable({ chainId, labels, locale, rewards }: Strat
       columns={columns}
       data={rewards}
       rowKey={(row) => row.id}
+      // Row activation: the reward's detail lives in the Rewards sheet, so the whole row opens it.
+      getRowCanSelect={() => Boolean(labels.openRewards)}
+      onRowSelect={(rewardId) => router.push(buildRewardsHref({ selectedRewardEventId: rewardId }))}
       stickyHeader
       toolbar={<DataTableToolbar title={labels.title} />}
       emptyState={<DataTableEmptyState title={labels.title} description={labels.empty} />}

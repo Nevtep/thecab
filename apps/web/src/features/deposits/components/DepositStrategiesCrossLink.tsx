@@ -4,8 +4,10 @@ import { useRouter } from "next/navigation";
 
 import { CabButton, CabCard, CabStack, CabText } from "@/design-system";
 import { CabTooltip } from "@/design-system/primitives/CabTooltip";
-import { getStrategyDetailHref } from "@/features/deposits/deposits.navigation";
+import { buildStrategyCrossLinkHref } from "@/features/positions/positions.navigation";
 import { buildDepositRewardsHref } from "@/features/rewards/rewards.navigation";
+import { depositIdChainId } from "@/server/positions/positions.contract";
+import { SUPPORTED_CHAIN_ID } from "@/wallet/supportedChains";
 
 type DepositStrategiesCrossLinkProps = {
   title: string;
@@ -18,7 +20,10 @@ type DepositStrategiesCrossLinkProps = {
 
 export function DepositStrategiesCrossLink(input: DepositStrategiesCrossLinkProps) {
   const router = useRouter();
-  const href = getStrategyDetailHref(input.strategyId);
+  // The strategy row in the Positions view (spec 019 FR-026), on the deposit's own chain; the strategy id is
+  // resolved to its exposure on the server.
+  const chainId = (input.depositId ? depositIdChainId(input.depositId) : null) ?? SUPPORTED_CHAIN_ID;
+  const href = buildStrategyCrossLinkHref({ chainId, strategyId: input.strategyId });
 
   return (
     <CabCard density="spacious">

@@ -9,6 +9,7 @@ type Props = { selectedReward: SelectedReward; labels: Record<string, string | (
 
 export function UnresolvedExcludedActivity({ selectedReward, labels }: Props) {
   const formatDateTime = labels.formatDateTime as (value: string) => string;
+  const getReason = labels.getReason as (code: string) => string;
 
   return (
     <CabDataPanel>
@@ -18,7 +19,7 @@ export function UnresolvedExcludedActivity({ selectedReward, labels }: Props) {
           <div key={item.rewardEventId} className={styles.unresolvedItem}>
             <CabText fontSize={12}>{item.tokenSymbol ?? ""}</CabText>
             <CabText className={styles.numeric} fontSize={12} color="$secondary">{formatDateTime(item.occurredAt)}</CabText>
-            <CabText fontSize={12} color="$secondary">{labels.reason as string}: {item.reasonCode}</CabText>
+            <CabText fontSize={12} color="$secondary">{labels.reason as string}: {getReason(item.reasonCode)}</CabText>
           </div>
         ))}
       </div>

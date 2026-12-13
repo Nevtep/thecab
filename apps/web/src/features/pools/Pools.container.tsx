@@ -2,8 +2,8 @@
 
 import { hasReadableAnalysis, readableAnalysisStatus } from "@/analysis/analysisStatus";
 import { useQueryClient } from "@tanstack/react-query";
-import { startTransition, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 
 import { CabSidebar, CabSidebarNavItem, CabStack, CabText, CabTopNav, ConnectedShell } from "@/design-system";
@@ -11,8 +11,10 @@ import { getOverviewNavigationItems } from "@/features/overview/overview.mappers
 import { PoolsComponent } from "@/features/pools/Pools.component";
 import { mapPoolDetailResponseToViewModel, mapPoolsListResponseToViewModel, hasNoPools } from "@/features/pools/pools.mappers";
 import { createDefaultPoolsListFilters } from "@/features/pools/pools.queries";
-import { buildDepositsPoolHref } from "@/features/deposits/deposits.navigation";
+import { buildPositionsPoolHref } from "@/features/positions/positions.navigation";
 import type { PoolDetailRange } from "@/features/pools/pools.types";
+import { readDetailParam } from "@/features/shared/detailSelection";
+import { useDetailSheet } from "@/features/shared/useDetailSheet";
 import { useAnalysisStatusQuery, usePoolDetailQuery, usePoolsQuery } from "@/queries/hooks";
 import { queryKeys } from "@/queries/keys";
 import { SUPPORTED_CHAIN_ID } from "@/wallet/supportedChains";
@@ -26,16 +28,17 @@ function isSettledAnalysisStatus(status: string | null) {
   return status === "ready" || status === "stale" || status === "failed" || status === "not_analyzed";
 }
 
-export function PoolsContainer({ selectedPoolId = null }: { selectedPoolId?: string | null }) {
+/** A selection arrives as `?detail=<poolId>` on the list, or as the legacy `/pools/<poolId>` route (spec 023). */
+export function PoolsContainer({ selectedPoolId: routePoolId = null }: { selectedPoolId?: string | null }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const selectedPoolId = routePoolId ?? readDetailParam(new URLSearchParams(searchParams?.toString() ?? ""), "detail");
   const queryClient = useQueryClient();
   const { t, i18n } = useTranslation(["pools", "navigation"]);
   const previousAnalysisStatusRef = useRef<string | null>(null);
   const { address, chainId, isConnected, isAuthenticated, isSupportedChain, isAuthReady } = useCabWallet();
   const [filters, setFilters] = useState(() => createDefaultPoolsListFilters());
   const [detailRange, setDetailRange] = useState<PoolDetailRange>("90d");
-  const [expandedPoolId, setExpandedPoolId] = useState<string | null>(selectedPoolId);
-  const [collapsedSelectedPoolId, setCollapsedSelectedPoolId] = useState<string | null>(null);
   const [poolPageSize, setPoolPageSize] = useState(20);
   const [poolCursorStack, setPoolCursorStack] = useState<Array<string | null>>([null]);
 
@@ -74,26 +77,6 @@ export function PoolsContainer({ selectedPoolId = null }: { selectedPoolId?: str
       enabled: isWalletReady && Boolean(selectedPoolId),
     },
   );
-  const expandedDetailQuery = usePoolDetailQuery(
-    {
-      walletAddress,
-      chainId: resolvedChainId,
-      poolId: (selectedPoolId
-        ? collapsedSelectedPoolId === selectedPoolId
-          ? null
-          : selectedPoolId
-        : expandedPoolId) ?? "",
-      range: detailRange,
-    },
-    {
-      enabled: isWalletReady && Boolean(selectedPoolId
-        ? collapsedSelectedPoolId === selectedPoolId
-          ? null
-          : selectedPoolId
-        : expandedPoolId),
-    },
-  );
-
   useEffect(() => {
     const nextStatus = analysisStatusQuery.data?.status ?? null;
     const previousStatus = previousAnalysisStatusRef.current;
@@ -127,12 +110,6 @@ export function PoolsContainer({ selectedPoolId = null }: { selectedPoolId?: str
     }
   }, [analysisStatusQuery.data?.status, detailRange, filters, poolCursorStack, poolPageSize, queryClient, resolvedChainId, selectedPoolId, walletAddress]);
 
-  const resolvedExpandedPoolId = selectedPoolId
-    ? collapsedSelectedPoolId === selectedPoolId
-      ? null
-      : selectedPoolId
-    : expandedPoolId;
-
   const navigationItems = useMemo(
     () => getOverviewNavigationItems((readableAnalysisStatus(analysisStatusQuery.data) ?? "not_analyzed") as never),
     [analysisStatusQuery.data],
@@ -158,17 +135,6 @@ export function PoolsContainer({ selectedPoolId = null }: { selectedPoolId?: str
     () => (detailQuery.data ? mapPoolDetailResponseToViewModel(detailQuery.data, i18n.language) : null),
     [detailQuery.data, i18n.language],
   );
-  const expandedComposition = useMemo(() => {
-    if (!resolvedExpandedPoolId || !expandedDetailQuery.data) {
-      return null;
-    }
-
-    const vm = mapPoolDetailResponseToViewModel(expandedDetailQuery.data, i18n.language);
-    return {
-      poolId: resolvedExpandedPoolId,
-      ...vm.composition,
-    };
-  }, [expandedDetailQuery.data, i18n.language, resolvedExpandedPoolId]);
   const screenState = useMemo(() => {
     if (!isWalletReady || analysisStatusQuery.isLoading || poolsQuery.isLoading) {
       return "loading" as const;
@@ -212,6 +178,13 @@ export function PoolsContainer({ selectedPoolId = null }: { selectedPoolId?: str
     return "ready" as const;
   }, [analysisStatusQuery.data, analysisStatusQuery.isLoading, detailQuery.error, detailQuery.isLoading, isWalletReady, selectedPoolId]);
 
+  const buildSelectionHref = useCallback(
+    (poolId: string | null) => (poolId ? `/pools?detail=${encodeURIComponent(poolId)}` : "/pools"),
+    [],
+  );
+  const rowIds = useMemo(() => (viewModel?.items ?? []).map((item) => item.poolId), [viewModel]);
+  const sheet = useDetailSheet({ rowIds, selectedId: selectedPoolId, buildHref: buildSelectionHref });
+
   return (
     <ConnectedShell
       sidebar={
@@ -254,9 +227,8 @@ export function PoolsContainer({ selectedPoolId = null }: { selectedPoolId?: str
           errorCode: detailQuery.error instanceof Error ? detailQuery.error.message : null,
           range: detailRange,
           onRangeChange: setDetailRange,
-          onOpenDeposits: () => router.push(buildDepositsPoolHref({ chainId: resolvedChainId, poolId: selectedPoolId })),
+          onOpenDeposits: () => router.push(buildPositionsPoolHref({ chainId: resolvedChainId, poolId: selectedPoolId })),
           onRetry: () => void detailQuery.refetch(),
-          onClose: () => router.push("/pools"),
         } : null}
         onRetry={() => void poolsQuery.refetch()}
         onSearchChange={(value) => {
@@ -289,22 +261,11 @@ export function PoolsContainer({ selectedPoolId = null }: { selectedPoolId?: str
             setPoolCursorStack([null]);
           });
         }}
-        onSelectPool={(poolId) => router.push(`/pools/${poolId}`)}
-        expandedPoolId={resolvedExpandedPoolId}
-        onToggleExpand={(poolId) => {
-          if (selectedPoolId === poolId) {
-            setCollapsedSelectedPoolId((current) => (current === poolId ? null : poolId));
-            return;
-          }
-
-          setExpandedPoolId((current) => (current === poolId ? null : poolId));
-          setCollapsedSelectedPoolId(null);
-        }}
-        expandedComposition={expandedComposition}
-        expandedCompositionIsLoading={Boolean(resolvedExpandedPoolId) && expandedDetailQuery.isLoading}
-        expandedCompositionErrorCode={
-          expandedDetailQuery.error instanceof Error ? expandedDetailQuery.error.message : null
-        }
+        onSelectPool={sheet.open}
+        onCloseDetail={sheet.close}
+        onPreviousRow={sheet.onPrevious}
+        onNextRow={sheet.onNext}
+        sheetPosition={sheet.position}
       />
     </ConnectedShell>
   );

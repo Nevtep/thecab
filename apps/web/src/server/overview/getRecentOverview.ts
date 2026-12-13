@@ -1,6 +1,7 @@
 import { sumUsd } from "@/server/analysis/engine-v2/accounting/money";
 import { addLockValuesToPoints, lockQuantityHistory } from "@/server/overview/lockSeries";
-import { SUPPORTED_CHAIN_ID } from "@/chains/chains";
+import { fallbackDistributionSlices } from "@/server/overview/fallbackDistribution";
+import { NATIVE_TOKEN_ADDRESS, SUPPORTED_CHAIN_ID } from "@/chains/chains";
 import { assertSupportedChain } from "@/server/chains";
 import { hasReadableAnalysis } from "@/analysis/analysisStatus";
 import { getLatestAnalysisRunWithLastSuccess } from "@/server/analysis/analysis-run.repository";
@@ -38,6 +39,7 @@ import {
   upsertOverviewPricePoint,
 } from "@/server/overview/overview.repository";
 import { buildRewardValueLookup, buildSnapshotValueLookup, toBucketTimestamp } from "@/server/overview/chart-snapshots";
+import { readCapitalBreakEven, unavailableCapitalBreakEven } from "@/server/overview/capitalBreakEven.service";
 import {
   calculateNetPortfolioValueUsd,
   sumProtocolReportedDeployedValueUsd,
@@ -98,7 +100,7 @@ export function buildOverviewAnalyzedActivityReadInput(input: {
   };
 }
 
-const NATIVE_ETH_SENTINEL = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+const NATIVE_ETH_SENTINEL = NATIVE_TOKEN_ADDRESS;
 const BASE_WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
 const BASE_CBBTC_ADDRESS = "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf";
 const BASE_AERO_ADDRESS = "0x940181a94a35a4569e4529a3cdfb74e38fd98631";
@@ -2527,27 +2529,7 @@ async function getRecentOverviewChartFallback(input: OverviewRequest): Promise<O
   const hasChartValues = chartPoints.some((point) =>
     point.totalValueUsd !== null || point.deployedValueUsd !== null || point.idleValueUsd !== null,
   );
-  const distributionSlices: OverviewResponse["distribution"]["slices"] = [];
-
-  if (response.metrics.idleValueUsd && response.metrics.idleValueUsd > 0) {
-    distributionSlices.push({
-      dimension: "idle",
-      label: "Idle assets",
-      valueUsd: response.metrics.idleValueUsd,
-      coverageStatus: "partial",
-      composition: null,
-    });
-  }
-
-  if (response.metrics.deployedValueUsd && response.metrics.deployedValueUsd > 0) {
-    distributionSlices.push({
-      dimension: "strategy",
-      label: "Deployed positions",
-      valueUsd: response.metrics.deployedValueUsd,
-      coverageStatus: "partial",
-      composition: null,
-    });
-  }
+  const distributionSlices = fallbackDistributionSlices(response.metrics);
 
   response.coverage = {
     ...response.coverage,
@@ -3396,6 +3378,15 @@ export async function getRecentOverview(input: OverviewRequest): Promise<Overvie
   };
 
   response.protocolPositions = protocolPositions.block;
+
+  // Spec 018 FR-016: composed from the idle assets and positions valued above, never from new provider reads.
+  response.capitalBreakEven = await readCapitalBreakEven({
+    chainId: input.chainId,
+    walletAddress: input.walletAddress,
+    assets: assetRows,
+    rows: protocolPositions.block.rows,
+    walletTokensIncomplete: isWalletTokenReadIncomplete(tokensResult.value),
+  }).catch(() => unavailableCapitalBreakEven(input.chainId));
 
   if (analyzedActivityRows.length > 0) {
     buildOverviewActivityFromAnalyzedRows({

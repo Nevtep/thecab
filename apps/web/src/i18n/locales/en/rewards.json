@@ -61,7 +61,7 @@
     "governance_reward": "Governance",
     "unknown_reward": "Unknown",
     "reward_accrual_snapshot": "Accrual Snapshot",
-    "relay_reward": "Relay reward",
+    "relay_reward": "Autopilot",
     "rebase": "Rebase",
     "bribe": "Bribe",
     "strategy_reward": "Strategy reward",
@@ -205,7 +205,7 @@
     "kind": {
       "emissions": "Emissions",
       "fees": "Trading fees",
-      "relay": "Relay rewards"
+      "relay": "Autopilot rewards"
     }
   }
 }

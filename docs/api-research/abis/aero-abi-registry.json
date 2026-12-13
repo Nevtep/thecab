@@ -226,6 +226,26 @@
       },
       "artifact": "docs/api-research/abis/base-8453/0x0526cf035c1156b5c598b0d3c2445e38af2e8bde.json",
       "abiEntryCount": 83
+    },
+    {
+      "chainId": 8453,
+      "address": "0x49d7d4f17ec56ef8fa04e464af5d1a4942cc31e6",
+      "label": "Voter (Aero root)",
+      "protocol": "aero",
+      "protocolVersion": "aero",
+      "role": "root_voter",
+      "expectedKind": "voter",
+      "source": "sourcify",
+      "validFromBlock": null,
+      "validToBlock": null,
+      "firstObservedBlock": 52919288,
+      "evidence": "tx 0xacd4074e allocate emits GaugesAllocated; VOTER() of the sAERO escrow",
+      "fetchedAt": "2026-12-11T00:00:00Z",
+      "sources": {
+        "sourcify": "https://sourcify.dev/server/v2/contract/8453/0x49d7d4f17Ec56Ef8fA04E464AF5D1A4942CC31e6"
+      },
+      "artifact": "docs/api-research/abis/base-8453/0x49d7d4f17ec56ef8fa04e464af5d1a4942cc31e6.json",
+      "abiEntryCount": 128
     }
   ],
   "unverifiedContracts": [

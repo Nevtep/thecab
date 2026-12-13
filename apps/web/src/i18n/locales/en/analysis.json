@@ -93,7 +93,7 @@
       "missing_token_metadata": "Missing token metadata",
       "missing_historical_price": "Missing historical price",
       "missing_pool_definition": "Missing pool definition",
-      "missing_lock_origin": "Missing lock origin",
+      "missing_lock_origin": "Missing stake origin",
       "missing_distributor_pool_link": "Missing distributor-to-pool link",
       "missing_strategy_identity": "Missing strategy identity",
       "conflicting_evidence": "Conflicting evidence",
