@@ -46,7 +46,8 @@ The same numbers then group into rebalance chains, so the user can see whether r
 - **FR-004 Gas.** Every transaction the wallet sent (`canonical_transactions.fromAddress` = wallet) is valued in USD: `transactionFeeNative` (gas used × effective gas price + L1 fee, in ETH) × the stored ETH price at that transaction.
   - A transaction whose events all belong to one operation is that operation's gas. A swap owned by an operation under FR-005 counts as that operation's event.
   - A rebalance transaction that closes operation A and opens operation B in one go is B's gas, as an entry cost, like its swaps (FR-005).
-  - Any other transaction that touches several operations is not split. Its gas stays at wallet level with `gas_shared_unattributed`, and each operation it touched shows its gas as `partial` (open question 1).
+  - Any other transaction that touches several operations is split equally among them (user decision, 2026-12-18). Each share carries `gas_shared_split_equal`, and the operation detail lists those transactions, so the split stays visible. It does not lower the operation's coverage.
+  - A transaction that touches no operation (a transfer, a governance vote, a swap no operation owns) stays at wallet level.
   - The wallet-level `gas_fee` cash flow rows get their USD value from the same rule, so the wallet total and the per-operation totals agree.
 - **FR-005 Swap cost.** Swaps the engine links to an operation are that operation's cost: the `swapEventIds` of the rebalance projection that ends in the operation's opening deposit, and swaps in the same transaction as the opening.
   - Cost of one pool swap = value given − value received, both at the pool's own price just before the swap. That price is the pool's `slot0` at the previous block, read by a worker and stored with the swap's evidence (approved by the user, 2026-12-18). This measures pool fee plus price impact exactly, without the noise of an hourly or daily USD price.
@@ -68,7 +69,7 @@ The same numbers then group into rebalance chains, so the user can see whether r
 
 ### Data and coverage
 
-- **FR-009 Coverage.** Every figure carries a coverage state and reason codes, following the Strategies invariants in `AGENTS.md`. An operation is `full` only when every input above is resolved. Reason codes added by this spec: `gas_shared_unattributed`, `gas_price_missing`, `swap_pre_price_missing`, `swap_route_unresolved`, `il_liquidity_unknown`, `operation_reward_owner_unresolved`.
+- **FR-009 Coverage.** Every figure carries a coverage state and reason codes, following the Strategies invariants in `AGENTS.md`. An operation is `full` only when every input above is resolved. Reason codes added by this spec: `gas_shared_split_equal`, `gas_price_missing`, `swap_pre_price_missing`, `swap_route_unresolved`, `il_liquidity_unknown`, `operation_reward_owner_unresolved`.
 - **FR-010 Storage.** A new read model surface `operations` in `engine_v2_read_model_rows`, rebuilt by every analysis like the other surfaces (no migration): one row per operation and one per rebalance chain, each with `chainId`. Request paths read only this surface plus the live current-state read allowed for open positions (`AGENTS.md`, current-state amendment).
 
 ## Layout
@@ -86,11 +87,11 @@ The same numbers then group into rebalance chains, so the user can see whether r
 
 - For a closed operation with a single exit, FR-003 IL equals the IL already persisted by the deposits materializer for the same deposit.
 - For the USDC/cbBTC rebalances of the reference wallet (three transactions each: withdraw, swap, new position; phase 8 F8-T2), the swap cost lands on the new operation, and the gas of the three transactions lands on the old operation (withdraw) and the new one (swap and new position).
-- The sum of per-operation gas plus wallet-level unattributed gas equals the sum of all `gas_fee` rows in USD for the same range.
+- The sum of per-operation gas plus wallet-level gas equals the sum of all `gas_fee` rows in USD for the same range.
 - Each operation's components add up to its result, or the gap shows as `unattributed`.
 - Pool totals of earned rewards equal the sum of their operations plus strategy rewards, without double counting (`AGENTS.md`, regression checks).
 
 ## Open questions
 
-1. **Shared gas.** A transaction that touches several operations, for example one claim for several positions, is left unattributed. Should it be split equally instead? An equal split is a heuristic; CryptoRange uses it.
+1. **Shared gas.** *Decided (user, 2026-12-18)*: a transaction that touches several operations, for example one claim for several positions, is split equally among them, labeled `gas_shared_split_equal` (FR-004). It is a heuristic the user approved; CryptoRange uses the same split.
 2. **Previous-block pool price.** *Decided (user, 2026-12-18)*: approved; a worker reads the pool's `slot0` at the previous block and stores it. Request paths still never read the chain for history. Original question: FR-005 needs a historical on-chain read (`slot0` at the previous block) in a worker. Spec 022 left this kind of read as an open question. This spec proposes it because it is the only exact measure of swap cost. Without it, FR-005 is `unavailable` and nothing is estimated.
