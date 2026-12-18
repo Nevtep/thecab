@@ -186,6 +186,9 @@ export function getOverviewErrorResponse(error: unknown) {
       ? "PROVIDER_REQUEST_FAILED"
       : "OVERVIEW_FAILED";
 
+  // The response hides the cause from the client, so keep it in the server logs.
+  console.error(`[overview] ${code}`, error);
+
   return NextResponse.json(
     {
       code,
