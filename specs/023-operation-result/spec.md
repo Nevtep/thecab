@@ -49,7 +49,7 @@ The same numbers then group into rebalance chains, so the user can see whether r
   - Any other transaction that touches several operations is not split. Its gas stays at wallet level with `gas_shared_unattributed`, and each operation it touched shows its gas as `partial` (open question 1).
   - The wallet-level `gas_fee` cash flow rows get their USD value from the same rule, so the wallet total and the per-operation totals agree.
 - **FR-005 Swap cost.** Swaps the engine links to an operation are that operation's cost: the `swapEventIds` of the rebalance projection that ends in the operation's opening deposit, and swaps in the same transaction as the opening.
-  - Cost of one pool swap = value given − value received, both at the pool's own price just before the swap. That price is the pool's `slot0` at the previous block, read by a worker and stored with the swap's evidence (open question 2). This measures pool fee plus price impact exactly, without the noise of an hourly or daily USD price.
+  - Cost of one pool swap = value given − value received, both at the pool's own price just before the swap. That price is the pool's `slot0` at the previous block, read by a worker and stored with the swap's evidence (approved by the user, 2026-12-18). This measures pool fee plus price impact exactly, without the noise of an hourly or daily USD price.
   - A multi-hop route adds the cost of each pool it crosses, from the pool `Swap` logs already stored in `canonical_transaction_logs`.
   - The cost in the output token is converted to USD at the stored price of that token.
   - A swap that no operation owns stays at wallet level and is not shown per operation.
@@ -93,4 +93,4 @@ The same numbers then group into rebalance chains, so the user can see whether r
 ## Open questions
 
 1. **Shared gas.** A transaction that touches several operations, for example one claim for several positions, is left unattributed. Should it be split equally instead? An equal split is a heuristic; CryptoRange uses it.
-2. **Previous-block pool price.** FR-005 needs a historical on-chain read (`slot0` at the previous block) in a worker. Spec 022 left this kind of read as an open question. This spec proposes it because it is the only exact measure of swap cost. Without it, FR-005 is `unavailable` and nothing is estimated.
+2. **Previous-block pool price.** *Decided (user, 2026-12-18)*: approved; a worker reads the pool's `slot0` at the previous block and stores it. Request paths still never read the chain for history. Original question: FR-005 needs a historical on-chain read (`slot0` at the previous block) in a worker. Spec 022 left this kind of read as an open question. This spec proposes it because it is the only exact measure of swap cost. Without it, FR-005 is `unavailable` and nothing is estimated.
