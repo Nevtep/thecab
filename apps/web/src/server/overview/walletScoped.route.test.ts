@@ -39,3 +39,24 @@ test("a wallet-scoped overview read refuses another wallet and a missing session
   const anonymous = await handleWalletScopedOverviewRequest(new Request(`http://localhost/x?walletAddress=${WALLET}&chainId=8453`), unreachable);
   assert.equal(anonymous.status, 401);
 });
+
+test("a wallet-scoped overview read that fails answers OVERVIEW_FAILED and logs the cause server-side", async () => {
+  const { handleWalletScopedOverviewRequest } = await load();
+  sessionWallet = WALLET.toLowerCase();
+  const cause = new Error("Your account or project has exceeded the quota.");
+  const logged: unknown[][] = [];
+  const restore = console.error;
+  console.error = (...args: unknown[]) => { logged.push(args); };
+  try {
+    const response = await handleWalletScopedOverviewRequest(
+      new Request(`http://localhost/x?walletAddress=${WALLET}&chainId=8453`),
+      async () => { throw cause; },
+    );
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), { code: "OVERVIEW_FAILED" });
+  } finally {
+    console.error = restore;
+  }
+  assert.equal(logged.length, 1);
+  assert.ok(logged[0].includes(cause));
+});
