@@ -42,7 +42,7 @@ Ordenadas por valor y por qué tan exacto es el dato. Las de la tabla A salen de
 |---|---|---|---|
 | 1 | **Resultado por operación** (apertura → cierre de cada NFT): generado, impermanencia, costos, neto, contra lo que pusiste | Es lo que Carlos usa como fuente única para todo. The Cab ya tiene los eventos clasificados pero muestra resultados por pool y por wallet, no por operación | Nuevo read model sobre el engine v2; pantalla Posiciones |
 | 2 | **Costos reales por operación**: gas con L1 fee y costo del swap del rebalanceo | Hoy el neto no descuenta lo que cuesta rebalancear. Con el rebalanceo propio (fase 8) The Cab conoce exactamente sus swaps, sin la limitación de «misma tx» de CryptoRange | Engine v2, accounting |
-| 3 | **Pago real del pool por $1.000 y por ancho**, actual y promedio 7/30 días, desde `rewardGrowthGlobalX128` | Mejor que el APR del pool: dice cuánto paga *tu* ancho de rango. Sirve al panel de decisión y al rebalanceo para elegir rango | Lector de estado actual; panel de decisión; panel de rebalanceo |
+| 3 | **Pago actual del pool por $1.000 según el ancho**, desde `rewardGrowthGlobalX128`, mientras el precio esté dentro del rango | Mejor que el APR del pool: dice cuánto paga *tu* ancho de rango hoy. Sirve al panel de decisión y al rebalanceo para elegir rango. Se muestra con esa condición; los promedios de 7/30 días van en B | Lector de estado actual; panel de decisión; panel de rebalanceo |
 | 4 | **Ganancia acumulada con drawdown** y filtros por par, ancho y duración | Responde «¿mi estrategia de rebalanceo funciona?» de un vistazo | Overview o Posiciones, sobre (1) |
 | 5 | **Tesorería AERO**: qué hubiera valido cada cobro si se pasaba a USDC/ETH/BTC en el momento | Encaja con la idea de cantidades de spec 022 y con el break-even; los precios históricos ya están guardados | Pantalla de recompensas |
 | 6 | **Elegir el pool con mejor salida para el monto** y re-leer `slot0` antes de firmar | Mejora directa del rebalanceo (fase 8): menos impacto de precio | `features/rebalance` |
@@ -53,7 +53,7 @@ Ordenadas por valor y por qué tan exacto es el dato. Las de la tabla A salen de
 | Mejora | Qué asume | Riesgo |
 |---|---|---|
 | Semáforo de entrada y ancho para ~2 días adentro | Volatilidad sin tendencia (paseo aleatorio); umbrales 1,2 / 1,0 y límite de σ entre ganadoras y perdedoras | Da una señal con apariencia de certeza que es un modelo |
-| Promedios de pago 7/30 días valuados al AERO promedio | Precio siempre dentro del rango | Sobrestima el pago de rangos angostos |
+| Promedios de pago 7/30 días por ancho de rango, valuados al AERO promedio | El crecimiento global de recompensas no dice cuánto cobró un rango concreto si estuvo fuera de precio parte del período; supone que estuvo siempre dentro | Sobrestima el pago de rangos angostos |
 | Captura %, mes estimado, recompensas prorrateadas | Proporciones y proyecciones | Números inventados si se muestran sin etiqueta |
 | Detección de cobro por caída del 98 % y filtro de snapshots que saltan 35 % | Umbrales arbitrarios | Contradice «no inventar heurísticas» |
 
